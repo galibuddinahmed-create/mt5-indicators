@@ -11,9 +11,40 @@ MetaTrader 5 indicators. Each `.mq5` is the source; the `.ex5` next to it is the
 
 ## Install
 
+On this PC, run the deploy script (see below). It installs into every MT5 terminal at once.
+
+On another PC:
+
 1. In MetaTrader 5: **File > Open Data Folder**, then go to `MQL5\Indicators`.
 2. Copy the `.mq5` (and `.ex5`) files there.
 3. Compile in MetaEditor (F7), or refresh the Navigator if you copied the `.ex5`.
+
+## Updating
+
+This folder is the master copy. Copies in `Documents` and in the terminals are overwritten by the deploy script, so don't edit them there.
+
+1. Edit the `.mq5` in this folder.
+2. Bump `#property version` in the file and add a line to [CHANGELOG.md](CHANGELOG.md).
+3. Deploy:
+   ```
+   powershell -ExecutionPolicy Bypass -File .\deploy.ps1
+   ```
+   This copies every changed indicator into `MQL5\Indicators` of every MT5 terminal on the PC and compiles it there. If all terminals compile with 0 errors, it copies the `.ex5` back here and the `.mq5` + `.ex5` into Documents. Unchanged indicators are skipped.
+   - `-Name TrendPatternScanner`: only that indicator.
+   - `-Rebuild`: compile even if nothing changed.
+   - `-Force`: overwrite copies that were edited outside this folder. Without it, the script stops and lists them so an edit isn't lost.
+4. Commit and push:
+   ```
+   git add -A
+   git commit -m "What changed"
+   git push
+   ```
+
+| File | |
+|---|---|
+| `deploy.ps1` | the deploy script above |
+| `CHANGELOG.md` | version history per indicator |
+| `CLAUDE.md` | notes for Claude Code: workflow and conventions |
 
 ## TrendPatternScanner
 

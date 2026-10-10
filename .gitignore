@@ -1,0 +1,6 @@
+# MetaEditor compile logs
+*.log
+
+# Windows / OneDrive
+desktop.ini
+Thumbs.db
