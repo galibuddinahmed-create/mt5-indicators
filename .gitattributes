@@ -1,0 +1,4 @@
+*.mq5 text
+*.mqh text
+*.md  text
+*.ex5 binary
