@@ -1,6 +1,9 @@
 # MetaEditor compile logs
 *.log
 
+# deploy.ps1's per-PC record of what it last deployed
+.deployed
+
 # Windows / OneDrive
 desktop.ini
 Thumbs.db

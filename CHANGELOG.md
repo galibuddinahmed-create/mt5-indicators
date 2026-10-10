@@ -20,3 +20,8 @@ Versions match `#property version` in each `.mq5`.
 
 ### 4.00
 - Added to the repo as-is.
+
+## StochDivergence
+
+### 2.00
+- Added to the repo as-is.

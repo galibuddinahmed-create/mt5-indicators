@@ -17,12 +17,14 @@ Copies also live in `Documents` and in `MQL5\Indicators` of 5 MT5 terminals (Lit
    It must end with `0 errors, 0 warnings` in every terminal. Fix warnings too.
 4. Commit the `.mq5`, `.ex5` and docs, then push.
 
-If `deploy.ps1` says a copy outside the repo is newer, someone edited it in MetaEditor or Documents. Diff it and bring the changes in before deploying; use `-Force` only to throw that edit away.
+If `deploy.ps1` stops because a copy was edited outside the repo, someone changed it in MetaEditor or Documents after the last deploy. Diff it (`git diff --no-index <that copy> <repo file>`) and bring the changes in before deploying; use `-Force` only to throw that edit away. `.deployed` (git-ignored) is the script's record of what it last deployed on this PC.
+
+Adding an existing indicator from Documents: copy its `.mq5` and `.ex5` here, add a README row and a CHANGELOG entry, then run `deploy.ps1`. It should report "up to date" if the terminals already have it.
 
 ## Conventions
 
 - MetaEditor style: 3-space indent, braces on their own line indented 2, `//+---` separators between functions.
-- Each indicator uses its own object / global-variable prefix (`EOS_`, `TPS_`, `TSM4_`) so they can run on the same terminal side by side. Keep new ones unique.
+- Each indicator uses its own object / global-variable prefix (`EOS_`, `TPS_`, `TSM4_`, `SDiv_`) so they can run on the same terminal side by side. Keep new ones unique.
 - The display runs at 150% scaling. Keep panel rows short (TrendPatternScanner rows are about 70 characters); wide rows get cut off at the chart edge.
 - `TrendPatternScanner.mq5` contains a port of the `TSMomentum_v4.mq5` trend engine (`UpdateState`, `LookbackAt`, `ReturnTStat`, `LegacyTrendTStat`, `BazSignalAt`, `ComputePhase`, and the setup from `OnInit`). If the TSM trend math or its defaults change, port the change into the scanner so the two keep agreeing.
 - No way to run MT5 from here: compile cleanly, then ask the user to check behaviour on a chart.

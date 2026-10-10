@@ -32,7 +32,7 @@ This folder is the master copy. Copies in `Documents` and in the terminals are o
    This copies every changed indicator into `MQL5\Indicators` of every MT5 terminal on the PC and compiles it there. If all terminals compile with 0 errors, it copies the `.ex5` back here and the `.mq5` + `.ex5` into Documents. Unchanged indicators are skipped.
    - `-Name TrendPatternScanner`: only that indicator.
    - `-Rebuild`: compile even if nothing changed.
-   - `-Force`: overwrite copies that were edited outside this folder. Without it, the script stops and lists them so an edit isn't lost.
+   - `-Force`: overwrite copies that were edited outside this folder (in MetaEditor or Documents) since the last deploy. Without it, the script stops and lists them so an edit isn't lost.
 4. Commit and push:
    ```
    git add -A
