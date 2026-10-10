@@ -26,5 +26,5 @@ Adding an existing indicator from Documents: copy its `.mq5` and `.ex5` here, ad
 - MetaEditor style: 3-space indent, braces on their own line indented 2, `//+---` separators between functions.
 - Each indicator uses its own object / global-variable prefix (`EOS_`, `TPS_`, `TSM4_`, `SDiv_`) so they can run on the same terminal side by side. Keep new ones unique.
 - The display runs at 150% scaling. Keep panel rows short (TrendPatternScanner rows are about 70 characters); wide rows get cut off at the chart edge.
-- `TrendPatternScanner.mq5` contains a port of the `TSMomentum_v4.mq5` trend engine (`UpdateState`, `LookbackAt`, `ReturnTStat`, `LegacyTrendTStat`, `BazSignalAt`, `ComputePhase`, and the setup from `OnInit`). If the TSM trend math or its defaults change, port the change into the scanner so the two keep agreeing.
+- `TrendPatternScanner.mq5` contains a port of the `TSMomentum_v4.mq5` trend engine (`UpdateState`, `LookbackAt`, `ReturnTStat`, `LegacyTrendTStat`, `ComputePhase`, and the setup from `OnInit`). Baz conviction isn't ported: it only sizes TSM's signal, not the trend state. If the TSM trend math or its defaults change, port the change into the scanner so the two keep agreeing.
 - No way to run MT5 from here: compile cleanly, then ask the user to check behaviour on a chart.

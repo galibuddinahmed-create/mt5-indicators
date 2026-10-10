@@ -6,7 +6,7 @@ MetaTrader 5 indicators. Each `.mq5` is the source; the `.ex5` next to it is the
 |---|---|
 | `TrendPatternScanner.mq5` | Scans every Market Watch symbol on M5, M6, M10, M12, M15, M20, M30 and H1 for bullish / bearish engulfing and outside bars on the last closed candle, and lists only the ones that point the same way as the TSMomentum v4 trend (bull patterns in an uptrend, bear patterns in a downtrend). The TSM v4 trend engine is built in. |
 | `EngulfingOutsideScanner.mq5` | The original pattern scanner: engulfing and outside bars on H2 to W1, no trend filter. |
-| `TSMomentum_v4.mq5` | Time Series Momentum for one chart: return-based trend t-stat with adaptive lookback, Baz et al. conviction signal, and a trend phase engine with a dashboard. |
+| `TSMomentum_v4.mq5` | Time Series Momentum for one chart: return-based trend t-stat with adaptive lookback, Baz et al. conviction signal, and a two-state trend (UPTREND / DOWNTREND or NO TREND) with a dashboard. |
 | `StochDivergence.mq5` | Stochastic (5,3,3) with regular and hidden divergence: arrows in the indicator window, trendlines on price and oscillator. Non-repainting and light enough to load from a template without lag. |
 
 ## Install
@@ -52,8 +52,8 @@ Attach it to any chart. The panel lists one row per pattern:
 
 ```
 TF   Symbol     Pattern         Time      Ago      Trend
-M15  EURAUD     Bear Engulfing  Fri 23:30 6h 18m   EMERGING DN t-1.84
-M20  AUS200     Bull Outside    Fri 22:20 7h 23m   EMERGING UP t+2.39
+M15  EURAUD     Bear Engulfing  Fri 23:30 6h 18m   DOWNTREND t-1.84
+M20  AUS200     Bull Outside    Fri 22:20 7h 23m   UPTREND t+2.39
 ```
 
 - Click a row to open that symbol and timeframe.
@@ -62,17 +62,7 @@ M20  AUS200     Bull Outside    Fri 22:20 7h 23m   EMERGING UP t+2.39
 
 ### Trend filter
 
-A pattern is listed when the TSM trend on that symbol / timeframe is significant (|t| above the threshold), its direction matches the pattern, and its phase is allowed. All trending phases are on by default:
-
-| Phase | Meaning |
-|---|---|
-| EMERGING | trend just turned significant |
-| HEALTHY | clean trend, conviction with it |
-| OVEREXT | trend strong but conviction fading from a peak |
-| PULLBACK | trend intact, conviction against it |
-| RE-ENTRY | conviction just flipped back to the trend side |
-
-NO TREND and BREAKDOWN never pass.
+A pattern is listed when the TSM trend on that symbol / timeframe is on (UPTREND or DOWNTREND) and points the same way as the pattern. The trend turns on when |t| reaches 1.5 and stays on until |t| falls below 1.0, the same as TSMomentum v4.
 
 ### Useful inputs
 
@@ -80,14 +70,26 @@ NO TREND and BREAKDOWN never pass.
 |---|---|---|
 | Scan M5 ... Scan H1 | on | timeframes to scan |
 | Only list patterns in the trend direction | on | off = list every pattern, trend shown for information |
-| Allow EMERGING / HEALTHY / OVEREXTENDED / PULLBACK / RE-ENTRY | on | phases that count as trending |
 | Also list filtered patterns | off | show rejected patterns dimmed at the bottom (no alerts) |
 | Bars for the trend calculation | 5000 | same as TSM's "Bars to calculate" |
-| Trend settings | TSM v4 defaults | lookback, t-stat, Baz and phase settings, identical to TSMomentum v4 |
+| Trend settings | TSM v4 defaults | lookback and t-stat settings (trend on at 1.5, off below 1.0), identical to TSMomentum v4 |
 | Rescan every N seconds | 10 | |
 | Popup alert / Push notification | on / off | fires once per new trend-aligned pattern |
 
-To check a row against TSM: click it, add `TSMomentum_v4` with default inputs to the chart that opens, and its phase and direction should match the Trend column.
+To check a row against TSM: click it, add `TSMomentum_v4` with default inputs to the chart that opens, and its headline (UPTREND / DOWNTREND / NO TREND) should match the Trend column.
+
+## TSMomentum_v4
+
+One chart, two states:
+
+| State | When |
+|---|---|
+| UPTREND / DOWNTREND | turns on when the trend t-stat reaches 1.5, stays on until it falls below 1.0 or flips sign |
+| NO TREND | otherwise: stand aside |
+
+The panel also shows the BUY / SELL size (volatility-scaled, flat when conviction is against the trend), a trend and a conviction meter, and the lookback in use. Alerts fire when the state switches on a closed bar.
+
+For EAs (`iCustom`, read shift 1): buffer 0 signal, 1 lookback return, 2 t-stat, 3 conviction, 4 trend state (+1 up, 0 none, -1 down), 5 lookback in bars.
 
 ## StochDivergence
 

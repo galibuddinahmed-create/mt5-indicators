@@ -7,8 +7,17 @@
 //|           kept as a legacy option (inflated: residuals are       |
 //|           autocorrelated, |t|>=2 on ~87% of random walks).       |
 //|       (3) Baz et al. (2015) smooth EMA-crossover response signal |
-//|     Trend PHASE engine + phase dashboard + MT5 alerts (from v3). |
-//|     Phase is written to buffer 4 for iCustom consumers.          |
+//|     Two-state trend (UP / DOWN, or NO TREND) with a dashboard    |
+//|     and MT5 alerts. State is written to buffer 4 for iCustom.    |
+//|                                                                  |
+//|     v4.10 changes vs v4.00:                                      |
+//|       - the 7-phase engine is replaced by two states. A trend    |
+//|         turns on when |t| reaches the threshold and stays on     |
+//|         until |t| falls below the exit level or flips sign.      |
+//|         That buffer is what stops the flicker: simulated, it     |
+//|         turns on / off ~60% less often than in v4.00.            |
+//|       - the signal is gated on that state                        |
+//|       - alerts fire only when the state switches                 |
 //|                                                                  |
 //|     v4 changes vs v3:                                            |
 //|       - valid t-stat (above); phase thresholds rescaled for it   |
@@ -25,12 +34,13 @@
 //|         longer in chop (Kaufman efficiency ratio vs its random-  |
 //|         walk level). Simulated on random walks it passes fewer   |
 //|         false trends than a fixed 96 at the same threshold.      |
-//|     Buffers: 0 signal, 1 raw ret, 2 t-stat, 3 Baz, 4 phase,      |
+//|     Buffers: 0 signal, 1 raw ret, 2 t-stat, 3 Baz,               |
+//|              4 trend state (+1 up, 0 none, -1 down),             |
 //|              5 lookback in use (bars).                           |
 //|     EAs should read shift 1; shift 0 is the forming bar.         |
 //+------------------------------------------------------------------+
 #property copyright "Built for Galib"
-#property version   "4.00"
+#property version   "4.10"
 #property indicator_chart_window
 #property indicator_buffers 6
 #property indicator_plots   1
@@ -39,14 +49,10 @@
 #property indicator_type1   DRAW_NONE
 #property indicator_color1  clrNONE
 
-//============================ PHASES =================================
-#define PHASE_NONE      0   // no significant trend
-#define PHASE_EMERGING  1   // trend just turned significant
-#define PHASE_HEALTHY   2   // clean trend, conviction with it
-#define PHASE_OVEREXT   3   // trend strong but conviction fading from a peak
-#define PHASE_PULLBACK  4   // trend intact, conviction flipped against it
-#define PHASE_REENTRY   5   // conviction just flipped back to trend side
-#define PHASE_BREAKDOWN 6   // trend lost significance after being active
+//============================ TREND STATE ============================
+#define PHASE_NONE   0   // no trend
+#define PHASE_UP     1   // uptrend
+#define PHASE_DOWN  -1   // downtrend
 
 enum ENUM_TSTAT_METHOD
   {
@@ -72,9 +78,10 @@ input int     InpMaxBars         = 5000;   // Bars to calculate (0 = all history
 //--- (1) trend significance filter
 input bool    InpUseTStatFilter  = true;   // Gate signal on trend significance
 input ENUM_TSTAT_METHOD InpTStatMethod = TSTAT_RETURNS; // t-stat method
-input double  InpTStatThreshold  = 1.5;    // |t| must exceed this (use ~2.0 with legacy)
-input double  InpMinMovePct      = 0.0;    // Min |lookback return| % (0 = off; legacy used 0.15)
-input bool    InpRequireAgreement = true;  // Signal flat when direction and trend t disagree
+input double  InpTStatThreshold  = 1.5;    // Trend turns on when |t| reaches this (use ~2.0 with legacy)
+input double  InpTStatExit       = 1.0;    // Trend stays on until |t| falls below this (use ~1.5 with legacy)
+input double  InpMinMovePct      = 0.0;    // Min |lookback return| % to turn on (0 = off; legacy used 0.15)
+input bool    InpRequireAgreement = true;  // Signal flat when conviction is against the trend
 
 //--- (3) Baz et al. smooth response signal (replaces binary sign)
 input bool    InpUseBazSignal    = true;   // Use smooth response instead of sign()
@@ -83,16 +90,7 @@ input string  InpBazLong         = "24,48,96";  // Long EMA spans (L_k)
 input int     InpBazVolWin       = 63;     // Window for price std normalization
 input int     InpBazSmoothWin    = 252;    // Window to normalize the response
 
-//--- Phase engine
-input double  InpHealthyTStat    = 2.5;    // |t| above this = established (use ~3.0 with legacy)
-input double  InpBazDeadZone     = 0.10;   // |Baz| below this = neutral (no direction)
-input double  InpPeakLevel       = 0.80;   // Conviction peak that can mark overextension
-input double  InpFadeAmount      = 0.25;   // Fade from peak to call OVEREXTENDED
-input int     InpPeakWindow      = 20;     // Bars to search for the conviction peak
-input int     InpReentryWindow   = 6;      // Bars RE-ENTRY stays active after the flip
-input int     InpBreakdownBars   = 6;      // Bars BREAKING DOWN shows after trend dies
-
-//--- Alerts on phase change (evaluated on closed bars, once per bar)
+//--- Alerts when the trend state switches (closed bars, once per bar)
 input bool    InpAlertPopup      = false;  // MT5 popup Alert()
 input bool    InpAlertPush       = true;   // Push to MetaQuotes mobile app
 input bool    InpAlertSound      = false;  // Play sound
@@ -126,7 +124,7 @@ double SignalBuffer[];   // 0: final signed scaled signal
 double RawRetBuffer[];   // 1: raw lookback return
 double TStatBuffer[];    // 2: trend t-stat
 double BazBuffer[];      // 3: smooth response in [-~1,1]
-double PhaseBuffer[];    // 4: phase code (PHASE_* above)
+double PhaseBuffer[];    // 4: trend state (PHASE_* above)
 double LookbackBuffer[]; // 5: lookback in use at each bar (bars)
 
 //============================ STATE =================================
@@ -188,6 +186,12 @@ int OnInit()
    if(InpLookback < 3 || InpVolLookback < 2)
      {
       Print("TSMomentum v4: lookback>=3 and volLookback>=2 required");
+      return(INIT_PARAMETERS_INCORRECT);
+     }
+
+   if(InpTStatExit < 0.0 || InpTStatExit > InpTStatThreshold)
+     {
+      Print("TSMomentum v4: trend exit level must be between 0 and the entry threshold");
       return(INIT_PARAMETERS_INCORRECT);
      }
 
@@ -522,140 +526,53 @@ bool MoveBigEnough(const double rawRet)
   }
 
 //+------------------------------------------------------------------+
-//| Phase engine. Uses TStat/RawRet/Baz buffers at bar i plus the    |
-//| phase history at earlier bars (computed sequentially).           |
+//| Trend state at bar i from the TStat / RawRet buffers and the     |
+//| state at bar i-1 (computed sequentially). Turns on at the full   |
+//| threshold, then holds until |t| drops below the exit level or    |
+//| changes sign, so |t| hovering at the threshold doesn't flicker.  |
 //+------------------------------------------------------------------+
 int ComputePhase(const int i)
   {
-   double tstat  = TStatBuffer[i];
-   double rawRet = RawRetBuffer[i];
-   double conv   = InpUseBazSignal ? BazBuffer[i]
-                                   : ((rawRet > 0.0) ? 1.0 : (rawRet < 0.0 ? -1.0 : 0.0));
+   double tstat = TStatBuffer[i];
+   int    dir   = (tstat > 0.0) ? PHASE_UP : (tstat < 0.0 ? PHASE_DOWN : PHASE_NONE);
+   int    prev  = (i > 0) ? (int)PhaseBuffer[i - 1] : PHASE_NONE;
 
-   bool tSig        = (MathAbs(tstat) >= InpTStatThreshold);
-   bool significant = (tSig && MoveBigEnough(rawRet));
+   if(prev != PHASE_NONE && dir == prev && MathAbs(tstat) >= InpTStatExit)
+      return(prev);
 
-   int prev = (i > 0) ? (int)PhaseBuffer[i - 1] : PHASE_NONE;
+   if(MathAbs(tstat) >= InpTStatThreshold && MoveBigEnough(RawRetBuffer[i]))
+      return(dir);
 
-   //--- trend not significant -> NONE, via a short BREAKING DOWN window
-   if(!significant)
-     {
-      bool wasActive = (prev == PHASE_EMERGING || prev == PHASE_HEALTHY ||
-                        prev == PHASE_OVEREXT  || prev == PHASE_PULLBACK ||
-                        prev == PHASE_REENTRY);
-      if(wasActive)
-         return(PHASE_BREAKDOWN);
-      if(prev == PHASE_BREAKDOWN)
-        {
-         int run = 0;
-         for(int k = 1; k <= InpBreakdownBars && i - k >= 0; k++)
-           {
-            if((int)PhaseBuffer[i - k] == PHASE_BREAKDOWN) run++;
-            else break;
-           }
-         if(run < InpBreakdownBars)
-            return(PHASE_BREAKDOWN);
-        }
-      return(PHASE_NONE);
-     }
-
-   int trendDir = (tstat > 0.0) ? 1 : -1;
-   int convDir  = (conv >  InpBazDeadZone) ?  1 :
-                  (conv < -InpBazDeadZone) ? -1 : 0;
-
-   //--- pullback: conviction clearly against the trend
-   if(convDir != 0 && convDir != trendDir)
-      return(PHASE_PULLBACK);
-
-   //--- re-entry: conviction back with the trend right after a pullback
-   if(InpUseBazSignal)
-     {
-      if(prev == PHASE_PULLBACK && convDir == trendDir)
-         return(PHASE_REENTRY);
-      if(prev == PHASE_REENTRY)
-        {
-         int run = 0;
-         for(int k = 1; k <= InpReentryWindow + 1 && i - k >= 0; k++)
-           {
-            if((int)PhaseBuffer[i - k] == PHASE_REENTRY) run++;
-            else break;
-           }
-         if(run < InpReentryWindow)
-            return(PHASE_REENTRY);
-        }
-     }
-
-   //--- emerging vs established
-   if(MathAbs(tstat) < InpHealthyTStat)
-      return(PHASE_EMERGING);
-
-   //--- overextended: conviction peaked high and is fading, price not turned
-   if(InpUseBazSignal)
-     {
-      double peak = MathAbs(conv);
-      for(int k = 1; k <= InpPeakWindow && i - k >= 0; k++)
-        {
-         double b = BazBuffer[i - k];
-         int bd = (b > 0.0) ? 1 : (b < 0.0 ? -1 : 0);
-         if(bd == trendDir)
-            peak = MathMax(peak, MathAbs(b));
-        }
-      if(peak >= InpPeakLevel && MathAbs(conv) <= peak - InpFadeAmount)
-         return(PHASE_OVEREXT);
-     }
-
-   return(PHASE_HEALTHY);
+   return(PHASE_NONE);
   }
 
 //+------------------------------------------------------------------+
-string PhaseName(const int ph, const int trendDir)
+string PhaseName(const int ph)
   {
-   string dot = " " + ShortToString(0x00B7) + " ";
-   string d = (trendDir > 0) ? dot + "UP" : (trendDir < 0 ? dot + "DOWN" : "");
    switch(ph)
      {
-      case PHASE_EMERGING:  return("EMERGING" + d);
-      case PHASE_HEALTHY:   return("HEALTHY" + d);
-      case PHASE_OVEREXT:   return("OVEREXTENDED" + d);
-      case PHASE_PULLBACK:  return("PULLBACK" + d);
-      case PHASE_REENTRY:   return("RE-ENTRY WINDOW" + d);
-      case PHASE_BREAKDOWN: return("BREAKING DOWN");
-      default:              return("NO TREND");
+      case PHASE_UP:   return("UPTREND");
+      case PHASE_DOWN: return("DOWNTREND");
+      default:         return("NO TREND");
      }
   }
 
 //+------------------------------------------------------------------+
-string PhaseHint(const int ph, const bool tSig, const bool bigEnuf)
+string PhaseHint(const int ph, const double signal, const bool tSig, const bool bigEnuf)
   {
-   switch(ph)
-     {
-      case PHASE_EMERGING:  return("young trend - keep size small");
-      case PHASE_HEALTHY:   return("trade with the trend");
-      case PHASE_OVEREXT:   return("stretched - don't chase");
-      case PHASE_PULLBACK:  return("pullback - watch for re-entry");
-      case PHASE_REENTRY:   return("pullback ending - entry window");
-      case PHASE_BREAKDOWN: return("trend fading - tighten up");
-      default:
-         if(tSig && !bigEnuf) return("drift too small to trade");
-         return("no edge - stand aside");
-     }
+   if(ph != PHASE_NONE)
+      return((signal * ph > 0.0) ? "trade with the trend" : "conviction against - wait");
+   if(tSig && !bigEnuf)
+      return("drift too small to trade");
+   return("no trend - stand aside");
   }
 
 //+------------------------------------------------------------------+
-color PhaseColor(const int ph, const int trendDir)
+color PhaseColor(const int ph)
   {
-   color trendClr = (trendDir > 0) ? InpLongColor :
-                    (trendDir < 0) ? InpShortColor : InpFlatColor;
-   switch(ph)
-     {
-      case PHASE_EMERGING:
-      case PHASE_HEALTHY:
-      case PHASE_REENTRY:   return(trendClr);
-      case PHASE_OVEREXT:
-      case PHASE_PULLBACK:
-      case PHASE_BREAKDOWN: return(InpWarnColor);
-      default:              return(InpFlatColor);
-     }
+   if(ph == PHASE_UP)   return(InpLongColor);
+   if(ph == PHASE_DOWN) return(InpShortColor);
+   return(InpFlatColor);
   }
 
 //+------------------------------------------------------------------+
@@ -748,16 +665,16 @@ int OnCalculate(const int rates_total,
          dirComponent = (rawRet > 0.0) ? 1.0 : (rawRet < 0.0 ? -1.0 : 0.0);
         }
 
-      //--- trend t-stat and significance gate
+      //--- trend t-stat and trend state (needs RawRet filled at bar i)
       double tstat = (InpTStatMethod == TSTAT_OLS_LEGACY) ? LegacyTrendTStat(j, lb)
                                                           : ReturnTStat(j, lb);
       TStatBuffer[i] = tstat;
 
-      bool passGate = true;
-      if(InpUseTStatFilter)
-         passGate = (MathAbs(tstat) >= InpTStatThreshold) && MoveBigEnough(rawRet);
+      int state = ComputePhase(i);
+      PhaseBuffer[i] = (double)state;
 
-      //--- final signal
+      //--- final signal, gated on the trend state
+      bool passGate = !InpUseTStatFilter || state != PHASE_NONE;
       double signal = passGate ? (dirComponent * sizeScalar) : 0.0;
 
       // Direction and trend disagree (e.g. a pullback against the
@@ -766,14 +683,11 @@ int OnCalculate(const int rates_total,
          signal = 0.0;
 
       SignalBuffer[i] = signal;
-
-      //--- phase (needs the buffers above filled at bar i)
-      PhaseBuffer[i] = (double)ComputePhase(i);
      }
 
    int last = rates_total - 1;
 
-   //--- phase-change alerts, closed bars only, once per bar, live only
+   //--- trend state alerts, closed bars only, once per bar, live only
    if(!full)
       CheckPhaseAlert(time[last],
                       (int)PhaseBuffer[last - 1],
@@ -793,8 +707,8 @@ int OnCalculate(const int rates_total,
   }
 
 //+------------------------------------------------------------------+
-//| Fire MT5 alerts when the closed-bar phase changed. Checked once  |
-//| per new bar.                                                     |
+//| Fire MT5 alerts when the closed-bar trend state switched.        |
+//| Checked once per new bar.                                        |
 //+------------------------------------------------------------------+
 void CheckPhaseAlert(const datetime curBarTime,
                      const int phNew, const int phOld,
@@ -806,11 +720,9 @@ void CheckPhaseAlert(const datetime curBarTime,
    if(phNew == phOld) return;
    if(!InpAlertPopup && !InpAlertPush && !InpAlertSound) return;
 
-   int trendDir = (tstat > 0.0) ? 1 : (tstat < 0.0 ? -1 : 0);
    string msg = StringFormat("%s %s: %s -> %s | t %+.2f baz %+.2f",
                              _Symbol, TFToStr(_Period),
-                             PhaseName(phOld, trendDir),
-                             PhaseName(phNew, trendDir),
+                             PhaseName(phOld), PhaseName(phNew),
                              tstat, baz);
 
    if(InpAlertPopup) Alert("TSM v4: " + msg);
@@ -921,8 +833,8 @@ string BlockMeter(const double frac01, const int cells = 10)
 string TrendQualityWord(const double absT)
   {
    bool legacy = (InpTStatMethod == TSTAT_OLS_LEGACY);
-   if(absT < InpTStatThreshold) return("no clear trend");
-   if(absT < (legacy ? 3.0 : 2.5)) return("forming");
+   if(absT < InpTStatThreshold) return("weak");
+   if(absT < (legacy ? 3.0 : 2.5)) return("moderate");
    if(absT < (legacy ? 5.0 : 3.5)) return("solid");
    return("very strong");
   }
@@ -940,24 +852,6 @@ string ConvictionWord(const double absB)
    if(absB < 0.50) return("moderate");
    if(absB < 0.80) return("strong");
    return("very strong");
-  }
-
-//+------------------------------------------------------------------+
-//| Short phase names for the panel headline (alerts keep the long   |
-//| PhaseName wording).                                              |
-//+------------------------------------------------------------------+
-string PanelPhaseName(const int ph)
-  {
-   switch(ph)
-     {
-      case PHASE_EMERGING:  return("EMERGING");
-      case PHASE_HEALTHY:   return("HEALTHY");
-      case PHASE_OVEREXT:   return("OVEREXTENDED");
-      case PHASE_PULLBACK:  return("PULLBACK");
-      case PHASE_REENTRY:   return("RE-ENTRY");
-      case PHASE_BREAKDOWN: return("BREAKING DOWN");
-      default:              return("NO TREND");
-     }
   }
 
 //+------------------------------------------------------------------+
@@ -987,13 +881,13 @@ void DeleteMeterRow(const string id)
   }
 
 //+------------------------------------------------------------------+
-//| Compact phase-first dashboard:                                   |
+//| Compact trend-first dashboard:                                   |
 //|   GBPAUD H2                          BUY 0.85x                   |
-//|   HEALTHY (up arrow)                                             |
+//|   UPTREND (up arrow)                                             |
 //|   trade with the trend                                           |
 //|   Trend  [meter]                         +2.71                   |
 //|   Conv   [meter]                         +0.83                   |
-//|   96 bars (arrow) 1.42%                  thr 1.5                 |
+//|   96 bars (arrow) 1.42%                  thr 1.5/1.0             |
 //| Skips all object work when nothing it would display has changed  |
 //| (most ticks).                                                    |
 //+------------------------------------------------------------------+
@@ -1011,8 +905,7 @@ void UpdatePanel(const double signal, const double rawRet,
    double absB = MathAbs(baz);
    bool   tSig    = (absT >= InpTStatThreshold);
    bool   bigEnuf = MoveBigEnough(rawRet);
-   bool   significant = (tSig && bigEnuf);
-   int    trendDir = (tstat > 0.0) ? 1 : (tstat < 0.0 ? -1 : 0);
+   bool   trendOn = (phase != PHASE_NONE);
 
    int fSmall = MathMax(6, InpFontSize - 1);
    int pad    = Px(8);
@@ -1042,25 +935,22 @@ void UpdatePanel(const double signal, const double rawRet,
    PanelText("signal", verdict, g_panelW - pad, y, vColor, fSmall, InpHeadlineFont, true);
    y += rowS;
 
-   //--- phase headline
-   int shownDir = significant ? trendDir : 0;
-   string phaseText = PanelPhaseName(phase)
-                      + (shownDir > 0 ? " " + up : (shownDir < 0 ? " " + dn : ""));
-   PanelText("phase", phaseText, pad, y, PhaseColor(phase, trendDir),
+   //--- trend state headline
+   string phaseText = PhaseName(phase)
+                      + (phase == PHASE_UP ? " " + up : (phase == PHASE_DOWN ? " " + dn : ""));
+   PanelText("phase", phaseText, pad, y, PhaseColor(phase),
              InpHeadlineSize, InpHeadlineFont);
    y += rowH;
 
    //--- action hint
-   color hintClr = (phase == PHASE_OVEREXT || phase == PHASE_PULLBACK ||
-                    phase == PHASE_BREAKDOWN) ? InpWarnColor : InpDimColor;
-   PanelText("hint", PhaseHint(phase, tSig, bigEnuf), pad, y, hintClr, fSmall, InpFontName);
+   color hintClr = (trendOn && signal * phase <= 0.0) ? InpWarnColor : InpDimColor;
+   PanelText("hint", PhaseHint(phase, signal, tSig, bigEnuf), pad, y, hintClr, fSmall, InpFontName);
    y += rowS + gap;
 
    //--- meters
-   color tColor = significant ? (tstat > 0 ? InpLongColor : InpShortColor) : InpFlatColor;
    MeterRow("t", "Trend", absT / TrendMeterScale(),
-            significant ? TrendQualityWord(absT) : "none",
-            StringFormat("%+.2f", tstat), tColor, y, pad);
+            trendOn ? TrendQualityWord(absT) : "none",
+            StringFormat("%+.2f", tstat), PhaseColor(phase), y, pad);
    y += rowN;
 
    if(InpUseBazSignal)
@@ -1081,7 +971,7 @@ void UpdatePanel(const double signal, const double rawRet,
                                    arrow, MathAbs(rawRet) * 100.0),
              pad, y, driftColor, fSmall, InpFontName);
    if(InpShowRawNumbers)
-      PanelText("thr", StringFormat("thr %.1f", InpTStatThreshold),
+      PanelText("thr", StringFormat("thr %.1f/%.1f", InpTStatThreshold, InpTStatExit),
                 g_panelW - pad, y, InpDimColor, fSmall, InpFontName, true);
    else
       ObjectDelete(0, g_objPrefix + "thr");

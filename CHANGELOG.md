@@ -4,6 +4,12 @@ Versions match `#property version` in each `.mq5`.
 
 ## TrendPatternScanner
 
+### 1.10 (2026-10-10)
+- Follows the TSMomentum v4.10 two-state trend: a pattern is listed when the trend on its symbol / timeframe is on (UPTREND or DOWNTREND) and points the same way.
+- Added "Trend stays on until |t| falls below" (default 1.0), same as TSM.
+- Removed the per-phase filter toggles and the Baz and phase settings; the trend state doesn't use them.
+- Trend column reads UPTREND / DOWNTREND / NO TREND with the t-stat.
+
 ### 1.00 (2026-10-10)
 - First version. Scans M5, M6, M10, M12, M15, M20, M30 and H1 for engulfing and outside bars on the last closed candle, and lists only the ones in the direction of the TSMomentum v4 trend.
 - TSM v4 trend engine built in (same inputs and defaults), computed once per closed candle for symbol / timeframe pairs that have a pattern.
@@ -17,6 +23,16 @@ Versions match `#property version` in each `.mq5`.
 - Added to the repo as-is.
 
 ## TSMomentum_v4
+
+### 4.10 (2026-10-10)
+- Replaced the 7 phases (EMERGING, HEALTHY, OVEREXTENDED, PULLBACK, RE-ENTRY, BREAKING DOWN, NO TREND) with two states: a trend (UP or DOWN), or NO TREND.
+- A trend turns on when |t| reaches the threshold (1.5) and stays on until |t| falls below the new exit level (1.0) or flips sign.
+- Why: on simulated prices RE-ENTRY almost never fired, EMERGING also labelled mature trends that had weakened, and |t| hovering around 1.5 flickered between EMERGING and BREAKING DOWN. The two states with the exit buffer turn on / off about 60% less often, and alerts drop from ~9 to ~2 a week per H1 chart.
+- Buffer 4 is now the trend state: +1 up, 0 none, -1 down (was phase codes 0-6).
+- The BUY / SELL signal is gated on the trend state.
+- Alerts fire only when the state switches.
+- Removed inputs: healthy t-stat, Baz dead zone, peak level, fade amount, peak window, re-entry window, breakdown bars.
+- Panel: headline is UPTREND / DOWNTREND / NO TREND, the hint says when conviction is against the trend, and the threshold shows entry / exit.
 
 ### 4.00
 - Added to the repo as-is.

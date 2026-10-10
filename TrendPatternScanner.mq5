@@ -7,12 +7,12 @@
 //|  bull patterns in an uptrend, bear patterns in a downtrend.      |
 //|                                                                  |
 //|  The TSM v4 trend engine (return t-stat with adaptive lookback,  |
-//|  Baz conviction, phase engine) is ported in, so no hidden        |
-//|  indicator instances are created. It only runs for symbol / TF   |
-//|  pairs that have a pattern, once per closed candle.              |
+//|  two-state trend with an entry / exit buffer) is ported in, so   |
+//|  no hidden indicator instances are created. It only runs for     |
+//|  symbol / TF pairs that have a pattern, once per closed candle.  |
 //+------------------------------------------------------------------+
 #property copyright   "TrendPatternScanner"
-#property version     "1.00"
+#property version     "1.10"
 #property description "Scans all Market Watch symbols on M5 to H1 for engulfing and outside bars"
 #property description "on the last closed candle that agree with the TSMomentum v4 trend."
 #property description "Click a row in the panel to open that symbol / timeframe."
@@ -31,14 +31,10 @@ enum ENUM_TSTAT_METHOD
    TSTAT_OLS_LEGACY = 1   // Legacy v3: OLS log-price on time (inflated)
   };
 
-//--- TSM v4 phases
-#define PHASE_NONE      0   // no significant trend
-#define PHASE_EMERGING  1   // trend just turned significant
-#define PHASE_HEALTHY   2   // clean trend, conviction with it
-#define PHASE_OVEREXT   3   // trend strong but conviction fading from a peak
-#define PHASE_PULLBACK  4   // trend intact, conviction flipped against it
-#define PHASE_REENTRY   5   // conviction just flipped back to trend side
-#define PHASE_BREAKDOWN 6   // trend lost significance after being active
+//--- TSM v4 trend state
+#define PHASE_NONE   0   // no trend
+#define PHASE_UP     1   // uptrend
+#define PHASE_DOWN  -1   // downtrend
 
 //--- inputs
 input group "Timeframes"
@@ -60,11 +56,6 @@ input bool  InpOutside   = true;           // Outside bar (higher high + lower l
 
 input group "Trend filter (TSMomentum v4)"
 input bool  InpTrendFilter = true;         // Only list patterns in the trend direction
-input bool  InpEmerging    = true;         // Allow EMERGING trend
-input bool  InpHealthy     = true;         // Allow HEALTHY trend
-input bool  InpOverext     = true;         // Allow OVEREXTENDED trend
-input bool  InpPullback    = true;         // Allow PULLBACK (trend intact, conviction against)
-input bool  InpReentry     = true;         // Allow RE-ENTRY window
 input bool  InpShowCounter = false;        // Also list filtered patterns (dimmed, no alerts)
 input int   InpTrendBars   = 5000;         // Bars for the trend calculation (TSM "Bars to calculate", 0 = all)
 
@@ -79,20 +70,9 @@ input double  InpErStrong         = 0.5;    // Adaptive: ratio treated as a full
 input bool    InpUseLogReturns    = true;   // Log returns (true) or simple, for the lookback return
 input ENUM_APPLIED_PRICE InpPrice = PRICE_CLOSE; // Price source
 input ENUM_TSTAT_METHOD InpTStatMethod = TSTAT_RETURNS; // t-stat method
-input double  InpTStatThreshold   = 1.5;    // |t| must exceed this (use ~2.0 with legacy)
-input double  InpMinMovePct       = 0.0;    // Min |lookback return| % (0 = off)
-input bool    InpUseBazSignal     = true;   // Use smooth response instead of sign()
-input string  InpBazShort         = "8,16,32";   // Short EMA spans (S_k)
-input string  InpBazLong          = "24,48,96";  // Long EMA spans (L_k)
-input int     InpBazVolWin        = 63;     // Window for price std normalization
-input int     InpBazSmoothWin     = 252;    // Window to normalize the response
-input double  InpHealthyTStat     = 2.5;    // |t| above this = established (use ~3.0 with legacy)
-input double  InpBazDeadZone      = 0.10;   // |Baz| below this = neutral (no direction)
-input double  InpPeakLevel        = 0.80;   // Conviction peak that can mark overextension
-input double  InpFadeAmount       = 0.25;   // Fade from peak to call OVEREXTENDED
-input int     InpPeakWindow       = 20;     // Bars to search for the conviction peak
-input int     InpReentryWindow    = 6;      // Bars RE-ENTRY stays active after the flip
-input int     InpBreakdownBars    = 6;      // Bars BREAKING DOWN shows after trend dies
+input double  InpTStatThreshold   = 1.5;    // Trend turns on when |t| reaches this (use ~2.0 with legacy)
+input double  InpTStatExit        = 1.0;    // Trend stays on until |t| falls below this (use ~1.5 with legacy)
+input double  InpMinMovePct       = 0.0;    // Min |lookback return| % to turn on (0 = off)
 
 input group "Scanning & alerts"
 input int   InpRescanSeconds   = 10;       // Rescan every N seconds
@@ -137,19 +117,16 @@ struct Hit
    bool              bullish;
    datetime          barTime;
    int               trendState; // TREND_OK / TREND_NODATA
-   int               phase;      // PHASE_* on the pattern candle
-   int               trendDir;   // +1 up, -1 down, 0 no significant trend
+   int               trendDir;   // trend state on the pattern candle: PHASE_*
    double            tstat;
-   bool              aligned;    // pattern agrees with the trend and the phase is allowed
+   bool              aligned;    // pattern agrees with the trend
   };
 
 struct TrendInfo
   {
    datetime          barTime;
-   int               phase;
-   int               trendDir;
+   int               trendDir;   // PHASE_*
    double            tstat;
-   double            baz;
   };
 
 //--- state
@@ -179,23 +156,9 @@ TrendInfo       g_tcInfo[];
 
 //--- trend engine (TSM v4). Work arrays use a local index j over the
 //--- copied closed bars; prefix sums make every rolling window O(1):
-//--- sum over (j-n, j] = c[j] - c[j-n].
-struct BazPair
-  {
-   double alphaS;
-   double alphaL;
-   double emaS[];
-   double emaL[];
-   double q[];          // (EMA_S - EMA_L) / price std at that bar
-   double q1[];         // prefix sum of q
-   double q2[];         // prefix sum of q^2
-  };
-
-BazPair  g_pairs[];
-int      g_bazPairs  = 0;
+//--- sum over (j-n, j] = c[j] - c[j-n]. TSM's Baz conviction only
+//--- sizes its signal, so it isn't needed for the trend state here.
 int      g_needed    = 0;  // first local index with every input valid
-int      g_bazQStart = 0;  // first local index with a valid q
-int      g_bazNeeded = 0;  // first local index with a valid Baz signal
 
 MqlRates g_rates[];
 double   g_price[];      // applied price
@@ -203,12 +166,8 @@ double   g_r1[];         // prefix sum of 1-bar log returns
 double   g_r2[];         // prefix sum of squared 1-bar log returns
 double   g_a1[];         // prefix sum of absolute 1-bar log returns
 double   g_ers[];        // smoothed efficiency ratio
-double   g_p1[];         // prefix sum of (price - g_pRef)
-double   g_p2[];         // prefix sum of (price - g_pRef)^2
-double   g_pRef = 0.0;   // price offset for precision in g_p1/g_p2
 double   g_raw[];        // lookback return
 double   g_tstat[];      // trend t-stat
-double   g_baz[];        // smooth response in [-~1,1]
 int      g_phase[];      // PHASE_*
 
 //+------------------------------------------------------------------+
@@ -419,8 +378,8 @@ void Scan()
             continue;
            }
 
-         bool aligned = (state == TREND_OK && ti.trendDir != 0
-                         && bullish == (ti.trendDir > 0) && PhaseAllowed(ti.phase));
+         bool aligned = (state == TREND_OK && ti.trendDir != PHASE_NONE
+                         && bullish == (ti.trendDir == PHASE_UP));
          if(InpTrendFilter && !aligned && !InpShowCounter)
             continue;
 
@@ -432,8 +391,7 @@ void Scan()
          g_hits[n].bullish    = bullish;
          g_hits[n].barTime    = r[1].time;
          g_hits[n].trendState = state;
-         g_hits[n].phase      = (state == TREND_OK) ? ti.phase : PHASE_NONE;
-         g_hits[n].trendDir   = (state == TREND_OK) ? ti.trendDir : 0;
+         g_hits[n].trendDir   = (state == TREND_OK) ? ti.trendDir : PHASE_NONE;
          g_hits[n].tstat      = (state == TREND_OK) ? ti.tstat : 0.0;
          g_hits[n].aligned    = aligned;
 
@@ -511,20 +469,6 @@ bool Passes(const Hit &h)
   }
 
 //+------------------------------------------------------------------+
-bool PhaseAllowed(const int ph)
-  {
-   switch(ph)
-     {
-      case PHASE_EMERGING: return(InpEmerging);
-      case PHASE_HEALTHY:  return(InpHealthy);
-      case PHASE_OVEREXT:  return(InpOverext);
-      case PHASE_PULLBACK: return(InpPullback);
-      case PHASE_REENTRY:  return(InpReentry);
-     }
-   return(false);
-  }
-
-//+------------------------------------------------------------------+
 //| Trend engine (ported from TSMomentum_v4.mq5)                     |
 //+------------------------------------------------------------------+
 bool InitTrendEngine()
@@ -537,6 +481,11 @@ bool InitTrendEngine()
    if(InpTrendBars < 0)
      {
       Print("TrendPatternScanner: trend bars must be >= 0");
+      return(false);
+     }
+   if(InpTStatExit < 0.0 || InpTStatExit > InpTStatThreshold)
+     {
+      Print("TrendPatternScanner: trend exit level must be between 0 and the entry threshold");
       return(false);
      }
 
@@ -558,44 +507,6 @@ bool InitTrendEngine()
    g_needed = maxLookback + 1;
    if(InpAdaptiveLookback)
       g_needed = MathMax(g_needed, InpErWindow + 1);
-
-   int bazShort[], bazLong[];
-   int ns = ParseIntCSV(InpBazShort, bazShort);
-   int nl = ParseIntCSV(InpBazLong,  bazLong);
-   g_bazPairs = 0;
-   if(InpUseBazSignal)
-     {
-      if(ns == 0 || ns != nl)
-        {
-         Print("TrendPatternScanner: Baz short/long span lists must be non-empty and equal length");
-         return(false);
-        }
-      for(int i = 0; i < ns; i++)
-         if(bazShort[i] >= bazLong[i] || bazShort[i] < 1)
-           {
-            Print("TrendPatternScanner: each Baz short span must be >=1 and < its long span");
-            return(false);
-           }
-      if(InpBazVolWin < 2 || InpBazSmoothWin < 2)
-        {
-         Print("TrendPatternScanner: Baz vol and smooth windows must be >=2");
-         return(false);
-        }
-
-      g_bazPairs = ns;
-      ArrayResize(g_pairs, ns);
-      for(int i = 0; i < ns; i++)
-        {
-         g_pairs[i].alphaS = 2.0 / (bazShort[i] + 1.0);
-         g_pairs[i].alphaL = 2.0 / (bazLong[i] + 1.0);
-        }
-
-      // EMAs seeded at local bar 0 need ~3 long spans to forget the
-      // seed (residual weight ~e^-6); q also needs a full price window.
-      g_bazQStart = MathMax(InpBazVolWin, 3 * MaxIntArray(bazLong));
-      g_bazNeeded = g_bazQStart + InpBazSmoothWin;
-      g_needed    = MathMax(g_needed, g_bazNeeded);
-     }
    return(true);
   }
 
@@ -613,8 +524,10 @@ int TrendAt(const string sym, const ENUM_TIMEFRAMES tf, const datetime barTime, 
       return(TREND_OK);
      }
 
-   // same first bar as a freshly loaded TSM: InpMaxBars + g_needed bars
-   // including the forming one, so this many closed bars
+   // InpTrendBars bars after the warm-up, like TSM's "Bars to calculate".
+   // TSM starts earlier (its conviction needs a longer warm-up), but the
+   // trend state re-syncs the first time |t| leaves the exit / entry band,
+   // long before the last bar, so both give the same state there.
    int want = (InpTrendBars > 0) ? InpTrendBars + g_needed - 1 : Bars(sym, tf) - 1;
    int got  = (want > 0) ? CopyRates(sym, tf, 1, want, g_rates) : -1;
 
@@ -633,7 +546,6 @@ int TrendAt(const string sym, const ENUM_TIMEFRAMES tf, const datetime barTime, 
         {
          g_raw[j]   = 0.0;
          g_tstat[j] = 0.0;
-         g_baz[j]   = 0.0;
          g_phase[j] = PHASE_NONE;
          continue;
         }
@@ -649,22 +561,16 @@ int TrendAt(const string sym, const ENUM_TIMEFRAMES tf, const datetime barTime, 
                                    : (pNow / pPast - 1.0);
       g_raw[j] = rawRet;
 
-      //--- conviction, trend t-stat, phase
-      g_baz[j]   = InpUseBazSignal ? BazSignalAt(j) : 0.0;
+      //--- trend t-stat, trend state
       g_tstat[j] = (InpTStatMethod == TSTAT_OLS_LEGACY) ? LegacyTrendTStat(j, lb)
                                                         : ReturnTStat(j, lb);
       g_phase[j] = ComputePhase(j);
      }
 
-   int    last        = got - 1;
-   double tstat       = g_tstat[last];
-   bool   significant = MathAbs(tstat) >= InpTStatThreshold && MoveBigEnough(g_raw[last]);
-
+   int last = got - 1;
    out.barTime  = barTime;
-   out.phase    = g_phase[last];
-   out.tstat    = tstat;
-   out.baz      = g_baz[last];
-   out.trendDir = significant ? (tstat > 0.0 ? 1 : -1) : 0;
+   out.trendDir = g_phase[last];
+   out.tstat    = g_tstat[last];
 
    if(c < 0)
      {
@@ -712,20 +618,9 @@ void ResizeState(const int n)
    ArrayResize(g_r2,    n, 1000);
    ArrayResize(g_a1,    n, 1000);
    ArrayResize(g_ers,   n, 1000);
-   ArrayResize(g_p1,    n, 1000);
-   ArrayResize(g_p2,    n, 1000);
    ArrayResize(g_raw,   n, 1000);
    ArrayResize(g_tstat, n, 1000);
-   ArrayResize(g_baz,   n, 1000);
    ArrayResize(g_phase, n, 1000);
-   for(int p = 0; p < g_bazPairs; p++)
-     {
-      ArrayResize(g_pairs[p].emaS, n, 1000);
-      ArrayResize(g_pairs[p].emaL, n, 1000);
-      ArrayResize(g_pairs[p].q,    n, 1000);
-      ArrayResize(g_pairs[p].q1,   n, 1000);
-      ArrayResize(g_pairs[p].q2,   n, 1000);
-     }
   }
 
 //+------------------------------------------------------------------+
@@ -741,7 +636,7 @@ double WindowStd(const double &c1[], const double &c2[], const int j, const int 
   }
 
 //+------------------------------------------------------------------+
-//| Advance all prefix sums / EMAs / q to local bar j.               |
+//| Advance all prefix sums and the efficiency ratio to local bar j. |
 //+------------------------------------------------------------------+
 void UpdateState(const int j)
   {
@@ -749,23 +644,17 @@ void UpdateState(const int j)
 
    if(j == 0)
      {
-      g_pRef = p;
       g_r1[0] = 0.0;
       g_r2[0] = 0.0;
       g_a1[0] = 0.0;
-      g_p1[0] = 0.0;
-      g_p2[0] = 0.0;
      }
    else
      {
       double prev = g_price[j - 1];
       double r = (p > 0.0 && prev > 0.0) ? MathLog(p / prev) : 0.0;
-      double d = p - g_pRef;
       g_r1[j] = g_r1[j - 1] + r;
       g_r2[j] = g_r2[j - 1] + r * r;
       g_a1[j] = g_a1[j - 1] + MathAbs(r);
-      g_p1[j] = g_p1[j - 1] + d;
-      g_p2[j] = g_p2[j - 1] + d * d;
      }
 
    // Kaufman efficiency ratio: |net move| / path length over the
@@ -783,33 +672,6 @@ void UpdateState(const int j)
          double alpha = 2.0 / (InpErSmooth + 1.0);
          g_ers[j] = alpha * er + (1.0 - alpha) * g_ers[j - 1];
         }
-     }
-
-   if(g_bazPairs == 0) return;
-
-   // Baz et al. (2015): q = (EMA_S - EMA_L) / std(price, VolWin),
-   // using the price std at this same bar.
-   double priceStd = (j >= InpBazVolWin) ? WindowStd(g_p1, g_p2, j, InpBazVolWin) : 0.0;
-
-   for(int k = 0; k < g_bazPairs; k++)
-     {
-      if(j == 0)
-        {
-         g_pairs[k].emaS[0] = p;
-         g_pairs[k].emaL[0] = p;
-        }
-      else
-        {
-         g_pairs[k].emaS[j] = g_pairs[k].alphaS * p + (1.0 - g_pairs[k].alphaS) * g_pairs[k].emaS[j - 1];
-         g_pairs[k].emaL[j] = g_pairs[k].alphaL * p + (1.0 - g_pairs[k].alphaL) * g_pairs[k].emaL[j - 1];
-        }
-
-      double q = (j >= g_bazQStart && priceStd > 1e-12)
-                 ? (g_pairs[k].emaS[j] - g_pairs[k].emaL[j]) / priceStd
-                 : 0.0;
-      g_pairs[k].q[j]  = q;
-      g_pairs[k].q1[j] = ((j > 0) ? g_pairs[k].q1[j - 1] : 0.0) + q;
-      g_pairs[k].q2[j] = ((j > 0) ? g_pairs[k].q2[j - 1] : 0.0) + q * q;
      }
   }
 
@@ -895,151 +757,30 @@ double LegacyTrendTStat(const int j, const int n)
   }
 
 //+------------------------------------------------------------------+
-//| Baz et al. smooth response at local bar j, roughly in [-1,1].    |
-//| y = q / std(q over SmoothWin); f(y) = y*exp(-y^2/4)/0.89;        |
-//| averaged across the EMA pairs.                                   |
-//+------------------------------------------------------------------+
-double BazSignalAt(const int j)
-  {
-   if(j < g_bazNeeded) return(0.0);
-
-   double accum = 0.0; int used = 0;
-   for(int p = 0; p < g_bazPairs; p++)
-     {
-      double sd = WindowStd(g_pairs[p].q1, g_pairs[p].q2, j, InpBazSmoothWin);
-      if(sd < 1e-12) continue;
-      double y = g_pairs[p].q[j] / sd;
-      // response function: dampens weak, saturates strong
-      accum += y * MathExp(-(y * y) / 4.0) / 0.89;
-      used++;
-     }
-
-   if(used == 0) return(0.0);
-   double sig = accum / used;
-   if(sig > 1.0)  sig = 1.0;
-   if(sig < -1.0) sig = -1.0;
-   return(sig);
-  }
-
-//+------------------------------------------------------------------+
 bool MoveBigEnough(const double rawRet)
   {
    return(InpMinMovePct <= 0.0 || MathAbs(rawRet) * 100.0 >= InpMinMovePct);
   }
 
 //+------------------------------------------------------------------+
-//| Phase engine. Uses t-stat / raw return / Baz at bar j plus the   |
-//| phase history at earlier bars (computed sequentially).           |
+//| Trend state at bar j from the t-stat / raw return and the state  |
+//| at bar j-1 (computed sequentially). Turns on at the full         |
+//| threshold, then holds until |t| drops below the exit level or    |
+//| changes sign, so |t| hovering at the threshold doesn't flicker.  |
 //+------------------------------------------------------------------+
 int ComputePhase(const int j)
   {
-   double tstat  = g_tstat[j];
-   double rawRet = g_raw[j];
-   double conv   = InpUseBazSignal ? g_baz[j]
-                                   : ((rawRet > 0.0) ? 1.0 : (rawRet < 0.0 ? -1.0 : 0.0));
+   double tstat = g_tstat[j];
+   int    dir   = (tstat > 0.0) ? PHASE_UP : (tstat < 0.0 ? PHASE_DOWN : PHASE_NONE);
+   int    prev  = (j > 0) ? g_phase[j - 1] : PHASE_NONE;
 
-   bool tSig        = (MathAbs(tstat) >= InpTStatThreshold);
-   bool significant = (tSig && MoveBigEnough(rawRet));
+   if(prev != PHASE_NONE && dir == prev && MathAbs(tstat) >= InpTStatExit)
+      return(prev);
 
-   int prev = (j > 0) ? g_phase[j - 1] : PHASE_NONE;
+   if(MathAbs(tstat) >= InpTStatThreshold && MoveBigEnough(g_raw[j]))
+      return(dir);
 
-   //--- trend not significant -> NONE, via a short BREAKING DOWN window
-   if(!significant)
-     {
-      bool wasActive = (prev == PHASE_EMERGING || prev == PHASE_HEALTHY ||
-                        prev == PHASE_OVEREXT  || prev == PHASE_PULLBACK ||
-                        prev == PHASE_REENTRY);
-      if(wasActive)
-         return(PHASE_BREAKDOWN);
-      if(prev == PHASE_BREAKDOWN)
-        {
-         int run = 0;
-         for(int k = 1; k <= InpBreakdownBars && j - k >= 0; k++)
-           {
-            if(g_phase[j - k] == PHASE_BREAKDOWN) run++;
-            else break;
-           }
-         if(run < InpBreakdownBars)
-            return(PHASE_BREAKDOWN);
-        }
-      return(PHASE_NONE);
-     }
-
-   int trendDir = (tstat > 0.0) ? 1 : -1;
-   int convDir  = (conv >  InpBazDeadZone) ?  1 :
-                  (conv < -InpBazDeadZone) ? -1 : 0;
-
-   //--- pullback: conviction clearly against the trend
-   if(convDir != 0 && convDir != trendDir)
-      return(PHASE_PULLBACK);
-
-   //--- re-entry: conviction back with the trend right after a pullback
-   if(InpUseBazSignal)
-     {
-      if(prev == PHASE_PULLBACK && convDir == trendDir)
-         return(PHASE_REENTRY);
-      if(prev == PHASE_REENTRY)
-        {
-         int run = 0;
-         for(int k = 1; k <= InpReentryWindow + 1 && j - k >= 0; k++)
-           {
-            if(g_phase[j - k] == PHASE_REENTRY) run++;
-            else break;
-           }
-         if(run < InpReentryWindow)
-            return(PHASE_REENTRY);
-        }
-     }
-
-   //--- emerging vs established
-   if(MathAbs(tstat) < InpHealthyTStat)
-      return(PHASE_EMERGING);
-
-   //--- overextended: conviction peaked high and is fading, price not turned
-   if(InpUseBazSignal)
-     {
-      double peak = MathAbs(conv);
-      for(int k = 1; k <= InpPeakWindow && j - k >= 0; k++)
-        {
-         double b = g_baz[j - k];
-         int bd = (b > 0.0) ? 1 : (b < 0.0 ? -1 : 0);
-         if(bd == trendDir)
-            peak = MathMax(peak, MathAbs(b));
-        }
-      if(peak >= InpPeakLevel && MathAbs(conv) <= peak - InpFadeAmount)
-         return(PHASE_OVEREXT);
-     }
-
-   return(PHASE_HEALTHY);
-  }
-
-//+------------------------------------------------------------------+
-int ParseIntCSV(const string src, int &out[])
-  {
-   string tmp[];
-   int n = StringSplit(src, ',', tmp);
-   ArrayResize(out, 0);
-   int count = 0;
-   for(int i = 0; i < n; i++)
-     {
-      string s = tmp[i];
-      StringTrimLeft(s); StringTrimRight(s);
-      if(StringLen(s) == 0) continue;
-      ArrayResize(out, count + 1);
-      out[count] = (int)StringToInteger(s);
-      count++;
-     }
-   return(count);
-  }
-
-//+------------------------------------------------------------------+
-int MaxIntArray(const int &arr[])
-  {
-   int n = ArraySize(arr);
-   if(n == 0) return(1);
-   int mx = arr[0];
-   for(int i = 1; i < n; i++) if(arr[i] > mx) mx = arr[i];
-   return(mx);
+   return(PHASE_NONE);
   }
 
 //+------------------------------------------------------------------+
@@ -1484,15 +1225,12 @@ string PatternName(const Hit &h)
   }
 
 //+------------------------------------------------------------------+
-// e.g. "HEALTHY UP t+2.71"; ASCII UP/DN keeps the Consolas columns aligned
+// e.g. "UPTREND t+2.71", worded like the TSM panel headline
 string TrendText(const Hit &h)
   {
    if(h.trendState == TREND_NODATA)
       return("not enough history");
-   string s = PhaseName(h.phase);
-   if(h.trendDir != 0)
-      s += (h.trendDir > 0 ? " UP" : " DN");
-   return(s + StringFormat(" t%+.2f", h.tstat));
+   return(PhaseName(h.trendDir) + StringFormat(" t%+.2f", h.tstat));
   }
 
 //+------------------------------------------------------------------+
@@ -1500,13 +1238,9 @@ string PhaseName(const int ph)
   {
    switch(ph)
      {
-      case PHASE_EMERGING:  return("EMERGING");
-      case PHASE_HEALTHY:   return("HEALTHY");
-      case PHASE_OVEREXT:   return("OVEREXT");
-      case PHASE_PULLBACK:  return("PULLBACK");
-      case PHASE_REENTRY:   return("RE-ENTRY");
-      case PHASE_BREAKDOWN: return("BREAKDOWN");
-      default:              return("NO TREND");
+      case PHASE_UP:   return("UPTREND");
+      case PHASE_DOWN: return("DOWNTREND");
+      default:         return("NO TREND");
      }
   }
 
