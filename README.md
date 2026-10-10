@@ -7,6 +7,7 @@ MetaTrader 5 indicators. Each `.mq5` is the source; the `.ex5` next to it is the
 | `TrendPatternScanner.mq5` | Scans every Market Watch symbol on M5, M6, M10, M12, M15, M20, M30 and H1 for bullish / bearish engulfing and outside bars on the last closed candle, and lists only the ones that point the same way as the TSMomentum v4 trend (bull patterns in an uptrend, bear patterns in a downtrend). The TSM v4 trend engine is built in. |
 | `EngulfingOutsideScanner.mq5` | The original pattern scanner: engulfing and outside bars on H2 to W1, no trend filter. |
 | `TSMomentum_v4.mq5` | Time Series Momentum for one chart: return-based trend t-stat with adaptive lookback, Baz et al. conviction signal, and a trend phase engine with a dashboard. |
+| `StochDivergence.mq5` | Stochastic (5,3,3) with regular and hidden divergence: arrows in the indicator window, trendlines on price and oscillator. Non-repainting and light enough to load from a template without lag. |
 
 ## Install
 
@@ -56,3 +57,32 @@ NO TREND and BREAKDOWN never pass.
 | Popup alert / Push notification | on / off | fires once per new trend-aligned pattern |
 
 To check a row against TSM: click it, add `TSMomentum_v4` with default inputs to the chart that opens, and its phase and direction should match the Trend column.
+
+## StochDivergence
+
+Stochastic oscillator that marks divergences between price and the main line.
+
+| Signal | Price | Stochastic | Drawn as |
+|---|---|---|---|
+| Regular bullish | lower low | higher low | blue arrow, solid gold line |
+| Hidden bullish | higher low | lower low | blue arrow, dotted gold line |
+| Regular bearish | higher high | lower high | red arrow, solid red line |
+| Hidden bearish | lower high | higher high | red arrow, dotted red line |
+
+A swing is confirmed one closed bar after it forms, and is compared with the previous main-line swing found behind a signal-line swing at least 5 bars back (the classic FX5 divergence rules). Only closed bars are used, so signals never repaint.
+
+Why it loads fast from a template:
+
+- the Stochastic is calculated internally, so it never waits on a second indicator to sync
+- only the last `MaxBars` bars are calculated, then only new bars
+- on load it deletes its own saved trendlines and redraws them, so lines saved in a template never pile up
+
+### Useful inputs
+
+| Input | Default | |
+|---|---|---|
+| KPeriod / DPeriod / Slowing | 5 / 3 / 3 | Stochastic settings |
+| drawIndicatorTrendLines / drawPriceTrendLines | on | lines in the indicator window / on the price chart |
+| displayAlert / emailAlert / pushAlert | on / off / off | fire once per new divergence, never for history |
+| MaxPivotDistance | 0 | max bars between the two swings, 0 = no limit (set 40-60 to drop very long lines) |
+| MaxBars | 2000 | bars to calculate, 0 = all history |
