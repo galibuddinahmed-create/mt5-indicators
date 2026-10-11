@@ -4,6 +4,10 @@ Versions match `#property version` in each `.mq5`.
 
 ## TrendPatternScanner
 
+### 1.11 (2026-10-11)
+- Alerts only fire while the pattern candle is still the latest closed candle (closed less than one bar ago). Patterns on candles from before a market closed, or found late because history loaded slowly, are still listed but no longer alert.
+- A symbol is scanned only once it has been in Market Watch for two scans in a row. Scripts that add every broker symbol for a moment (RoundNumberAudit) no longer cause alerts for symbols you don't watch.
+
 ### 1.10 (2026-10-10)
 - Follows the TSMomentum v4.10 two-state trend: a pattern is listed when the trend on its symbol / timeframe is on (UPTREND or DOWNTREND) and points the same way.
 - Added "Trend stays on until |t| falls below" (default 1.0), same as TSM.
@@ -18,6 +22,9 @@ Versions match `#property version` in each `.mq5`.
 - Rescans every 10 s.
 
 ## EngulfingOutsideScanner
+
+### 2.01 (2026-10-11)
+- Same alert fixes as TrendPatternScanner 1.11: alerts only for the latest closed candle, and only for symbols that stayed in Market Watch for two scans in a row.
 
 ### 2.00
 - Added to the repo as-is.

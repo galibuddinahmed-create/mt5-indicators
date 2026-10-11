@@ -12,7 +12,7 @@
 //|  symbol / TF pairs that have a pattern, once per closed candle.  |
 //+------------------------------------------------------------------+
 #property copyright   "TrendPatternScanner"
-#property version     "1.10"
+#property version     "1.11"
 #property description "Scans all Market Watch symbols on M5 to H1 for engulfing and outside bars"
 #property description "on the last closed candle that agree with the TSMomentum v4 trend."
 #property description "Click a row in the panel to open that symbol / timeframe."
@@ -140,6 +140,7 @@ datetime        g_lastScan     = 0;
 bool            g_firstScan    = true;
 string          g_lastLog      = "";
 string          g_newMsgs[];
+string          g_prevSyms[];            // Market Watch symbols at the previous scan
 
 //--- scrolling
 int             g_scroll       = 0;      // index of the first visible row
@@ -346,11 +347,21 @@ void Scan()
 
    MqlRates r[];
    ArraySetAsSeries(r, false);
+   string   syms[];
 
    for(int s = 0; s < g_symbolCount; s++)
      {
       string sym = SymbolName(s, true);
       if(sym == "")
+         continue;
+
+      int k = ArraySize(syms);
+      ArrayResize(syms, k + 1);
+      syms[k] = sym;
+
+      // only symbols that were in Market Watch at the previous scan too: scripts
+      // that add every broker symbol for a moment (e.g. RoundNumberAudit) are ignored
+      if(g_lastScan != 0 && !InList(g_prevSyms, sym))
          continue;
 
       for(int t = 0; t < ArraySize(g_tfs); t++)
@@ -401,6 +412,8 @@ void Scan()
      }
 
    SortHits();
+   ArrayFree(g_prevSyms);
+   ArrayCopy(g_prevSyms, syms);
    g_lastScan = TimeLocal();
    // stay in silent start-up mode until late-loading history has arrived
    if(g_pending == 0 || g_retries >= MAX_RETRIES)
@@ -791,6 +804,8 @@ void CheckNew(const Hit &h)
   {
    if(!InpAlerts && !InpPush)
       return;
+   if(!IsFresh(h))
+      return;
 
    string gv     = GV_PREFIX + h.symbol + "_" + IntegerToString((int)h.tf);
    bool   exists = GlobalVariableCheck(gv);
@@ -806,6 +821,24 @@ void CheckNew(const Hit &h)
    int n = ArraySize(g_newMsgs);
    ArrayResize(g_newMsgs, n + 1);
    g_newMsgs[n] = TfName(h.tf) + " " + h.symbol + " " + PatternName(h) + " | " + TrendText(h);
+  }
+
+//+------------------------------------------------------------------+
+// the pattern candle is still the latest closed candle in real time; older
+// patterns (market closed, history that loaded late) are listed but never alerted
+bool IsFresh(const Hit &h)
+  {
+   long age = (long)(TimeTradeServer() - (h.barTime + PeriodSeconds(h.tf)));
+   return(age < PeriodSeconds(h.tf));
+  }
+
+//+------------------------------------------------------------------+
+bool InList(const string &list[], const string s)
+  {
+   for(int i = 0; i < ArraySize(list); i++)
+      if(list[i] == s)
+         return(true);
+   return(false);
   }
 
 //+------------------------------------------------------------------+

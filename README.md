@@ -74,7 +74,7 @@ A pattern is listed when the TSM trend on that symbol / timeframe is on (UPTREND
 | Bars for the trend calculation | 5000 | same as TSM's "Bars to calculate" |
 | Trend settings | TSM v4 defaults | lookback and t-stat settings (trend on at 1.5, off below 1.0), identical to TSMomentum v4 |
 | Rescan every N seconds | 10 | |
-| Popup alert / Push notification | on / off | fires once per new trend-aligned pattern |
+| Popup alert / Push notification | on / off | fires once per new trend-aligned pattern, only while its candle is the latest closed one |
 
 To check a row against TSM: click it, add `TSMomentum_v4` with default inputs to the chart that opens, and its headline (UPTREND / DOWNTREND / NO TREND) should match the Trend column.
 
