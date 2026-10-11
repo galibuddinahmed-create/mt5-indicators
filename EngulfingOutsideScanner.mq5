@@ -6,7 +6,7 @@
 //|  closed candle and lists the results in a panel on the chart.    |
 //+------------------------------------------------------------------+
 #property copyright   "EngulfingOutsideScanner"
-#property version     "2.01"
+#property version     "2.71"
 #property description "Scans all Market Watch symbols on H2 to W1 for bullish and bearish"
 #property description "engulfing and outside bars on the last closed candle."
 #property description "Click a row in the panel to open that symbol / timeframe."

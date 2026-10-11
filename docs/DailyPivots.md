@@ -163,7 +163,7 @@ It was made with the **1.30 rule** (class only forex / other, no index or oil an
 
 To re-run: in MT5 drag **Scripts > RoundNumberAudit** onto any chart. It adds each symbol to Market Watch for a moment, waits up to 3 s for daily history, and removes it again. Expect 1-15 minutes (longer when markets are closed). Finished = the progress comment in the chart corner disappears and the Experts tab logs `RoundNumberAudit: wrote N symbols (…) to MQL5\Files\RoundNumberAudit.csv`. Then copy `<terminal>\MQL5\Files\RoundNumberAudit.csv` here.
 
-Because the script briefly adds every broker symbol to Market Watch, Market Watch scanners would see those symbols. TrendPatternScanner 1.11 and EngulfingOutsideScanner 2.01 ignore symbols that weren't in Market Watch for two scans in a row.
+Because the script briefly adds every broker symbol to Market Watch, Market Watch scanners would see those symbols. TrendPatternScanner 1.11 and EngulfingOutsideScanner 2.71 ignore symbols that weren't in Market Watch for two scans in a row.
 
 ## 7. Known issues and ideas
 

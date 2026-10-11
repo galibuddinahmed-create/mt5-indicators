@@ -35,11 +35,43 @@ Versions match `#property version` in each `.mq5`.
 
 ## EngulfingOutsideScanner
 
+### 2.71 (2026-10-11)
+- Renumbered from 2.01. The code came into this repo as 2.70 but was labelled 2.00, so the fixed build looked older than 2.70. The old standalone `EngulfingOutsideScanner` repo then reinstalled its 2.70 (without the fixes below) in every terminal. That repo is archived; this repo is the only master copy now.
+- User guide moved here from that repo: [docs/EngulfingOutsideScanner.md](docs/EngulfingOutsideScanner.md).
+
 ### 2.01 (2026-10-11)
 - Same alert fixes as TrendPatternScanner 1.11: alerts only for the latest closed candle, and only for symbols that stayed in Market Watch for two scans in a row.
 
-### 2.00
-- Added to the repo as-is.
+### 2.00 (2026-10-10)
+- Added to the repo as-is. The code was 2.70 (below) but `#property version` said 2.00.
+
+### 2.70 (2026-10-09)
+- New **Engulfing rule** input. The default is now *Close beyond previous candle's open*: the candle only needs to close past the previous candle's open, wherever it opened. The old strict *body engulfs body* rule is still available. Fixes missed patterns where the engulfing candle opened slightly inside the previous body.
+
+### 2.60
+- Scrolling is flicker-free. Panel objects are updated in place instead of being deleted and recreated on every scroll step. Rows are mapped by screen slot.
+
+### 2.50
+- Clicking a row opens the symbol / timeframe in a new chart window, or brings an existing chart to the front. Removed the "switch this chart" option.
+
+### 2.40
+- Added the Ago column: time since the pattern candle closed, in broker server time.
+
+### 2.30
+- The list is scrollable: mouse wheel, ▲ ▼ buttons, and page-click on the scrollbar track. A `Rows visible at once` input replaces `Max rows`. The scroll position is kept across re-initialisation.
+
+### 2.20
+- The list is sorted newest first by candle close time, instead of highest timeframe first.
+
+### 2.10
+- Added the H3 timeframe.
+
+### 2.00 (original numbering, before this repo)
+- Added bullish engulfing and bullish outside bars, plus `Show bullish` / `Show bearish` inputs and bull / bear colours.
+- Renamed from `BearishPatternScanner` to EngulfingOutsideScanner.
+
+### 1.00
+- First version, `BearishPatternScanner`: bearish engulfing (body engulfs body) and bearish outside bars on the last closed candle, across Market Watch symbols on H2, H4, H6, H8, H12, D1 and W1. On-chart panel, click to open, popup / push alerts.
 
 ## TSMomentum_v4
 
