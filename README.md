@@ -128,7 +128,7 @@ Why it loads fast from a template:
 
 ## DailyPivots
 
-Attach it to any chart from M1 to H4 (on D1 and above it only draws round numbers).
+Attach it to any chart from M1 to H4 (on D1 and above it only draws round numbers). Full details (formulas, every input, code map, the round-number rule and why, audit data, known issues, test checklist): [docs/DailyPivots.md](docs/DailyPivots.md).
 
 - **Pivots:** today's PP, R1-R3 and S1-S3 from yesterday's high, low and close, as full-width lines with labels next to the latest candle. Fibonacci by default (PP ± range × 0.382 / 0.618 / 1.000); set "Pivot type" to Standard for floor pivots. "View = Last N days" draws one segment per day instead.
 - **Bias:** top-left, BULLISH when price is above PP and BEARISH below, with yesterday's H / L / C underneath.

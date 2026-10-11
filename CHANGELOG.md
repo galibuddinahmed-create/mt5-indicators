@@ -7,6 +7,7 @@ Versions match `#property version` in each `.mq5`.
 ### 1.31 (2026-10-11)
 - Added to the repo. Round-number spacing moved to `Include/RoundNumberStep.mqh` (shared with the RoundNumberAudit script): a power of ten sized to the symbol's 60-day average daily range, starting from 100 pips for forex, 100 points for indices and $1 for oil. The last choice per symbol is kept in the terminal global variable `RN2_STEP_<symbol>` so it doesn't flip day to day.
 - Earlier, outside the repo: Fibonacci pivots by default (1.21); "Today only" view with full-width lines as the default, plus yesterday's H / L / C under the bias (1.20); round-number lines with price labels (1.10-1.11); first version with standard / Fibonacci pivots over the last N days and a bias label (1.00).
+- Design notes: [docs/DailyPivots.md](docs/DailyPivots.md).
 
 ## RoundNumberAudit (script)
 
