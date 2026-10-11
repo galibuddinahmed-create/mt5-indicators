@@ -4,8 +4,11 @@
   compiles them there, and brings the compiled .ex5 back into the repo.
 
 .DESCRIPTION
-  This folder is the master copy. For each .mq5 in it (or only the ones
-  given with -Name):
+  This folder is the master copy: indicators in the root, scripts in
+  Scripts\, shared include files in Include\. Include files are copied to
+  MQL5\Include of every terminal first; a changed one makes every source
+  that #includes it recompile. Then for each .mq5 (or only the ones given
+  with -Name), deployed to MQL5\Indicators or MQL5\Scripts:
 
     1. Skips it if every terminal and Documents already have this source
        and a compiled .ex5 (use -Rebuild to compile anyway). Sources are
@@ -40,6 +43,8 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
+# "powershell -File" passes -Name A,B as one string
+if ($Name) { $Name = @($Name | ForEach-Object { $_ -split ',' } | ForEach-Object { $_.Trim() } | Where-Object { $_ }) }
 $repo      = $PSScriptRoot
 $documents = [Environment]::GetFolderPath('MyDocuments')
 
@@ -56,6 +61,7 @@ function Get-Mt5Terminals {
         if (-not (Test-Path $editor)) { continue }
         [pscustomobject]@{
             Name       = Split-Path $install -Leaf
+            Mql5       = Join-Path $dir.FullName 'MQL5'
             Indicators = $indicators
             Editor     = $editor
         }
@@ -90,7 +96,14 @@ function Save-State {
 $terminals = @(Get-Mt5Terminals)
 if ($terminals.Count -eq 0) { throw "No MT5 terminals found under $env:APPDATA\MetaQuotes\Terminal" }
 
-$sources = @(Get-ChildItem $repo -Filter *.mq5 | Where-Object { -not $Name -or $Name -contains $_.BaseName })
+# indicators sit in the repo root, scripts in Scripts\; each goes to the
+# same-named folder under MQL5 in every terminal
+$sources = @(Get-ChildItem $repo -Filter *.mq5 | ForEach-Object { [pscustomobject]@{ File = $_; Kind = 'Indicators' } })
+$scriptDir = Join-Path $repo 'Scripts'
+if (Test-Path $scriptDir) {
+    $sources += @(Get-ChildItem $scriptDir -Filter *.mq5 | ForEach-Object { [pscustomobject]@{ File = $_; Kind = 'Scripts' } })
+}
+$sources = @($sources | Where-Object { -not $Name -or $Name -contains $_.File.BaseName })
 if ($sources.Count -eq 0) { throw "No matching .mq5 files in $repo" }
 
 Write-Host ("Terminals: " + (($terminals | ForEach-Object { $_.Name }) -join ', '))
@@ -98,16 +111,59 @@ Write-Host ("Terminals: " + (($terminals | ForEach-Object { $_.Name }) -join ', 
 $summary = @()
 $failed  = $false
 
-foreach ($src in $sources) {
+# 0. shared include files (Include\*.mqh -> MQL5\Include of every terminal).
+#    Sources that #include a changed file are recompiled below.
+$changedIncludes = @()
+$blockedIncludes = @()
+$includeDir = Join-Path $repo 'Include'
+if (Test-Path $includeDir) {
+    foreach ($inc in Get-ChildItem $includeDir -Filter *.mqh) {
+        $key    = "Include/$($inc.Name)"
+        $incHash = Get-Hash $inc.FullName
+        $copies = @($terminals | ForEach-Object { Join-Path $_.Mql5 "Include\$($inc.Name)" }) + (Join-Path $documents $inc.Name)
+        $stale  = @($copies | Where-Object { (Get-Hash $_) -ne $incHash })
+        if ($stale.Count -eq 0) { $state[$key] = $incHash; continue }
+
+        $known   = $state[$key]
+        $outside = @($stale | Where-Object {
+            $h = Get-Hash $_
+            $h -and $(if ($known) { $h -ne $known } else { (Get-Item $_).LastWriteTime -gt $inc.LastWriteTime })
+        })
+        if ($outside.Count -gt 0 -and -not $Force) {
+            Write-Host "$($inc.Name) : NOT deployed - these copies were edited outside the repo since the last deploy:" -ForegroundColor Yellow
+            $outside | ForEach-Object { Write-Host "    $_" -ForegroundColor Yellow }
+            Write-Host "    Copy the one you want to keep into the repo, or rerun with -Force to overwrite them." -ForegroundColor Yellow
+            $blockedIncludes += $inc.Name
+            $failed = $true
+            continue
+        }
+        $stale | ForEach-Object { Copy-Item $inc.FullName $_ -Force }
+        $state[$key] = $incHash
+        $changedIncludes += $inc.Name
+        Write-Host "$($inc.Name) : copied to every terminal"
+    }
+}
+
+foreach ($item in $sources) {
+    $src     = $item.File
     $base    = $src.BaseName
     $srcHash = Get-Hash $src.FullName
-    $copies  = @($terminals | ForEach-Object { Join-Path $_.Indicators "$base.mq5" }) + (Join-Path $documents "$base.mq5")
+    $dirs    = @($terminals | ForEach-Object { Join-Path $_.Mql5 $item.Kind })
+    $copies  = @($dirs | ForEach-Object { Join-Path $_ "$base.mq5" }) + (Join-Path $documents "$base.mq5")
+    $text    = [IO.File]::ReadAllText($src.FullName)
+    $uses    = { param($names) @($names | Where-Object { $text.Contains("<$_>") }) }
+
+    if ((& $uses $blockedIncludes).Count -gt 0) {
+        Write-Host "$base : NOT deployed - it uses an include that wasn't deployed (see above)" -ForegroundColor Yellow
+        $failed = $true
+        continue
+    }
 
     # 1. anything to do?
-    $upToDate = $true
-    foreach ($t in $terminals) {
-        $dst = Join-Path $t.Indicators "$base.mq5"
-        if ((Get-Hash $dst) -ne $srcHash -or -not (Test-Path (Join-Path $t.Indicators "$base.ex5"))) { $upToDate = $false }
+    $upToDate = (& $uses $changedIncludes).Count -eq 0
+    foreach ($d in $dirs) {
+        $dst = Join-Path $d "$base.mq5"
+        if ((Get-Hash $dst) -ne $srcHash -or -not (Test-Path (Join-Path $d "$base.ex5"))) { $upToDate = $false }
     }
     if ((Get-Hash (Join-Path $documents "$base.mq5")) -ne $srcHash) { $upToDate = $false }
     if ($upToDate -and -not $Rebuild) {
@@ -133,8 +189,9 @@ foreach ($src in $sources) {
     # 3. copy + compile in every terminal
     $allOk = $true
     foreach ($t in $terminals) {
-        $dst = Join-Path $t.Indicators "$base.mq5"
-        $log = Join-Path $t.Indicators "$base.log"
+        $dir = Join-Path $t.Mql5 $item.Kind
+        $dst = Join-Path $dir "$base.mq5"
+        $log = Join-Path $dir "$base.log"
         Copy-Item $src.FullName $dst -Force
         if (Test-Path $log) { Remove-Item $log -Force }
 
@@ -157,8 +214,8 @@ foreach ($src in $sources) {
 
     # 4. bring the compiled file back
     if ($allOk) {
-        $ex5 = Join-Path $terminals[0].Indicators "$base.ex5"
-        Copy-Item $ex5 (Join-Path $repo "$base.ex5") -Force
+        $ex5 = Join-Path $dirs[0] "$base.ex5"
+        Copy-Item $ex5 (Join-Path $src.DirectoryName "$base.ex5") -Force
         Copy-Item $src.FullName (Join-Path $documents "$base.mq5") -Force
         Copy-Item $ex5 (Join-Path $documents "$base.ex5") -Force
         $state[$base] = $srcHash

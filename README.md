@@ -8,6 +8,9 @@ MetaTrader 5 indicators. Each `.mq5` is the source; the `.ex5` next to it is the
 | `EngulfingOutsideScanner.mq5` | The original pattern scanner: engulfing and outside bars on H2 to W1, no trend filter. |
 | `TSMomentum_v4.mq5` | Time Series Momentum for one chart: return-based trend t-stat with adaptive lookback, Baz et al. conviction signal, and a two-state trend (UPTREND / DOWNTREND or NO TREND) with a dashboard. |
 | `StochDivergence.mq5` | Stochastic (5,3,3) with regular and hidden divergence: arrows in the indicator window, trendlines on price and oscillator. Non-repainting and light enough to load from a template without lag. |
+| `DailyPivots.mq5` | Today's daily pivot points (Fibonacci by default, or standard) as full-width lines, a bullish / bearish bias label with yesterday's H / L / C, and round-number lines (00 and 50 levels) spaced to suit each symbol. Needs `Include/RoundNumberStep.mqh`. |
+| `Scripts/RoundNumberAudit.mq5` | Script: writes the round-number spacing DailyPivots would use for every broker symbol to `MQL5\Files\RoundNumberAudit.csv`. |
+| `Include/RoundNumberStep.mqh` | Shared round-number spacing rule used by the two above. |
 
 ## Install
 
@@ -16,7 +19,7 @@ On this PC, run the deploy script (see below). It installs into every MT5 termin
 On another PC:
 
 1. In MetaTrader 5: **File > Open Data Folder**, then go to `MQL5\Indicators`.
-2. Copy the `.mq5` (and `.ex5`) files there.
+2. Copy the `.mq5` (and `.ex5`) files there. Files from `Scripts/` go in `MQL5\Scripts`, files from `Include/` in `MQL5\Include`.
 3. Compile in MetaEditor (F7), or refresh the Navigator if you copied the `.ex5`.
 
 ## Updating
@@ -29,8 +32,8 @@ This folder is the master copy. Copies in `Documents` and in the terminals are o
    ```
    powershell -ExecutionPolicy Bypass -File .\deploy.ps1
    ```
-   This copies every changed indicator into `MQL5\Indicators` of every MT5 terminal on the PC and compiles it there. If all terminals compile with 0 errors, it copies the `.ex5` back here and the `.mq5` + `.ex5` into Documents. Unchanged indicators are skipped.
-   - `-Name TrendPatternScanner`: only that indicator.
+   This copies every changed indicator into `MQL5\Indicators` of every MT5 terminal on the PC and compiles it there (scripts from `Scripts\` go to `MQL5\Scripts`; include files from `Include\` go to `MQL5\Include`, and a changed include recompiles everything that uses it). If all terminals compile with 0 errors, it copies the `.ex5` back here and the `.mq5` + `.ex5` into Documents. Unchanged indicators are skipped.
+   - `-Name TrendPatternScanner`: only that indicator (several: `-Name DailyPivots,RoundNumberAudit`).
    - `-Rebuild`: compile even if nothing changed.
    - `-Force`: overwrite copies that were edited outside this folder (in MetaEditor or Documents) since the last deploy. Without it, the script stops and lists them so an edit isn't lost.
 4. Commit and push:
@@ -119,3 +122,22 @@ Why it loads fast from a template:
 | displayAlert / emailAlert / pushAlert | on / off / off | fire once per new divergence, never for history |
 | MaxPivotDistance | 0 | max bars between the two swings, 0 = no limit (set 40-60 to drop very long lines) |
 | MaxBars | 2000 | bars to calculate, 0 = all history |
+
+## DailyPivots
+
+Attach it to any chart from M1 to H4 (on D1 and above it only draws round numbers).
+
+- **Pivots:** today's PP, R1-R3 and S1-S3 from yesterday's high, low and close, as full-width lines with labels next to the latest candle. Fibonacci by default (PP ± range × 0.382 / 0.618 / 1.000); set "Pivot type" to Standard for floor pivots. "View = Last N days" draws one segment per day instead.
+- **Bias:** top-left, BULLISH when price is above PP and BEARISH below, with yesterday's H / L / C underneath.
+- **Round numbers:** solid lines on 00 levels and dashed lines on 50 levels across the visible price range, with price labels. Spacing per symbol:
+
+| Symbol type | Starts at | Example |
+|---|---|---|
+| Forex | 100 pips | EURUSD 1.1200 / 1.1250, USDJPY 158.00 / 158.50 |
+| Indices | 100 points | US30 51600 / 51650, GER40 25100 / 25150 |
+| Oil | $1 | XTIUSD 93.00 / 93.50 |
+| Everything else | the power of ten closest to the average daily range | gold 4100 / 4150, BTC 81000 / 81500, Apple 340 / 345 |
+
+It moves a power of ten when the 60-day average daily range doesn't fit (USDMXN 18.40 / 18.45, JPN225 68000 / 68500). The Experts tab logs the choice on load. To force a spacing on one chart, set "Spacing of 00 levels".
+
+To see the spacing for every symbol at once, run the `RoundNumberAudit` script and open `MQL5\Files\RoundNumberAudit.csv`.
