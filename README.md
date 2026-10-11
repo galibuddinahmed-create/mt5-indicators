@@ -48,6 +48,7 @@ This folder is the master copy. Copies in `Documents` and in the terminals are o
 | `deploy.ps1` | the deploy script above |
 | `CHANGELOG.md` | version history per indicator |
 | `CLAUDE.md` | notes for Claude Code: workflow and conventions |
+| `docs/` | design and maintenance notes per indicator |
 
 ## TrendPatternScanner
 
@@ -80,6 +81,8 @@ A pattern is listed when the TSM trend on that symbol / timeframe is on (UPTREND
 | Popup alert / Push notification | on / off | fires once per new trend-aligned pattern, only while its candle is the latest closed one |
 
 To check a row against TSM: click it, add `TSMomentum_v4` with default inputs to the chart that opens, and its headline (UPTREND / DOWNTREND / NO TREND) should match the Trend column.
+
+Full details (how scanning, the trend engine and alerts work, every input, design decisions, known issues, test checklist): [docs/TrendPatternScanner.md](docs/TrendPatternScanner.md).
 
 ## TSMomentum_v4
 
