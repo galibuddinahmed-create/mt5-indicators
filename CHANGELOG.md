@@ -57,5 +57,14 @@ Versions match `#property version` in each `.mq5`.
 
 ## StochDivergence
 
-### 2.00
-- Added to the repo as-is.
+### 2.00 (2026-10-10)
+- Detection switched to the FX5 divergence rules so the arrows match the proprietary Stochastic_Divergence(5,3,3). A swing is confirmed by 1 closed bar, and it is compared with the previous main-line swing found behind a signal-line swing at least 5 bars back. Price is compared on the exact pivot bars' Low / High, with no other filters.
+- Plots reduced to 4 in this order: Bullish arrow, Bearish arrow, Sto Main, Sto Signal. Same arrow for regular and hidden; the line style tells them apart (solid regular, dotted hidden).
+- Inputs renamed to match the proprietary indicator (`KPeriod`, `drawIndicatorTrendLines`, `displayAlert`, ...). Added `MaxPivotDistance` (0 = no limit) and `pushAlert`.
+- Scale no longer fixed. Levels at 80 / 50 / 20.
+- `OnInit` forces the draw types, so a template saved with an older version can't turn the lines into arrows.
+- Added to the repo. Design notes: [docs/StochDivergence.md](docs/StochDivergence.md).
+
+### 1.00 (2026-10-08 to 2026-10-10, outside the repo)
+- First version: the indicator's own pivot detection (3 bars left, 2 right), price tolerance, line-break and OB/OS filters, 6 plots, fixed -10 to 110 scale, 14,3,3.
+- Then restyled to look like the proprietary indicator (5,3,3, CornflowerBlue / Red, gold and red lines, 80 / 50 / 20) but with the same detection, so its signals still differed.

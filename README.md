@@ -96,7 +96,7 @@ For EAs (`iCustom`, read shift 1): buffer 0 signal, 1 lookback return, 2 t-stat,
 
 ## StochDivergence
 
-Stochastic oscillator that marks divergences between price and the main line.
+Stochastic oscillator that marks divergences between price and the main line. How it works and what not to break when updating it: [docs/StochDivergence.md](docs/StochDivergence.md).
 
 | Signal | Price | Stochastic | Drawn as |
 |---|---|---|---|
