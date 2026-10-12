@@ -159,7 +159,7 @@ The global-variable prefix is versioned (`RN_GV_PREFIX`). 1.30 saved under `RN_S
 
 `docs/data/RoundNumberAudit-FusionMarkets-2026-10-11.csv` is the output of RoundNumberAudit 1.00 on the Fusion Markets terminal, all 251 broker symbols, all with daily history. Columns: `symbol, path, digits, class, price, adr60, step00, steps_per_day, lines_per_day_incl_50`.
 
-It was made with the **1.30 rule** (class only forex / other, no index or oil anchors). Its `step00` column is therefore 1000 for US30, NAS100 and HK50 and 10 for XTIUSD / XBRUSD, where 1.31 gives 100 and 1. Everything else matches 1.31. Re-run the script after any rule change and replace the file to keep a current baseline.
+The script ran with the 1.30 rule. On 2026-10-12 the `class`, `step00`, `steps_per_day` and `lines_per_day_incl_50` columns were recomputed with the **1.31 rule** from the same `price` and `adr60` values (no saved spacings, like the script). That changed six rows: US30, NAS100 and HK50 from 1000 to 100, XTIUSD and XBRUSD from 10 to 1, and CA60 from 10 to 100. Every other row was already the same under 1.31. Re-run the script after any rule change and replace the file to keep a current baseline.
 
 To re-run: in MT5 drag **Scripts > RoundNumberAudit** onto any chart. It adds each symbol to Market Watch for a moment, waits up to 3 s for daily history, and removes it again. Expect 1-15 minutes (longer when markets are closed). Finished = the progress comment in the chart corner disappears and the Experts tab logs `RoundNumberAudit: wrote N symbols (…) to MQL5\Files\RoundNumberAudit.csv`. Then copy `<terminal>\MQL5\Files\RoundNumberAudit.csv` here.
 
