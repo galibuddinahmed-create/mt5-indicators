@@ -8,7 +8,7 @@ CADCHF,Forex\CADCHF,5,forex,0.58221,0.00325,0.01000,0.32,0.65
 CADJPY,Forex\CADJPY,3,forex,111.046,0.843,1.000,0.84,1.69
 CHFJPY,Forex\CHFJPY,3,forex,190.696,1.352,1.000,1.35,2.70
 EURAUD,Forex\EURAUD,5,forex,1.60364,0.00745,0.01000,0.74,1.49
-EURCAD,Forex\EURCAD,5,forex,1.59654,0.00595,0.01000,0.60,1.19
+EURCAD,Forex\EURCAD,5,forex,1.59654,0.00595,0.01000,0.59,1.19
 EURCHF,Forex\EURCHF,5,forex,0.92974,0.00425,0.01000,0.43,0.85
 EURGBP,Forex\EURGBP,5,forex,0.84622,0.00245,0.01000,0.24,0.49
 EURJPY,Forex\EURJPY,3,forex,177.330,1.222,1.000,1.22,2.44
@@ -18,7 +18,7 @@ GBPAUD,Forex\GBPAUD,5,forex,1.89437,0.00882,0.01000,0.88,1.76
 GBPCAD,Forex\GBPCAD,5,forex,1.88599,0.00761,0.01000,0.76,1.52
 GBPCHF,Forex\GBPCHF,5,forex,1.09822,0.00549,0.01000,0.55,1.10
 GBPJPY,Forex\GBPJPY,3,forex,209.461,1.457,1.000,1.46,2.91
-GBPNZD,Forex\GBPNZD,5,forex,2.35684,0.01225,0.01000,1.23,2.45
+GBPNZD,Forex\GBPNZD,5,forex,2.35684,0.01225,0.01000,1.22,2.45
 GBPUSD,Forex\GBPUSD,5,forex,1.32327,0.00633,0.01000,0.63,1.27
 NZDCAD,Forex\NZDCAD,5,forex,0.79977,0.00492,0.01000,0.49,0.98
 NZDCHF,Forex\NZDCHF,5,forex,0.46571,0.00298,0.01000,0.30,0.60
@@ -26,7 +26,7 @@ NZDJPY,Forex\NZDJPY,3,forex,88.826,0.763,1.000,0.76,1.53
 NZDUSD,Forex\NZDUSD,5,forex,0.56120,0.00442,0.01000,0.44,0.88
 USDCAD,Forex\USDCAD,5,forex,1.42540,0.00568,0.01000,0.57,1.14
 USDCHF,Forex\USDCHF,5,forex,0.83002,0.00523,0.01000,0.52,1.05
-USDHKD,Forex\USDHKD,5,forex,7.84719,0.00275,0.01000,0.27,0.55
+USDHKD,Forex\USDHKD,5,forex,7.84719,0.00275,0.01000,0.28,0.55
 USDJPY,Forex\USDJPY,3,forex,158.321,1.204,1.000,1.20,2.41
 AUDHUF,Forex Exotics\AUDHUF,5,forex,226.68947,2.01149,1.00000,2.01,4.02
 AUDSGD,Forex Exotics\AUDSGD,5,forex,0.89390,0.00427,0.01000,0.43,0.85
@@ -37,7 +37,7 @@ CHFPLN,Forex Exotics\CHFPLN,5,forex,4.70976,0.02760,0.01000,2.76,5.52
 CHFSEK,Forex Exotics\CHFSEK,5,forex,12.03136,0.08422,0.10000,0.84,1.68
 CHFSGD,Forex Exotics\CHFSGD,5,forex,1.53926,0.00742,0.01000,0.74,1.48
 EURCZK,Forex Exotics\EURCZK,5,forex,24.35590,0.06079,0.10000,0.61,1.22
-EURDKK,Forex Exotics\EURDKK,5,forex,7.47393,0.00098,0.00100,0.98,1.96
+EURDKK,Forex Exotics\EURDKK,5,forex,7.47393,0.00098,0.00100,0.98,1.95
 EURHKD,Forex Exotics\EURHKD,5,forex,8.78972,0.04103,0.10000,0.41,0.82
 EURHUF,Forex Exotics\EURHUF,5,forex,364.33898,3.10274,1.00000,3.10,6.21
 EURILS,Forex Exotics\EURILS,5,forex,3.41839,0.04181,0.10000,0.42,0.84
@@ -58,12 +58,12 @@ GBPSEK,Forex Exotics\GBPSEK,5,forex,13.22225,0.08888,0.10000,0.89,1.78
 GBPSGD,Forex Exotics\GBPSGD,5,forex,1.69443,0.00579,0.01000,0.58,1.16
 GBPTRY,Forex Exotics\GBPTRY,5,forex,64.90047,0.54328,1.00000,0.54,1.09
 GBPZAR,Forex Exotics\GBPZAR,5,forex,21.80986,0.20052,0.10000,2.01,4.01
-HKDJPY,Forex Exotics\HKDJPY,3,forex,20.158,0.156,0.100,1.56,3.12
+HKDJPY,Forex Exotics\HKDJPY,3,forex,20.158,0.156,0.100,1.56,3.11
 NOKJPY,Forex Exotics\NOKJPY,3,forex,16.535,0.172,0.100,1.72,3.44
 NOKSEK,Forex Exotics\NOKSEK,5,forex,1.04467,0.00866,0.01000,0.87,1.73
 NZDHUF,Forex Exotics\NZDHUF,5,forex,182.47160,1.70452,1.00000,1.70,3.41
 NZDSGD,Forex Exotics\NZDSGD,5,forex,0.71837,0.00440,0.01000,0.44,0.88
-SEKJPY,Forex Exotics\SEKJPY,3,forex,15.814,0.149,0.100,1.49,2.98
+SEKJPY,Forex Exotics\SEKJPY,3,forex,15.814,0.149,0.100,1.49,2.97
 SGDJPY,Forex Exotics\SGDJPY,3,forex,123.571,0.768,1.000,0.77,1.54
 USDCNH,Forex Exotics\USDCNH,5,forex,6.69285,0.01005,0.01000,1.00,2.01
 USDCZK,Forex Exotics\USDCZK,5,forex,21.74236,0.12330,0.10000,1.23,2.47
@@ -109,9 +109,9 @@ EOSUSD,Crypto\EOSUSD,4,other,0.1817,0.0203,0.0100,2.03,4.06
 LNKUSD,Crypto\LNKUSD,3,other,12.868,0.707,1.000,0.71,1.41
 XLMUSD,Crypto\XLMUSD,5,other,0.19463,0.01120,0.01000,1.12,2.24
 DOGEUSD,Crypto\DOGEUSD,5,other,0.08490,0.00493,0.01000,0.49,0.99
-ADAUSD,Crypto\ADAUSD,4,other,0.2446,0.0147,0.0100,1.47,2.94
+ADAUSD,Crypto\ADAUSD,4,other,0.2446,0.0147,0.0100,1.47,2.95
 BNBUSD,Crypto\BNBUSD,2,other,745.18,22.81,10.00,2.28,4.56
-MATICUSD,Crypto\MATICUSD,4,other,0.0995,0.0072,0.0100,0.72,1.44
+MATICUSD,Crypto\MATICUSD,4,other,0.0995,0.0072,0.0100,0.72,1.43
 SOLUSD,Crypto\SOLUSD,3,other,110.308,4.911,10.000,0.49,0.98
 AVAXUSD,Crypto\AVAXUSD,3,other,10.208,0.550,1.000,0.55,1.10
 AUS200,Indices\AUS200,2,index,8747.00,102.19,100.00,1.02,2.04
@@ -132,9 +132,9 @@ GER40,Indices\GER40,2,index,25160.84,293.18,100.00,2.93,5.86
 US2000,Indices\US2000,2,index,2807.28,39.59,100.00,0.40,0.79
 3M,Equities\3M,2,other,163.46,3.54,10.00,0.35,0.71
 ADP,Equities\ADP,2,other,270.67,6.70,10.00,0.67,1.34
-AMD,Equities\AMD,2,other,620.70,22.55,10.00,2.25,4.51
+AMD,Equities\AMD,2,other,620.70,22.55,10.00,2.26,4.51
 Adobe,Equities\Adobe,2,other,240.70,9.22,10.00,0.92,1.84
-Alphabet-A,Equities\Alphabet-A,2,other,348.07,8.25,10.00,0.82,1.65
+Alphabet-A,Equities\Alphabet-A,2,other,348.07,8.25,10.00,0.83,1.65
 Alphabet-C,Equities\Alphabet-C,2,other,344.65,8.09,10.00,0.81,1.62
 Amazon,Equities\Amazon,2,other,254.00,5.49,10.00,0.55,1.10
 AmericanExpress,Equities\AmericanExpress,2,other,307.90,5.58,10.00,0.56,1.12
@@ -149,12 +149,12 @@ Caterpillar,Equities\Caterpillar,2,other,795.94,25.31,10.00,2.53,5.06
 Charter,Equities\Charter,2,other,109.46,6.56,10.00,0.66,1.31
 Chevron,Equities\Chevron,2,other,211.47,3.83,10.00,0.38,0.77
 Cisco,Equities\Cisco,2,other,114.83,2.71,1.00,2.71,5.42
-Coca-Cola,Equities\Coca-Cola,2,other,87.71,1.32,1.00,1.32,2.64
-Comcast,Equities\Comcast,2,other,21.19,0.67,1.00,0.67,1.34
+Coca-Cola,Equities\Coca-Cola,2,other,87.71,1.32,1.00,1.32,2.65
+Comcast,Equities\Comcast,2,other,21.19,0.67,1.00,0.67,1.33
 CostcoWholesale,Equities\CostcoWholesale,2,other,947.28,14.92,10.00,1.49,2.98
-Dow,Equities\Dow,2,other,28.55,0.95,1.00,0.95,1.90
+Dow,Equities\Dow,2,other,28.55,0.95,1.00,0.95,1.89
 ElectronicArts,Equities\ElectronicArts,2,other,209.75,1.98,1.00,1.98,3.96
-GileadSciences,Equities\GileadSciences,2,other,146.95,3.65,10.00,0.36,0.73
+GileadSciences,Equities\GileadSciences,2,other,146.95,3.65,10.00,0.37,0.73
 GoldmanSachs,Equities\GoldmanSachs,2,other,881.62,25.64,10.00,2.56,5.13
 HomeDepot,Equities\HomeDepot,2,other,295.28,6.58,10.00,0.66,1.32
 Honeywell,Equities\Honeywell,2,other,206.47,5.22,10.00,0.52,1.04
@@ -165,39 +165,39 @@ Johnson&Johnson,Equities\Johnson&Johnson,2,other,256.42,5.14,10.00,0.51,1.03
 McDonalds,Equities\McDonalds,2,other,236.71,4.53,10.00,0.45,0.91
 Merck,Equities\Merck,2,other,142.36,3.33,10.00,0.33,0.67
 Microsoft,Equities\Microsoft,2,other,522.59,10.64,10.00,1.06,2.13
-Netflix,Equities\Netflix,2,other,71.54,1.92,1.00,1.92,3.84
+Netflix,Equities\Netflix,2,other,71.54,1.92,1.00,1.92,3.85
 Nike,Equities\Nike,2,other,34.72,0.97,1.00,0.97,1.94
 PayPal,Equities\PayPal,2,other,54.93,1.48,1.00,1.48,2.96
-Pepsi,Equities\Pepsi,2,other,128.28,2.21,1.00,2.21,4.42
-Procter&Gamble,Equities\Procter&Gamble,2,other,150.48,2.37,1.00,2.37,4.74
+Pepsi,Equities\Pepsi,2,other,128.28,2.21,1.00,2.21,4.43
+Procter&Gamble,Equities\Procter&Gamble,2,other,150.48,2.37,1.00,2.37,4.73
 Salesforce,Equities\Salesforce,2,other,227.64,7.80,10.00,0.78,1.56
 Tesla,Equities\Tesla,2,other,374.91,11.42,10.00,1.14,2.28
 Travelers,Equities\Travelers,2,other,370.26,8.08,10.00,0.81,1.62
 UnitedHealth,Equities\UnitedHealth,2,other,370.38,9.74,10.00,0.97,1.95
-Verizon,Equities\Verizon,2,other,46.32,0.97,1.00,0.97,1.94
+Verizon,Equities\Verizon,2,other,46.32,0.97,1.00,0.97,1.93
 Visa,Equities\Visa,2,other,374.38,6.20,10.00,0.62,1.24
-Walgreens,Equities\Walgreens,2,other,11.97,15.65,10.00,1.56,3.13
-Walmart,Equities\Walmart,2,other,110.56,2.12,1.00,2.12,4.24
-WaltDisney,Equities\WaltDisney,2,other,107.03,2.09,1.00,2.09,4.18
+Walgreens,Equities\Walgreens,2,other,11.97,15.65,10.00,1.57,3.13
+Walmart,Equities\Walmart,2,other,110.56,2.12,1.00,2.12,4.23
+WaltDisney,Equities\WaltDisney,2,other,107.03,2.09,1.00,2.09,4.19
 eBay,Equities\eBay,2,other,111.92,3.19,10.00,0.32,0.64
 Meta,Equities\Meta,2,other,720.74,20.00,10.00,2.00,4.00
-AT&T,Equities\AT&T,2,other,24.86,0.54,1.00,0.54,1.08
+AT&T,Equities\AT&T,2,other,24.86,0.54,1.00,0.54,1.07
 Accenture,Equities\Accenture,2,other,208.30,6.84,10.00,0.68,1.37
 Airbnb,Equities\Airbnb,2,other,163.15,4.84,10.00,0.48,0.97
-AlibabaGroup,Equities\AlibabaGroup,2,other,105.57,2.73,1.00,2.73,5.46
+AlibabaGroup,Equities\AlibabaGroup,2,other,105.57,2.73,1.00,2.73,5.47
 BankofAmericaCorp,Equities\BankofAmericaCorp,2,other,53.56,1.09,1.00,1.09,2.18
 Berkshire,Equities\Berkshire,2,other,510.77,6.14,10.00,0.61,1.23
-BeyondMeat,Equities\BeyondMeat,2,other,10.93,0.18,0.10,1.80,3.60
+BeyondMeat,Equities\BeyondMeat,2,other,10.93,0.18,0.10,1.84,3.68
 BlackRock,Equities\BlackRock,2,other,1065.30,23.76,10.00,2.38,4.75
 BlockInc,Equities\BlockInc,2,other,8691.00,3.20,10.00,0.32,0.64
-CVSHealth,Equities\CVSHealth,2,other,87.76,2.25,1.00,2.25,4.50
+CVSHealth,Equities\CVSHealth,2,other,87.76,2.25,1.00,2.25,4.51
 CharlesSchwab,Equities\CharlesSchwab,2,other,96.85,2.19,1.00,2.19,4.38
 Citigroup,Equities\Citigroup,2,other,128.04,3.09,1.00,3.09,6.18
 Coinbase,Equities\Coinbase,2,other,171.89,9.18,10.00,0.92,1.84
-DocuSign,Equities\DocuSign,2,other,71.27,2.75,1.00,2.75,5.50
+DocuSign,Equities\DocuSign,2,other,71.27,2.75,1.00,2.75,5.51
 Doordash,Equities\Doordash,2,other,191.59,7.51,10.00,0.75,1.50
 ExxonMobil,Equities\ExxonMobil,2,other,168.50,3.21,10.00,0.32,0.64
-Ford,Equities\Ford,2,other,12.23,0.39,1.00,0.39,0.78
+Ford,Equities\Ford,2,other,12.23,0.39,1.00,0.39,0.77
 GeneralElectric,Equities\GeneralElectric,2,other,305.56,8.42,10.00,0.84,1.68
 GeneralMotors,Equities\GeneralMotors,2,other,82.19,2.44,1.00,2.44,4.88
 Intuit,Equities\Intuit,2,other,303.70,12.67,10.00,1.27,2.53
@@ -205,27 +205,27 @@ IntuitiveSurgical,Equities\IntuitiveSurgical,2,other,415.21,11.22,10.00,1.12,2.2
 LucidGroup,Equities\LucidGroup,2,other,3.80,0.46,1.00,0.46,0.92
 Lyft,Equities\Lyft,2,other,16.07,0.62,1.00,0.62,1.24
 Mastercard,Equities\Mastercard,2,other,573.48,9.34,10.00,0.93,1.87
-Medtronic,Equities\Medtronic,2,other,87.71,2.05,1.00,2.05,4.10
+Medtronic,Equities\Medtronic,2,other,87.71,2.05,1.00,2.05,4.11
 MicronTechnology,Equities\MicronTechnology,2,other,1035.45,48.49,100.00,0.48,0.97
 MorganStanley,Equities\MorganStanley,2,other,187.37,5.09,10.00,0.51,1.02
-NIO,Equities\NIO,2,other,3.38,0.10,0.10,1.00,2.00
+NIO,Equities\NIO,2,other,3.38,0.10,0.10,1.04,2.08
 NVIDIA,Equities\NVIDIA,2,other,230.51,5.56,10.00,0.56,1.11
 Oracle,Equities\Oracle,2,other,135.53,6.00,10.00,0.60,1.20
 Pfizer,Equities\Pfizer,2,other,27.81,0.49,1.00,0.49,0.98
 PhilipMorrisInternational,Equities\PhilipMorrisInternational,2,other,200.45,4.54,10.00,0.45,0.91
-Pinterest,Equities\Pinterest,2,other,20.50,0.82,1.00,0.82,1.64
+Pinterest,Equities\Pinterest,2,other,20.50,0.82,1.00,0.82,1.65
 Qualcomm,Equities\Qualcomm,2,other,175.93,6.60,10.00,0.66,1.32
-QuantumScape,Equities\QuantumScape,2,other,6.68,0.29,0.10,2.90,5.80
+QuantumScape,Equities\QuantumScape,2,other,6.68,0.29,0.10,2.92,5.84
 RobinhoodMarkets,Equities\RobinhoodMarkets,4,other,106.9700,5.3625,10.0000,0.54,1.07
-Roku,Equities\Roku,2,other,153.60,2.18,1.00,2.18,4.36
+Roku,Equities\Roku,2,other,153.60,2.18,1.00,2.18,4.35
 S&PGlobal,Equities\S&PGlobal,2,other,402.55,9.57,10.00,0.96,1.91
 ServiceNow,Equities\ServiceNow,2,other,139.65,5.51,10.00,0.55,1.10
-Shopify,Equities\Shopify,2,other,164.15,5.85,10.00,0.58,1.17
-Snapchat,Equities\Snapchat,2,other,5.84,0.25,0.10,2.50,5.00
+Shopify,Equities\Shopify,2,other,164.15,5.85,10.00,0.59,1.17
+Snapchat,Equities\Snapchat,2,other,5.84,0.25,0.10,2.50,4.99
 Snowflake,Equities\Snowflake,2,other,343.35,13.00,10.00,1.30,2.60
 Spotify,Equities\Spotify,2,other,526.51,19.15,10.00,1.91,3.83
-Starbucks,Equities\Starbucks,2,other,93.17,2.42,1.00,2.42,4.84
-TMEGroup,Equities\TMEGroup,2,other,7.93,0.25,0.10,2.50,5.00
+Starbucks,Equities\Starbucks,2,other,93.17,2.42,1.00,2.42,4.85
+TMEGroup,Equities\TMEGroup,2,other,7.93,0.25,0.10,2.52,5.03
 TSMC,Equities\TSMC,2,other,457.98,9.91,10.00,0.99,1.98
 Target,Equities\Target,2,other,154.77,4.00,10.00,0.40,0.80
 TexasInstruments,Equities\TexasInstruments,2,other,288.03,7.99,10.00,0.80,1.60
@@ -235,11 +235,11 @@ Twilio,Equities\Twilio,2,other,275.47,11.82,10.00,1.18,2.36
 Uber,Equities\Uber,2,other,70.18,2.10,1.00,2.10,4.20
 UnionPacific,Equities\UnionPacific,2,other,277.72,5.86,10.00,0.59,1.17
 UnitedParcelService,Equities\UnitedParcelService,2,other,94.07,2.11,1.00,2.11,4.22
-WellsFargo,Equities\WellsFargo,2,other,82.01,1.81,1.00,1.81,3.62
-Baidu,Equities\Baidu,2,other,83.76,2.26,1.00,2.26,4.52
+WellsFargo,Equities\WellsFargo,2,other,82.01,1.81,1.00,1.81,3.63
+Baidu,Equities\Baidu,2,other,83.76,2.26,1.00,2.26,4.53
 SpaceX,Equities\SpaceX,2,other,162.53,7.26,10.00,0.73,1.45
 Palantir,Equities\Palantir,2,other,208.88,6.50,10.00,0.65,1.30
-COFARA,Soft Commodity\COFARA,2,other,299.87,11.65,10.00,1.17,2.33
+COFARA,Soft Commodity\COFARA,2,other,299.87,11.65,10.00,1.16,2.33
 COFROB,Soft Commodity\COFROB,2,other,3419.62,110.12,100.00,1.10,2.20
 CORN,Soft Commodity\CORN,2,other,487.01,10.61,10.00,1.06,2.12
 COTTON,Soft Commodity\COTTON,3,other,78.950,1.905,1.000,1.91,3.81
@@ -249,4 +249,4 @@ SUGARRAW,Soft Commodity\SUGARRAW,3,other,19.310,0.523,1.000,0.52,1.05
 UKCOCOA,Soft Commodity\UKCOCOA,2,other,4205.10,221.39,100.00,2.21,4.43
 USCOCOA,Soft Commodity\USCOCOA,2,other,5525.23,319.11,1000.00,0.32,0.64
 SUGAR,Soft Commodity\SUGAR,2,other,543.00,13.11,10.00,1.31,2.62
-WHEAT,Soft Commodity\WHEAT,2,other,669.41,22.25,10.00,2.23,4.45
+WHEAT,Soft Commodity\WHEAT,2,other,669.41,22.25,10.00,2.22,4.45
