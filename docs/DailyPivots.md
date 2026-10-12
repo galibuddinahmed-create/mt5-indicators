@@ -111,7 +111,8 @@ The 00 spacing is always a power of ten (…, 0.01, 0.1, 1, 10, 100, 1000, …);
 1. **Class** (`RN_Class`):
    - **forex**: both `SYMBOL_CURRENCY_BASE` and `SYMBOL_CURRENCY_PROFIT` are in the fiat list (`RN_FIAT`: USD EUR GBP JPY CHF CAD AUD NZD SEK NOK DKK PLN HUF CZK TRY ZAR MXN SGD HKD CNH CNY ILS RUB BRL INR IDR KRW THB). This keeps gold, silver, crypto (BTC is not fiat) and USDX (base = profit) out of forex without depending on the broker's calc mode.
    - **oil**: symbol name starts with `XTI` or `XBR`, or contains `WTI`, `BRENT` or `OIL`
-   - **index**: symbol path (`SYMBOL_PATH`) contains `INDIC` or `INDEX` (Fusion: `Indices\US30`)
+   - **wide index**: name contains one of `RN_WIDE_NAMES` (`US30 DJ30 WS30 DJI NAS100 US100 USTEC NDX HK50 HK33 HSI`, the Dow, Nasdaq 100 and Hang Seng under common broker names). **Fixed 1000 (`RN_WIDE_STEP`)**, so with the 50s there is a line every 500 points (51500 / 52000 / 52500). No range fit, nothing saved; steps 2-5 below are skipped. On Fusion only US30, NAS100 and HK50 match.
+   - **index**: symbol path (`SYMBOL_PATH`) contains `INDIC` or `INDEX` (Fusion: `Indices\GER40`)
    - **other**: everything else (metals, natural gas, softs, crypto, stocks)
 2. **ADR** = mean high-low of the last 60 completed D1 bars (`RN_ADR_DAYS`). Fewer than 5 bars → fallback (below).
 3. **Starting spacing**:
@@ -130,7 +131,8 @@ Because the fit band is [0.2, 4] (a factor of 20, wider than one power of ten), 
 |---|---|---|
 | 1.10 | 3/5-digit symbols (not metals) = 100 pips; everything else = a tenth of the price's order of magnitude | USDMXN / USDZAR / USDTRY got 0.01 lines (dozens a day); US500 1000s; BTC 10000s; natural gas 1.00 (a day fits between two lines); 3-digit CFDs treated as forex; spacing jumps 10× when price crosses a power of ten |
 | 1.30 | forex 100 pips with ADR fit; others power of ten nearest ADR; persisted | audit (below) showed symbols near a boundary landing on the sparse side: oil at $10, US30 / NAS100 / HK50 at 1000s while GER40 got 100s, USCOCOA 1000 vs UKCOCOA 100 |
-| 1.31 | + index anchor 100 (fit up to 8 × ADR) and oil anchor $1 | user chose these on 2026-10-11: "100s" for big indices, "every $1" for oil |
+| 1.31 | + index anchor 100 (fit up to 8 × ADR) and oil anchor $1 | user chose these on 2026-10-11: "100s" for big indices, "every $1" for oil. On a HK50 H4 chart the 100 / 50 lines (7-11 a day) were "too close together" |
+| 1.32 | + wide index class: US30 / NAS100 / HK50 fixed at 1000 with 50s = a line every 500 points | user's choice on 2026-10-12: "make the spacing 500 points for those 3 instruments". A pixel-based thinning (drop 50s when lines are closer than N px on screen) was proposed and turned down |
 
 Why ADR-based and not a per-symbol table: Fusion has ~250 symbols and other terminals (LiteFinance, Ultima, FTMO, City Traders Imperium) name and quote them differently. The ADR rule works for any symbol on any broker. The class anchors keep the conventions traders actually watch (100 pips, 100 index points, whole dollars on oil).
 
@@ -145,7 +147,8 @@ The global-variable prefix is versioned (`RN_GV_PREFIX`). 1.30 saved under `RN_S
 | HUF / TRY crosses | 1.00 | USDHUF 325 / 325.5, EURTRY 54 / 54.5 |
 | Low-priced JPY crosses | 0.10 | MXNJPY, ZARJPY, SEKJPY, NOKJPY, HKDJPY: 8.50 / 8.55 / 8.60 |
 | Odd quotes | as needed | USDKRW 10, USDIDR 100, EURDKK 0.001 (pegged, ADR ~10 pips) |
-| Indices | 100 | US30, NAS100, HK50, GER40, US500, UK100, FRA40, AUS200, EUSTX50, US2000, CA60, E35, CHINAH |
+| Wide indices | 1000, line every 500 | US30 51500 / 52000 / 52500, NAS100 30500 / 31000, HK50 24000 / 24500 |
+| Indices | 100 | GER40, US500, UK100, FRA40, AUS200, EUSTX50, US2000, CA60, E35, CHINAH |
 | Indices, special | | JPN225 1000 (ADR ~1700); NETH25 10 (ADR ~11); USDX 1.00 |
 | Oil | 1.00 | XTIUSD, XBRUSD: 93.00 / 93.50 / 94.00 |
 | Gold, platinum, palladium, aluminium, zinc, copper, nickel | 100 | XAUUSD 4100 / 4150 / 4200 |
@@ -159,7 +162,7 @@ The global-variable prefix is versioned (`RN_GV_PREFIX`). 1.30 saved under `RN_S
 
 `docs/data/RoundNumberAudit-FusionMarkets-2026-10-11.csv` is the output of RoundNumberAudit 1.00 on the Fusion Markets terminal, all 251 broker symbols, all with daily history. Columns: `symbol, path, digits, class, price, adr60, step00, steps_per_day, lines_per_day_incl_50`.
 
-The script ran with the 1.30 rule. On 2026-10-12 the `class`, `step00`, `steps_per_day` and `lines_per_day_incl_50` columns were recomputed with the **1.31 rule** from the same `price` and `adr60` values (no saved spacings, like the script). That changed six rows: US30, NAS100 and HK50 from 1000 to 100, XTIUSD and XBRUSD from 10 to 1, and CA60 from 10 to 100. Every other row was already the same under 1.31. Re-run the script after any rule change and replace the file to keep a current baseline.
+The script ran with the 1.30 rule. On 2026-10-12 the `class`, `step00`, `steps_per_day` and `lines_per_day_incl_50` columns were recomputed with the **1.31 rule** from the same `price` and `adr60` values (no saved spacings, like the script). That changed six rows: US30, NAS100 and HK50 from 1000 to 100, XTIUSD and XBRUSD from 10 to 1, and CA60 from 10 to 100. Every other row was already the same under 1.31. Then for 1.32, US30, NAS100 and HK50 were set to class `wide index`, spacing 1000. Re-run the script after any rule change and replace the file to keep a current baseline.
 
 To re-run: in MT5 drag **Scripts > RoundNumberAudit** onto any chart. It adds each symbol to Market Watch for a moment, waits up to 3 s for daily history, and removes it again. Expect 1-15 minutes (longer when markets are closed). Finished = the progress comment in the chart corner disappears and the Experts tab logs `RoundNumberAudit: wrote N symbols (…) to MQL5\Files\RoundNumberAudit.csv`. Then copy `<terminal>\MQL5\Files\RoundNumberAudit.csv` here.
 

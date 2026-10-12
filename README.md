@@ -137,7 +137,8 @@ Attach it to any chart from M1 to H4 (on D1 and above it only draws round number
 | Symbol type | Starts at | Example |
 |---|---|---|
 | Forex | 100 pips | EURUSD 1.1200 / 1.1250, USDJPY 158.00 / 158.50 |
-| Indices | 100 points | US30 51600 / 51650, GER40 25100 / 25150 |
+| US30, NAS100, HK50 | fixed: a line every 500 points | US30 51500 / 52000 / 52500 |
+| Other indices | 100 points | GER40 25100 / 25150 |
 | Oil | $1 | XTIUSD 93.00 / 93.50 |
 | Everything else | the power of ten closest to the average daily range | gold 4100 / 4150, BTC 81000 / 81500, Apple 340 / 345 |
 

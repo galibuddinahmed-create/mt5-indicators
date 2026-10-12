@@ -14,7 +14,7 @@
 //|   symbol's daily range (see Include/RoundNumberStep.mqh).       |
 //+------------------------------------------------------------------+
 #property copyright "Galib"
-#property version   "1.31"
+#property version   "1.32"
 #property indicator_chart_window
 #property indicator_plots 0
 

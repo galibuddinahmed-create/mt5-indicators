@@ -7,8 +7,11 @@
 //|   (ADR) doesn't fit it:                                           |
 //|    - Forex (both sides fiat): 100 pips - 1.0800 / 1.0900,         |
 //|      150.00 / 151.00; exotics move, e.g. USDMXN 18.50 / 18.60.    |
-//|    - Indices: 100 points - US30 51600 / 51700, GER40 25100 /      |
-//|      25200; JPN225 (ADR ~1700) moves to 1000s.                    |
+//|    - Indices: 100 points - GER40 25100 / 25200; JPN225 (ADR       |
+//|      ~1700) moves to 1000s.                                       |
+//|    - US30, NAS100, HK50 (and their other broker names): fixed     |
+//|      1000, so with the 50s a line every 500 points - 51500 /      |
+//|      52000 / 52500 (user's choice, 100s were too tight).          |
 //|    - Oil: $1 - 93.00 / 94.00.                                     |
 //|    - Everything else (metals, softs, crypto, stocks): the power   |
 //|      of ten closest to the ADR - gold 4100 / 4200, BTC 81000 /    |
@@ -26,14 +29,19 @@
 #define RN_FIT_HI     4.0     //   inside [RN_FIT_LO, RN_FIT_HI]
 #define RN_FIT_HI_IDX 8.0     // indices: 100s stay up to ~16 lines a day (US30 ADR 800)
 #define RN_GV_PREFIX  "RN2_STEP_"   // bump when the rule changes so old choices are dropped
+#define RN_WIDE_STEP  1000.0  // wide indices: 00 every 1000, 50s halfway = a line every 500
 
 #define RN_FIAT "USD EUR GBP JPY CHF CAD AUD NZD SEK NOK DKK PLN HUF CZK TRY ZAR MXN SGD HKD CNH CNY ILS RUB BRL INR IDR KRW THB"
 
-enum ENUM_RN_CLASS { RN_FOREX, RN_INDEX, RN_OIL, RN_OTHER };
+//--- name fragments of the wide indices (Dow, Nasdaq 100, Hang Seng) across brokers
+string RN_WIDE_NAMES[] = {"US30", "DJ30", "WS30", "DJI", "NAS100", "US100", "USTEC", "NDX", "HK50", "HK33", "HSI"};
+
+enum ENUM_RN_CLASS { RN_FOREX, RN_INDEX, RN_INDEX_WIDE, RN_OIL, RN_OTHER };
 
 string RN_ClassName(const ENUM_RN_CLASS c)
   {
-   return c == RN_FOREX ? "forex" : c == RN_INDEX ? "index" : c == RN_OIL ? "oil" : "other";
+   return c == RN_FOREX ? "forex" : c == RN_INDEX ? "index" : c == RN_INDEX_WIDE ? "wide index" :
+          c == RN_OIL ? "oil" : "other";
   }
 
 //--- true when both sides of the symbol are fiat currencies
@@ -57,6 +65,9 @@ ENUM_RN_CLASS RN_Class(const string sym)
    if(StringFind(name, "XTI") == 0 || StringFind(name, "XBR") == 0 || StringFind(name, "WTI") >= 0 ||
       StringFind(name, "BRENT") >= 0 || StringFind(name, "OIL") >= 0)
       return RN_OIL;
+   for(int i = 0; i < ArraySize(RN_WIDE_NAMES); i++)
+      if(StringFind(name, RN_WIDE_NAMES[i]) >= 0)
+         return RN_INDEX_WIDE;
    if(StringFind(path, "INDIC") >= 0 || StringFind(path, "INDEX") >= 0)
       return RN_INDEX;
    return RN_OTHER;
@@ -86,6 +97,9 @@ double RN_Step(const string sym, const bool persist, double &adr, ENUM_RN_CLASS 
    int    digits = (int)SymbolInfoInteger(sym, SYMBOL_DIGITS);
    double point  = SymbolInfoDouble(sym, SYMBOL_POINT);
    double pips100 = 100.0 * ((digits == 3 || digits == 5) ? 10.0 * point : point);
+
+   if(cls == RN_INDEX_WIDE)
+      return RN_WIDE_STEP;   // fixed: no range fit, nothing saved
 
    if(adr <= 0.0)
      {
