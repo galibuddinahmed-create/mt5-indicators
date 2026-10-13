@@ -143,6 +143,8 @@ Attach it to any chart from M1 to H4 (on D1 and above it only draws round number
 | Oil | $1 | XTIUSD 93.00 / 93.50 |
 | Everything else | the power of ten closest to the average daily range | gold 4100 / 4150, BTC 81000 / 81500, Apple 340 / 345 |
 
-It moves a power of ten when the 60-day average daily range doesn't fit (USDMXN 18.40 / 18.45, JPN225 68000 / 68500). The Experts tab logs the choice on load. To force a spacing on one chart, set "Spacing of 00 levels".
+It moves a power of ten when the 60-day average daily range doesn't fit (USDMXN 18.40 / 18.45, JPN225 68000 / 68500). The Experts tab logs the choice on load.
+
+**Setting your own distance per instrument:** under the bias there is a **Round lines every [ ]** box showing the current distance between lines and where it comes from (`auto`, `saved` or `chart input`). Type a distance in price and press Enter, e.g. `500` on US30 or `0.005` on EURUSD. It's saved for that instrument on every chart and in every MT5 terminal on this PC (file `%APPDATA%\MetaQuotes\Terminal\Common\Files\DailyPivots_RoundLines.csv`, one `symbol,distance` line each, editable in Notepad). Type `auto` or clear the box to go back to automatic. The input "Distance between round lines, this chart only" overrides both on a single chart.
 
 To see the spacing for every symbol at once, run the `RoundNumberAudit` script and open `MQL5\Files\RoundNumberAudit.csv`.

@@ -62,7 +62,8 @@ Check against a real chart (US2000, Fusion, 2026-10-09): H 2797.04, L 2762.14, C
 | R/S line style | dash | MT5 only draws styles at width 1 |
 | Show round numbers | on | |
 | Include the 50 levels | on | |
-| Spacing of 00 levels | 0 = auto | any value > 0 overrides the automatic rule on that chart (e.g. 100 on USCOCOA) |
+| Distance between round lines, this chart only | 0 | > 0 overrides the instrument's saved distance and the automatic rule on this chart only; the box then shows `chart input` and is read-only. (Replaced "Spacing of 00 levels" in 1.40, which was the 00-to-00 spacing.) |
+| Show the "Round lines every" box | on | the per-instrument distance box (section 5, "Per-instrument distance") |
 | Price labels on round numbers | on | |
 | 00 level colour | `C'0,170,255'` bright blue | |
 | 50 level colour | `C'0,110,170'` darker blue | |
@@ -78,13 +79,18 @@ Defaults were chosen by the user: Fibonacci (2026-10-11, to match the pivots the
 | `DrawSegment` | one level: `OBJ_HLINE` in Today view, `OBJ_TREND` (no rays) in Last N days view |
 | `DrawLabel` | `OBJ_TEXT` label for a level |
 | `DrawAll()` | deletes every `DPV_` object, copies `days + 1` D1 bars, draws each day. Returns false while D1 history is still loading (OnCalculate then returns 0 and retries next tick). Stores today's PP and yesterday's H/L/C |
-| `RoundStep()` | input spacing if set, else `RN_Step()` from the include, cached once per trading day (only cached once real daily history exists) and logged to the Experts tab |
+| `RoundStep()` | 00 spacing, first that applies: chart input, the instrument's saved distance, `AutoStep()`. A distance `d` becomes a 00 spacing of `2d` with the 50s on (`d` with them off): `DistToStep` / `StepToDist` |
+| `AutoStep()` | `RN_Step()` from the include, cached once per trading day (only cached once real daily history exists) and logged to the Experts tab |
+| `LoadUserDistances` / `UserDistance` / `SaveUserDistance` | the shared per-instrument file. Save re-reads first so values saved from other charts meanwhile are kept, then writes it sorted by symbol |
+| `DrawRoundBox(force)` | the "Round lines every [ ] source" row. Only rewrites the box when its value changed, so a tick never wipes what the user is typing. Sizes measured with `TextGetSize` (150% scaling). In right corners an edit box is still placed by its top-left corner, so its x includes its own width |
+| `OnBoxEdited()` | `CHARTEVENT_OBJECT_ENDEDIT` on the box: number → save, blank / `auto` / `0` → clear, anything else (negative, below one point, above the price) → logged and the old value put back |
+| `OnTimer` | every 2 s: if the file's modify time changed (another chart, terminal or a hand edit), reload; redraw if this symbol's value changed |
 | `DrawRoundNumbers()` | redraws `DPV_RN_*` lines when the chart's visible price range (`CHART_PRICE_MIN/MAX`) changes |
 | `PlaceTodayLabels(barTime)` | today's level labels at 2 bars right of the newest bar, moved on every new bar |
 | `InfoLine` / `UpdateInfo` | corner block, updated every tick |
 | `OnCalculate` | full redraw on a new D1 bar, first run, or when `DPV_L0_PP` is missing (user deleted objects). Then labels on a new bar, corner block, round numbers |
-| `OnChartEvent` | `CHARTEVENT_CHART_CHANGE` (scroll / zoom / resize) → round numbers |
-| `OnDeinit` | deletes every `DPV_` object |
+| `OnChartEvent` | `CHARTEVENT_CHART_CHANGE` (scroll / zoom / resize) → round numbers; `CHARTEVENT_OBJECT_ENDEDIT` → `OnBoxEdited` |
+| `OnDeinit` | kills the timer, deletes every `DPV_` and `DPVB_` object |
 
 Object names (prefix `DPV_`, all hidden from the object list and not selectable):
 
@@ -94,6 +100,7 @@ Object names (prefix `DPV_`, all hidden from the object list and not selectable)
 | `DPV_T<d>_<level>` | level label |
 | `DPV_Info0`, `DPV_Info1` | corner block rows |
 | `DPV_RN_<n>` / `DPV_RN_<n>_T` | round-number line / its label, `n` = price ÷ spacing |
+| `DPVB_Label`, `DPVB_Edit`, `DPVB_Source` | the distance box row. Own prefix because `DrawAll()` deletes every `DPV_` object at each new day |
 
 Round-number details:
 
@@ -102,9 +109,25 @@ Round-number details:
 - Round lines and labels are drawn in front of candles (`OBJPROP_BACK = false`). In 1.10 they were dotted grey and drawn behind, and the user couldn't tell them from the chart grid.
 - Labels move with each new bar (the cached visible range is reset on a new bar).
 
-## 5. Round-number spacing (`Include/RoundNumberStep.mqh`)
+## 5. Round-number spacing
 
-### The rule
+Which distance a chart uses, first that applies:
+
+1. the chart input "Distance between round lines, this chart only"
+2. the instrument's saved distance (below)
+3. the automatic rule (`Include/RoundNumberStep.mqh`, below)
+
+### Per-instrument distance (1.40)
+
+Asked for on 2026-10-13: "be able to set the round number distance for every instrument I am trading".
+
+- **Distance** = the gap between two neighbouring lines, as seen on the chart (500 on US30 = 51000 / 51500 / 52000). With the 50s on, every other line is a solid 00 line.
+- Typed in the **Round lines every [ ]** box (bottom row of the corner block, `DPVB_` objects); Enter saves. The grey word after the box says where the value comes from: `auto`, `saved` (blue) or `chart input`.
+- Stored in `%APPDATA%\MetaQuotes\Terminal\Common\Files\DailyPivots_RoundLines.csv` (`FILE_COMMON`), one `symbol,distance` line per instrument after a header line, sorted by symbol. The Common folder is shared by every MT5 terminal on the PC, so one value covers LiteFinance, Ultima, FTMO, Fusion and City Traders Imperium. Keys are exact symbol names, so a broker that calls it `US30.cash` needs its own line.
+- Open charts notice a changed file within 2 s (`OnTimer`), including hand edits in Notepad.
+- Why a shared file and not an input list: inputs live per chart, so a list would have to be set again on every chart (or kept in a template), and terminal global variables are per terminal. The file covers every chart and terminal with one entry.
+
+### The automatic rule
 
 The 00 spacing is always a power of ten (…, 0.01, 0.1, 1, 10, 100, 1000, …); 50 levels sit halfway.
 
@@ -170,7 +193,7 @@ Because the script briefly adds every broker symbol to Market Watch, Market Watc
 
 ## 7. Known issues and ideas
 
-- **USCOCOA** gets 1000s (ADR 319, right on the 316 boundary) while UKCOCOA gets 100s. Workaround: set "Spacing of 00 levels" = 100 on that chart. Fix option: a soft-commodity anchor, or bias "other" toward the denser choice near the boundary (this would also move a few stocks such as Chevron and Exxon to $1 levels).
+- **USCOCOA** gets 1000s (ADR 319, right on the 316 boundary) while UKCOCOA gets 100s. Workaround: type the distance you want in its "Round lines every" box (50 for 100 / 50 lines). Fix option: a soft-commodity anchor, or bias "other" toward the denser choice near the boundary (this would also move a few stocks such as Chevron and Exxon to $1 levels).
 - **Bad broker data** in the 2026-10-11 audit: Walgreens (price 11.97, ADR 15.65, stale after delisting) and BlockInc (price 8691). Not worth handling in code.
 - **Forex detection** relies on `SYMBOL_CURRENCY_BASE` / `PROFIT`. A broker that reports a non-fiat profit currency for a pair, or a fiat currency missing from `RN_FIAT`, puts that pair in "other". Add the currency to `RN_FIAT`.
 - **Index / oil detection** relies on Fusion's path (`Indices\…`) and names (`XTIUSD`, `XBRUSD`). Other brokers may use different paths or names (`US30.cash`, `USOIL`, `UKOIL`). `OIL` in the name catches USOIL / UKOIL. Check the Experts-tab line (`…, index, …`) on a new broker.

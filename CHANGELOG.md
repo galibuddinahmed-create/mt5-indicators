@@ -4,6 +4,11 @@ Versions match `#property version` in each `.mq5`.
 
 ## DailyPivots
 
+### 1.40 (2026-10-13)
+- Round-line distance per instrument: a "Round lines every [ ]" box under the bias. Type a distance in price (500 on US30, 0.005 on EURUSD) and press Enter; it's saved for that symbol in `Common\Files\DailyPivots_RoundLines.csv`, used by every chart and every MT5 terminal on the PC, and picked up by open charts within 2 seconds. Blank / `auto` goes back to the automatic spacing. The word after the box shows the source: auto, saved or chart input.
+- Input "Spacing of 00 levels" replaced by "Distance between round lines, this chart only" (the gap between neighbouring lines, same as the box). It overrides the saved value on that chart. Charts that had the old input set fall back to the saved / automatic distance.
+- New input "Show the Round lines every box".
+
 ### 1.32 (2026-10-12)
 - US30, NAS100 and HK50 round numbers: 00 every 1000 with the 50s halfway, so a line every 500 points (was every 50). Fixed, not range-based. Also matches the same indices under other broker names (DJ30, WS30, US100, USTEC, NDX, HK33, HSI). Other indices stay at 100.
 

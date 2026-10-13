@@ -10,11 +10,14 @@
 //|   a corner label with today's bias (price above PP = bullish,     |
 //|   below = bearish). Days follow the broker's server-time D1 bars. |
 //|   Also draws round-number lines (00 and 50 levels) across the     |
-//|   visible price range, on every timeframe; spacing sized to each  |
-//|   symbol's daily range (see Include/RoundNumberStep.mqh).       |
+//|   visible price range, on every timeframe. The distance between   |
+//|   lines can be typed per instrument in the "Round lines every"    |
+//|   box (saved in Common\Files\DailyPivots_RoundLines.csv, shared   |
+//|   by every chart and terminal); otherwise it is sized to the      |
+//|   symbol's daily range (see Include/RoundNumberStep.mqh).         |
 //+------------------------------------------------------------------+
 #property copyright "Galib"
-#property version   "1.32"
+#property version   "1.40"
 #property indicator_chart_window
 #property indicator_plots 0
 
@@ -53,7 +56,8 @@ input ENUM_LINE_STYLE   InpLevelStyle  = STYLE_DASH;         // R/S line style (
 //--- round numbers
 input bool              InpShowRound   = true;               // Show round numbers (00 / 50)
 input bool              InpShowHalf    = true;               // Include the 50 levels
-input double            InpRoundStep   = 0.0;                // Spacing of 00 levels in price (0 = auto)
+input double            InpRoundDist   = 0.0;                // Distance between round lines, this chart only (0 = per instrument / auto)
+input bool              InpRoundBox    = true;               // Show the "Round lines every" box
 input bool              InpRoundLabels = true;               // Price labels on round numbers
 input color             InpRound00Clr  = C'0,170,255';       // 00 level colour
 input color             InpRound50Clr  = C'0,110,170';       // 50 level colour
@@ -75,6 +79,15 @@ double   g_rnHi     = 0.0;
 int      g_rnCount  = -1;      // lines drawn last time (logged when it changes)
 double   g_rnStep   = 0.0;     // auto spacing, worked out once per trading day
 datetime g_rnDay    = 0;
+
+//--- per-instrument round-line distances, shared by every chart and every terminal
+//    (MetaQuotes\Terminal\Common\Files). Lines: symbol,distance
+#define USER_FILE  "DailyPivots_RoundLines.csv"
+string   g_usrSym[];
+double   g_usrDist[];
+datetime g_usrModified = 0;    // file's modify time when last read
+string   g_boxPrefix   = "DPVB_";   // separate prefix: DrawAll() must not delete the box
+string   g_boxValue    = "";   // what the box last showed, so typing isn't overwritten
 
 string   g_names[7] = {"S3", "S2", "S1", "PP", "R1", "R2", "R3"};
 
@@ -207,13 +220,138 @@ bool DrawAll()
   }
 
 //+------------------------------------------------------------------+
-//| Spacing between 00 levels: the input if set, else RN_Step (sized  |
-//| to the symbol's daily range, see RoundNumberStep.mqh)             |
+//| Per-instrument distances file (Common\Files, all terminals)       |
+//+------------------------------------------------------------------+
+void LoadUserDistances()
+  {
+   ArrayResize(g_usrSym, 0);
+   ArrayResize(g_usrDist, 0);
+   g_usrModified = 0;
+   if(!FileIsExist(USER_FILE, FILE_COMMON))
+      return;
+   g_usrModified = (datetime)FileGetInteger(USER_FILE, FILE_MODIFY_DATE, true);
+   int fh = FileOpen(USER_FILE, FILE_READ | FILE_CSV | FILE_ANSI | FILE_COMMON | FILE_SHARE_READ | FILE_SHARE_WRITE, ',');
+   if(fh == INVALID_HANDLE)
+      return;
+   while(!FileIsEnding(fh))
+     {
+      string sym  = FileReadString(fh);
+      string dist = FileIsLineEnding(fh) ? "" : FileReadString(fh);
+      while(!FileIsLineEnding(fh) && !FileIsEnding(fh))   // ignore extra columns
+         FileReadString(fh);
+      StringTrimLeft(sym);
+      StringTrimRight(sym);
+      double d = StringToDouble(dist);
+      if(sym == "" || d <= 0.0)                        // header, blank or bad line
+         continue;
+      int n = ArraySize(g_usrSym);
+      ArrayResize(g_usrSym, n + 1);
+      ArrayResize(g_usrDist, n + 1);
+      g_usrSym[n]  = sym;
+      g_usrDist[n] = d;
+     }
+   FileClose(fh);
+  }
+
+double UserDistance(const string sym)
+  {
+   for(int i = 0; i < ArraySize(g_usrSym); i++)
+      if(g_usrSym[i] == sym)
+         return g_usrDist[i];
+   return 0.0;
+  }
+
+//--- set (d > 0) or clear (d = 0) this symbol's distance; re-reads first so
+//    values saved meanwhile from other charts / terminals are kept
+bool SaveUserDistance(const string sym, const double d)
+  {
+   LoadUserDistances();
+   int idx = -1;
+   for(int i = 0; i < ArraySize(g_usrSym); i++)
+      if(g_usrSym[i] == sym)
+         idx = i;
+   if(d > 0.0)
+     {
+      if(idx < 0)
+        {
+         idx = ArraySize(g_usrSym);
+         ArrayResize(g_usrSym, idx + 1);
+         ArrayResize(g_usrDist, idx + 1);
+         g_usrSym[idx] = sym;
+        }
+      g_usrDist[idx] = d;
+     }
+   else if(idx >= 0)
+     {
+      int last = ArraySize(g_usrSym) - 1;
+      g_usrSym[idx]  = g_usrSym[last];
+      g_usrDist[idx] = g_usrDist[last];
+      ArrayResize(g_usrSym, last);
+      ArrayResize(g_usrDist, last);
+     }
+
+   int fh = FileOpen(USER_FILE, FILE_WRITE | FILE_CSV | FILE_ANSI | FILE_COMMON, ',');
+   if(fh == INVALID_HANDLE)
+     {
+      PrintFormat("DailyPivots: cannot save %s (error %d)", USER_FILE, GetLastError());
+      return false;
+     }
+   FileWrite(fh, "symbol", "distance between round lines");
+   // alphabetical, so the file is easy to edit by hand
+   int n = ArraySize(g_usrSym);
+   for(int i = 0; i < n; i++)
+     {
+      int best = -1;
+      for(int j = 0; j < n; j++)
+        {
+         if(g_usrSym[j] == "")
+            continue;
+         if(best < 0 || StringCompare(g_usrSym[j], g_usrSym[best], false) < 0)
+            best = j;
+        }
+      FileWrite(fh, g_usrSym[best], FormatDist(g_usrDist[best]));
+      g_usrSym[best] = "";   // mark written (reloaded below)
+     }
+   FileClose(fh);
+   LoadUserDistances();
+   return true;
+  }
+
+//--- price without trailing zeros: 500, 0.005, 1.5
+string FormatDist(const double d)
+  {
+   string s = DoubleToString(d, 8);
+   if(StringFind(s, ".") >= 0)
+     {
+      while(StringLen(s) > 0 && StringGetCharacter(s, StringLen(s) - 1) == '0')
+         s = StringSubstr(s, 0, StringLen(s) - 1);
+      if(StringLen(s) > 0 && StringGetCharacter(s, StringLen(s) - 1) == '.')
+         s = StringSubstr(s, 0, StringLen(s) - 1);
+     }
+   return s;
+  }
+
+//--- lines are drawn every `distance`; with 50s on, every other one is a 00
+double DistToStep(const double d) { return InpShowHalf ? 2.0 * d : d; }
+double StepToDist(const double s) { return InpShowHalf ? s / 2.0 : s; }
+
+//+------------------------------------------------------------------+
+//| Spacing between 00 levels, first that applies:                    |
+//|   1. this chart's input  2. the instrument's saved distance       |
+//|   3. RN_Step, sized to the daily range (RoundNumberStep.mqh)      |
 //+------------------------------------------------------------------+
 double RoundStep()
   {
-   if(InpRoundStep > 0.0)
-      return InpRoundStep;
+   if(InpRoundDist > 0.0)
+      return DistToStep(InpRoundDist);
+   double user = UserDistance(_Symbol);
+   if(user > 0.0)
+      return DistToStep(user);
+   return AutoStep();
+  }
+
+double AutoStep()
+  {
    datetime day = iTime(_Symbol, PERIOD_D1, 0);
    if(g_rnStep > 0.0 && day == g_rnDay)
       return g_rnStep;
@@ -350,7 +488,7 @@ void UpdateInfo(const double price)
    if(g_todayPP <= 0.0)
       return;
    bool lower = InpBiasCorner == CORNER_LEFT_LOWER || InpBiasCorner == CORNER_RIGHT_LOWER;
-   int  rows  = (InpShowBias ? 1 : 0) + (InpShowYesterday ? 1 : 0);
+   int  rows  = InfoRows() + (InpRoundBox && InpShowRound ? 1 : 0);   // box is the last row
    int  row   = 0;
    if(InpShowBias)
      {
@@ -372,19 +510,192 @@ void UpdateInfo(const double price)
                C'190,195,208');
   }
 
+//--- bias / yesterday rows shown above the box (none on D1+, where pivots are off)
+int InfoRows()
+  {
+   if(PeriodSeconds() >= PeriodSeconds(PERIOD_D1))
+      return 0;
+   return (InpShowBias ? 1 : 0) + (InpShowYesterday ? 1 : 0);
+  }
+
+//+------------------------------------------------------------------+
+//| "Round lines every [ 500 ] saved" row: type a distance for this   |
+//| instrument, blank / auto / 0 to go back to the automatic spacing  |
+//+------------------------------------------------------------------+
+void DrawRoundBox(const bool force)
+  {
+   if(!InpRoundBox || !InpShowRound)
+      return;
+   string lblName = g_boxPrefix + "Label", boxName = g_boxPrefix + "Edit", srcName = g_boxPrefix + "Source";
+
+   // value and where it comes from
+   string value, source;
+   color  srcClr = C'128,134,152';
+   if(InpRoundDist > 0.0)
+     { value = FormatDist(InpRoundDist); source = "chart input"; }
+   else if(UserDistance(_Symbol) > 0.0)
+     { value = FormatDist(UserDistance(_Symbol)); source = "saved"; srcClr = InpRound00Clr; }
+   else
+     {
+      double s = AutoStep();
+      value  = s > 0.0 ? FormatDist(NormalizeDouble(StepToDist(s), _Digits)) : "-";
+      source = "auto";
+     }
+   if(!force && value == g_boxValue && ObjectFind(0, boxName) >= 0)
+      return;   // unchanged: don't touch the box (the user may be typing)
+   g_boxValue = value;
+
+   // geometry, measured so it fits any font size / display scaling
+   int  fs = InpFontSize + 2;
+   uint lw = 0, lh = 0, bw = 0, bh = 0, sw = 0, sh = 0;
+   TextSetFont(FONT, -fs * 10);
+   if(!TextGetSize("Round lines every", lw, lh) || lw == 0) { lw = fs * 17; lh = fs * 2; }
+   TextGetSize("000000.000", bw, bh);
+   TextGetSize("chart input", sw, sh);
+   int boxW = (int)bw + 10, boxH = (int)lh + 6, gap = 8;
+
+   bool lower = InpBiasCorner == CORNER_LEFT_LOWER || InpBiasCorner == CORNER_RIGHT_LOWER;
+   bool right = InpBiasCorner == CORNER_RIGHT_UPPER || InpBiasCorner == CORNER_RIGHT_LOWER;
+   int  lineH = (int)MathRound(fs * 2.0);
+   int  row   = lower ? 0 : InfoRows();
+   int  y     = InpBiasY + row * lineH;
+   ENUM_ANCHOR_POINT anchor = lower ? (right ? ANCHOR_RIGHT_LOWER : ANCHOR_LEFT_LOWER)
+                                    : (right ? ANCHOR_RIGHT_UPPER : ANCHOR_LEFT_UPPER);
+
+   // left to right: label, box, source. In right corners x counts from the right edge,
+   // and an edit box is always placed by its top-left corner.
+   int xLbl, xBox, xSrc;
+   if(right)
+     {
+      xSrc = InpBiasX;
+      xBox = InpBiasX + (int)sw + gap + boxW;
+      xLbl = InpBiasX + (int)sw + gap + boxW + gap;
+     }
+   else
+     {
+      xLbl = InpBiasX;
+      xBox = InpBiasX + (int)lw + gap;
+      xSrc = xBox + boxW + gap;
+     }
+   int yBox = lower ? y + boxH - 3 : y - 3;
+
+   string names[2];
+   names[0] = lblName;
+   names[1] = srcName;
+   for(int i = 0; i < 2; i++)
+     {
+      if(ObjectFind(0, names[i]) < 0)
+         ObjectCreate(0, names[i], OBJ_LABEL, 0, 0, 0);
+      ObjectSetInteger(0, names[i], OBJPROP_CORNER, InpBiasCorner);
+      ObjectSetInteger(0, names[i], OBJPROP_ANCHOR, anchor);
+      ObjectSetInteger(0, names[i], OBJPROP_YDISTANCE, y);
+      ObjectSetString(0, names[i], OBJPROP_FONT, FONT);
+      ObjectSetInteger(0, names[i], OBJPROP_FONTSIZE, fs);
+      ObjectSetInteger(0, names[i], OBJPROP_SELECTABLE, false);
+      ObjectSetInteger(0, names[i], OBJPROP_HIDDEN, true);
+     }
+   ObjectSetInteger(0, lblName, OBJPROP_XDISTANCE, xLbl);
+   ObjectSetString(0, lblName, OBJPROP_TEXT, "Round lines every");
+   ObjectSetInteger(0, lblName, OBJPROP_COLOR, C'190,195,208');
+   ObjectSetInteger(0, srcName, OBJPROP_XDISTANCE, xSrc);
+   ObjectSetString(0, srcName, OBJPROP_TEXT, source);
+   ObjectSetInteger(0, srcName, OBJPROP_COLOR, srcClr);
+
+   if(ObjectFind(0, boxName) < 0)
+      ObjectCreate(0, boxName, OBJ_EDIT, 0, 0, 0);
+   ObjectSetInteger(0, boxName, OBJPROP_CORNER, InpBiasCorner);
+   ObjectSetInteger(0, boxName, OBJPROP_XDISTANCE, xBox);
+   ObjectSetInteger(0, boxName, OBJPROP_YDISTANCE, yBox);
+   ObjectSetInteger(0, boxName, OBJPROP_XSIZE, boxW);
+   ObjectSetInteger(0, boxName, OBJPROP_YSIZE, boxH);
+   ObjectSetString(0, boxName, OBJPROP_FONT, FONT);
+   ObjectSetInteger(0, boxName, OBJPROP_FONTSIZE, fs);
+   ObjectSetInteger(0, boxName, OBJPROP_ALIGN, ALIGN_RIGHT);
+   ObjectSetInteger(0, boxName, OBJPROP_COLOR, clrWhite);
+   ObjectSetInteger(0, boxName, OBJPROP_BGCOLOR, C'30,33,44');
+   ObjectSetInteger(0, boxName, OBJPROP_BORDER_COLOR, InpRound00Clr);
+   ObjectSetInteger(0, boxName, OBJPROP_READONLY, InpRoundDist > 0.0);   // chart input wins
+   ObjectSetInteger(0, boxName, OBJPROP_SELECTABLE, false);
+   ObjectSetInteger(0, boxName, OBJPROP_HIDDEN, true);
+   ObjectSetString(0, boxName, OBJPROP_TOOLTIP,
+                   InpRoundDist > 0.0 ? "Set in this chart's inputs (Distance between round lines)" :
+                   "Distance between round lines for " + _Symbol +
+                   ", in price (e.g. 500 on US30, 0.005 on EURUSD). Saved for every chart and terminal. Blank or auto = automatic.");
+   ObjectSetString(0, boxName, OBJPROP_TEXT, value);
+  }
+
+//--- the user finished typing in the box
+void OnBoxEdited()
+  {
+   string boxName = g_boxPrefix + "Edit";
+   string txt = ObjectGetString(0, boxName, OBJPROP_TEXT);
+   StringTrimLeft(txt);
+   StringTrimRight(txt);
+   StringToLower(txt);
+   StringReplace(txt, ",", ".");
+
+   double d = 0.0;
+   if(txt != "" && txt != "auto" && txt != "-")
+     {
+      d = StringToDouble(txt);
+      double price = SymbolInfoDouble(_Symbol, SYMBOL_BID);
+      if(d < 0.0 || (d > 0.0 && (d < _Point || (price > 0.0 && d > price))))
+        {
+         PrintFormat("DailyPivots: \"%s\" isn't a usable distance for %s (price %s). Type e.g. 500, 0.005, or auto.",
+                     txt, _Symbol, DoubleToString(price, _Digits));
+         DrawRoundBox(true);   // put the current value back
+         return;
+        }
+     }
+   if(d > 0.0 && MathAbs(d - UserDistance(_Symbol)) < _Point / 2.0)
+     {
+      DrawRoundBox(true);
+      return;
+     }
+   if(SaveUserDistance(_Symbol, d))
+      PrintFormat("DailyPivots: %s round lines %s", _Symbol,
+                  d > 0.0 ? "every " + FormatDist(d) + " (saved for all charts)" : "back to automatic");
+   g_rnLo = 0.0;   // force the lines to redraw
+   DrawRoundBox(true);
+   DrawRoundNumbers();
+   ChartRedraw();
+  }
+
 //+------------------------------------------------------------------+
 int OnInit()
   {
    IndicatorSetString(INDICATOR_SHORTNAME,
                       InpMode == PIVOT_FIBONACCI ? "Daily Pivots (Fib)" : "Daily Pivots");
    g_lastDay = 0;
+   LoadUserDistances();
+   EventSetTimer(2);   // pick up distances saved from other charts / terminals
    return INIT_SUCCEEDED;
   }
 
 void OnDeinit(const int reason)
   {
+   EventKillTimer();
    ObjectsDeleteAll(0, g_prefix);
+   ObjectsDeleteAll(0, g_boxPrefix);
    ChartRedraw();
+  }
+
+//--- the distances file changed (another chart, terminal or a hand edit): reload
+void OnTimer()
+  {
+   datetime m = FileIsExist(USER_FILE, FILE_COMMON) ?
+                (datetime)FileGetInteger(USER_FILE, FILE_MODIFY_DATE, true) : 0;
+   if(m == g_usrModified)
+      return;
+   double before = UserDistance(_Symbol);
+   LoadUserDistances();
+   if(UserDistance(_Symbol) != before)
+     {
+      g_rnLo = 0.0;
+      DrawRoundBox(true);
+      DrawRoundNumbers();
+      ChartRedraw();
+     }
   }
 
 int OnCalculate(const int rates_total,
@@ -400,6 +711,7 @@ int OnCalculate(const int rates_total,
   {
    if(rates_total < 1)
       return rates_total;
+   DrawRoundBox(false);
    if(PeriodSeconds() >= PeriodSeconds(PERIOD_D1))
      {
       DrawRoundNumbers();   // pivots are only meaningful intraday; round numbers everywhere
@@ -429,7 +741,7 @@ int OnCalculate(const int rates_total,
    return rates_total;
   }
 
-//--- scrolling / zooming changes the visible price range
+//--- scrolling / zooming changes the visible price range; the box was edited
 void OnChartEvent(const int id, const long &lparam, const double &dparam, const string &sparam)
   {
    if(id == CHARTEVENT_CHART_CHANGE)
@@ -437,5 +749,7 @@ void OnChartEvent(const int id, const long &lparam, const double &dparam, const 
       DrawRoundNumbers();
       ChartRedraw();
      }
+   else if(id == CHARTEVENT_OBJECT_ENDEDIT && sparam == g_boxPrefix + "Edit")
+      OnBoxEdited();
   }
 //+------------------------------------------------------------------+
