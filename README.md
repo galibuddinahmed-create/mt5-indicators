@@ -125,6 +125,7 @@ Why it loads fast from a template:
 | displayAlert / emailAlert / pushAlert | on / off / off | fire once per new divergence, never for history |
 | MaxPivotDistance | 0 | max bars between the two swings, 0 = no limit (set 40-60 to drop very long lines) |
 | MaxBars | 2000 | bars to calculate, 0 = all history |
+| LogRebuilds | on | at most one line a minute in the Experts tab when MT5 forces a full recalculation, with the reason |
 
 ## DailyPivots
 

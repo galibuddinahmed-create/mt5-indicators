@@ -68,7 +68,13 @@ A peak is the same with the comparisons flipped. `p+1` must be a **closed** bar,
 
 ### Speed
 
-- **Full rebuild** only on the first run, when history reloads, or when more than one bar arrived since the last call. It covers the last `MaxBars` bars (default 2000).
+- **Full rebuild** covers the last `MaxBars` bars (default 2000). It happens when:
+  - it is the first run, or history reloads (`prev_calculated = 0`)
+  - there are fewer bars than last time
+  - more than one bar arrived since the last call
+  - `time[0]` changed, meaning the oldest bar was dropped because the chart reached "Max bars in chart". This moves every index by one, so incremental updates would be off by a bar.
+- MT5 can send `prev_calculated = 0` often, for example while syncing M1 history for the custom timeframes (M6, M10, M12, M20, ...) or when another program requests the symbol's data. Rebuilds must therefore be invisible on the chart (see the trendline section).
+- With `LogRebuilds` on, the Experts tab gets at most one line a minute: how many full rebuilds happened and the latest reason. That is the first thing to check if the indicator misbehaves on one chart.
 - **After that:** each tick recalculates only the current bar (and the bar that just closed), then checks only the newly confirmable pivots. `g_lastChecked` remembers where it got to.
 - **No `ChartRedraw()` per tick**, only when a new line was drawn.
 
@@ -76,8 +82,12 @@ A peak is the same with the comparisons flipped. `p+1` must be a **closed** bar,
 
 - Named `SDiv_<K>_<D>_<S>_<type>_<pivot time>_P` (price chart) or `_O` (indicator window). Type is `RB` / `HB` / `RS` / `HS`.
 - `OBJ_TREND`, no rays, not selectable, hidden from the object list.
-- **Every full rebuild deletes everything starting with `SDiv_<K>_<D>_<S>_` and redraws it.** That deletes lines a template saved and stops them piling up, which is the main fix over the proprietary indicator.
-- `OnDeinit` deletes them too.
+- **A full rebuild never deletes everything first.** `ResetState` starts a list (`g_keep`), `MakeLine` adds every line it draws, and `DeleteStaleLines` then removes only the `SDiv_<K>_<D>_<S>_` lines that weren't drawn again.
+  - Lines that are still valid keep their objects, so nothing flickers.
+  - Lines a template saved that no longer apply are still cleaned up, so they don't pile up. This is the main fix over the proprietary indicator.
+  - Before 2.10 a rebuild called `ObjectsDeleteAll` and redrew everything. On low timeframes with frequent rebuilds, the user's lines flashed on and off.
+- `MakeLine` recreates a line that exists in a different subwindow, for example one saved by a template with a different window layout.
+- `OnDeinit` deletes all of them.
 
 ### Alerts
 
@@ -108,6 +118,8 @@ They fire only for divergences found during an incremental update (`live`), neve
 
 6. **New arrays must be set on every new bar.** MT5 doesn't initialize new buffer elements: `OnCalculate` sets the arrow buffers to `EMPTY_VALUE` for each new bar (`i >= prev_calculated`).
 
+7. **Never delete-all-and-redraw during `OnCalculate`.** Rebuilds can come several times a minute. Update lines in place, then delete only stale ones (`DeleteStaleLines`). Line names must stay deterministic (type + pivot time) for this to work.
+
 ## Checking a change
 
 There is no way to run MT5 from Claude Code. Compile cleanly with `deploy.ps1`, then on a chart:
@@ -117,6 +129,7 @@ There is no way to run MT5 from Claude Code. Compile cleanly with `deploy.ps1`, 
 - [ ] Remove the indicator: all `SDiv_` lines disappear.
 - [ ] Save a template, reload it twice: the `SDiv_` object count (Ctrl+B) doesn't grow.
 - [ ] Leave it running across a new bar: no lines appear and then vanish, and alerts fire once.
+- [ ] Leave it a few minutes on M1, M5 and a custom timeframe (M12 / M20): no flicker. Check the Experts tab for the `full recalculation(s)` lines to see how often MT5 forces a rebuild there.
 
 ## Open items
 

@@ -93,6 +93,12 @@ Versions match `#property version` in each `.mq5`.
 
 ## StochDivergence
 
+### 2.10 (2026-10-13)
+- Fixed lines flashing on and off on lower timeframes. A full recalculation used to delete every line and redraw it, and MT5 forces those often on low and custom timeframes. Now lines that are still valid are left in place, and only lines that no longer apply are removed.
+- A full recalculation also runs when the oldest bar is dropped ("Max bars in chart" reached). Before, every bar index moved by one and the next pivot could be skipped.
+- New input `LogRebuilds` (on): at most one line a minute in the Experts tab with how many full recalculations happened and why.
+- A line saved by a template in a different subwindow is recreated in the right one.
+
 ### 2.00 (2026-10-10)
 - Detection switched to the FX5 divergence rules so the arrows match the proprietary Stochastic_Divergence(5,3,3). A swing is confirmed by 1 closed bar, and it is compared with the previous main-line swing found behind a signal-line swing at least 5 bars back. Price is compared on the exact pivot bars' Low / High, with no other filters.
 - Plots reduced to 4 in this order: Bullish arrow, Bearish arrow, Sto Main, Sto Signal. Same arrow for regular and hidden; the line style tells them apart (solid regular, dotted hidden).

@@ -14,7 +14,7 @@
 //|   - signals use closed bars only, so they never repaint          |
 //+------------------------------------------------------------------+
 #property copyright "StochDivergence"
-#property version   "2.00"
+#property version   "2.10"
 #property description "Stochastic with regular and hidden divergence (no repaint, light on resources)"
 
 #property indicator_separate_window
@@ -60,6 +60,7 @@ input color ColorBullishTrendLines  = clrGold;  // Bullish line color
 input int   MaxPivotDistance        = 0;        // Max bars between the two pivots (0 = no limit)
 input int   MaxBars                 = 2000;     // Bars to calculate (0 = all history)
 input int   ArrowShift              = 6;        // Arrow distance from the line (pixels)
+input bool  LogRebuilds             = true;     // Log full recalculations to the Experts tab (max once a minute)
 
 //--- buffers
 double BullBuf[];
@@ -75,6 +76,16 @@ int    g_calcStart, g_hhStart, g_mainStart, g_sigStart;
 int    g_lastChecked;
 int    g_subwin = -1;
 string g_prefix;
+datetime g_firstTime = 0;      // time[0] on the last call, to notice the oldest bar being dropped
+
+//--- lines drawn during a full rebuild; anything else with our prefix is stale
+bool   g_rebuilding = false;
+string g_keep[];
+int    g_keepCount = 0;
+
+//--- rebuild log
+int      g_rebuildCount = 0;
+datetime g_lastLog = 0;
 
 //+------------------------------------------------------------------+
 int OnInit()
@@ -135,11 +146,24 @@ int OnCalculate(const int rates_total,
    if(rates_total < g_K + g_S + g_D + 20)
       return(0);
 
-   //--- full rebuild on first run, history reload, or gap of more than one bar
-   bool full = (prev_calculated <= 0 || prev_calculated > rates_total || rates_total - prev_calculated > 1);
+   //--- full rebuild on first run, history reload, gap of more than one bar,
+   //--- or when the oldest bar was dropped ("Max bars in chart" reached), which shifts every index
+   string why = "";
+   if(prev_calculated <= 0)
+      why = "history reset (prev_calculated = 0)";
+   else if(prev_calculated > rates_total)
+      why = "fewer bars than last time";
+   else if(rates_total - prev_calculated > 1)
+      why = StringFormat("%d bars arrived at once", rates_total - prev_calculated);
+   else if(time[0] != g_firstTime)
+      why = "oldest bar dropped (Max bars in chart reached)";
+   bool full = (why != "");
+   g_firstTime = time[0];
+
    int start;
    if(full)
      {
+      LogRebuild(why);
       ResetState(rates_total);
       start = g_calcStart;
      }
@@ -215,10 +239,59 @@ int OnCalculate(const int rates_total,
       g_lastChecked = p;
      }
 
+   if(full && DeleteStaleLines())
+      changed = true;
+
    if(changed)
       ChartRedraw();
 
    return(rates_total);
+  }
+
+//+------------------------------------------------------------------+
+//| After a full rebuild: remove our lines that weren't drawn again. |
+//| Lines that are still valid are never deleted, so nothing flickers |
+//+------------------------------------------------------------------+
+bool DeleteStaleLines()
+  {
+   bool deleted = false;
+   for(int i = ObjectsTotal(0, -1, OBJ_TREND) - 1; i >= 0; i--)
+     {
+      string name = ObjectName(0, i, -1, OBJ_TREND);
+      if(StringFind(name, g_prefix) != 0)
+         continue;
+
+      bool keep = false;
+      for(int k = 0; k < g_keepCount && !keep; k++)
+         keep = (g_keep[k] == name);
+      if(!keep)
+        {
+         ObjectDelete(0, name);
+         deleted = true;
+        }
+     }
+
+   g_rebuilding = false;
+   g_keepCount  = 0;
+   ArrayResize(g_keep, 0);
+   return(deleted);
+  }
+
+//+------------------------------------------------------------------+
+void LogRebuild(const string why)
+  {
+   if(!LogRebuilds)
+      return;
+
+   g_rebuildCount++;
+   datetime now = TimeLocal();
+   if(now - g_lastLog < 60)
+      return;
+
+   PrintFormat("StochDiv %s %s: %d full recalculation(s) since last log, latest: %s",
+               _Symbol, StringSubstr(EnumToString((ENUM_TIMEFRAMES)_Period), 7), g_rebuildCount, why);
+   g_rebuildCount = 0;
+   g_lastLog      = now;
   }
 
 //+------------------------------------------------------------------+
@@ -231,7 +304,11 @@ void ResetState(const int rates_total)
    ArrayInitialize(HHBuf, 0.0);
    ArrayInitialize(LLBuf, 0.0);
 
-   ObjectsDeleteAll(0, g_prefix);
+   //--- lines are not deleted here: the rebuild redraws them in place and
+   //--- DeleteStaleLines() removes only the ones that no longer apply
+   g_rebuilding = true;
+   g_keepCount  = 0;
+   ArrayResize(g_keep, 0, 512);
    g_subwin = ChartWindowFind();
 
    g_calcStart   = (MaxBars > 0) ? MathMax(0, rates_total - MaxBars) : 0;
@@ -357,7 +434,22 @@ void MakeLine(const string name, const int win,
               const datetime t1, const double v1, const datetime t2, const double v2,
               const color clr, const ENUM_LINE_STYLE style)
   {
-   if(ObjectFind(0, name) < 0)
+   if(g_rebuilding)
+     {
+      if(g_keepCount >= ArraySize(g_keep))
+         ArrayResize(g_keep, g_keepCount + 1, 512);
+      g_keep[g_keepCount++] = name;
+     }
+
+   //--- a line saved in a template can sit in a different subwindow; recreate it there
+   int found = ObjectFind(0, name);
+   if(found >= 0 && found != win)
+     {
+      ObjectDelete(0, name);
+      found = -1;
+     }
+
+   if(found < 0)
      {
       if(!ObjectCreate(0, name, OBJ_TREND, win, t1, v1, t2, v2))
          return;
