@@ -24,6 +24,9 @@ Versions match `#property version` in each `.mq5`.
 
 ## TrendPatternScanner
 
+### 1.12 (2026-10-14)
+- A chart opened by clicking a row gets a template: new input "Template for charts opened from the list", default `regular currency pair` ("" = none). Charts that are already open are only brought to the front, so their drawings stay.
+
 ### 1.11 (2026-10-11)
 - Alerts only fire while the pattern candle is still the latest closed candle (closed less than one bar ago). Patterns on candles from before a market closed, or found late because history loaded slowly, are still listed but no longer alert.
 - A symbol is scanned only once it has been in Market Watch for two scans in a row. Scripts that add every broker symbol for a moment (RoundNumberAudit) no longer cause alerts for symbols you don't watch.
@@ -42,6 +45,9 @@ Versions match `#property version` in each `.mq5`.
 - Rescans every 10 s.
 
 ## EngulfingOutsideScanner
+
+### 2.72 (2026-10-14)
+- Same as TrendPatternScanner 1.12: a chart opened by clicking a row gets the template set in "Template for charts opened from the list" (default `regular currency pair`, "" = none). Charts that are already open are left as they are.
 
 ### 2.71 (2026-10-11)
 - Renumbered from 2.01. The code came into this repo as 2.70 but was labelled 2.00, so the fixed build looked older than 2.70. The old standalone `EngulfingOutsideScanner` repo then reinstalled its 2.70 (without the fixes below) in every terminal. That repo is archived; this repo is the only master copy now.

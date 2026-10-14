@@ -12,7 +12,7 @@
 //|  symbol / TF pairs that have a pattern, once per closed candle.  |
 //+------------------------------------------------------------------+
 #property copyright   "TrendPatternScanner"
-#property version     "1.11"
+#property version     "1.12"
 #property description "Scans all Market Watch symbols on M5 to H1 for engulfing and outside bars"
 #property description "on the last closed candle that agree with the TSMomentum v4 trend."
 #property description "Click a row in the panel to open that symbol / timeframe."
@@ -96,6 +96,7 @@ input color InpBearBothColor= clrTomato;   // Bearish engulfing + outside row
 input color InpCounterColor = C'105,105,120'; // Filtered (against / no trend) row
 input color InpTrackColor   = C'40,42,55'; // Scrollbar track
 input color InpThumbColor   = C'110,110,140'; // Scrollbar thumb
+input string InpTemplate    = "regular currency pair"; // Template for charts opened from the list ("" = none)
 
 //--- constants
 #define PREFIX        "TPS_"
@@ -331,8 +332,33 @@ void OpenChart(const string sym, const ENUM_TIMEFRAMES tf)
         }
      }
 
-   if(ChartOpen(sym, tf) == 0)
+   long chart = ChartOpen(sym, tf);
+   if(chart == 0)
+     {
       PrintFormat("TrendPatternScanner: could not open %s %s chart (error %d)", sym, TfName(tf), GetLastError());
+      return;
+     }
+
+   // new charts only: an already open chart keeps whatever is drawn on it
+   string tpl = TemplatePath();
+   if(tpl != "" && !ChartApplyTemplate(chart, tpl))
+      PrintFormat("TrendPatternScanner: could not apply template %s to %s %s (error %d)", tpl, sym, TfName(tf), GetLastError());
+  }
+
+//+------------------------------------------------------------------+
+// template for charts opened from the list, relative to the terminal's
+// MQL5 folder (where MT5 keeps Profiles\Templates); "" when none is set
+string TemplatePath()
+  {
+   string name = InpTemplate;
+   StringTrimLeft(name);
+   StringTrimRight(name);
+   if(name == "")
+      return("");
+   int n = StringLen(name);
+   if(n > 4 && StringCompare(StringSubstr(name, n - 4), ".tpl", false) == 0)
+      name = StringSubstr(name, 0, n - 4);
+   return("\\Profiles\\Templates\\" + name + ".tpl");
   }
 
 //+------------------------------------------------------------------+

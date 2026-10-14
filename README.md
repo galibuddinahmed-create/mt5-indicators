@@ -60,7 +60,7 @@ M15  EURAUD     Bear Engulfing  Fri 23:30 6h 18m   DOWNTREND t-1.84
 M20  AUS200     Bull Outside    Fri 22:20 7h 23m   UPTREND t+2.39
 ```
 
-- Click a row to open that symbol and timeframe.
+- Click a row to open that symbol and timeframe. A new chart gets your template (default `regular currency pair`); a chart that's already open is just brought to the front.
 - Scroll with the mouse wheel or the arrows when the list is long.
 - Time is the candle's open time in broker server time.
 
@@ -79,6 +79,7 @@ A pattern is listed when the TSM trend on that symbol / timeframe is on (UPTREND
 | Trend settings | TSM v4 defaults | lookback and t-stat settings (trend on at 1.5, off below 1.0), identical to TSMomentum v4 |
 | Rescan every N seconds | 10 | |
 | Popup alert / Push notification | on / off | fires once per new trend-aligned pattern, only while its candle is the latest closed one |
+| Template for charts opened from the list | `regular currency pair` | applied to charts the scanner opens; "" = none (EngulfingOutsideScanner has the same input) |
 
 To check a row against TSM: click it, add `TSMomentum_v4` with default inputs to the chart that opens, and its headline (UPTREND / DOWNTREND / NO TREND) should match the Trend column.
 

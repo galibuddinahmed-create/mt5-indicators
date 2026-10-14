@@ -2,7 +2,7 @@
 
 Everything needed to change this indicator safely: what it does, how each part works, why it works that way, and what to test. User-facing basics are in the [README](../README.md#trendpatternscanner); version history is in [CHANGELOG.md](../CHANGELOG.md).
 
-Current version: **1.11** (`#property version` in `TrendPatternScanner.mq5`).
+Current version: **1.12** (`#property version` in `TrendPatternScanner.mq5`).
 
 ## Purpose
 
@@ -153,7 +153,7 @@ Rows 1-20 of 45  |  mouse wheel or arrows to scroll
 | Trend | `UPTREND` / `DOWNTREND` / `NO TREND` and the t-stat, or "not enough history" |
 | Sort | listed (aligned) rows first, then newest candle close, then lower timeframe, then symbol A to Z |
 | Colours | bull green, bull engulf+outside lime, bear salmon, bear engulf+outside tomato, filtered grey |
-| Click a row | opens that symbol / timeframe in its own chart, or brings an already open one to the front |
+| Click a row | opens that symbol / timeframe in its own chart with the template from "Template for charts opened from the list" applied (`OpenChart`, `TemplatePath`), or brings an already open one to the front without touching it |
 | Scrolling | appears when there are more rows than `Rows visible at once` (20). Wheel: 3 rows; arrows: 1 row; click the track: a page. The chart's own scrolling is paused while the mouse is over the panel. |
 
 **Why the columns are in this order and this narrow (1.00):** the user's display runs at 150% scaling. The first layout was about 92 characters (about 950 px), and the time columns at the right end were cut off at the chart edge. Time now sits before Trend and rows are about 70 characters. Keep it that way: add width only at the end of the row, and keep labels short.
@@ -187,6 +187,7 @@ Rows 1-20 of 45  |  mouse wheel or arrows to scroll
 | | Print the list to the Experts log | on | prints only when the list changes |
 | Panel | X / Y offset, font size | 10 / 25 / 9 | |
 | | Rows visible at once | 20 | minimum 5 |
+| | Template for charts opened from the list | `regular currency pair` | a template in `MQL5\Profiles\Templates`, with or without `.tpl`; "" = none. Only Fusion has this one; other terminals open the chart with MT5's default |
 | | Colours | | background, border, header, info, bull, bull both, bear, bear both, filtered, scrollbar track and thumb |
 
 The trend settings must match TSMomentum v4's defaults. If TSM's defaults change, change them here too.
@@ -206,7 +207,7 @@ These don't collide with `EngulfingOutsideScanner` (`EOS_`), `TSMomentum_v4` (`T
 | Section in `TrendPatternScanner.mq5` | Functions |
 |---|---|
 | Lifecycle | `OnInit`, `OnDeinit`, `OnCalculate` (does nothing; all work is on the timer), `OnTimer` |
-| Interaction | `OnChartEvent` (mouse move / wheel, scroll buttons, track, row click), `OpenChart` |
+| Interaction | `OnChartEvent` (mouse move / wheel, scroll buttons, track, row click), `OpenChart`, `TemplatePath` |
 | Scanning | `Scan`, `DetectPattern`, `Passes` |
 | Trend engine | `InitTrendEngine`, `TrendAt`, `CacheFind`, `AppliedPrice`, `ResizeState`, `WindowStd`, `UpdateState`, `LookbackAt`, `ReturnTStat`, `LegacyTrendTStat`, `MoveBigEnough`, `ComputePhase` |
 | Alerts | `CheckNew`, `IsFresh`, `InList`, `SendAlerts`, `PrintHits` |
@@ -256,6 +257,7 @@ TSM's Baz conviction, volatility sizing and BUY / SELL signal are not ported: th
 | New indicator, not a change to EngulfingOutsideScanner | The user keeps using the original on H2 to W1. Separate prefixes let both run together without blocking each other's alerts. |
 | Rescan every 10 s (60 s in the old scanner) | M5 candles close every 5 minutes; a pattern should appear within seconds. A scan reads only 2 candles per pair, so it is cheap. |
 | Time before Trend, compact labels | 150% display scaling cut off the right end of wider rows. |
+| Template only on charts the scanner opens (1.12) | The user asked for clicked charts to arrive set up. An already open chart is only brought to the front, so lines drawn on it aren't wiped. One template for every symbol (the user's choice), named by an input. The template must not contain a scanner, or every clicked chart would start another one. |
 | Alerts only for fresh candles (1.11) | Stops alerts on old candles found late: weekends, slow history downloads, symbols added for a moment. |
 | Two scans in Market Watch before scanning (1.11) | Stops scripts that briefly add every broker symbol from causing scans, downloads and alerts. |
 | Two-state trend instead of seven phases (1.10, follows TSM 4.10) | See TSMomentum_v4 4.10 in the changelog: the phases flickered and rarely reached RE-ENTRY; the entry / exit band cuts switches by about 60%. |

@@ -7,7 +7,7 @@ An MT5 indicator that you attach to **one chart**. It scans **every symbol in Ma
 - Install / update: [`deploy.ps1`](../deploy.ps1)
 - History: [`CHANGELOG.md`](../CHANGELOG.md)
 
-Current version: **2.71**
+Current version: **2.72**
 
 ---
 
@@ -34,7 +34,7 @@ Rows 1-20 of 57  |  mouse wheel or arrows to scroll
 
 - **Order:** newest first, by candle close time. When several candles close at the same time, the lower timeframe comes first, then symbols A to Z.
 - **Colours:** green rows are bullish and red rows are bearish. A brighter shade means the candle is both an engulfing and an outside bar.
-- **Clicking a row** opens that symbol and timeframe in a **new chart window**. If that chart is already open, it's brought to the front instead.
+- **Clicking a row** opens that symbol and timeframe in a **new chart window** with your template applied (input "Template for charts opened from the list", default `regular currency pair`). If that chart is already open, it's brought to the front instead and left as it is.
 - **Scrolling:** use the mouse wheel over the panel (3 rows per notch), the ▲ ▼ buttons (1 row), or click the scrollbar track above or below the thumb (1 page). While the pointer is over the panel, the chart underneath does not scroll.
 - **Header:** shows the symbol count, timeframe count, and bullish/bearish totals. While MT5 is still downloading history for some symbol/timeframe pairs, it also shows `loading history: N`.
 
@@ -82,6 +82,7 @@ A doji (close == open) is neither bullish nor bearish, so it is never reported.
 | | Font size | 9 | Uses the Consolas font (monospace) so the columns line up |
 | | Rows visible at once | 20 | Minimum 5. Scroll to see the rest |
 | | Colours | | Background, border, header, info, bull, bull+both, bear, bear+both, scrollbar track, thumb |
+| | Template for charts opened from the list | `regular currency pair` | Name of a template in `MQL5\Profiles\Templates` (with or without `.tpl`). Applied only to charts the scanner opens, not to ones already open. Empty = no template. A terminal without that template opens the chart with MT5's default |
 
 ---
 
@@ -110,7 +111,7 @@ Then, in MT5: **Navigator → right-click Indicators → Refresh**. If an older 
 - **Alert memory:** a terminal global variable `EOS_A_<symbol>_<tf>` stores the last bar time alerted, so reloading the indicator or switching charts never repeats an alert. The very first time a pair is seen (no global variable yet), the bar is recorded silently so attaching the indicator doesn't flood you with alerts.
 - **Alert rules (2.71):** a pattern alerts only while its candle is still the latest closed candle in real time (`IsFresh`); older ones (market closed, history that loaded late) are listed but never alerted. A symbol is scanned only once it was in Market Watch at the previous scan too (`g_prevSyms`), so scripts that add every broker symbol for a moment (RoundNumberAudit) don't cause alerts. Same rules as TrendPatternScanner 1.11.
 - **Scroll memory:** a temporary global variable `EOS_S_<chartId>` keeps the scroll position across re-initialisation. It is deleted when the indicator is removed.
-- **Opening charts:** `ChartFirst`/`ChartNext` look for an existing chart with the same symbol and timeframe (`CHART_BRING_TO_TOP`). Otherwise it calls `ChartOpen`.
+- **Opening charts:** `ChartFirst`/`ChartNext` look for an existing chart with the same symbol and timeframe (`CHART_BRING_TO_TOP`). Otherwise it calls `ChartOpen`, then `ChartApplyTemplate` on the new chart with `TemplatePath()` (`\Profiles\Templates\<name>.tpl`; the leading backslash makes MT5 look relative to the terminal's `MQL5` folder). Existing charts are never re-templated, so drawings on them survive (2.72).
 
 ---
 
