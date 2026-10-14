@@ -30,6 +30,10 @@ Versions match `#property version` in each `.mq5`.
 
 ## OpenAllCharts (script)
 
+### 1.11 (2026-10-14)
+- Fix: 1.10 kept every chart as "running an EA" and closed nothing. A chart without an EA returns a NULL string for `CHART_EXPERT_NAME`, and NULL isn't equal to "" in MQL5; it now checks the length instead.
+- Each kept chart is logged in the Experts tab with the EA it runs.
+
 ### 1.10 (2026-10-14)
 - "Close all other charts first" now closes the old charts before opening the new ones and waits (up to 10 s) until MT5 has really closed them. `ChartClose` only queues the request, so in 1.00 the old charts still counted towards the 100-chart limit: with 81 charts open, only 18 of 81 new charts opened (error 4105).
 - New input "Keep charts that run an Expert Advisor" (on): charts with an EA are never closed, including the chart the script was started from. 1.00 closed the TradeJournalBridge chart it was started on.

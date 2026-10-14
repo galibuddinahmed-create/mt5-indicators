@@ -8,7 +8,7 @@
 //+------------------------------------------------------------------+
 #property copyright   "Galib"
 #property description "Opens a chart for every Market Watch symbol on the chosen timeframe and applies a template to each one."
-#property version     "1.10"
+#property version     "1.11"
 #property script_show_inputs
 
 input ENUM_TIMEFRAMES InpTimeframe        = PERIOD_H4;                        // Timeframe
@@ -36,11 +36,21 @@ string TemplatePath(string name)
    return name;
   }
 //+------------------------------------------------------------------+
-//| True if an Expert Advisor is attached to the chart               |
+//| True if an Expert Advisor is attached to the chart. A chart with |
+//| no EA returns a NULL string, which is not equal to "" in MQL5,   |
+//| so check the length (1.10 compared with "" and kept every chart).|
 //+------------------------------------------------------------------+
 bool HasEA(const long id)
   {
-   return ChartGetString(id, CHART_EXPERT_NAME) != "";
+   return StringLen(ChartGetString(id, CHART_EXPERT_NAME)) > 0;
+  }
+//+------------------------------------------------------------------+
+//| Logs which chart is kept and which EA it runs                    |
+//+------------------------------------------------------------------+
+void LogKept(const long id)
+  {
+   PrintFormat("OpenAllCharts: kept %s %s (runs %s)", ChartSymbol(id),
+               StringSubstr(EnumToString(ChartPeriod(id)), 7), ChartGetString(id, CHART_EXPERT_NAME));
   }
 //+------------------------------------------------------------------+
 //| Number of open charts (all of them, including this one)          |
@@ -134,7 +144,10 @@ void OnStart()
          if(id != self)
            {
             if(InpKeepEACharts && HasEA(id))
+              {
                kept_ea++;
+               LogKept(id);
+              }
             else
               {
                int n = ArraySize(to_close);
@@ -146,7 +159,10 @@ void OnStart()
         }
      }
    if(keep_self)
+     {
       kept_ea++;
+      LogKept(self);
+     }
 
    //--- 1. Open the first symbol and check the template loads before anything
    //---    is closed, so a wrong template name doesn't wipe out your charts.
