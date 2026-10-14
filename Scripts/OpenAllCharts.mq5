@@ -2,17 +2,21 @@
 //|                                                OpenAllCharts.mq5 |
 //|   Opens one chart for every symbol in Market Watch, on the chosen |
 //|   timeframe, and applies the chosen template to each chart.       |
-//|   Optionally closes every other chart first, so you end up with   |
-//|   exactly one chart per Market Watch symbol. No trading.          |
+//|   Optionally closes the other charts first (charts running an EA  |
+//|   are kept), so you end up with one chart per Market Watch        |
+//|   symbol. No trading.                                             |
 //+------------------------------------------------------------------+
 #property copyright   "Galib"
 #property description "Opens a chart for every Market Watch symbol on the chosen timeframe and applies a template to each one."
-#property version     "1.00"
+#property version     "1.10"
 #property script_show_inputs
 
 input ENUM_TIMEFRAMES InpTimeframe        = PERIOD_H4;                        // Timeframe
 input string          InpTemplate         = "regular currency pair (clean)";  // Template name (as saved in MT5)
 input bool            InpCloseOtherCharts = true;                             // Close all other charts first
+input bool            InpKeepEACharts     = true;                             // Keep charts that run an Expert Advisor
+
+#define CLOSE_WAIT_MS 10000   // longest wait for MT5 to finish closing charts
 
 //+------------------------------------------------------------------+
 //| Turns "name" into "\Profiles\Templates\name.tpl" so MT5 looks in |
@@ -32,12 +36,76 @@ string TemplatePath(string name)
    return name;
   }
 //+------------------------------------------------------------------+
-//| Closes every chart in ids[]                                      |
+//| True if an Expert Advisor is attached to the chart               |
 //+------------------------------------------------------------------+
-void CloseCharts(const long &ids[])
+bool HasEA(const long id)
+  {
+   return ChartGetString(id, CHART_EXPERT_NAME) != "";
+  }
+//+------------------------------------------------------------------+
+//| Number of open charts (all of them, including this one)          |
+//+------------------------------------------------------------------+
+int CountCharts()
+  {
+   int  n  = 0;
+   long id = ChartFirst();
+   for(int guard = 0; id >= 0 && guard < CHARTS_MAX * 2; guard++)
+     {
+      n++;
+      id = ChartNext(id);
+     }
+   return n;
+  }
+//+------------------------------------------------------------------+
+//| How many of the charts in ids[] are still open                   |
+//+------------------------------------------------------------------+
+int StillOpen(const long &ids[])
+  {
+   int  n  = 0;
+   long id = ChartFirst();
+   for(int guard = 0; id >= 0 && guard < CHARTS_MAX * 2; guard++)
+     {
+      for(int i = 0; i < ArraySize(ids); i++)
+         if(ids[i] == id)
+           {
+            n++;
+            break;
+           }
+      id = ChartNext(id);
+     }
+   return n;
+  }
+//+------------------------------------------------------------------+
+//| Closes every chart in ids[] and waits until MT5 has really       |
+//| closed them. ChartClose only queues the request, so without the  |
+//| wait the old charts still count towards the 100-chart limit      |
+//| while the new ones are being opened.                             |
+//+------------------------------------------------------------------+
+void CloseAndWait(const long &ids[])
   {
    for(int i = 0; i < ArraySize(ids); i++)
       ChartClose(ids[i]);
+
+   uint start = GetTickCount();
+   int  left  = StillOpen(ids);
+   while(left > 0 && GetTickCount() - start < CLOSE_WAIT_MS && !IsStopped())
+     {
+      Sleep(50);
+      left = StillOpen(ids);
+     }
+   if(left > 0)
+      PrintFormat("OpenAllCharts: %d chart(s) still open after waiting %d s", left, CLOSE_WAIT_MS / 1000);
+  }
+//+------------------------------------------------------------------+
+//| Opens sym on tf; returns the chart id, or 0 (and logs) on error  |
+//+------------------------------------------------------------------+
+long OpenChart(const string sym, const ENUM_TIMEFRAMES tf)
+  {
+   ResetLastError();
+   long id = ChartOpen(sym, tf);
+   if(id == 0)
+      PrintFormat("OpenAllCharts: could not open a chart for %s (error %d)", sym, GetLastError());
+   return id;
   }
 //+------------------------------------------------------------------+
 void OnStart()
@@ -46,6 +114,7 @@ void OnStart()
    string tf_name     = StringSubstr(EnumToString(tf), 7);   // PERIOD_H4 -> H4
    string tpl         = TemplatePath(InpTemplate);
    long   self        = ChartID();
+   bool   keep_self   = InpKeepEACharts && HasEA(self);
 
    int total = SymbolsTotal(true);
    if(total == 0)
@@ -54,39 +123,68 @@ void OnStart()
       return;
      }
 
-   //--- Remember the charts that are open now (except this one) so they can
-   //--- be closed once we know the template works.
-   long old_charts[];
+   //--- Charts to close: every other chart, except ones running an EA if chosen
+   long to_close[];
+   int  kept_ea = 0;
    if(InpCloseOtherCharts)
      {
       long id = ChartFirst();
-      for(int guard = 0; id >= 0 && guard < CHARTS_MAX; guard++)
+      for(int guard = 0; id >= 0 && guard < CHARTS_MAX * 2; guard++)
         {
          if(id != self)
            {
-            int n = ArraySize(old_charts);
-            ArrayResize(old_charts, n + 1);
-            old_charts[n] = id;
+            if(InpKeepEACharts && HasEA(id))
+               kept_ea++;
+            else
+              {
+               int n = ArraySize(to_close);
+               ArrayResize(to_close, n + 1);
+               to_close[n] = id;
+              }
            }
          id = ChartNext(id);
         }
      }
+   if(keep_self)
+      kept_ea++;
 
-   //--- MT5 allows at most CHARTS_MAX open charts; keep one slot for this chart
-   int limit   = MathMin(total, CHARTS_MAX - 1);
+   //--- 1. Open the first symbol and check the template loads before anything
+   //---    is closed, so a wrong template name doesn't wipe out your charts.
+   //---    (If it can't open because 100 charts are already open, the check
+   //---    happens on the first chart opened after closing instead.)
+   int  opened = 0;
+   int  failed = 0;
+   long first  = OpenChart(SymbolName(0, true), tf);
+   if(first != 0)
+     {
+      ResetLastError();
+      if(!ChartApplyTemplate(first, tpl))
+        {
+         int err = GetLastError();
+         ChartClose(first);
+         Alert("OpenAllCharts: could not load template '", InpTemplate, "' (error ", err, ").\n",
+               "Nothing was closed. Check the name matches a template in File > Open Data Folder > MQL5 > Profiles > Templates.");
+         return;
+        }
+      opened++;
+     }
+
+   //--- 2. Close the old charts and wait until they are gone
+   if(ArraySize(to_close) > 0)
+      CloseAndWait(to_close);
+
+   //--- 3. Open the rest, as many as the 100-chart limit leaves room for
+   int start   = (first != 0) ? 1 : 0;
+   int room    = CHARTS_MAX - CountCharts();
+   int limit   = start + MathMax(0, MathMin(total - start, room));
    int skipped = total - limit;
-   int opened  = 0;
-   int failed  = 0;
 
-   for(int i = 0; i < limit; i++)
+   for(int i = start; i < limit; i++)
      {
       string sym = SymbolName(i, true);
-
-      ResetLastError();
-      long id = ChartOpen(sym, tf);
+      long   id  = OpenChart(sym, tf);
       if(id == 0)
         {
-         PrintFormat("OpenAllCharts: could not open a chart for %s (error %d)", sym, GetLastError());
          failed++;
          continue;
         }
@@ -97,8 +195,6 @@ void OnStart()
          int err = GetLastError();
          if(opened == 0)
            {
-            //--- First chart already failed: the template is missing or broken.
-            //--- Stop here and leave the old charts alone.
             ChartClose(id);
             Alert("OpenAllCharts: could not load template '", InpTemplate, "' (error ", err, ").\n",
                   "Check the name matches a template in File > Open Data Folder > MQL5 > Profiles > Templates.");
@@ -106,24 +202,19 @@ void OnStart()
            }
          PrintFormat("OpenAllCharts: template failed on %s (error %d)", sym, err);
         }
-
-      //--- The first chart worked, so it is now safe to clear out the old charts
-      if(opened == 0 && InpCloseOtherCharts)
-         CloseCharts(old_charts);
-
       opened++;
      }
 
-   PrintFormat("OpenAllCharts: opened %d chart(s) on %s with template '%s'. Failed: %d. Over the %d-chart limit: %d.",
-               opened, tf_name, InpTemplate, failed, CHARTS_MAX, skipped);
+   PrintFormat("OpenAllCharts: opened %d chart(s) on %s with template '%s'. Closed: %d. Kept (running an EA): %d. Failed: %d. Over the %d-chart limit: %d.",
+               opened, tf_name, InpTemplate, ArraySize(to_close), kept_ea, failed, CHARTS_MAX, skipped);
 
    if(skipped > 0)
-      Alert("OpenAllCharts: Market Watch has ", total, " symbols but MT5 allows only ", CHARTS_MAX,
-            " charts. The last ", skipped, " symbol(s) were not opened.");
+      Alert("OpenAllCharts: MT5 allows only ", CHARTS_MAX, " charts, so the last ", skipped,
+            " of your ", total, " Market Watch symbol(s) were not opened.");
 
-   //--- Finally close the chart this script was started from, leaving
-   //--- exactly one chart per Market Watch symbol.
-   if(InpCloseOtherCharts && opened > 0)
+   //--- Finally close the chart this script was started from (unless it runs
+   //--- an EA you chose to keep), leaving one chart per Market Watch symbol.
+   if(InpCloseOtherCharts && opened > 0 && !keep_self)
       ChartClose(self);
   }
 //+------------------------------------------------------------------+

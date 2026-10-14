@@ -163,9 +163,10 @@ Script that opens a chart for every symbol in Market Watch with your template on
 |---|---|---|
 | Timeframe | H4 | timeframe for every chart |
 | Template name | `regular currency pair (clean)` | a template in `MQL5\Profiles\Templates`; `.tpl` is optional |
-| Close all other charts first | on | closes every open chart (including ones running an EA), then the chart the script ran on, leaving one chart per symbol |
+| Close all other charts first | on | closes the open charts and waits until they're gone before opening the rest, then closes the chart the script ran on, leaving one chart per symbol |
+| Keep charts that run an Expert Advisor | on | charts with an EA (TradeJournalBridge, QuickLot Panel, FX Blue TradeCopy...) are never closed, including the one the script ran on |
 
-- If the template can't be loaded on the first chart, it stops with an alert and closes nothing.
+- It opens the first symbol and loads the template on it before closing anything. If the template can't be loaded, it stops with an alert and closes nothing.
 - MT5 allows at most 100 charts; extra symbols are skipped with an alert.
 - A summary line goes to the Experts tab.
 - The `(clean)` template only exists in the Fusion Markets terminal. It is `regular currency pair` with the saved indicator drawings (pivot lines, divergence lines, countdown label) removed, so a drawing saved on one pair isn't pasted onto every chart. In other terminals, save a template and type its name in the box.
