@@ -17,7 +17,7 @@
 //|   symbol's daily range (see Include/RoundNumberStep.mqh).         |
 //+------------------------------------------------------------------+
 #property copyright "Galib"
-#property version   "1.41"
+#property version   "1.42"
 #property indicator_chart_window
 #property indicator_plots 0
 
@@ -69,6 +69,7 @@ input ENUM_LINE_STYLE   InpRound50Style= STYLE_DASH;         // 50 line style
 
 #define FONT  "Consolas"
 #define MAX_ROUND_LINES 200
+#define CONTROL_ZORDER  1000   // box and button get clicks before lines (all lines are 0)
 
 string   g_prefix   = "DPV_";
 datetime g_lastDay  = 0;       // D1 open time the objects were drawn for
@@ -559,15 +560,40 @@ void DrawCloseButton()
    ObjectSetInteger(0, name, OBJPROP_STATE, false);
    ObjectSetInteger(0, name, OBJPROP_SELECTABLE, false);
    ObjectSetInteger(0, name, OBJPROP_HIDDEN, true);
+   ObjectSetInteger(0, name, OBJPROP_ZORDER, CONTROL_ZORDER);   // clicks win over lines behind it
    ObjectSetString(0, name, OBJPROP_TOOLTIP, "Close this chart window");
   }
 
+//--- chart pixel (x, y from the top-left) inside the Close chart button?
+bool InCloseButton(const int x, const int y)
+  {
+   string name = g_boxPrefix + "Close";
+   if(ObjectFind(0, name) < 0)
+      return false;
+   ENUM_BASE_CORNER c = (ENUM_BASE_CORNER)ObjectGetInteger(0, name, OBJPROP_CORNER);
+   int xd = (int)ObjectGetInteger(0, name, OBJPROP_XDISTANCE);
+   int yd = (int)ObjectGetInteger(0, name, OBJPROP_YDISTANCE);
+   int w  = (int)ObjectGetInteger(0, name, OBJPROP_XSIZE);
+   int h  = (int)ObjectGetInteger(0, name, OBJPROP_YSIZE);
+   int cw = (int)ChartGetInteger(0, CHART_WIDTH_IN_PIXELS);
+   int ch = (int)ChartGetInteger(0, CHART_HEIGHT_IN_PIXELS, 0);
+   int x0 = (c == CORNER_RIGHT_UPPER || c == CORNER_RIGHT_LOWER) ? cw - xd : xd;
+   int y0 = (c == CORNER_LEFT_LOWER || c == CORNER_RIGHT_LOWER) ? ch - yd : yd;
+   return x >= x0 && x < x0 + w && y >= y0 && y < y0 + h;
+  }
+
+bool g_closing = false;   // one close request is enough (object click + chart click both fire)
+
 void OnCloseClicked()
   {
+   if(g_closing)
+      return;
+   g_closing = true;
    string name = g_boxPrefix + "Close";
    if(!ChartClose(0))
      {
       PrintFormat("DailyPivots: couldn't close the chart (error %d)", GetLastError());
+      g_closing = false;
       ObjectSetInteger(0, name, OBJPROP_STATE, false);
       ChartRedraw();
      }
@@ -672,6 +698,7 @@ void DrawRoundBox(const bool force)
    ObjectSetInteger(0, boxName, OBJPROP_READONLY, InpRoundDist > 0.0);   // chart input wins
    ObjectSetInteger(0, boxName, OBJPROP_SELECTABLE, false);
    ObjectSetInteger(0, boxName, OBJPROP_HIDDEN, true);
+   ObjectSetInteger(0, boxName, OBJPROP_ZORDER, CONTROL_ZORDER);   // clicks win over lines behind it
    ObjectSetString(0, boxName, OBJPROP_TOOLTIP,
                    InpRoundDist > 0.0 ? "Set in this chart's inputs (Distance between round lines)" :
                    "Distance between round lines for " + _Symbol +
@@ -808,6 +835,10 @@ void OnChartEvent(const int id, const long &lparam, const double &dparam, const 
    else if(id == CHARTEVENT_OBJECT_ENDEDIT && sparam == g_boxPrefix + "Edit")
       OnBoxEdited();
    else if(id == CHARTEVENT_OBJECT_CLICK && sparam == g_boxPrefix + "Close")
+      OnCloseClicked();
+   // backup: a click inside the button's area closes even if MT5 gave the click
+   // to a pivot / round-number line or a drawing behind it
+   else if((id == CHARTEVENT_CLICK || id == CHARTEVENT_OBJECT_CLICK) && InCloseButton((int)lparam, (int)dparam))
       OnCloseClicked();
   }
 //+------------------------------------------------------------------+

@@ -4,6 +4,9 @@ Versions match `#property version` in each `.mq5`.
 
 ## DailyPivots
 
+### 1.42 (2026-10-14)
+- Close chart button (and the distance box) now work when a pivot line, round-number line or drawing is behind them: both get click priority (`OBJPROP_ZORDER` 1000), and a click inside the button's area closes the chart whichever object MT5 reports.
+
 ### 1.41 (2026-10-14)
 - Small "Close chart" button on the row under the "Round lines every" box; one click closes the chart window. New input "Show the Close chart button" (on).
 

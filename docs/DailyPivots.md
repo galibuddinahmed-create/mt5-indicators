@@ -101,7 +101,7 @@ Object names (prefix `DPV_`, all hidden from the object list and not selectable)
 | `DPV_T<d>_<level>` | level label |
 | `DPV_Info0`, `DPV_Info1` | corner block rows |
 | `DPV_RN_<n>` / `DPV_RN_<n>_T` | round-number line / its label, `n` = price ÷ spacing |
-| `DPVB_Close` | the Close chart button (`OBJ_BUTTON`, `DrawCloseButton` / `OnCloseClicked` on `CHARTEVENT_OBJECT_CLICK`). Corner block order top-down: bias, yesterday, box, button; in bottom corners the order is mirrored (`InfoRows` / `BoxRows` / `ButtonRows`) so the button stays last |
+| `DPVB_Close` | the Close chart button (`OBJ_BUTTON`, `DrawCloseButton` / `OnCloseClicked` on `CHARTEVENT_OBJECT_CLICK`). MT5 gives a click to the object with the highest `OBJPROP_ZORDER`, and every line is 0, so in 1.41 a line behind the button swallowed the click. Since 1.42 the button and the edit box have `CONTROL_ZORDER` (1000), and `InCloseButton(x, y)` also checks every `CHARTEVENT_CLICK` / `OBJECT_CLICK` position against the button's rectangle (converted from its corner) as a backup; `g_closing` stops a double close. Corner block order top-down: bias, yesterday, box, button; in bottom corners the order is mirrored (`InfoRows` / `BoxRows` / `ButtonRows`) so the button stays last |
 | `DPVB_Label`, `DPVB_Edit`, `DPVB_Source` | the distance box row. Own prefix because `DrawAll()` deletes every `DPV_` object at each new day |
 
 Round-number details:
