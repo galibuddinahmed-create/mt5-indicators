@@ -28,6 +28,11 @@ Versions match `#property version` in each `.mq5`.
 ### 1.10 (2026-10-11)
 - Writes symbol, path, class (forex / index / oil / other), price, 60-day average daily range, 00 spacing and lines per day for every broker symbol to `MQL5\Files\RoundNumberAudit.csv`. Read-only.
 
+## OpenAllCharts (script)
+
+### 1.00 (2026-10-14)
+- Opens one chart per Market Watch symbol on the chosen timeframe (default H4) and applies a template to each (default `regular currency pair (clean)`, looked up in `MQL5\Profiles\Templates`). With "Close all other charts first" on, it closes the other charts once the template has loaded on the first new chart, then closes the chart it ran on. Stops with an alert if the template can't be loaded; caps at `CHARTS_MAX` charts.
+
 ## TrendPatternScanner
 
 ### 1.12 (2026-10-14)

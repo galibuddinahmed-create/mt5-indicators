@@ -10,6 +10,7 @@ MetaTrader 5 indicators. Each `.mq5` is the source; the `.ex5` next to it is the
 | `StochDivergence.mq5` | Stochastic (5,3,3) with regular and hidden divergence: arrows in the indicator window, trendlines on price and oscillator. Non-repainting and light enough to load from a template without lag. |
 | `DailyPivots.mq5` | Today's daily pivot points (Fibonacci by default, or standard) as full-width lines, a bullish / bearish bias label with yesterday's H / L / C, and round-number lines (00 and 50 levels) spaced to suit each symbol. Needs `Include/RoundNumberStep.mqh`. |
 | `Scripts/RoundNumberAudit.mq5` | Script: writes the round-number spacing DailyPivots would use for every broker symbol to `MQL5\Files\RoundNumberAudit.csv`. |
+| `Scripts/OpenAllCharts.mq5` | Script: opens one chart per Market Watch symbol on a chosen timeframe (H4 by default) with a template on each, optionally closing every other chart first. See [OpenAllCharts](#openallcharts). |
 | `Include/RoundNumberStep.mqh` | Shared round-number spacing rule used by the two above. |
 
 ## Install
@@ -149,3 +150,22 @@ It moves a power of ten when the 60-day average daily range doesn't fit (USDMXN 
 **Setting your own distance per instrument:** under the bias there is a **Round lines every [ ]** box showing the current distance between lines and where it comes from (`auto`, `saved` or `chart input`). Type a distance in price and press Enter, e.g. `500` on US30 or `0.005` on EURUSD. It's saved for that instrument on every chart and in every MT5 terminal on this PC (file `%APPDATA%\MetaQuotes\Terminal\Common\Files\DailyPivots_RoundLines.csv`, one `symbol,distance` line each, editable in Notepad). Type `auto` or clear the box to go back to automatic. The input "Distance between round lines, this chart only" overrides both on a single chart.
 
 To see the spacing for every symbol at once, run the `RoundNumberAudit` script and open `MQL5\Files\RoundNumberAudit.csv`.
+
+## OpenAllCharts
+
+Script that opens a chart for every symbol in Market Watch with your template on each one.
+
+1. In the Navigator (Ctrl+N), right-click **OpenAllCharts** > **Set Hotkey** to give it a key (e.g. Ctrl+Shift+H).
+2. Press the hotkey (or double-click the script). A box shows the inputs; press **OK**.
+3. Window > **Tile Windows** (Alt+R) to lay the charts out.
+
+| Input | Default | |
+|---|---|---|
+| Timeframe | H4 | timeframe for every chart |
+| Template name | `regular currency pair (clean)` | a template in `MQL5\Profiles\Templates`; `.tpl` is optional |
+| Close all other charts first | on | closes every open chart (including ones running an EA), then the chart the script ran on, leaving one chart per symbol |
+
+- If the template can't be loaded on the first chart, it stops with an alert and closes nothing.
+- MT5 allows at most 100 charts; extra symbols are skipped with an alert.
+- A summary line goes to the Experts tab.
+- The `(clean)` template only exists in the Fusion Markets terminal. It is `regular currency pair` with the saved indicator drawings (pivot lines, divergence lines, countdown label) removed, so a drawing saved on one pair isn't pasted onto every chart. In other terminals, save a template and type its name in the box.
