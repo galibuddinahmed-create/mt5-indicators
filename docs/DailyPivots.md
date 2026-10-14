@@ -64,6 +64,7 @@ Check against a real chart (US2000, Fusion, 2026-10-09): H 2797.04, L 2762.14, C
 | Include the 50 levels | on | |
 | Distance between round lines, this chart only | 0 | > 0 overrides the instrument's saved distance and the automatic rule on this chart only; the box then shows `chart input` and is read-only. (Replaced "Spacing of 00 levels" in 1.40, which was the 00-to-00 spacing.) |
 | Show the "Round lines every" box | on | the per-instrument distance box (section 5, "Per-instrument distance") |
+| Show the "Close chart" button | on | small red button on the row under the box; one click closes the chart window (`ChartClose(0)`), no confirmation, as the user asked on 2026-10-14 |
 | Price labels on round numbers | on | |
 | 00 level colour | `C'0,170,255'` bright blue | |
 | 50 level colour | `C'0,110,170'` darker blue | |
@@ -100,6 +101,7 @@ Object names (prefix `DPV_`, all hidden from the object list and not selectable)
 | `DPV_T<d>_<level>` | level label |
 | `DPV_Info0`, `DPV_Info1` | corner block rows |
 | `DPV_RN_<n>` / `DPV_RN_<n>_T` | round-number line / its label, `n` = price ÷ spacing |
+| `DPVB_Close` | the Close chart button (`OBJ_BUTTON`, `DrawCloseButton` / `OnCloseClicked` on `CHARTEVENT_OBJECT_CLICK`). Corner block order top-down: bias, yesterday, box, button; in bottom corners the order is mirrored (`InfoRows` / `BoxRows` / `ButtonRows`) so the button stays last |
 | `DPVB_Label`, `DPVB_Edit`, `DPVB_Source` | the distance box row. Own prefix because `DrawAll()` deletes every `DPV_` object at each new day |
 
 Round-number details:

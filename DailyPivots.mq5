@@ -17,7 +17,7 @@
 //|   symbol's daily range (see Include/RoundNumberStep.mqh).         |
 //+------------------------------------------------------------------+
 #property copyright "Galib"
-#property version   "1.40"
+#property version   "1.41"
 #property indicator_chart_window
 #property indicator_plots 0
 
@@ -58,6 +58,7 @@ input bool              InpShowRound   = true;               // Show round numbe
 input bool              InpShowHalf    = true;               // Include the 50 levels
 input double            InpRoundDist   = 0.0;                // Distance between round lines, this chart only (0 = per instrument / auto)
 input bool              InpRoundBox    = true;               // Show the "Round lines every" box
+input bool              InpCloseButton = true;               // Show the "Close chart" button
 input bool              InpRoundLabels = true;               // Price labels on round numbers
 input color             InpRound00Clr  = C'0,170,255';       // 00 level colour
 input color             InpRound50Clr  = C'0,110,170';       // 50 level colour
@@ -488,7 +489,7 @@ void UpdateInfo(const double price)
    if(g_todayPP <= 0.0)
       return;
    bool lower = InpBiasCorner == CORNER_LEFT_LOWER || InpBiasCorner == CORNER_RIGHT_LOWER;
-   int  rows  = InfoRows() + (InpRoundBox && InpShowRound ? 1 : 0);   // box is the last row
+   int  rows  = InfoRows() + BoxRows() + ButtonRows();   // box, then the button, at the bottom
    int  row   = 0;
    if(InpShowBias)
      {
@@ -516,6 +517,60 @@ int InfoRows()
    if(PeriodSeconds() >= PeriodSeconds(PERIOD_D1))
       return 0;
    return (InpShowBias ? 1 : 0) + (InpShowYesterday ? 1 : 0);
+  }
+
+int BoxRows()    { return InpRoundBox && InpShowRound ? 1 : 0; }
+int ButtonRows() { return InpCloseButton ? 1 : 0; }
+
+//+------------------------------------------------------------------+
+//| Small "Close chart" button, the row under the distance box        |
+//+------------------------------------------------------------------+
+void DrawCloseButton()
+  {
+   string name = g_boxPrefix + "Close";
+   if(!InpCloseButton || ObjectFind(0, name) >= 0)
+      return;
+
+   int  fs = InpFontSize + 1;
+   uint tw = 0, th = 0;
+   TextSetFont(FONT, -fs * 10);
+   if(!TextGetSize("Close chart", tw, th) || tw == 0) { tw = fs * 11; th = fs * 2; }
+   int btnW = (int)tw + 14, btnH = (int)th + 6;
+
+   bool lower = InpBiasCorner == CORNER_LEFT_LOWER || InpBiasCorner == CORNER_RIGHT_LOWER;
+   bool right = InpBiasCorner == CORNER_RIGHT_UPPER || InpBiasCorner == CORNER_RIGHT_LOWER;
+   int  lineH = (int)MathRound((InpFontSize + 2) * 2.0);
+   int  row   = lower ? 0 : InfoRows() + BoxRows();
+   int  y     = InpBiasY + row * lineH;
+
+   // a button is placed by its top-left corner in every chart corner
+   ObjectCreate(0, name, OBJ_BUTTON, 0, 0, 0);
+   ObjectSetInteger(0, name, OBJPROP_CORNER, InpBiasCorner);
+   ObjectSetInteger(0, name, OBJPROP_XDISTANCE, right ? InpBiasX + btnW : InpBiasX);
+   ObjectSetInteger(0, name, OBJPROP_YDISTANCE, lower ? y + btnH - 3 : y - 3);
+   ObjectSetInteger(0, name, OBJPROP_XSIZE, btnW);
+   ObjectSetInteger(0, name, OBJPROP_YSIZE, btnH);
+   ObjectSetString(0, name, OBJPROP_TEXT, "Close chart");
+   ObjectSetString(0, name, OBJPROP_FONT, FONT);
+   ObjectSetInteger(0, name, OBJPROP_FONTSIZE, fs);
+   ObjectSetInteger(0, name, OBJPROP_COLOR, C'226,229,237');
+   ObjectSetInteger(0, name, OBJPROP_BGCOLOR, C'110,40,40');
+   ObjectSetInteger(0, name, OBJPROP_BORDER_COLOR, C'170,70,70');
+   ObjectSetInteger(0, name, OBJPROP_STATE, false);
+   ObjectSetInteger(0, name, OBJPROP_SELECTABLE, false);
+   ObjectSetInteger(0, name, OBJPROP_HIDDEN, true);
+   ObjectSetString(0, name, OBJPROP_TOOLTIP, "Close this chart window");
+  }
+
+void OnCloseClicked()
+  {
+   string name = g_boxPrefix + "Close";
+   if(!ChartClose(0))
+     {
+      PrintFormat("DailyPivots: couldn't close the chart (error %d)", GetLastError());
+      ObjectSetInteger(0, name, OBJPROP_STATE, false);
+      ChartRedraw();
+     }
   }
 
 //+------------------------------------------------------------------+
@@ -557,7 +612,7 @@ void DrawRoundBox(const bool force)
    bool lower = InpBiasCorner == CORNER_LEFT_LOWER || InpBiasCorner == CORNER_RIGHT_LOWER;
    bool right = InpBiasCorner == CORNER_RIGHT_UPPER || InpBiasCorner == CORNER_RIGHT_LOWER;
    int  lineH = (int)MathRound(fs * 2.0);
-   int  row   = lower ? 0 : InfoRows();
+   int  row   = lower ? ButtonRows() : InfoRows();
    int  y     = InpBiasY + row * lineH;
    ENUM_ANCHOR_POINT anchor = lower ? (right ? ANCHOR_RIGHT_LOWER : ANCHOR_LEFT_LOWER)
                                     : (right ? ANCHOR_RIGHT_UPPER : ANCHOR_LEFT_UPPER);
@@ -712,6 +767,7 @@ int OnCalculate(const int rates_total,
    if(rates_total < 1)
       return rates_total;
    DrawRoundBox(false);
+   DrawCloseButton();
    if(PeriodSeconds() >= PeriodSeconds(PERIOD_D1))
      {
       DrawRoundNumbers();   // pivots are only meaningful intraday; round numbers everywhere
@@ -751,5 +807,7 @@ void OnChartEvent(const int id, const long &lparam, const double &dparam, const 
      }
    else if(id == CHARTEVENT_OBJECT_ENDEDIT && sparam == g_boxPrefix + "Edit")
       OnBoxEdited();
+   else if(id == CHARTEVENT_OBJECT_CLICK && sparam == g_boxPrefix + "Close")
+      OnCloseClicked();
   }
 //+------------------------------------------------------------------+

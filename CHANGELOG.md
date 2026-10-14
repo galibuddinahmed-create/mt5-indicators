@@ -4,6 +4,9 @@ Versions match `#property version` in each `.mq5`.
 
 ## DailyPivots
 
+### 1.41 (2026-10-14)
+- Small "Close chart" button on the row under the "Round lines every" box; one click closes the chart window. New input "Show the Close chart button" (on).
+
 ### 1.40 (2026-10-13)
 - Round-line distance per instrument: a "Round lines every [ ]" box under the bias. Type a distance in price (500 on US30, 0.005 on EURUSD) and press Enter; it's saved for that symbol in `Common\Files\DailyPivots_RoundLines.csv`, used by every chart and every MT5 terminal on the PC, and picked up by open charts within 2 seconds. Blank / `auto` goes back to the automatic spacing. The word after the box shows the source: auto, saved or chart input.
 - Input "Spacing of 00 levels" replaced by "Distance between round lines, this chart only" (the gap between neighbouring lines, same as the box). It overrides the saved value on that chart. Charts that had the old input set fall back to the saved / automatic distance.
