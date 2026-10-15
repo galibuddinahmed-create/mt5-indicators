@@ -2,6 +2,11 @@
 
 Versions match `#property version` in each `.mq5`.
 
+## CandleCountdown
+
+### 1.00 (2026-10-08)
+- Countdown to the close of the current candle, updated every second from a timer using broker server time. Shown next to the current candle at the bid, in a chart corner, or both. Format adapts to the timeframe (`mm:ss`, `h:mm:ss`, `Nd hh:mm:ss`); monthly bars count to the real end of the month. Warning colour when `InpWarnSeconds` (30) or less is left, optional sound, optional timeframe prefix. Shows "Waiting for tick" when the bar's time is up but no new bar has started. Object prefix `CandleCD_`.
+
 ## DailyPivots
 
 ### 1.42 (2026-10-14)
