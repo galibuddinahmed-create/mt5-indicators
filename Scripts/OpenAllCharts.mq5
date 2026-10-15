@@ -4,13 +4,15 @@
 //|   timeframe, and applies the chosen template to each chart.       |
 //|   Optionally closes the other charts first (charts running an EA  |
 //|   are kept), so you end up with one chart per Market Watch        |
-//|   symbol. No trading.                                             |
+//|   symbol. Can also just close the charts without opening any.     |
+//|   No trading.                                                     |
 //+------------------------------------------------------------------+
 #property copyright   "Galib"
-#property description "Opens a chart for every Market Watch symbol on the chosen timeframe and applies a template to each one."
-#property version     "1.11"
+#property description "Opens a chart for every Market Watch symbol on the chosen timeframe and applies a template to each one, or just closes every chart that isn't running an EA."
+#property version     "1.20"
 #property script_show_inputs
 
+input bool            InpCloseOnly        = false;                            // Only close charts (don't open new ones)
 input ENUM_TIMEFRAMES InpTimeframe        = PERIOD_H4;                        // Timeframe
 input string          InpTemplate         = "regular currency pair (clean)";  // Template name (as saved in MT5)
 input bool            InpCloseOtherCharts = true;                             // Close all other charts first
@@ -126,17 +128,10 @@ void OnStart()
    long   self        = ChartID();
    bool   keep_self   = InpKeepEACharts && HasEA(self);
 
-   int total = SymbolsTotal(true);
-   if(total == 0)
-     {
-      Alert("OpenAllCharts: Market Watch is empty - nothing to open.");
-      return;
-     }
-
    //--- Charts to close: every other chart, except ones running an EA if chosen
    long to_close[];
    int  kept_ea = 0;
-   if(InpCloseOtherCharts)
+   if(InpCloseOtherCharts || InpCloseOnly)
      {
       long id = ChartFirst();
       for(int guard = 0; id >= 0 && guard < CHARTS_MAX * 2; guard++)
@@ -162,6 +157,25 @@ void OnStart()
      {
       kept_ea++;
       LogKept(self);
+     }
+
+   //--- Close-only: close everything (EA charts kept if chosen) and stop
+   if(InpCloseOnly)
+     {
+      if(ArraySize(to_close) > 0)
+         CloseAndWait(to_close);
+      PrintFormat("OpenAllCharts: close only. Closed: %d. Kept (running an EA): %d.",
+                  ArraySize(to_close) + (keep_self ? 0 : 1), kept_ea);
+      if(!keep_self)
+         ChartClose(self);
+      return;
+     }
+
+   int total = SymbolsTotal(true);
+   if(total == 0)
+     {
+      Alert("OpenAllCharts: Market Watch is empty - nothing to open.");
+      return;
      }
 
    //--- 1. Open the first symbol and check the template loads before anything

@@ -30,6 +30,9 @@ Versions match `#property version` in each `.mq5`.
 
 ## OpenAllCharts (script)
 
+### 1.20 (2026-10-15)
+- New first input "Only close charts (don't open new ones)" (off). On: closes every chart, including the one the script ran on, keeps the charts running an EA (if "Keep charts that run an Expert Advisor" is on), and opens nothing.
+
 ### 1.11 (2026-10-14)
 - Fix: 1.10 kept every chart as "running an EA" and closed nothing. A chart without an EA returns a NULL string for `CHART_EXPERT_NAME`, and NULL isn't equal to "" in MQL5; it now checks the length instead.
 - Each kept chart is logged in the Experts tab with the EA it runs.

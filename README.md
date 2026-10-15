@@ -161,6 +161,7 @@ Script that opens a chart for every symbol in Market Watch with your template on
 
 | Input | Default | |
 |---|---|---|
+| Only close charts (don't open new ones) | off | on = just close every chart (charts running an EA are kept if the setting below is on), including the one the script ran on, and open nothing |
 | Timeframe | H4 | timeframe for every chart |
 | Template name | `regular currency pair (clean)` | a template in `MQL5\Profiles\Templates`; `.tpl` is optional |
 | Close all other charts first | on | closes the open charts and waits until they're gone before opening the rest, then closes the chart the script ran on, leaving one chart per symbol |
