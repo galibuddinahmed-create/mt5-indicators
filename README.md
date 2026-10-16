@@ -16,6 +16,7 @@ MetaTrader 5 indicators. Each `.mq5` is the source; the `.ex5` next to it is the
 | `Scripts/OpenAllCharts.mq5` | Script: opens one chart per Market Watch symbol on a chosen timeframe (H4 by default) with a template on each, optionally closing every other chart first. See [OpenAllCharts](#openallcharts). |
 | `Include/RoundNumberStep.mqh` | Shared round-number spacing rule used by the two above. |
 | `Include/CurrencyStrengthCore.mqh` | Shared currency-strength engine used by CurrencyStrengthMatrix and PairStrengthSpread, so both always show the same values. |
+| `Templates/regular currency pair ltf (clean).tpl` | Chart template that CurrencyStrengthMatrix's OPEN button applies: DailyPivots, StochDivergence, CandleCountdown and PairStrengthSpread, no saved drawings. Not deployed by `deploy.ps1`; to use it in another terminal, copy it to that terminal's `MQL5\Profiles\Templates`. |
 
 ## Install
 
