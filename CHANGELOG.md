@@ -4,6 +4,9 @@ Versions match `#property version` in each `.mq5`.
 
 ## CurrencyStrengthMatrix
 
+### 2.70 (2026-10-16)
+- OPEN button applies a template to the charts it opens: input "OPEN button: template for new charts", default `regular currency pair ltf (clean)` (DailyPivots, StochDivergence, CandleCountdown, PairStrengthSpread, no saved drawings). A chart that's already open is only brought to the front, so its drawings aren't wiped. Template names resolve to `MQL5\Profiles\Templates\<name>.tpl`, `.tpl` optional, same rule as TrendPatternScanner (the old code passed a bare file name, which MT5 doesn't look up in Profiles\Templates). Only Fusion has this template; other terminals open the chart with MT5's default and log the error to the Experts tab.
+
 ### 2.60 (2026-10-09)
 - Added to the repo (2026-10-16). New input "Strength timeframe": Fixed (Primary + Confirmation TF, H1 + H4 by default) or Chart timeframe (follows the chart, no blend; the POTENTIAL TRADES states use it too).
 - Earlier, outside the repo: POTENTIAL TRADES moved to a column beside the strength rows (2.50); template-load fixes: stale saved objects cleared on load, panel rebuilt if its background is missing (2.41); OPEN button per row (brings an open chart of that pair to the front, else opens one, optional template), strength engine moved to `Include/CurrencyStrengthCore.mqh` with bar-based smoothing so values no longer shift on a chart timeframe change (2.40); POTENTIAL TRADES list: every strong (> 0) vs weak (< 0) pair with gap >= "Potential trade: min strength gap" (2.30); redesigned panel, DPI-aware layout, tooltips (2.20); original strength matrix + move scanner (2.10). Object prefix `CSM_`.

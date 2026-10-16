@@ -1,7 +1,7 @@
 //+------------------------------------------------------------------+
 //|                                       CurrencyStrengthMatrix.mq5  |
 //|   Relative Currency Strength Matrix + Potential Trades           |
-//|   v2.60  strength timeframe mode: fixed H1+H4 or chart timeframe |
+//|   v2.70  OPEN button applies your template to new charts         |
 //|   Panel 1: per-currency strength (log-return, ATR-normalized,    |
 //|            MTF-blended, z-scored, ranked).                        |
 //|   Panel 2: POTENTIAL TRADES - every strong(+) vs weak(-) pair    |
@@ -11,7 +11,7 @@
 //|   PairStrengthSpread so both show the same numbers).             |
 //+------------------------------------------------------------------+
 #property copyright "Galib"
-#property version   "2.60"
+#property version   "2.70"
 #property indicator_chart_window
 #property indicator_plots 0
 
@@ -46,7 +46,7 @@ input double            InpStretchEarly   = 1.5;         // <= ATR-stretch = ear
 input double            InpStretchMax     = 3.0;         // > ATR-stretch = extended/revert
 //--- open-chart button
 input ENUM_TIMEFRAMES   InpOpenTF         = PERIOD_CURRENT; // OPEN button: chart timeframe
-input string            InpOpenTemplate   = "";          // OPEN button: template to apply (blank = default)
+input string            InpOpenTemplate   = "regular currency pair ltf (clean)"; // OPEN button: template for new charts ("" = none)
 //--- display inputs
 input int               InpRefreshSeconds = 5;           // Recalc throttle (seconds)
 input string            InpSuffix         = "";          // Broker symbol suffix e.g. ".m"
@@ -175,13 +175,27 @@ void OpenPairChart(const string sym)
    long c = ChartOpen(sym, tf);
    if(c == 0) { PrintFormat("CSM: could not open %s chart (error %d)", sym, GetLastError()); return; }
 
-   if(InpOpenTemplate != "")
-     {
-      string tpl = InpOpenTemplate;
-      if(StringFind(tpl, ".tpl") < 0) tpl += ".tpl";
-      if(!ChartApplyTemplate(c, tpl))
-         PrintFormat("CSM: template '%s' not applied (error %d)", tpl, GetLastError());
-     }
+   // new charts only: an already open chart keeps whatever is drawn on it
+   string tpl = OpenTemplatePath();
+   if(tpl != "" && !ChartApplyTemplate(c, tpl))
+      PrintFormat("CSM: could not apply template %s to %s (error %d)", tpl, sym, GetLastError());
+  }
+//+------------------------------------------------------------------+
+//| Template for charts the OPEN button opens, relative to the        |
+//| terminal's MQL5 folder (where MT5 keeps Profiles\Templates);      |
+//| "" when none is set. Same rule as TrendPatternScanner.            |
+//+------------------------------------------------------------------+
+string OpenTemplatePath()
+  {
+   string name = InpOpenTemplate;
+   StringTrimLeft(name);
+   StringTrimRight(name);
+   if(name == "")
+      return("");
+   int n = StringLen(name);
+   if(n > 4 && StringCompare(StringSubstr(name, n - 4), ".tpl", false) == 0)
+      name = StringSubstr(name, 0, n - 4);
+   return("\\Profiles\\Templates\\" + name + ".tpl");
   }
 //+------------------------------------------------------------------+
 //| Classify a pair's move (oriented to trade direction).            |
