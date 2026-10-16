@@ -4,6 +4,9 @@ Versions match `#property version` in each `.mq5`.
 
 ## IndexMomentumMatrix
 
+### 1.01 (2026-10-16)
+- T-H1 and T-H4 default to 14 bars (were 48 H1 / 30 H4), the same lookback as CurrencyStrengthMatrix's 14-bar return: about 14 hours on H1 and 2.3 trading days on H4. The 2.0 threshold is unchanged. Charts that already have the indicator keep their saved 48 / 30 until the inputs are reset or it's added again.
+
 ### 1.00 (2026-10-16)
 - First version, built from Galib's spec (`IndexMomentumMatrix_Plan.md`). Panel of equity indices with the US500 driver pinned on top: OPEN (time to the cash close, final 30 minutes highlighted), SESS (return since the prior cash close / 20-day daily sigma), T-H1 / T-H4 (fixed-window t-stats over 48 H1 / 30 H4 closed bars, not the TSMomentum engine), REL and rank among open indices, STR5 (5-day stretch vs the basket), VOL (range against the same point of past sessions) and a state: LONG CONT, SHORT CONT (½ by default), FADE WATCH, with a `vs US` caution.
 - Changes from the spec:

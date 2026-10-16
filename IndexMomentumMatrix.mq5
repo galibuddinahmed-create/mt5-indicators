@@ -7,8 +7,8 @@
 //|   One row per index, the U.S. driver (US500) pinned on top:      |
 //|     OPEN  time left in the cash session, "shut" when closed      |
 //|     SESS  return since the prior cash close / 20-day daily sigma |
-//|     T-H1  t-stat of the last 48 closed H1 log returns            |
-//|     T-H4  t-stat of the last 30 closed H4 log returns            |
+//|     T-H1  t-stat of the last 14 closed H1 log returns            |
+//|     T-H4  t-stat of the last 14 closed H4 log returns            |
 //|     REL   SESS minus the average of the open indices, and rank   |
 //|     STR5  5-day return in sigmas minus the basket average        |
 //|     VOL   session range so far / average range at the same      |
@@ -45,7 +45,7 @@
 //|   depend on the chart it is attached to. Object prefix IMM_.     |
 //+------------------------------------------------------------------+
 #property copyright   "Galib"
-#property version     "1.00"
+#property version     "1.01"
 #property description "Equity-index momentum panel: session score, H1 / H4 trend, 5-day stretch, volatility regime and a state per index. Decision support only."
 #property indicator_chart_window
 #property indicator_buffers 1
@@ -110,8 +110,8 @@ input int    InpCloseWindowMin = 30;        // Highlight the last N minutes befo
 
 input group "Scores"
 input int    InpVolDays      = 20;          // Days for the daily sigma and the VOL baseline
-input int    InpTrendBarsH1  = 48;          // T-H1: closed H1 bars in the t-stat
-input int    InpTrendBarsH4  = 30;          // T-H4: closed H4 bars in the t-stat
+input int    InpTrendBarsH1  = 14;          // T-H1: closed H1 bars in the t-stat
+input int    InpTrendBarsH4  = 14;          // T-H4: closed H4 bars in the t-stat
 
 input group "State rules"
 input double InpSessMin      = 0.5;         // CONT: |SESS| at least (daily sigmas)
@@ -230,8 +230,8 @@ bool     g_loading   = true;
 int      g_tick      = 0;
 datetime g_initTime  = 0;
 int      g_volDays   = 20;
-int      g_nH1       = 48;
-int      g_nH4       = 30;
+int      g_nH1       = 14;
+int      g_nH4       = 14;
 ImmTheme g_th;
 string   g_bkName[];            // broker symbols, for the name scan at start-up
 string   g_bkUpper[];

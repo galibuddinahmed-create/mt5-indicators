@@ -165,7 +165,7 @@ Attach it to any chart (the chart's symbol doesn't matter). One row per index:
 |---|---|
 | OPEN | time left in the cash session, highlighted in the last 30 minutes (the window the research covers); `shut` when closed |
 | SESS | return since the prior cash close, in daily sigmas (20-day) |
-| T-H1 / T-H4 | t-stat of the last 48 H1 / 30 H4 closed returns (a fixed window, not TSMomentum) |
+| T-H1 / T-H4 | t-stat of the last 14 H1 / 14 H4 closed returns (about 14 hours / 2.3 days, the same lookback as CurrencyStrengthMatrix; a fixed window, not TSMomentum) |
 | REL, # | SESS minus the average of the open indices, and rank: a tiebreaker only |
 | STR5 | 5-day return in sigmas minus the basket average; amber when stretched (fade candidate) |
 | VOL | today's session range against a normal range at the same time of the session |

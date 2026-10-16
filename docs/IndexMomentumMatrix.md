@@ -1,6 +1,6 @@
 # IndexMomentumMatrix: design and maintenance notes
 
-Current version: **1.00** (`#property version` in `IndexMomentumMatrix.mq5`). Object prefix `IMM_`.
+Current version: **1.01** (`#property version` in `IndexMomentumMatrix.mq5`). Object prefix `IMM_`.
 
 These notes cover what the indicator shows, why it's built this way, every input, the code map, known behaviour and how to test a change. Read them before changing it.
 
@@ -84,14 +84,18 @@ Timeframe statistics use **closed bars only** and are recomputed only when a new
 | σd | stdev of the last `InpVolDays` daily log returns, closed D1 bars | `CalcDaily` |
 | P0 | close of the last M5 bar before the prior session's close (the 22:55 bar for a 23:00 close); holidays skipped | `CalcP0` |
 | SESS | ln(Bid / P0) / σd while open; frozen at the session's last M5 close when shut | `CalcLive` |
-| T-H1, T-H4 | t = Σr / (stdev(r) · √N) over the last N closed bars (48 H1, 30 H4) | `TStat` |
+| T-H1, T-H4 | t = Σr / (stdev(r) · √N) over the last N closed bars (14 H1, 14 H4) | `TStat` |
 | REL | SESS minus the mean SESS of the open indices; rank 1 = strongest. Needs 3 open, else `—` | `CrossSection` |
 | STR5 | ret5 = ln(D1 close[1] / close[6]) / (σd · √5), minus the mean ret5 of all indices with daily data (3 or more) | `CalcDaily`, `CrossSection` |
 | VOL | session range so far ÷ average range over the same elapsed part of the session on the last `InpVolDays` sessions | `CalcBaseline`, `CalcLive` |
 
 **T-H1 and T-H4 are deliberately not the TSMomentum engine** (Galib's choice). They are a fixed window with no adaptive lookback and no on/off hysteresis. Reasons:
 
-- A short fixed window (about 2 days on H1, a week on H4) measures the current trend that M3–M5 trades held for 1–3 candles depend on. TSM adapts between 32 and 288 bars.
+- A short fixed window measures the current trend that M3–M5 trades held for 1–3 candles depend on. TSM adapts between 32 and 288 bars.
+  - The defaults are 14 bars on both timeframes (since 1.01; 1.00 used 48 H1 / 30 H4): about 14 hours on H1 and 2.3 trading days on H4.
+  - That is the same lookback as CurrencyStrengthMatrix's 14-bar return on H1 + H4, which works for Galib's FX day trades.
+  - Consequence: on H1 the window is mostly today's move, so T-H1 overlaps SESS. LONG CONT then reads "strong today and it went up smoothly", and T-H4 supplies the 2–3 day context.
+  - A t-stat means the same at any window length, so the 2.0 threshold didn't change.
 - Every row uses the same window, so values compare across indices.
 - A slow trend measure would read "strong trend" exactly when STR5 flags a stretched move.
 - It can be checked by hand, and there's no third copy of the TSM engine to keep in sync.
@@ -132,7 +136,7 @@ Buffer 0 (`IMM state`, `DRAW_NONE`) holds the closed-bar state of the chart's ow
 
 ```
 INDEX MOMENTUM
-SESS in daily σ (20d) · T-H1 48 · T-H4 30 · GMT+3 17:05     5/10 open
+SESS in daily σ (20d) · T-H1 14 · T-H4 14 · GMT+3 17:05     5/10 open
 INDEX  OPEN      SESS  T-H1  T-H4    REL  # STR5   VOL STATE
 US500  5h55     +0.62  +2.4  +0.9  +0.21  2 +0.3  x1.3 LONG CONT
 NAS100 5h55     +0.81  +2.6  +1.2  +0.40  1 +0.8  x1.4 LONG CONT
@@ -164,7 +168,7 @@ JP225  shut     +0.44  +0.7  +0.2      —    -0.2  x1.0 —
 | Sessions | Cash sessions (`InpSessions`) | the 10 defaults, in exchange time | `NAME=ZONE HH:MM-HH:MM;...`; unlisted indices use the built-in table, unknown ones the whole server day |
 | | Highlight the last N minutes (`InpCloseWindowMin`) | 30 | |
 | Scores | Days (`InpVolDays`) | 20 | daily sigma and VOL baseline; minimum 5 |
-| | T-H1 bars / T-H4 bars | 48 / 30 | minimum 5 |
+| | T-H1 bars / T-H4 bars | 14 / 14 | minimum 5; 1.00 used 48 / 30 |
 | State rules | `InpSessMin` | 0.5 | CONT: \|SESS\| at least |
 | | `InpTH1Min` | 2.0 | CONT: \|T-H1\| at least |
 | | `InpTH4Min` | 0.0 | CONT: T-H4 in the trade direction at least |
