@@ -10,9 +10,12 @@ MetaTrader 5 indicators. Each `.mq5` is the source; the `.ex5` next to it is the
 | `StochDivergence.mq5` | Stochastic (5,3,3) with regular and hidden divergence: arrows in the indicator window, trendlines on price and oscillator. Non-repainting and light enough to load from a template without lag. |
 | `DailyPivots.mq5` | Today's daily pivot points (Fibonacci by default, or standard) as full-width lines, a bullish / bearish bias label with yesterday's H / L / C, and round-number lines (00 and 50 levels) spaced to suit each symbol. Needs `Include/RoundNumberStep.mqh`. |
 | `CandleCountdown.mq5` | Time left until the current candle closes, next to the candle (at the bid) and/or in a chart corner. Counts every second even without ticks, turns orange-red in the last 30 seconds, optional sound. |
+| `CurrencyStrengthMatrix.mq5` | Ranks the 8 major currencies by strength (ATR-normalized log-return across all 28 pairs, z-scored, H1 + H4 blend or the chart's timeframe) with bars, plus a POTENTIAL TRADES column: every pair whose strong currency is above 0, weak currency below 0 and gap at least the minimum, with ADX / stretch state and an OPEN button per row. Needs `Include/CurrencyStrengthCore.mqh`. |
+| `PairStrengthSpread.mq5` | Compact top-right panel for the chart's own pair: base and quote strength, their gap, and whether they're in opposite phases (POTENTIAL BUY / SELL). Same numbers as CurrencyStrengthMatrix. Needs `Include/CurrencyStrengthCore.mqh`. |
 | `Scripts/RoundNumberAudit.mq5` | Script: writes the round-number spacing DailyPivots would use for every broker symbol to `MQL5\Files\RoundNumberAudit.csv`. |
 | `Scripts/OpenAllCharts.mq5` | Script: opens one chart per Market Watch symbol on a chosen timeframe (H4 by default) with a template on each, optionally closing every other chart first. See [OpenAllCharts](#openallcharts). |
 | `Include/RoundNumberStep.mqh` | Shared round-number spacing rule used by the two above. |
+| `Include/CurrencyStrengthCore.mqh` | Shared currency-strength engine used by CurrencyStrengthMatrix and PairStrengthSpread, so both always show the same values. |
 
 ## Install
 

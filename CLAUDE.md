@@ -24,7 +24,7 @@ Adding an existing indicator from Documents: copy its `.mq5` and `.ex5` here, ad
 ## Conventions
 
 - MetaEditor style: 3-space indent, braces on their own line indented 2, `//+---` separators between functions.
-- Each indicator uses its own object / global-variable prefix (`EOS_`, `TPS_`, `TSM4_`, `SDiv_`, `DPV_`, `CandleCD_`; terminal global variables `RN2_STEP_<symbol>` from RoundNumberStep.mqh) so they can run on the same terminal side by side. Keep new ones unique. If the round-number rule changes, bump `RN_GV_PREFIX` so old saved spacings are ignored.
+- Each indicator uses its own object / global-variable prefix (`EOS_`, `TPS_`, `TSM4_`, `SDiv_`, `DPV_`, `CandleCD_`, `CSM_`, `PSS_`; terminal global variables `RN2_STEP_<symbol>` from RoundNumberStep.mqh) so they can run on the same terminal side by side. Keep new ones unique. If the round-number rule changes, bump `RN_GV_PREFIX` so old saved spacings are ignored.
 - Layout: indicators in the root, scripts in `Scripts/`, shared include files in `Include/`. `deploy.ps1` handles all three.
 - Compiling by hand: `MetaEditor64.exe /compile:"C:/...file.mq5" /log:"C:/...log"` needs a Windows path. A `/c/...` path makes it do nothing silently, and a reused log still shows the old "0 errors". A failed compile deletes the existing `.ex5`. Prefer `deploy.ps1`.
 - The display runs at 150% scaling. Keep panel rows short (TrendPatternScanner rows are about 70 characters); wide rows get cut off at the chart edge.

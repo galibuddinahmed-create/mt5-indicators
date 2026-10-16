@@ -2,6 +2,23 @@
 
 Versions match `#property version` in each `.mq5`.
 
+## CurrencyStrengthMatrix
+
+### 2.60 (2026-10-09)
+- Added to the repo (2026-10-16). New input "Strength timeframe": Fixed (Primary + Confirmation TF, H1 + H4 by default) or Chart timeframe (follows the chart, no blend; the POTENTIAL TRADES states use it too).
+- Earlier, outside the repo: POTENTIAL TRADES moved to a column beside the strength rows (2.50); template-load fixes: stale saved objects cleared on load, panel rebuilt if its background is missing (2.41); OPEN button per row (brings an open chart of that pair to the front, else opens one, optional template), strength engine moved to `Include/CurrencyStrengthCore.mqh` with bar-based smoothing so values no longer shift on a chart timeframe change (2.40); POTENTIAL TRADES list: every strong (> 0) vs weak (< 0) pair with gap >= "Potential trade: min strength gap" (2.30); redesigned panel, DPI-aware layout, tooltips (2.20); original strength matrix + move scanner (2.10). Object prefix `CSM_`.
+
+## PairStrengthSpread
+
+### 1.20 (2026-10-09)
+- Added to the repo (2026-10-16). New input "Strength timeframe", same as CurrencyStrengthMatrix.
+- Earlier, outside the repo: template-load fixes (1.11); smaller default font and spacing (1.10); first version: top-right panel with base / quote strength, gap, opposite-phase status and a candle close timer (1.00). Object prefix `PSS_`.
+
+## CurrencyStrengthCore (include)
+
+### 2026-10-09
+- Added to the repo (2026-10-16). Strength engine shared by CurrencyStrengthMatrix and PairStrengthSpread: resolves the 28 pairs, ATR-normalized log-returns, z-score per bar, EMA across bars, H1 + H4 blend or chart timeframe. Values stay hidden until every pair has loaded (60 s timeout).
+
 ## CandleCountdown
 
 ### 1.00 (2026-10-08)
