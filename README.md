@@ -12,6 +12,7 @@ MetaTrader 5 indicators. Each `.mq5` is the source; the `.ex5` next to it is the
 | `CandleCountdown.mq5` | Time left until the current candle closes, next to the candle (at the bid) and/or in a chart corner. Counts every second even without ticks, turns orange-red in the last 30 seconds, optional sound. |
 | `CurrencyStrengthMatrix.mq5` | Ranks the 8 major currencies by strength (ATR-normalized log-return across all 28 pairs, z-scored, H1 + H4 blend or the chart's timeframe) with bars, plus a POTENTIAL TRADES column: every pair whose strong currency is above 0, weak currency below 0 and gap at least the minimum, with ADX / stretch state and an OPEN button per row (new charts get the template `regular currency pair ltf (clean)`, Fusion only, set by an input). Needs `Include/CurrencyStrengthCore.mqh`. |
 | `PairStrengthSpread.mq5` | Compact top-right panel for the chart's own pair: base and quote strength, and a status line with their gap and whether they're in opposite phases (POTENTIAL BUY / SELL, GAP < min, BOTH STRONG / WEAK). Same numbers as CurrencyStrengthMatrix. Needs `Include/CurrencyStrengthCore.mqh`. |
+| `IndexMomentumMatrix.mq5` | Equity-index momentum panel: per index (US500 pinned on top) the return since the prior cash close in daily sigmas, H1 / H4 trend t-stats, rank among the open indices, 5-day stretch, volatility regime and a state (LONG CONT / SHORT CONT / FADE WATCH). Sessions are entered in exchange time with automatic DST. Alerts on closed M5 bars and a CSV log. See [IndexMomentumMatrix](#indexmomentummatrix). |
 | `Scripts/RoundNumberAudit.mq5` | Script: writes the round-number spacing DailyPivots would use for every broker symbol to `MQL5\Files\RoundNumberAudit.csv`. |
 | `Scripts/OpenAllCharts.mq5` | Script: opens one chart per Market Watch symbol on a chosen timeframe (H4 by default) with a template on each, optionally closing every other chart first. See [OpenAllCharts](#openallcharts). |
 | `Include/RoundNumberStep.mqh` | Shared round-number spacing rule used by the two above. |
@@ -155,6 +156,28 @@ It moves a power of ten when the 60-day average daily range doesn't fit (USDMXN 
 **Setting your own distance per instrument:** under the bias there is a **Round lines every [ ]** box showing the current distance between lines and where it comes from (`auto`, `saved` or `chart input`). Type a distance in price and press Enter, e.g. `500` on US30 or `0.005` on EURUSD. It's saved for that instrument on every chart and in every MT5 terminal on this PC (file `%APPDATA%\MetaQuotes\Terminal\Common\Files\DailyPivots_RoundLines.csv`, one `symbol,distance` line each, editable in Notepad). Type `auto` or clear the box to go back to automatic. The input "Distance between round lines, this chart only" overrides both on a single chart.
 
 To see the spacing for every symbol at once, run the `RoundNumberAudit` script and open `MQL5\Files\RoundNumberAudit.csv`.
+
+## IndexMomentumMatrix
+
+Attach it to any chart (the chart's symbol doesn't matter). One row per index:
+
+| Column | |
+|---|---|
+| OPEN | time left in the cash session, highlighted in the last 30 minutes (the window the research covers); `shut` when closed |
+| SESS | return since the prior cash close, in daily sigmas (20-day) |
+| T-H1 / T-H4 | t-stat of the last 48 H1 / 30 H4 closed returns (a fixed window, not TSMomentum) |
+| REL, # | SESS minus the average of the open indices, and rank: a tiebreaker only |
+| STR5 | 5-day return in sigmas minus the basket average; amber when stretched (fade candidate) |
+| VOL | today's session range against a normal range at the same time of the session |
+| STATE | LONG CONT / SHORT CONT (`SHORT (½)` by default) / FADE WATCH, only while the session is open; `vs US` when US500 points the other way |
+
+- Click an index to open its M5 chart.
+- Symbol names are found automatically (Fusion's `EUSTX50` and `JPN225`, `.cash` suffixes and so on). If one shows `N/A`, add `NAME=BROKERSYMBOL` to the symbol list, e.g. `NAS100=USTEC`.
+- Sessions are in exchange time (`GER40=EU 09:00-17:30`) and follow each exchange's DST, so they don't need changing during the year. The Experts tab lists every index's server window at start.
+- Alerts fire once per index, state and session, on a closed M5 bar. Every state change is logged to `MQL5\Files\IMM_log.csv` for review against the trade journal.
+- FundingPips and FundedNext terminals aren't on this PC, so `deploy.ps1` doesn't install it there; copy `IndexMomentumMatrix.ex5` into their `MQL5\Indicators` by hand.
+
+Research basis, every input, how each column is calculated, known behaviour and a test checklist: [docs/IndexMomentumMatrix.md](docs/IndexMomentumMatrix.md).
 
 ## OpenAllCharts
 
