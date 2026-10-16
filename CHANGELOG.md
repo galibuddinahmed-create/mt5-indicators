@@ -10,6 +10,11 @@ Versions match `#property version` in each `.mq5`.
 
 ## PairStrengthSpread
 
+### 1.30 (2026-10-16)
+- Candle close timer removed (CandleCountdown does that job).
+- More compact: three rows instead of five. The strength gap moved from its own large-font row onto the right of the status chip, the "opposed but gap too small" status is now "GAP < 1.00", and padding / spacing are tighter. Hover the chip for the full reason and the gap sum.
+- Redraws only when the strength is recalculated (every "Strength recalc throttle" seconds, every second while loading) instead of every second.
+
 ### 1.20 (2026-10-09)
 - Added to the repo (2026-10-16). New input "Strength timeframe", same as CurrencyStrengthMatrix.
 - Earlier, outside the repo: template-load fixes (1.11); smaller default font and spacing (1.10); first version: top-right panel with base / quote strength, gap, opposite-phase status and a candle close timer (1.00). Object prefix `PSS_`.

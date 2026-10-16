@@ -5,12 +5,11 @@
 //|      (same engine/numbers as CurrencyStrengthMatrix)              |
 //|    - whether the two currencies are in opposite phases            |
 //|      (one > 0, the other < 0) and the gap clears the minimum      |
-//|    - countdown to the close of the current chart candle           |
 //|   Keep the strength inputs equal to CurrencyStrengthMatrix's to   |
 //|   see identical values.                                           |
 //+------------------------------------------------------------------+
 #property copyright "Galib"
-#property version   "1.20"
+#property version   "1.30"
 #property indicator_chart_window
 #property indicator_plots 0
 
@@ -49,7 +48,6 @@ input color             InpAccentColor    = C'86,156,255'; // Accent (title bar)
 #define FONT_BOLD   "Consolas Bold"
 #define CLR_TEXT    C'226,229,237'
 #define CLR_MUTED   C'128,134,152'
-#define CLR_DIM     C'82,86,102'
 #define CLR_POS     C'38,208,124'
 #define CLR_NEG     C'240,84,84'
 #define CLR_NEUTRAL C'150,155,168'
@@ -63,8 +61,8 @@ int    g_tick   = 0;       // 1-second timer ticks since last strength calc
 
 //--- font metrics (measured each draw: fits any font size / display scaling)
 double g_cw  = 9.0;
-int    g_lh  = 17, g_lhs = 14, g_lhb = 22;
-int    g_fsS = 10, g_fsB = 16;
+int    g_lh  = 17, g_lhs = 14;
+int    g_fsS = 10;
 
 //+------------------------------------------------------------------+
 int OnInit()
@@ -109,9 +107,10 @@ int OnCalculate(const int rates_total,const int prev_calculated,
 //+------------------------------------------------------------------+
 void OnTimer()
   {
-   // the candle timer ticks every second; strength on the throttle
-   if(++g_tick >= MathMax(1, InpRefreshSeconds) || g_csLoading)
-     { g_tick = 0; CalculateStrength(); }
+   // poll every second while loading, then on the InpRefreshSeconds throttle
+   if(++g_tick < MathMax(1, InpRefreshSeconds) && !g_csLoading) return;
+   g_tick = 0;
+   CalculateStrength();
    DrawPanel();
   }
 //+------------------------------------------------------------------+
@@ -123,39 +122,9 @@ void OnChartEvent(const int id, const long &lparam, const double &dparam,
    if(id == CHARTEVENT_OBJECT_DELETE && sparam == g_prefix+"bg") DrawPanel();
   }
 //+------------------------------------------------------------------+
-//| Seconds until the current chart candle closes (-1 = unknown).     |
-//+------------------------------------------------------------------+
-long SecondsToClose()
-  {
-   datetime open = iTime(_Symbol, _Period, 0);
-   if(open == 0) return(-1);
-   datetime closeT;
-   if(_Period == PERIOD_MN1)
-     {
-      MqlDateTime t; TimeToStruct(open, t);
-      t.mon++; if(t.mon > 12) { t.mon = 1; t.year++; }
-      t.day = 1; t.hour = 0; t.min = 0; t.sec = 0;
-      closeT = StructToTime(t);
-     }
-   else
-      closeT = open + PeriodSeconds(_Period);
-   return((long)(closeT - TimeTradeServer()));
-  }
-//+------------------------------------------------------------------+
-string FormatCountdown(long s)
-  {
-   long d = s / 86400; s %= 86400;
-   long h = s / 3600;  s %= 3600;
-   long m = s / 60;    s %= 60;
-   if(d > 0) return(StringFormat("%dd %02d:%02d", d, h, m));
-   if(h > 0) return(StringFormat("%02d:%02d:%02d", h, m, s));
-   return(StringFormat("%02d:%02d", m, s));
-  }
-//+------------------------------------------------------------------+
 void MeasureFont()
   {
    g_fsS = MathMax(7, InpFontSize - 2);
-   g_fsB = InpFontSize + 3;
    uint w = 0, h = 0;
    double px = InpFontSize * TerminalInfoInteger(TERMINAL_SCREEN_DPI) / 72.0;
 
@@ -165,9 +134,6 @@ void MeasureFont()
 
    TextSetFont(FONT_MONO, -g_fsS * 10);
    g_lhs = (TextGetSize("0", w, h) && h > 0) ? (int)h : (int)MathRound(g_lh * 0.8);
-
-   TextSetFont(FONT_BOLD, -g_fsB * 10);
-   g_lhb = (TextGetSize("0", w, h) && h > 0) ? (int)h : (int)MathRound(g_lh * 1.35);
   }
 //+------------------------------------------------------------------+
 int CX(const double chars) { return((int)MathRound(chars * g_cw)); }
@@ -234,9 +200,7 @@ void MakeRect(const string name,const int x,const int y,
 //| Layout (main-font chars):                                         |
 //|   title strip : symbol bold @0          TFs small right@21        |
 //|   currencies  : BASE @0 value right@9    QUOTE @12 value right@21 |
-//|   gap         : "STRENGTH GAP" small @0  big value right@21       |
-//|   status chip : full width                                        |
-//|   timer       : "<TF> CLOSES IN" small @0  big right@21           |
+//|   status chip : status bold @0.6        gap bold right@20.6       |
 //+------------------------------------------------------------------+
 void DrawPanel()
   {
@@ -244,12 +208,11 @@ void DrawPanel()
 
    color cBg     = InpBgColor;
    color cHead   = Mix(cBg, clrWhite, 0.06);
-   color cLine   = Mix(cBg, clrWhite, 0.13);
    color cBorder = Mix(cBg, clrWhite, 0.16);
 
-   int pad   = MathMax(6, CX(1.0));
-   int vpad  = MathMax(3, g_lh / 3);
-   int gap   = MathMax(4, g_lh / 2);
+   int pad   = MathMax(5, CX(0.8));
+   int vpad  = MathMax(2, g_lh / 4);
+   int gap   = MathMax(3, g_lh / 3);
    int W     = CX(CONTENT_CHARS);
    int pw    = W + 2 * pad;
    int chartW= (int)ChartGetInteger(0, CHART_WIDTH_IN_PIXELS);
@@ -285,7 +248,7 @@ void DrawPanel()
       MakeLabel(P+"msg", cx, y, "not a major FX pair", CLR_MUTED, InpFontSize, FONT_MONO,
                 ANCHOR_LEFT_UPPER, "Strength covers USD EUR GBP JPY AUD NZD CAD CHF only");
       ObjectsDeleteAll(0, P+"st_");
-      y += g_lh + gap;
+      y += g_lh;
      }
    else if(g_csLoading || !g_valid[g_base] || !g_valid[g_quote])
      {
@@ -293,7 +256,7 @@ void DrawPanel()
                 StringFormat("loading data\x2026 %d/%d pairs", g_readyPairs, g_resolvedPairs),
                 CLR_MUTED, InpFontSize);
       ObjectsDeleteAll(0, P+"st_");
-      y += g_lh + gap;
+      y += g_lh;
      }
    else
      {
@@ -314,36 +277,27 @@ void DrawPanel()
                 ANCHOR_LEFT_UPPER, "Quote currency strength");
       MakeLabel(P+"st_qv", right,       y, StringFormat("%+.2f", qv), qCol, InpFontSize,
                 FONT_MONO, ANCHOR_RIGHT_UPPER, "Quote currency strength");
-      y += g_lh + gap / 2;
+      y += g_lh + gap;
 
-      // gap row
-      string gapTip = StringFormat("%s %+.2f minus %s %+.2f. Potential trade needs |gap| >= %.2f",
-                                   bName, bv, qName, qv, InpMinSpread);
-      MakeLabel(P+"st_gl", cx, y + (g_lhb - g_lhs) * 3 / 4, "STRENGTH GAP", CLR_MUTED, g_fsS,
-                FONT_MONO, ANCHOR_LEFT_UPPER, gapTip);
-      MakeLabel(P+"st_gv", right, y, StringFormat("%+.2f", gp), StrengthColor(gp, 2.5), g_fsB,
-                FONT_BOLD, ANCHOR_RIGHT_UPPER, gapTip);
-      y += g_lhb + gap / 2;
-
-      // phase / status chip
+      // status chip: phase on the left, strength gap on the right
       bool   buyOpp  = (bv > 0.0 && qv < 0.0);
       bool   sellOpp = (bv < 0.0 && qv > 0.0);
       bool   bigGap  = (MathAbs(gp) >= InpMinSpread);
-      string status, tip;
+      string status, why;
       color  sCol;
       if((buyOpp || sellOpp) && bigGap)
         {
          status = buyOpp ? "POTENTIAL BUY" : "POTENTIAL SELL";
          sCol   = buyOpp ? CLR_POS : CLR_NEG;
-         tip    = StringFormat("%s is %s and %s is %s, gap %.2f >= %.2f",
+         why    = StringFormat("%s is %s and %s is %s, gap >= %.2f",
                                bName, (bv > 0) ? "strong" : "weak",
-                               qName, (qv > 0) ? "strong" : "weak", MathAbs(gp), InpMinSpread);
+                               qName, (qv > 0) ? "strong" : "weak", InpMinSpread);
         }
       else if(buyOpp || sellOpp)
         {
-         status = StringFormat("OPPOSED \x00B7 GAP < %.2f", InpMinSpread);
+         status = StringFormat("GAP < %.2f", InpMinSpread);
          sCol   = CLR_WARN;
-         tip    = "Currencies are in opposite phases, but the gap is below the minimum";
+         why    = "Opposite phases, but the gap is below the minimum";
         }
       else
         {
@@ -351,37 +305,21 @@ void DrawPanel()
                                            : (bv <= 0.0 && qv <= 0.0) ? "BOTH WEAK"
                                                                       : "NOT OPPOSED";
          sCol   = CLR_MUTED;
-         tip    = "Both currencies are on the same side of zero - no strength/weakness divergence";
+         why    = "Both currencies are on the same side of zero - no strength/weakness divergence";
         }
+      string tip = StringFormat("%s. Gap = %s %+.2f minus %s %+.2f = %+.2f",
+                                why, bName, bv, qName, qv, gp);
+
       int chipH = g_lh + 4;
+      int ty    = y + (chipH - g_lh) / 2;
       MakeRect(P+"st_cb", cx - CX(0.4), y, W + CX(0.8), chipH, Mix(cBg, sCol, 0.18));
       MakeRect(P+"st_ca", cx - CX(0.4), y, 3, chipH, sCol);
-      MakeLabel(P+"st_ct", cx + CX(0.6), y + (chipH - g_lh) / 2, status, sCol, InpFontSize,
+      MakeLabel(P+"st_ct", cx + CX(0.6), ty, status, sCol, InpFontSize,
                 FONT_BOLD, ANCHOR_LEFT_UPPER, tip);
-      y += chipH + gap;
+      MakeLabel(P+"st_gv", right - CX(0.4), ty, StringFormat("%+.2f", gp), StrengthColor(gp, 2.5),
+                InpFontSize, FONT_BOLD, ANCHOR_RIGHT_UPPER, tip);
+      y += chipH;
      }
-
-   //--- candle close timer -----------------------------------------
-   MakeRect(P+"tm_line", cx, y, W, 1, cLine);
-   y += gap;
-   string chartTF = StringSubstr(EnumToString((ENUM_TIMEFRAMES)_Period), 7);
-   long   left    = SecondsToClose();
-   string tText;
-   color  tCol;
-   if(left < 0) { tText = "--:--"; tCol = CLR_DIM; }
-   else
-     {
-      tText = FormatCountdown(left);
-      long per = PeriodSeconds(_Period);
-      tCol = (left <= MathMax(60, per / 10)) ? CLR_WARN : CLR_TEXT;
-     }
-   string tTip = (left < 0) ? "Waiting for a new tick (market closed or quiet)"
-                            : StringFormat("Time until the current %s candle closes (server time)", chartTF);
-   MakeLabel(P+"tm_l", cx, y + (g_lhb - g_lhs) * 3 / 4,
-             StringFormat("%s CLOSES IN", chartTF), CLR_MUTED, g_fsS,
-             FONT_MONO, ANCHOR_LEFT_UPPER, tTip);
-   MakeLabel(P+"tm_v", right, y, tText, tCol, g_fsB, FONT_BOLD, ANCHOR_RIGHT_UPPER, tTip);
-   y += g_lhb;
 
    ObjectSetInteger(0, P+"bg", OBJPROP_YSIZE, y + pad - y0);
    ChartRedraw();
