@@ -4,6 +4,12 @@ Versions match `#property version` in each `.mq5`.
 
 ## IndexMomentumMatrix
 
+### 1.02 (2026-10-16)
+- LONG / SHORT CONT trigger on SESS. T-H1 and T-H4 now only have to not point against it: "CONT: T-H1 at least" default 0.0, was 2.0.
+  - The old gate missed clear session moves. GER40 at +1.32 daily sigmas, T-H1 +0.9, T-H4 +1.6 showed no state.
+  - Raise the input to about 2 to demand a clean trend again.
+  - Charts that already have the indicator keep their saved 2.0 until the inputs are reset.
+
 ### 1.01 (2026-10-16)
 - T-H1 and T-H4 default to 14 bars (were 48 H1 / 30 H4), the same lookback as CurrencyStrengthMatrix's 14-bar return: about 14 hours on H1 and 2.3 trading days on H4. The 2.0 threshold is unchanged. Charts that already have the indicator keep their saved 48 / 30 until the inputs are reset or it's added again.
 

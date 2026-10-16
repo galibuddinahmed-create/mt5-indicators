@@ -169,7 +169,7 @@ Attach it to any chart (the chart's symbol doesn't matter). One row per index:
 | REL, # | SESS minus the average of the open indices, and rank: a tiebreaker only |
 | STR5 | 5-day return in sigmas minus the basket average; amber when stretched (fade candidate) |
 | VOL | today's session range against a normal range at the same time of the session |
-| STATE | LONG CONT / SHORT CONT (`SHORT (½)` by default) / FADE WATCH, only while the session is open; `vs US` when US500 points the other way |
+| STATE | LONG CONT when SESS ≥ +0.5 and T-H1 / T-H4 don't point against it (and not stretched); SHORT CONT the mirror (`SHORT (½)` by default); FADE WATCH when stretched. Only while the session is open; `vs US` when US500 points the other way |
 
 - Click an index to open its M5 chart.
 - Symbol names are found automatically (Fusion's `EUSTX50` and `JPN225`, `.cash` suffixes and so on). If one shows `N/A`, add `NAME=BROKERSYMBOL` to the symbol list, e.g. `NAS100=USTEC`.

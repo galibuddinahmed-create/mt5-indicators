@@ -45,7 +45,7 @@
 //|   depend on the chart it is attached to. Object prefix IMM_.     |
 //+------------------------------------------------------------------+
 #property copyright   "Galib"
-#property version     "1.01"
+#property version     "1.02"
 #property description "Equity-index momentum panel: session score, H1 / H4 trend, 5-day stretch, volatility regime and a state per index. Decision support only."
 #property indicator_chart_window
 #property indicator_buffers 1
@@ -115,8 +115,8 @@ input int    InpTrendBarsH4  = 14;          // T-H4: closed H4 bars in the t-sta
 
 input group "State rules"
 input double InpSessMin      = 0.5;         // CONT: |SESS| at least (daily sigmas)
-input double InpTH1Min       = 2.0;         // CONT: |T-H1| at least
-input double InpTH4Min       = 0.0;         // CONT: T-H4 at least this, in the trade direction
+input double InpTH1Min       = 0.0;         // CONT: T-H1 at least this, in the trade direction (0 = not against)
+input double InpTH4Min       = 0.0;         // CONT: T-H4 at least this, in the trade direction (0 = not against)
 input double InpStretchZ     = 1.5;         // Stretched when |STR5| >= this (blocks CONT, can trigger FADE)
 input double InpFadeTH1Max   = 1.0;         // FADE also when |T-H1| is below this
 input double InpHighVol      = 1.2;         // VOL highlighted from this multiple
@@ -1288,6 +1288,10 @@ void CrossSection()
 //+------------------------------------------------------------------+
 //| Composite state for a given SESS. First match wins:               |
 //| LONG CONT, SHORT CONT, FADE WATCH, none.                          |
+//| SESS is the trigger (the research's signal). By default T-H1 and  |
+//| T-H4 only have to not point against it: a t-stat of 2 needs about |
+//| a 2-sigma move inside its own window, which missed clear session  |
+//| moves (GER40 +1.32 with T-H1 +0.9 on 2026-10-16).                 |
 //+------------------------------------------------------------------+
 int StateOf(const IdxRow &r, const double sess)
   {
@@ -1635,7 +1639,8 @@ void BuildTips()
    g_tipSess  = StringFormat("Return since the prior cash close, in daily sigmas (%d-day). Live price; "
                              "frozen at the close when the session is shut.", g_volDays);
    g_tipTH1   = StringFormat("t-stat of the last %d closed H1 log returns (fixed window, not TSMomentum). "
-                             "|t| >= %.1f counts for CONT.", g_nH1, InpTH1Min);
+                             "CONT needs %+.1f or more in the trade direction; around 2 = a clean trend.",
+                             g_nH1, InpTH1Min);
    g_tipTH4   = StringFormat("t-stat of the last %d closed H4 log returns (fixed window, not TSMomentum). "
                              "CONT needs %+.1f or more in the trade direction.", g_nH4, InpTH4Min);
    g_tipRel   = "SESS minus the average of the open indices, and rank (1 = strongest). "

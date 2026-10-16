@@ -1,6 +1,6 @@
 # IndexMomentumMatrix: design and maintenance notes
 
-Current version: **1.01** (`#property version` in `IndexMomentumMatrix.mq5`). Object prefix `IMM_`.
+Current version: **1.02** (`#property version` in `IndexMomentumMatrix.mq5`). Object prefix `IMM_`.
 
 These notes cover what the indicator shows, why it's built this way, every input, the code map, known behaviour and how to test a change. Read them before changing it.
 
@@ -94,8 +94,7 @@ Timeframe statistics use **closed bars only** and are recomputed only when a new
 - A short fixed window measures the current trend that M3–M5 trades held for 1–3 candles depend on. TSM adapts between 32 and 288 bars.
   - The defaults are 14 bars on both timeframes (since 1.01; 1.00 used 48 H1 / 30 H4): about 14 hours on H1 and 2.3 trading days on H4.
   - That is the same lookback as CurrencyStrengthMatrix's 14-bar return on H1 + H4, which works for Galib's FX day trades.
-  - Consequence: on H1 the window is mostly today's move, so T-H1 overlaps SESS. LONG CONT then reads "strong today and it went up smoothly", and T-H4 supplies the 2–3 day context.
-  - A t-stat means the same at any window length, so the 2.0 threshold didn't change.
+  - Consequence: on H1 the window is mostly today's move, so T-H1 overlaps SESS; T-H4 supplies the 2–3 day context.
 - Every row uses the same window, so values compare across indices.
 - A slow trend measure would read "strong trend" exactly when STR5 flags a stretched move.
 - It can be checked by hand, and there's no third copy of the TSM engine to keep in sync.
@@ -110,11 +109,15 @@ First match wins:
 
 | State | Rule (defaults) |
 |---|---|
-| `LONG CONT` | SESS ≥ +0.5 and T-H1 ≥ +2.0 and T-H4 ≥ 0 and STR5 < +1.5 |
+| `LONG CONT` | SESS ≥ +0.5 and T-H1 ≥ 0 and T-H4 ≥ 0 and STR5 < +1.5 |
 | `SHORT CONT` | the mirror; labelled `SHORT (½)` in Reduced mode, never shown in Off mode |
 | `FADE WATCH` | \|STR5\| ≥ 1.5 and (SESS has the opposite sign to STR5, or \|T-H1\| < 1.0) |
 | `—` | anything else |
 
+- **SESS is the trigger; the trend columns only have to not point against it** (since 1.02). In 1.00–1.01, CONT needed T-H1 ≥ 2.0. A t-stat of 2 needs roughly a 2-sigma move inside its own window, and that missed clear session moves.
+  - Example, 16 Oct 2026 at 12:03 server: GER40 SESS +1.32, T-H1 +0.9, T-H4 +1.6, STR5 +0.8 showed no state.
+  - The research's signal is the session return itself, so the trend columns now only confirm direction.
+  - To demand a cleaner trend, raise `InpTH1Min` (about 2 = a clean trend).
 - A state shows only while the cash session is open. A shut row shows `—`, because yesterday's session isn't today's trend.
 - `vs US` is appended on non-driver rows when the US500 SESS points against the state's direction (LONG up, SHORT down, FADE against the stretch).
 - An unknown STR5 (fewer than 3 indices with data) counts as 0: it doesn't block CONT and doesn't trigger FADE.
@@ -170,8 +173,8 @@ JP225  shut     +0.44  +0.7  +0.2      —    -0.2  x1.0 —
 | Scores | Days (`InpVolDays`) | 20 | daily sigma and VOL baseline; minimum 5 |
 | | T-H1 bars / T-H4 bars | 14 / 14 | minimum 5; 1.00 used 48 / 30 |
 | State rules | `InpSessMin` | 0.5 | CONT: \|SESS\| at least |
-| | `InpTH1Min` | 2.0 | CONT: \|T-H1\| at least |
-| | `InpTH4Min` | 0.0 | CONT: T-H4 in the trade direction at least |
+| | `InpTH1Min` | 0.0 | CONT: T-H1 at least this in the trade direction; 0 = not against (1.00–1.01: 2.0) |
+| | `InpTH4Min` | 0.0 | CONT: T-H4 at least this in the trade direction; 0 = not against |
 | | `InpStretchZ` | 1.5 | stretched \|STR5\| |
 | | `InpFadeTH1Max` | 1.0 | FADE also below this \|T-H1\| |
 | | `InpHighVol` | 1.2 | VOL highlight |
@@ -225,6 +228,7 @@ JP225  shut     +0.44  +0.7  +0.2      —    -0.2  x1.0 —
 | Built-in aliases and a suffix scan (spec: suffix only) | Fusion is `EUSTX50` / `JPN225`; FTMO uses `.cash` names. The symbol list stays the only thing to edit, and usually nothing needs editing. |
 | Existence check before `SymbolSelect` | Trying aliases must not fill Market Watch. |
 | T-H1 / T-H4 fixed window, not the TSM engine | Galib's choice; see [Calculations](#calculations). |
+| SESS triggers CONT; trend columns only confirm direction (1.02; spec: T-H1 ≥ 2.0) | The spec's gate missed clear moves such as GER40 +1.32σ on 16 Oct 2026. The research's signal is the session return. |
 | VOL against the same elapsed part of past sessions | A partial session range against a full-day range is always low early in the session. |
 | Time to close and the final-minutes highlight | That is the window the cited papers actually predict. |
 | No state while the session is shut | Intraday momentum reverses over the following days; yesterday's session isn't today's trend. |
