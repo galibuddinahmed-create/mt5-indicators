@@ -15,6 +15,7 @@ MetaTrader 5 indicators. Each `.mq5` is the source; the `.ex5` next to it is the
 | `IndexMomentumMatrix.mq5` | CurrencyStrengthMatrix for equity indices: per index a momentum value (14-bar return in ATR units, M15 + H1) and a move state (EARLY / RUN / PULL / EXT / RANGE), strongest up to strongest down, around the clock, with a dot while the cash session is open. See [IndexMomentumMatrix](#indexmomentummatrix). |
 | `Scripts/RoundNumberAudit.mq5` | Script: writes the round-number spacing DailyPivots would use for every broker symbol to `MQL5\Files\RoundNumberAudit.csv`. |
 | `Scripts/OpenAllCharts.mq5` | Script: opens one chart per Market Watch symbol on a chosen timeframe (H4 by default) with a template on each, optionally closing every other chart first. See [OpenAllCharts](#openallcharts). |
+| `Scripts/IndexHistoryExport.mq5` | Script: loads the IndexMomentumMatrix indices' history from the broker (M15 from 2022 by default) and writes it to CSV for testing IMM outside MT5. See [IndexHistoryExport](#indexhistoryexport). |
 | `Include/RoundNumberStep.mqh` | Shared round-number spacing rule used by the two above. |
 | `Include/CurrencyStrengthCore.mqh` | Shared currency-strength engine used by CurrencyStrengthMatrix and PairStrengthSpread, so both always show the same values. |
 | `Templates/regular currency pair ltf (clean).tpl` | Chart template that CurrencyStrengthMatrix's OPEN button applies: DailyPivots, StochDivergence, CandleCountdown and PairStrengthSpread, no saved drawings. Not deployed by `deploy.ps1`; to use it in another terminal, copy it to that terminal's `MQL5\Profiles\Templates`. |
@@ -175,6 +176,27 @@ CurrencyStrengthMatrix for indices: where the momentum is, which way, and what k
 - FundingPips and FundedNext terminals aren't on this PC, so `deploy.ps1` doesn't install it there; copy `IndexMomentumMatrix.ex5` into their `MQL5\Indicators` by hand.
 
 Every input, how each column is calculated, known behaviour and a test checklist: [docs/IndexMomentumMatrix.md](docs/IndexMomentumMatrix.md).
+
+## IndexHistoryExport
+
+Script that loads the price history of the IndexMomentumMatrix indices from the broker's server and saves it as CSV, so IMM's math can be tested outside MT5 (`research/imm_test`, not in git).
+
+1. Drag **IndexHistoryExport** (Navigator > Scripts) onto any chart and press **OK**.
+2. Wait for "done" in the Experts tab. Each index can take a minute or two while the terminal downloads its history.
+3. Repeat it in any other broker's terminal; each broker gets its own folder.
+
+| Input | Default | |
+|---|---|---|
+| Indices | the 12 IMM indices | IMM names or broker symbols; broker names are found as in IMM (aliases, `.cash` and other suffixes); `NAME=BROKERSYMBOL` forces one |
+| Timeframe | M15 | |
+| Export from | 2022.01.01 | server time; the broker may have less |
+| Max seconds per index | 180 | how long to wait for the server's history |
+
+- **Output:** `%APPDATA%\MetaQuotes\Terminal\Common\Files\IMM_export\<server>\`.
+  - One `<INDEX>_M15.csv` per index, named by IMM's name (`NAS100`, `EU50`, `JP225` ...). Columns: `t` (server time in seconds), `time`, `open`, `high`, `low`, `close`, `tick_volume`, `spread`.
+  - `manifest.csv`: the broker symbol, number of bars, first and last bar and status for each index.
+- **History length is capped by MT5's "Max bars in chart"** (Tools > Options > Charts). At 100,000 that's about 4 years of M15. The Experts tab says when an index hits the cap. For more, set it to Unlimited, restart MT5 and run the script again.
+- Read-only: no orders and no chart changes. Only the indices it finds are added to Market Watch, the same ones IMM adds.
 
 ## OpenAllCharts
 

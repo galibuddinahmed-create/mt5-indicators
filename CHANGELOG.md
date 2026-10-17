@@ -135,6 +135,16 @@ Versions match `#property version` in each `.mq5`.
 ### 1.10 (2026-10-11)
 - Writes symbol, path, class (forex / index / oil / other), price, 60-day average daily range, 00 spacing and lines per day for every broker symbol to `MQL5\Files\RoundNumberAudit.csv`. Read-only.
 
+## IndexHistoryExport (script)
+
+### 1.00 (2026-10-17)
+- New. Loads the history of the IndexMomentumMatrix indices from the broker's server and writes it to CSV for testing IMM outside MT5.
+  - Defaults: M15 from 2022.01.01.
+  - Output: `Common\Files\IMM_export\<server>\<INDEX>_<TF>.csv` plus `manifest.csv`.
+  - Broker names are found with IMM's aliases and suffix scan. Files are named by IMM's names, so the tests work on every broker.
+  - History length is capped by "Max bars in chart".
+- Read-only.
+
 ## OpenAllCharts (script)
 
 ### 1.20 (2026-10-15)

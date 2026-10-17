@@ -230,7 +230,10 @@ Run on 17 Oct 2026. It was read-only and didn't open MT5.
 - **Check:** H1 bars built from the M15 bars matched MT5's own H1 cache exactly: 37,022 of 37,022.
 - **Replay:** IMM's math in Node: ATR = SMA of TR, ADX / DI as in MT5's ADX.mq5, EMA50, and the forming H1 bar at each M15 close.
   - Readings are taken at M15 closes, so flicker inside a bar isn't measured.
-- **Scripts:** in `research/imm_test/` (not in git). Run `node imm_real.js "<history dir>"` and `node imm_fix.js "<history dir>"`.
+- **Scripts:** in `research/imm_test/` (not in git).
+  - Run `node imm_real.js "<folder>"`, `node imm_fix.js "<folder>"` and `node imm_robust.js "<folder>"` (the splits by year, region and trend definition).
+  - `<folder>` is either a terminal's `bases\<server>\history` (its M15 cache files) or an export folder from `Scripts/IndexHistoryExport.mq5` (`Common\Files\IMM_export\<server>`). The export gives every index the full history the broker serves, up to "Max bars in chart", and works for any broker.
+  - The two sources give identical results on the same bars.
 
 **Label mix** (share of time, all indices):
 
