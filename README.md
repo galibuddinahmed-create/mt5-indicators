@@ -164,7 +164,7 @@ CurrencyStrengthMatrix for indices: where the momentum is, which way, and what k
 | Column | |
 |---|---|
 | VALUE | momentum: the 14-bar return in ATR units, smoothed, 65% H1 + 35% H4, with a DOWN / UP bar. The same math as CurrencyStrengthMatrix, but not ranked against the other indices: + is up, − is down |
-| MOVE | `EARLY` (trend starting, room to run), `RUN` (mid-trend), `PULL` (pulled back against the trend), `EXT` (more than 3 ATR stretched), `RANGE` (ADX below 23, no trend). The same rules as CurrencyStrengthMatrix's POTENTIAL TRADES |
+| MOVE | `EARLY` (trend starting, room to run), `RUN` (mid-trend), `PULL` (pulled back against the trend), `EXT` (more than 3 ATR stretched), `RANGE` (ADX below 23, no trend). The same rules as CurrencyStrengthMatrix's POTENTIAL TRADES, plus two: `—` with no arrow while \|VALUE\| is below 1.0, and EARLY / RUN only when ADX's +DI / −DI agree with the direction (else `PULL`) |
 | ADX / STR | ADX(14) on H1, and the distance from EMA50 in ATRs |
 | CASH | ● while the cash session is open; information only, everything else works around the clock |
 

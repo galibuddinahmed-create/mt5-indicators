@@ -4,6 +4,16 @@ Versions match `#property version` in each `.mq5`.
 
 ## IndexMomentumMatrix
 
+### 2.01 (2026-10-17)
+- **MOVE and the arrow only from |VALUE| 1.0** (new input "MOVE and arrow only from this |VALUE|"). Below it the row shows `—`, with no arrow and no stretch.
+  - This is CSM's own filter: CSM only labels pairs with a strength gap of at least 1.0. 2.00 had dropped it and labelled every row, so a flat row got a direction from noise.
+- **EARLY and RUN need ADX's +DI / −DI to agree with the direction.** Otherwise the row shows `PULL`, and the tooltip says the last bars push against the move.
+- **Bar and colour full at ±2.0** (was 3.0). A strong trend reads about 1.2–2.5.
+- Effect in a simulation of the formulas: on pure noise, EARLY / RUN fell from 39% of readings to 0.4%.
+  - The cost: on H1 + H4 a steady trend gets its label about 12 h in, instead of 4 h, and EARLY effectively never shows.
+  - Lower the new input (0.5–0.75) for earlier, noisier labels. The table is in the docs.
+- These two rules are IMM only; CSM is unchanged. Timeframe defaults are unchanged.
+
 ### 2.00 (2026-10-17)
 - Redesigned as CurrencyStrengthMatrix for indices: where the intraday momentum is, which way and what kind of move. Insight, not prediction. Galib's spec: `research/IndexMomentumMatrix_v2_Prompt.md` (not in git).
   - **VALUE**: CSM's momentum math per index, ported from `CurrencyStrengthCore.mqh`. It is the 14-bar log return ÷ (ATR(14) / price × √14), EMA(3) across bars, blended 0.65 H1 + 0.35 H4.

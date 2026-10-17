@@ -14,7 +14,11 @@
 //|           an index isn't priced against the other indices, so    |
 //|           + is up and - is down.                                 |
 //|     MOVE  EARLY / RUN / PULL / EXT / RANGE: CSM's PairMoveState  |
-//|           on the primary timeframe, in the value's direction.    |
+//|           on the primary timeframe, in the value's direction,    |
+//|           plus two IMM-only rules: no state or arrow below       |
+//|           |VALUE| 1.0 (CSM only labels pairs with a strength gap |
+//|           >= 1.0), and EARLY / RUN need ADX's +DI / -DI to point |
+//|           the same way (else PULL).                              |
 //|     ADX   ADX(14). STR = distance from EMA50 in ATRs.            |
 //|     CASH  dot while the cash session is open (exchange hours     |
 //|           with DST). Information only: everything else runs      |
@@ -25,7 +29,7 @@
 //|   Design notes: docs/IndexMomentumMatrix.md.                     |
 //+------------------------------------------------------------------+
 #property copyright   "Galib"
-#property version     "2.00"
+#property version     "2.01"
 #property description "CurrencyStrengthMatrix for equity indices: momentum value and move state (EARLY / RUN / PULL / EXT / RANGE) per index, around the clock. Insight only."
 #property indicator_chart_window
 #property indicator_buffers 1
@@ -47,6 +51,7 @@
 #define MV_PULL   3
 #define MV_EARLY  4
 #define MV_RUN    5
+#define MV_FLAT   6             // |VALUE| below InpMinValue: no direction, no state
 
 //--- session time zones
 #define Z_SRV  0
@@ -89,7 +94,8 @@ input double          InpPrimaryWeight = 0.65;        // Weight on primary TF (0
 input int             InpATRPeriod     = 14;          // ATR period for normalization
 input int             InpSmoothPeriod  = 3;           // EMA smoothing on momentum (bars)
 
-input group "Move state (same rules as CurrencyStrengthMatrix)"
+input group "Move state (CurrencyStrengthMatrix rules + DI check)"
+input double InpMinValue     = 1.0;         // MOVE and arrow only from this |VALUE| (CSM: min strength gap)
 input int    InpADXPeriod    = 14;          // ADX period (trend strength)
 input double InpADXTrend     = 23.0;        // ADX >= this = trending
 input int    InpADXSlope     = 3;           // Bars to gauge ADX rising
@@ -112,7 +118,7 @@ input int    InpFontSize     = 9;           // Font size
 input int    InpRowHeight    = 0;           // Row height in px (0 = from the font)
 input ENUM_IMM_SCHEME InpScheme = IMM_DARK; // Colours
 input ENUM_IMM_SORT InpSortMode = IMM_SORT_VALUE; // Row order
-input double InpBarFull      = 3.0;         // Bar and colour full at this value (+/-)
+input double InpBarFull      = 2.0;         // Bar and colour full at this value (+/-)
 input ENUM_TIMEFRAMES InpOpenTF = PERIOD_M5; // Click an index: chart timeframe
 input string InpOpenTemplate = "";          // Click an index: template for new charts ("" = none)
 input int    InpRefreshSec   = 5;           // Refresh every N seconds
@@ -186,6 +192,9 @@ struct IdxRow
    int      move;          // MV_*
    double   adx;
    bool     adxRising;
+   double   pdi;           // ADX's +DI / -DI
+   double   ndi;
+   bool     diPull;        // PULL because the DI lines point against the move
    double   ema;
    double   stretch;       // distance from the EMA in ATRs, in the value's direction
    datetime dbgBar;        // last primary bar written to the debug log
@@ -627,6 +636,7 @@ void InitRow(IdxRow &r)
    r.vPrim = 0.0; r.vConf = 0.0; r.value = 0.0;
    r.rawPrim = 0.0; r.c0 = 0.0; r.cN = 0.0; r.atr0 = 0.0;
    r.move = MV_WAIT; r.adx = 0.0; r.adxRising = false; r.ema = 0.0; r.stretch = 0.0;
+   r.pdi = 0.0; r.ndi = 0.0; r.diPull = false;
    r.dbgBar = 0;
   }
 //+------------------------------------------------------------------+
@@ -1110,11 +1120,18 @@ void CalcMomentum(IdxRow &r)
   }
 //+------------------------------------------------------------------+
 //| CSM's PairMoveState on the primary timeframe, oriented to the     |
-//| value's direction. MV_WAIT while the data loads.                  |
+//| value's direction, with two IMM-only rules:                       |
+//| - MV_FLAT below |VALUE| InpMinValue. CSM only classifies pairs    |
+//|   with a strength gap >= 1.0; without this every flat row would   |
+//|   get a direction from noise.                                     |
+//| - EARLY / RUN need +DI / -DI to point the same way as the value;  |
+//|   otherwise the last bars push against the move: PULL.            |
+//| MV_WAIT while the data loads.                                     |
 //+------------------------------------------------------------------+
 void CalcMove(IdxRow &r)
   {
-   r.move = MV_WAIT;
+   r.move   = MV_WAIT;
+   r.diPull = false;
    if(!r.primOk)
       return;
    string sym = r.sym;
@@ -1124,9 +1141,11 @@ void CalcMove(IdxRow &r)
 
    if(r.hAdx == INVALID_HANDLE || BarsCalculated(r.hAdx) < g_adxSlope + 1)
       return;
-   double adx[];
+   double adx[], pdi[], ndi[];
    ArraySetAsSeries(adx, true);
-   if(CopyBuffer(r.hAdx, 0, 0, g_adxSlope + 1, adx) < g_adxSlope + 1)
+   if(CopyBuffer(r.hAdx, MAIN_LINE, 0, g_adxSlope + 1, adx) < g_adxSlope + 1)
+      return;
+   if(CopyBuffer(r.hAdx, PLUSDI_LINE, 0, 1, pdi) < 1 || CopyBuffer(r.hAdx, MINUSDI_LINE, 0, 1, ndi) < 1)
       return;
 
    if(r.hEma == INVALID_HANDLE || BarsCalculated(r.hEma) < 1)
@@ -1151,16 +1170,26 @@ void CalcMove(IdxRow &r)
    int dir     = (r.value >= 0.0) ? 1 : -1;
    r.adx       = adx[0];
    r.adxRising = (adx[0] > adx[g_adxSlope]);
+   r.pdi       = pdi[0];
+   r.ndi       = ndi[0];
    r.ema       = ema[0];
    double s    = (c[0] - ema[0]) / atr[0];       // signed stretch in ATR
    r.stretch   = (dir >= 0) ? s : -s;            // oriented to the move
+   bool diWith = (dir > 0) ? (r.pdi > r.ndi) : (r.ndi > r.pdi);
 
-   if(r.adx < InpADXTrend)
+   if(MathAbs(r.value) < InpMinValue)
+      r.move = MV_FLAT;
+   else if(r.adx < InpADXTrend)
       r.move = MV_RANGE;
    else if(r.stretch > InpStretchMax)
       r.move = MV_EXT;
    else if(r.stretch < STRETCH_PULL)
       r.move = MV_PULL;
+   else if(!diWith)
+     {
+      r.move   = MV_PULL;                        // trend labels need the DI lines on its side
+      r.diPull = true;
+     }
    else if(r.adxRising && r.stretch <= InpStretchEarly)
       r.move = MV_EARLY;
    else
@@ -1176,6 +1205,7 @@ string MoveName(const int mv)
       case MV_PULL:  return("PULL");
       case MV_EXT:   return("EXT");
       case MV_RANGE: return("RANGE");
+      case MV_FLAT:  return("\x2014");
      }
    return("WAIT");
   }
@@ -1187,14 +1217,14 @@ void DebugLine(const IdxRow &r)
   {
    int dg = SymDigits(r.sym);
    string conf = (g_useMTF && r.confOk) ? StringFormat(", %s %+.2f", TFName(g_tfConf), r.vConf) : "";
-   PrintFormat("IMM dbg %s (%s) %s: close %s, %d bars ago %s, ln return %+.3f%%, ATR(%d) %s = %.3f%% of price -> raw %+.2f | smoothed %s %+.2f%s -> VALUE %+.2f | ADX %.1f%s, EMA%d %s, stretch %+.2f ATR -> %s",
+   PrintFormat("IMM dbg %s (%s) %s: close %s, %d bars ago %s, ln return %+.3f%%, ATR(%d) %s = %.3f%% of price -> raw %+.2f | smoothed %s %+.2f%s -> VALUE %+.2f | ADX %.1f%s, +DI %.1f, -DI %.1f, EMA%d %s, stretch %+.2f ATR -> %s",
                r.name, r.sym, TFName(g_tfPrim),
                DoubleToString(r.c0, dg), g_roc, DoubleToString(r.cN, dg),
                (r.cN > 0.0 && r.c0 > 0.0) ? 100.0 * MathLog(r.c0 / r.cN) : 0.0,
                g_atrN, DoubleToString(r.atr0, dg), (r.c0 > 0.0) ? 100.0 * r.atr0 / r.c0 : 0.0,
                r.rawPrim, TFName(g_tfPrim), r.vPrim, conf, r.value,
-               r.adx, r.adxRising ? " rising" : "", InpExtEMA, DoubleToString(r.ema, dg),
-               r.stretch, MoveName(r.move));
+               r.adx, r.adxRising ? " rising" : "", r.pdi, r.ndi, InpExtEMA, DoubleToString(r.ema, dg),
+               r.stretch, (r.move == MV_FLAT) ? "flat" : MoveName(r.move));
   }
 //+------------------------------------------------------------------+
 void UpdateChartValue()
@@ -1355,8 +1385,9 @@ void SetTheme()
 string StateLegend()
   {
    return(StringFormat("EARLY trend starting, room to run | RUN mid-trend | "
-                       "PULL pulled back against trend | EXT > %.1f ATR stretched, revert risk | "
-                       "RANGE ADX < %.0f, no trend", InpStretchMax, InpADXTrend));
+                       "PULL pulled back against trend (price back across EMA%d, or -DI / +DI against the move) | "
+                       "EXT > %.1f ATR stretched, revert risk | RANGE ADX < %.0f, no trend | "
+                       "\x2014 |VALUE| below %.1f, no clear move", InpExtEMA, InpStretchMax, InpADXTrend, InpMinValue));
   }
 //+------------------------------------------------------------------+
 void BuildTips()
@@ -1527,16 +1558,23 @@ string ValueTip(const int i)
 string MoveTip(const int i)
   {
    int mv = g_rows[i].move;
+   bool up = (g_rows[i].value >= 0.0);
+   if(mv == MV_FLAT)
+      return(StringFormat("%s: |VALUE| %.2f is below %.1f, no clear move, so no direction or state "
+                          "(CurrencyStrengthMatrix only labels pairs with a strength gap of at least 1.0). ADX %.0f.",
+                          g_rows[i].name, MathAbs(g_rows[i].value), InpMinValue, g_rows[i].adx));
    string why;
    if(mv == MV_EARLY)      why = StringFormat("ADX rising, stretch <= %.1f ATR: move starting", InpStretchEarly);
    else if(mv == MV_RUN)   why = "trending, mid-move";
+   else if(mv == MV_PULL && g_rows[i].diPull)
+      why = StringFormat("trending, but %s is above %s: the last bars push against the move", up ? "-DI" : "+DI", up ? "+DI" : "-DI");
    else if(mv == MV_PULL)  why = StringFormat("trending, price pulled back across EMA%d", InpExtEMA);
    else if(mv == MV_EXT)   why = StringFormat("stretched > %.1f ATR from EMA%d: revert risk", InpStretchMax, InpExtEMA);
    else if(mv == MV_RANGE) why = StringFormat("ADX < %.0f: no trend", InpADXTrend);
    else                    return(g_rows[i].name + ": ADX / EMA data still loading");
-   return(StringFormat("%s %s %s: %s (ADX %.0f%s, stretch %+.1f ATR)", g_rows[i].name,
-                       (g_rows[i].value >= 0.0) ? "up" : "down", MoveName(mv), why,
-                       g_rows[i].adx, g_rows[i].adxRising ? " rising" : "", g_rows[i].stretch));
+   return(StringFormat("%s %s %s: %s (ADX %.0f%s, +DI %.0f, -DI %.0f, stretch %+.1f ATR)", g_rows[i].name,
+                       up ? "up" : "down", MoveName(mv), why, g_rows[i].adx,
+                       g_rows[i].adxRising ? " rising" : "", g_rows[i].pdi, g_rows[i].ndi, g_rows[i].stretch));
   }
 //+------------------------------------------------------------------+
 string CashTip(const int i)
@@ -1725,19 +1763,24 @@ void DrawRow(const int k, const int i, const int cx, const int ry, const int row
    else
       ObjectDelete(0, p + "b");
 
-   //--- direction and move state (CSM's right-hand columns)
-   int    mv  = g_rows[i].move;
-   string mt  = MoveTip(i);
-   bool   rdy = (mv != MV_WAIT);
-   Cell(p + "a", cx + CX(C_ARROW), ty, (v >= 0.0) ? "\x2191" : "\x2193",
-        (mv == MV_RANGE || !rdy) ? g_th.dim : (v >= 0.0) ? g_th.pos : g_th.neg, mt,
-        ANCHOR_LEFT_UPPER, FONT_BOLD);
+   //--- direction and move state (CSM's right-hand columns); a flat
+   //    value gets no arrow, state or stretch: its sign is noise
+   int    mv   = g_rows[i].move;
+   string mt   = MoveTip(i);
+   bool   rdy  = (mv != MV_WAIT);
+   bool   flat = (mv == MV_FLAT);
+   if(flat)
+      ObjectDelete(0, p + "a");
+   else
+      Cell(p + "a", cx + CX(C_ARROW), ty, (v >= 0.0) ? "\x2191" : "\x2193",
+           (mv == MV_RANGE || !rdy) ? g_th.dim : (v >= 0.0) ? g_th.pos : g_th.neg, mt,
+           ANCHOR_LEFT_UPPER, FONT_BOLD);
    Cell(p + "m", cx + CX(C_MOVE), ty, MoveName(mv), MoveColor(mv), mt, ANCHOR_LEFT_UPPER,
-        rdy ? FONT_BOLD : FONT_MONO);
+        (rdy && !flat) ? FONT_BOLD : FONT_MONO);
    Cell(p + "x", cx + CX(C_ADX), ty, rdy ? StringFormat("%.0f", g_rows[i].adx) : "--",
-        !rdy ? g_th.dim : (g_rows[i].adx >= InpADXTrend) ? g_th.text : g_th.muted, mt);
-   Cell(p + "r", cx + CX(C_STR), ty, rdy ? StringFormat("%+.1f", g_rows[i].stretch) : "--",
-        !rdy ? g_th.dim : (g_rows[i].stretch > InpStretchMax) ? g_th.warn
-                       : (g_rows[i].stretch < STRETCH_PULL) ? g_th.pull : g_th.text, mt);
+        !rdy ? g_th.dim : (!flat && g_rows[i].adx >= InpADXTrend) ? g_th.text : g_th.muted, mt);
+   Cell(p + "r", cx + CX(C_STR), ty, (rdy && !flat) ? StringFormat("%+.1f", g_rows[i].stretch) : "--",
+        (!rdy || flat) ? g_th.dim : (g_rows[i].stretch > InpStretchMax) ? g_th.warn
+                                  : (g_rows[i].stretch < STRETCH_PULL) ? g_th.pull : g_th.text, mt);
   }
 //+------------------------------------------------------------------+

@@ -1,6 +1,6 @@
 # IndexMomentumMatrix: design and maintenance notes
 
-Current version: **2.00** (`#property version` in `IndexMomentumMatrix.mq5`). Object prefix `IMM_`.
+Current version: **2.01** (`#property version` in `IndexMomentumMatrix.mq5`). Object prefix `IMM_`.
 
 These notes cover what the indicator shows, how each number is calculated, every input, the code map, known behaviour and how to test a change. Read them before changing it.
 
@@ -76,23 +76,41 @@ r is the move in "expected moves": a random walk gives values around ±1, and a 
 
 ### Move state: MOVE, ADX, STR (`CalcMove`)
 
-A port of CSM's `PairMoveState`, measured on the primary timeframe. The direction comes from the sign of VALUE.
+A port of CSM's `PairMoveState`, measured on the primary timeframe, plus two IMM-only rules (2.01). The direction comes from the sign of VALUE.
 
-- ADX(14) and its value `InpADXSlope` (3) bars back.
+- ADX(14), its value `InpADXSlope` (3) bars back, and its +DI / −DI lines.
 - stretch = (close − EMA50) ÷ ATR(14), flipped for a down move, so + always means "beyond the EMA in the move's direction".
 
 First match wins:
 
 | MOVE | Rule (defaults) | Meaning |
 |---|---|---|
+| `—` | \|VALUE\| < 1.0 (`InpMinValue`) | no clear move: no arrow, state or stretch (IMM only) |
 | `RANGE` | ADX < 23 | no trend |
 | `EXT` | stretch > 3.0 | stretched, revert risk |
 | `PULL` | stretch < −0.3 | trending, price pulled back across the EMA against the move |
+| `PULL` | −DI above +DI on an up move (+DI above −DI on a down move) | trending, but the last bars push against the move (IMM only) |
 | `EARLY` | ADX rising and stretch ≤ 1.5 | trend starting, room to run |
 | `RUN` | anything else | mid-trend |
 | `WAIT` | ADX / EMA / ATR data not loaded yet | |
 
-The colours are CSM's: EARLY green, RUN pale green, PULL cyan, EXT amber, RANGE grey. The arrow is green ↑ or red ↓ from VALUE, and grey on RANGE.
+The colours are CSM's: EARLY green, RUN pale green, PULL cyan, EXT amber, RANGE grey. The arrow is green ↑ or red ↓ from VALUE, grey on RANGE, and absent on `—`. The MOVE tooltip shows ADX, +DI, −DI and the stretch, and says which PULL rule applied.
+
+**Why the two IMM-only rules** (2.01). Both come from a simulation of IMM's formulas on random prices (pure noise) and on steady trends that start at a known hour. It is a test of the math, not a backtest.
+
+- **The `—` gate is CSM's own filter.** CSM's `PairMoveState` only runs on pairs whose strength gap is at least 1.0 (`InpMinSpread`). 2.00 labelled every row, so a flat row got a direction and a state from noise. On pure noise, 2.00 said EARLY or RUN 39% of the time.
+- **The DI check.** Of those noise trend labels, 21% had the DI lines pointing the other way.
+
+**The cost: labels come later.** The scales differ. CSM's 1.0 is on a z-score that spreads the currencies out. IMM's 1.0 is absolute: pure noise gets past it only about 11% of the time. So on H1 + H4 the gate opens late.
+
+| MOVE from \|VALUE\| | Noise labelled EARLY / RUN | Trend label after a steady 0.5σ/h trend starts | EARLY ever shown |
+|---|---|---|---|
+| none (2.00) | 39% | 4 h | 34% of trends |
+| 0.5 | 13% | 8 h | 12% |
+| 0.75 | 4% | 10 h | 2% |
+| 1.0 (default) | 0.4% | 12 h | none |
+
+With the 1.0 default on H1 + H4, EARLY effectively never shows. By the time VALUE reaches 1.0, the price is more than 1.5 ATR beyond EMA50, so the move reads RUN or EXT. Lower `InpMinValue` for earlier and noisier labels. A faster timeframe setting (e.g. M15 + H1) also shortens the wait; that combination isn't simulated.
 
 ### CASH (`UpdateSession`, sessions and DST)
 
@@ -133,17 +151,17 @@ On a New York close server (Fusion, 2026):
 INDEX MOMENTUM
 H1+H4 · LR14 · ATR14 · GMT+3 09:40                            12/12
  # INDEX     VALUE DOWN                     UP MOVE    ADX   STR CASH
- 1 NAS100    +2.31            |███████        ↑ EARLY   27  +1.1  ·
- 2 GER40     +1.48            |████           ↑ RUN     25  +2.0  ●
- 3 EU50      +0.35            |█              ↑ RANGE   18  +0.4  ●
+ 1 NAS100    +2.31            |███████████    ↑ RUN     27  +2.1  ·
+ 2 GER40     +1.48            |███████        ↑ PULL    25  +0.9  ●
+ 3 EU50      +0.35            |██               —       18    --  ●
  ...
-11 JP225     -1.40        ████|               ↓ PULL    24  -0.2  ·
-12 HK50      -2.05     ██████|                ↓ RUN     29  +1.6  ●
+11 JP225     -1.40       ███████|             ↓ RUN     24  +1.8  ·
+12 HK50      -2.05  ██████████|               ↓ EXT     31  +3.4  ●
 ```
 
 - **Row order:** strongest up first, strongest down last (`InpSortMode`), or the order of the symbol list. Rows without data go after the others, and `N/A` rows go last.
 - **VALUE:**
-  - Text and bar are on a green / red ramp, full at ±`InpBarFull` (3.0).
+  - Text and bar are on a green / red ramp, full at ±`InpBarFull` (2.0 since 2.01; it was 3.0). A strong trend reads about 1.2–2.5, and pure noise stays within ±1 about 89% of the time, so at 3.0 the bars rarely filled.
   - The bar grows from the centre axis: right for up, left for down.
   - The tooltip shows the H1 and H4 parts of the blend.
 - **Click an index** to open its chart on `InpOpenTF` (M5). An already open chart is only brought to the front. A new one gets `InpOpenTemplate` if set (`OpenChart` and `OpenTemplatePath`, the same as CSM).
@@ -168,7 +186,8 @@ H1+H4 · LR14 · ATR14 · GMT+3 09:40                            12/12
 | | Weight on primary (`InpPrimaryWeight`) | 0.65 | 0..1 |
 | | ATR period (`InpATRPeriod`) | 14 | |
 | | EMA smoothing (`InpSmoothPeriod`) | 3 | bars; 1 = none |
-| Move state | ADX period / trending at / slope bars | 14 / 23 / 3 | |
+| Move state | MOVE and arrow from \|VALUE\| (`InpMinValue`) | 1.0 | below it: `—`. Lower = earlier, noisier labels (see the table above) |
+| | ADX period / trending at / slope bars | 14 / 23 / 3 | |
 | | EMA period (`InpExtEMA`) | 50 | |
 | | EARLY up to / EXT above (`InpStretchEarly` / `InpStretchMax`) | 1.5 / 3.0 | ATRs from the EMA |
 | Cash sessions | `InpSessions` | the 12 defaults, in exchange time | `NAME=ZONE HH:MM-HH:MM;...`; unlisted indices use the built-in table, unknown ones the whole server day |
@@ -176,19 +195,19 @@ H1+H4 · LR14 · ATR14 · GMT+3 09:40                            12/12
 | | Font size / Row height | 9 / 0 (from font) | |
 | | Colours | Dark | Dark / Light |
 | | Row order | strongest up first | / list order |
-| | Bar full at (`InpBarFull`) | 3.0 | |
+| | Bar full at (`InpBarFull`) | 2.0 | 2.00: 3.0 |
 | | Click: timeframe / template | M5 / "" | |
 | | Refresh every N seconds | 5 | |
 | Debug | Debug log (`InpDebugLog`) | off | one Experts line per index per new primary bar |
 
-The momentum and move-state inputs have CSM's names and defaults.
+The momentum and move-state inputs have CSM's names and defaults. `InpMinValue` plays the role of CSM's `InpMinSpread`.
 
 ## Debug log
 
 With `InpDebugLog` on, each index writes one line when a new primary bar opens:
 
 ```
-IMM dbg NAS100 (NAS100) H1: close 21034.5, 14 bars ago 20810.2, ln return +1.072%, ATR(14) 45.2 = 0.215% of price -> raw +1.33 | smoothed H1 +1.20, H4 +0.85 -> VALUE +1.08 | ADX 27.1 rising, EMA50 20950.3, stretch +1.86 ATR -> EARLY
+IMM dbg NAS100 (NAS100) H1: close 21034.5, 14 bars ago 20810.2, ln return +1.072%, ATR(14) 45.2 = 0.215% of price -> raw +1.33 | smoothed H1 +1.20, H4 +0.85 -> VALUE +1.08 | ADX 27.1 rising, +DI 29.4, -DI 14.2, EMA50 20950.3, stretch +1.86 ATR -> RUN
 ```
 
 **Check by hand:** raw = ln return ÷ (ATR% × √14). In the line above: 1.072 ÷ (0.215 × 3.742) = 1.33. Raw is the forming bar, unsmoothed. VALUE is the EMA-smoothed blend.
@@ -209,7 +228,7 @@ IMM dbg NAS100 (NAS100) H1: close 21034.5, 14 bars ago 20810.2, ln return +1.072
 | Symbols | `KnownIndex`, `KeyOf`, `LoadBrokerSymbols`, `TrySymbol`, `SuffixOk`, `ScanSymbol`, `ResolveRow`, `ParseSymbols`, `FindRow`, `CreateHandles` |
 | Sessions | `ParseSessSpec`, `ParseSessions`, `LogSetup`, `UsDst` / `EuDst` / `AuDst`, `UpdateServerOffset`, `ServerOffsetAt`, `ZoneOffsetSec`, `SessionOn`, `LastSession`, `NextSession`, `UpdateSession` |
 | Momentum (port of CSM) | `SeriesReady`, `SmoothBars`, `ReturnSeries`, `SmoothSeries`, `CalcMomentum` |
-| Move state (port of CSM) | `CalcMove`, `MoveName` |
+| Move state (port of CSM + IMM-only rules) | `CalcMove`, `MoveName` |
 | Output | `DebugLine`, `UpdateChartValue`, `SortsBefore`, `BuildOrder`, `OpenChart` |
 | Panel | `SetTheme`, `StateLegend`, `BuildTips`, `MeasureFont`, `CX`, `Mix`, `ScaleColor`, `MoveColor`, `MakeLabel`, `MakeRect`, `ValueTip`, `MoveTip`, `CashTip`, `SymTip`, `DrawPanel`, `DrawRow` |
 
@@ -230,6 +249,7 @@ IMM dbg NAS100 (NAS100) H1: close 21034.5, 14 bars ago 20810.2, ln return +1.072
 |---|---|
 | CSM's math and labels, ported, not refactored into a shared include (2.00) | Both panels read the same way. Porting leaves `CurrencyStrengthCore.mqh` and CSM untouched, the same way TrendPatternScanner ports TSMomentum. Any change to CSM's math has to be ported here (`CLAUDE.md`). |
 | No z-score (2.00) | Indices aren't priced against each other. When everything rallies, a z-score would call half of them weak. |
+| MOVE only from \|VALUE\| 1.0; EARLY / RUN need the DI lines on their side (2.01, IMM only) | Restores CSM's strength-gap filter, which the 2.00 port had lost, and removes trend labels that the DI lines contradict. On pure noise, EARLY / RUN fell from 39% of readings to 0.4%. The cost is later labels (see [Move state](#move-state-move-adx-str-calcmove)). CSM itself is unchanged. |
 | Values and states around the clock; sessions only for the CASH dot (2.00) | Most of Galib's index trades are outside cash hours, where 1.02 showed nothing. |
 | No alerts, CSV or prediction states (2.00; 1.00–1.02 had them) | Galib wants insight, not prediction, and CSM has neither. |
 | Built-in aliases and a suffix scan | Fusion is `EUSTX50` / `JPN225`; FTMO uses `.cash` names. The symbol list stays the only thing to edit, and usually nothing needs editing. |
@@ -243,7 +263,8 @@ MT5 can't run from the repo. Compile with `deploy.ps1` (`0 errors, 0 warnings` i
 
 - [ ] The Experts log at start lists the timeframes and each index with its broker symbol and today's server window.
 - [ ] At any hour, including the European morning before the cash open, every row shows a value and a move state.
-- [ ] The panel agrees with the chart: a clear 14-bar rise on the H1 chart reads +, and a flat, choppy stretch reads near 0 and `RANGE`.
+- [ ] The panel agrees with the chart: a clear 14-bar rise on the H1 chart reads +, and a flat, choppy stretch reads near 0 with `—` and no arrow.
+- [ ] A row with |VALUE| ≥ 1.0 whose recent bars push against the move shows `PULL`, and its MOVE tooltip says −DI is above +DI (or the reverse).
 - [ ] With "Debug log" on, check one line by hand: raw = ln return ÷ (ATR% × √14).
 - [ ] In Fixed mode, the values are the same on two host charts with different symbols and timeframes.
 - [ ] A missing index shows `N/A` (the tooltip lists the names tried) and the other rows still work.
