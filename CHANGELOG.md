@@ -4,6 +4,11 @@ Versions match `#property version` in each `.mq5`.
 
 ## IndexMomentumMatrix
 
+### 2.06 (2026-10-17)
+- Clicking an index opens its chart with `regular index template (clean)`, the input "Click an index: template for new charts" (was empty). A chart that's already open is still only brought to the front, so its drawings aren't wiped.
+- The clean template is Galib's `regular index template` without its 449 saved drawings (StochDivergence lines, pivot lines and a panel copy from the FRA40 chart it was saved on, which would have been pasted onto every new chart). It keeps Bollinger Bands, the moving average, CandleCountdown, DailyPivots, StochDivergence and IndexMomentumPanel with their settings.
+- It's in `Templates/` and in Fusion's `MQL5\Profiles\Templates`; other terminals open the chart with MT5's default template and log the error. Charts that already have IMM keep the empty saved input until it's set or IMM is added again.
+
 ### 2.05 (2026-10-17)
 - No change on the panel. The index names, aliases, cash sessions, DST rules and time helpers moved, unchanged, into the new `Include/IndexSessions.mqh`. IndexMomentumPanel uses it for its close countdown. Each index row holds its session in `IdxRow.ss`.
 

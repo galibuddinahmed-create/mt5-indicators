@@ -22,6 +22,7 @@ MetaTrader 5 indicators. Each `.mq5` is the source; the `.ex5` next to it is the
 | `Include/IndexMomentumCore.mqh` | Shared momentum and move-state engine used by IndexMomentumMatrix and IndexMomentumPanel, so both always show the same values. |
 | `Include/IndexSessions.mqh` | Index names, broker aliases, cash sessions and DST rules, shared by IndexMomentumMatrix, IndexMomentumPanel and IndexHistoryExport. |
 | `Templates/regular currency pair ltf (clean).tpl` | Chart template that CurrencyStrengthMatrix's OPEN button applies: DailyPivots, StochDivergence, CandleCountdown and PairStrengthSpread, no saved drawings. Not deployed by `deploy.ps1`; to use it in another terminal, copy it to that terminal's `MQL5\Profiles\Templates`. |
+| `Templates/regular index template (clean).tpl` | Chart template that IndexMomentumMatrix applies when you click an index: Bollinger Bands, moving average, CandleCountdown, DailyPivots, StochDivergence and IndexMomentumPanel, no saved drawings. Not deployed by `deploy.ps1`; copy it to another terminal's `MQL5\Profiles\Templates` to use it there. |
 
 ## Install
 
@@ -172,7 +173,7 @@ CurrencyStrengthMatrix for indices: where the momentum is, which way, and what k
 | ADX / STR | ADX(14) on M15, and the distance from EMA50 in ATRs |
 | CASH | ● while the cash session is open; information only, everything else works around the clock |
 
-- Click an index to open its M5 chart.
+- Click an index to open its M5 chart with `regular index template (clean)` (only in the Fusion terminal). A chart that's already open is just brought to the front.
 - For the chart you're on, **IndexMomentumPanel** shows the same state in a small top-right panel, like PairStrengthSpread does for currency pairs, plus the time to that index's cash close. If PairStrengthSpread is also on the chart, set one panel's "Gap from chart's top edge" so they don't overlap.
 - Tested on Fusion's real M15 data (12 indices, 2022–2026, about a million readings). It finds 88% of real intraday trends, after a median 4.5 hours, with about 40% of the move still ahead. 76% of the time it shows a state, a real trend is running that way. Every year was the same, and so was data the settings were never tuned on. It shows where momentum is, not whether it will continue: the next 1–4 hours after a label were a coin flip. Details in the docs.
 - For CSM's slower view (the H1 trend), set Primary H1 and Confirmation H4. "Momentum timeframe: Chart timeframe" measures on the chart's own timeframe instead.

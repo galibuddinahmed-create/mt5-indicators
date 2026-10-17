@@ -39,7 +39,7 @@
 //|   Design notes: docs/IndexMomentumMatrix.md.                     |
 //+------------------------------------------------------------------+
 #property copyright   "Galib"
-#property version     "2.05"
+#property version     "2.06"
 #property description "CurrencyStrengthMatrix for equity indices: momentum value and move state (EARLY / RUN / PULL / EXT / RANGE) per index, around the clock. Insight only."
 #property indicator_chart_window
 #property indicator_buffers 1
@@ -107,7 +107,7 @@ input ENUM_IMM_SCHEME InpScheme = IMM_DARK; // Colours
 input ENUM_IMM_SORT InpSortMode = IMM_SORT_VALUE; // Row order
 input double InpBarFull      = 2.0;         // Bar and colour full at this value (+/-)
 input ENUM_TIMEFRAMES InpOpenTF = PERIOD_M5; // Click an index: chart timeframe
-input string InpOpenTemplate = "";          // Click an index: template for new charts ("" = none)
+input string InpOpenTemplate = "regular index template (clean)"; // Click an index: template for new charts ("" = none)
 input int    InpRefreshSec   = 5;           // Refresh every N seconds
 
 input group "Debug"

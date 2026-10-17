@@ -1,6 +1,6 @@
 # IndexMomentumMatrix: design and maintenance notes
 
-Current version: **2.05** (`#property version` in `IndexMomentumMatrix.mq5`). Object prefix `IMM_`.
+Current version: **2.06** (`#property version` in `IndexMomentumMatrix.mq5`). Object prefix `IMM_`.
 
 The VALUE and MOVE math lives in `Include/IndexMomentumCore.mqh` (since 2.04). The index names, aliases, cash sessions and DST rules live in `Include/IndexSessions.mqh` (since 2.05). Both are shared with the one-index chart panel [IndexMomentumPanel](#indexmomentumpanel-companion-panel), so both always show the same numbers.
 
@@ -173,7 +173,12 @@ M15+H1 · LR14 · ATR14 · GMT+3 09:40                           12/12
   - Text and bar are on a green / red ramp, full at ±`InpBarFull` (2.0 since 2.01; it was 3.0). A strong trend reads about 1.2–2.5, and pure noise stays within ±1 about 89% of the time, so at 3.0 the bars rarely filled.
   - The bar grows from the centre axis: right for up, left for down.
   - The tooltip shows the M15 and H1 parts of the blend.
-- **Click an index** to open its chart on `InpOpenTF` (M5). An already open chart is only brought to the front. A new one gets `InpOpenTemplate` if set (`OpenChart` and `OpenTemplatePath`, the same as CSM).
+- **Click an index** to open its chart on `InpOpenTF` (M5), as CSM does (`OpenChart`, `OpenTemplatePath`):
+  - a new chart gets `InpOpenTemplate`, by default `regular index template (clean)` (since 2.06);
+  - an already open chart is only brought to the front, so nothing drawn on it is wiped.
+  - **The clean template:** Galib's `regular index template` (Bollinger Bands, moving average, CandleCountdown, DailyPivots, StochDivergence, IndexMomentumPanel) with its saved drawings removed. The original carried 449 objects from the FRA40 chart it was saved on, which would be pasted onto every chart opened.
+  - **Remaking it:** after changing the original template, remake the clean copy (remove every `<object>` block from the `.tpl`; it is UTF-16) and put it in `Templates/` and the terminal's `MQL5\Profiles\Templates`.
+  - **Other terminals:** only Fusion has the template. Elsewhere the chart opens with MT5's default template and the Experts tab logs the error.
 - **Width:** a row is 64 characters (`W_CHARS`), inside the ~70 that fit at 150% display scaling. Font metrics are measured on each draw (`MeasureFont`, from CSM).
 - **Template safety** uses the CSM 2.41 pattern:
   - `OnInit` deletes leftover `IMM_` objects (templates save chart objects).
@@ -205,7 +210,7 @@ M15+H1 · LR14 · ATR14 · GMT+3 09:40                           12/12
 | | Colours | Dark | Dark / Light |
 | | Row order | strongest up first | / list order |
 | | Bar full at (`InpBarFull`) | 2.0 | 2.00: 3.0 |
-| | Click: timeframe / template | M5 / "" | |
+| | Click: timeframe / template | M5 / `regular index template (clean)` | `.tpl` optional; "" = MT5's default template |
 | | Refresh every N seconds | 5 | |
 | Debug | Debug log (`InpDebugLog`) | off | one Experts line per index per new primary bar |
 
@@ -410,4 +415,4 @@ MT5 can't run from the repo. Compile with `deploy.ps1` (`0 errors, 0 warnings` i
 - [ ] A missing index shows `N/A` (the tooltip lists the names tried) and the other rows still work.
 - [ ] The CASH dot is on for indices whose cash session is open, and its tooltip gives the close time.
 - [ ] A timeframe change, a template load, a recompile and a terminal restart each leave one panel (the Ctrl+B count of `IMM_` objects stays the same).
-- [ ] Click an index: its M5 chart opens, or comes to the front if it's already open.
+- [ ] Click an index: its M5 chart opens with `regular index template (clean)` and no saved drawings, or comes to the front if it's already open.
