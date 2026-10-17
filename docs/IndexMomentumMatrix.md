@@ -1,6 +1,8 @@
 # IndexMomentumMatrix: design and maintenance notes
 
-Current version: **2.03** (`#property version` in `IndexMomentumMatrix.mq5`). Object prefix `IMM_`.
+Current version: **2.04** (`#property version` in `IndexMomentumMatrix.mq5`). Object prefix `IMM_`.
+
+The VALUE and MOVE math lives in `Include/IndexMomentumCore.mqh` (since 2.04), shared with the one-index chart panel [IndexMomentumPanel](#indexmomentumpanel-companion-panel), so both always show the same numbers.
 
 These notes cover what the indicator shows, how each number is calculated, every input, the code map, known behaviour and how to test a change. Read them before changing it.
 
@@ -30,7 +32,7 @@ Galib's spec for 2.00: `research/IndexMomentumMatrix_v2_Prompt.md` (not in git).
 `Recalc` runs these steps in order:
 
 1. server time and offset;
-2. per index: `UpdateSession` (CASH), `CalcMomentum` (VALUE), `CalcMove` (MOVE, ADX, STR);
+2. per index: `UpdateSession` (CASH), `IMC_CalcMomentum` (VALUE), `IMC_CalcMove` (MOVE, ADX, STR);
 3. loading check;
 4. debug lines;
 5. `UpdateChartValue` (buffer);
@@ -52,15 +54,15 @@ Brokers name the same index differently: Fusion uses `EUSTX50` and `JPN225`; oth
 
 A name that isn't found shows `N/A`, and the Experts log lists the names tried. The cap is 20 rows (`MAX_ROWS`).
 
-### Momentum: VALUE (`ReturnSeries`, `SmoothSeries`, `CalcMomentum`)
+### Momentum: VALUE (`IMC_ReturnSeries`, `IMC_SmoothSeries`, `IMC_CalcMomentum`)
 
-This is a port of `Include/CurrencyStrengthCore.mqh`, per index instead of per currency:
+This is a port of `Include/CurrencyStrengthCore.mqh`, per index instead of per currency. It lives in `Include/IndexMomentumCore.mqh`:
 
 | Step | CSM function | IMM |
 |---|---|---|
-| r = ln(close / close N bars back) ÷ ((ATR(14) / close) × √N), N = 14, at bar shifts 0 … m−1 (0 = the forming bar) | `PairReturnSeries` | `ReturnSeries`, always ATR-normalized |
-| EMA(3) from the oldest of those bars to the current one, m = 3 × 4 = 12 bars | `StrengthOnTF` | `SmoothSeries` |
-| value = 0.65 × primary + 0.35 × confirmation, or the primary alone if the confirmation has no data | `CalculateStrength` | `CalcMomentum` |
+| r = ln(close / close N bars back) ÷ ((ATR(14) / close) × √N), N = 14, at bar shifts 0 … m−1 (0 = the forming bar) | `PairReturnSeries` | `IMC_ReturnSeries`, always ATR-normalized |
+| EMA(3) from the oldest of those bars to the current one, m = 3 × 4 = 12 bars | `StrengthOnTF` | `IMC_SmoothSeries` |
+| value = 0.65 × primary + 0.35 × confirmation, or the primary alone if the confirmation has no data | `CalculateStrength` | `IMC_CalcMomentum` |
 | z-score across the basket | `ZScoreSubset` | **not used** |
 
 r is the move in "expected moves". ATR is about 1.6 times a bar's standard deviation, so on pure noise VALUE has a spread of about ±0.6 and stays within ±1 about 89% of the time. A steady trend reads about 1.2–2.5. On Fusion's real data (M15 + H1) the spread is ±0.55: VALUE is beyond ±1 7% of the time, beyond ±1.5 1%, and almost never beyond ±2. The EMA runs across bars, not across timer ticks, so a reload (MT5 reloads on every timeframe change) gives the same value.
@@ -88,7 +90,7 @@ r is the move in "expected moves". ATR is about 1.6 times a bar's standard devia
 
 For the H1-trend view CSM gives on FX, set H1 + H4.
 
-### Move state: MOVE, ADX, STR (`CalcMove`)
+### Move state: MOVE, ADX, STR (`IMC_CalcMove`)
 
 A port of CSM's `PairMoveState`, measured on the primary timeframe (M15 by default), with IMM-only rules and thresholds (2.01, 2.03). The direction comes from the sign of VALUE.
 
@@ -314,6 +316,30 @@ The thresholds carry over unchanged to data they never saw, so they aren't fitte
 
 But a lit row doesn't make the next hours more likely to continue the move. The edge has to come from the setup taken on the chart. These are fixed-time-window returns, not trades with stops and targets.
 
+## IndexMomentumPanel (companion panel)
+
+`IndexMomentumPanel.mq5` (1.00) is a compact top-right panel for the chart's own index, built on PairStrengthSpread's design. IMM shows every index at once; the panel shows the one you're looking at.
+
+```
+NAS100       M15+H1 momentum
+M15   +1.40   H1    +0.85
+↑ RUN               +1.21
+```
+
+- **Title strip:** the chart's symbol and the timeframes. Long broker names (`US100.cash`) drop the word "momentum".
+- **Timeframes row** (PairStrengthSpread's base / quote row): momentum on the primary and confirmation timeframe. Without a confirmation timeframe (Chart mode, or blending off) the right side shows ADX instead.
+- **Status chip:**
+  - left: the move state (`↑ EARLY` / `↑ RUN` / `↑ PULL` / `↑ EXT`, `RANGE`, or `NO CLEAR MOVE` below the gate), with IMM's colours;
+  - right: the blended VALUE;
+  - its tooltip gives the reason, ADX, +DI / −DI, the stretch and the blend.
+- **Same math as IMM:** it uses `Include/IndexMomentumCore.mqh`, and its inputs have IMM's names and defaults. Keep them equal to IMM's to see the same numbers. No CASH dot: the session table stays in IMM.
+- **Works on any symbol:** the thresholds were tested on equity indices only.
+- **Loading:** it waits for both timeframes, or 60 s, as IMM does.
+- **Refresh:** every "Recalc throttle" seconds (5).
+- **Template-safe:** the PairStrengthSpread pattern.
+- **Object prefix:** `IMP_`.
+- **Placement:** PairStrengthSpread sits in the same top-right spot. On a chart with both, set one panel's "Gap from chart's top edge".
+
 ## Names it uses in the terminal
 
 | Name | What |
@@ -329,10 +355,10 @@ But a lit row doesn't make the next hours more likely to continue the move. The 
 | Lifecycle | `OnInit`, `OnDeinit`, `OnCalculate` (buffer only), `OnTimer`, `OnChartEvent` (bg deleted, corner, row click), `Recalc` |
 | Symbols | `KnownIndex`, `KeyOf`, `LoadBrokerSymbols`, `TrySymbol`, `SuffixOk`, `ScanSymbol`, `ResolveRow`, `ParseSymbols`, `FindRow`, `CreateHandles` |
 | Sessions | `ParseSessSpec`, `ParseSessions`, `LogSetup`, `UsDst` / `EuDst` / `AuDst`, `UpdateServerOffset`, `ServerOffsetAt`, `ZoneOffsetSec`, `SessionOn`, `LastSession`, `NextSession`, `UpdateSession` |
-| Momentum (port of CSM) | `SeriesReady`, `SmoothBars`, `ReturnSeries`, `SmoothSeries`, `CalcMomentum` |
-| Move state (port of CSM + IMM-only rules) | `CalcMove`, `MoveName` |
+| Momentum (port of CSM), in `Include/IndexMomentumCore.mqh` | `IMC_Setup`, `IMC_SeriesReady`, `IMC_SmoothBars`, `IMC_ReturnSeries`, `IMC_SmoothSeries`, `IMC_CalcMomentum`; per-symbol state `IMC_State` with `IMC_Reset`, `IMC_CreateHandles`, `IMC_Release` |
+| Move state (port of CSM + IMM-only rules), in the include | `IMC_CalcMove`, `IMC_MoveName`, `IMC_StateLegend`, `IMC_MoveTip` |
 | Output | `DebugLine`, `UpdateChartValue`, `SortsBefore`, `BuildOrder`, `OpenChart` |
-| Panel | `SetTheme`, `StateLegend`, `BuildTips`, `MeasureFont`, `CX`, `Mix`, `ScaleColor`, `MoveColor`, `MakeLabel`, `MakeRect`, `ValueTip`, `MoveTip`, `CashTip`, `SymTip`, `DrawPanel`, `DrawRow` |
+| Panel | `SetTheme`, `BuildTips`, `MeasureFont`, `CX`, `Mix`, `ScaleColor`, `MoveColor`, `MakeLabel`, `MakeRect`, `ValueTip`, `MoveTip`, `CashTip`, `SymTip`, `DrawPanel`, `DrawRow` |
 
 ## Known behaviour and pitfalls
 

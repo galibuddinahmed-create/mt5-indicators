@@ -29,13 +29,15 @@
 //|     CASH  dot while the cash session is open (exchange hours     |
 //|           with DST). Information only: everything else runs      |
 //|           around the clock.                                      |
-//|   If CSM's momentum or move-state math changes, port it here.    |
+//|   The VALUE and MOVE math lives in Include/IndexMomentumCore.mqh,|
+//|   shared with IndexMomentumPanel. If CSM's momentum or           |
+//|   move-state math changes, port it there.                        |
 //|   All work runs on a timer, so the values don't depend on the    |
 //|   chart it is attached to (Fixed mode). Object prefix IMM_.      |
 //|   Design notes: docs/IndexMomentumMatrix.md.                     |
 //+------------------------------------------------------------------+
 #property copyright   "Galib"
-#property version     "2.03"
+#property version     "2.04"
 #property description "CurrencyStrengthMatrix for equity indices: momentum value and move state (EARLY / RUN / PULL / EXT / RANGE) per index, around the clock. Insight only."
 #property indicator_chart_window
 #property indicator_buffers 1
@@ -47,17 +49,6 @@
 #define MAX_ROWS      20
 #define QUOTE_STALE   900       // s without a quote inside the window = not trading (holiday)
 #define LOAD_TIMEOUT  60        // s; after this, show the rows that did load (CSM's CS_LOAD_TIMEOUT)
-#define EMA_WARMUP    4         // EMA warm-up length, in multiples of the smoothing period (CSM's CS_EMA_WARMUP)
-#define STRETCH_PULL  (-0.3)    // PULL below this stretch, as in CSM
-
-//--- move states
-#define MV_WAIT   0
-#define MV_RANGE  1
-#define MV_EXT    2
-#define MV_PULL   3
-#define MV_EARLY  4
-#define MV_RUN    5
-#define MV_FLAT   6             // |VALUE| below InpMinValue: no direction, no state
 
 //--- session time zones
 #define Z_SRV  0
@@ -132,6 +123,8 @@ input int    InpRefreshSec   = 5;           // Refresh every N seconds
 input group "Debug"
 input bool   InpDebugLog     = false;       // Experts log: one line per index per new primary bar
 
+#include <IndexMomentumCore.mqh>   // momentum and move state, shared with IndexMomentumPanel
+
 //--- built-in indices: canonical name, other broker names, cash session.
 //    A name typed in the symbol list can be the canonical name or any alias.
 #define KNOWN_COUNT 16
@@ -184,25 +177,7 @@ struct IdxRow
    datetime sOpen;         // current or most recent cash session, server time
    datetime sClose;
    bool     isOpen;        // inside the window and quoting
-   int      hAtrP;         // ATR on the primary / confirmation timeframe
-   int      hAtrC;
-   int      hAdx;          // ADX and EMA on the primary timeframe (move state)
-   int      hEma;
-   bool     primOk;        // momentum computed on the primary / confirmation timeframe
-   bool     confOk;
-   double   vPrim;
-   double   vConf;
-   double   value;         // blended momentum (valid when primOk)
-   double   rawPrim;       // debug: unsmoothed primary value on the forming bar
-   double   c0, cN, atr0;  // debug: its close, the close g_roc bars back, its ATR
-   int      move;          // MV_*
-   double   adx;
-   bool     adxRising;
-   double   pdi;           // ADX's +DI / -DI
-   double   ndi;
-   bool     diPull;        // PULL because the DI lines point against the move
-   double   ema;
-   double   stretch;       // distance from the EMA in ATRs, in the value's direction
+   IMC_State m;           // momentum and move state (IndexMomentumCore.mqh)
    datetime dbgBar;        // last primary bar written to the debug log
   };
 
@@ -224,15 +199,6 @@ int      g_found     = 0;       // indices found at this broker
 int      g_ready     = 0;       // ... with momentum on every timeframe in use
 int      g_tick      = 0;
 datetime g_initTime  = 0;
-ENUM_TIMEFRAMES g_tfPrim = PERIOD_M15;
-ENUM_TIMEFRAMES g_tfConf = PERIOD_H1;
-bool     g_useMTF    = true;
-bool     g_chartTF   = false;
-int      g_roc       = 14;
-int      g_atrN      = 14;
-int      g_smooth    = 3;
-int      g_adxSlope  = 3;
-double   g_w         = 0.65;
 ImmTheme g_th;
 string   g_bkName[];            // broker symbols, for the name scan at start-up
 string   g_bkUpper[];
@@ -252,17 +218,7 @@ int OnInit()
    IndicatorSetInteger(INDICATOR_DIGITS, 2);
    IndicatorSetString(INDICATOR_SHORTNAME, "IndexMomentumMatrix");
 
-   // timeframes, as CurrencyStrengthCore's CS_Init: the inputs (Fixed)
-   // or the chart's own timeframe with no blend (Chart)
-   g_chartTF  = (InpTFMode == IMM_TF_CHART);
-   g_tfPrim   = g_chartTF ? (ENUM_TIMEFRAMES)_Period : TfOrChart(InpTimeframe);
-   g_tfConf   = TfOrChart(InpConfirmTF);
-   g_useMTF   = g_chartTF ? false : InpUseMTF;
-   g_roc      = (InpROCPeriod < 2) ? 2 : InpROCPeriod;
-   g_atrN     = (InpATRPeriod < 1) ? 1 : InpATRPeriod;
-   g_smooth   = (InpSmoothPeriod < 1) ? 1 : InpSmoothPeriod;
-   g_adxSlope = (InpADXSlope < 1) ? 1 : InpADXSlope;
-   g_w        = (InpPrimaryWeight < 0.0) ? 0.0 : (InpPrimaryWeight > 1.0) ? 1.0 : InpPrimaryWeight;
+   IMC_Setup();                                 // timeframes and periods (IndexMomentumCore.mqh)
    g_initTime = TimeLocal();
    g_loading  = true;
    SetTheme();
@@ -288,10 +244,7 @@ void OnDeinit(const int reason)
    EventKillTimer();
    for(int i = 0; i < g_n; i++)
      {
-      if(g_rows[i].hAtrP != INVALID_HANDLE) IndicatorRelease(g_rows[i].hAtrP);
-      if(g_rows[i].hAtrC != INVALID_HANDLE) IndicatorRelease(g_rows[i].hAtrC);
-      if(g_rows[i].hAdx  != INVALID_HANDLE) IndicatorRelease(g_rows[i].hAdx);
-      if(g_rows[i].hEma  != INVALID_HANDLE) IndicatorRelease(g_rows[i].hEma);
+      IMC_Release(g_rows[i].m);
      }
    ObjectsDeleteAll(0, PREFIX);
    ChartRedraw();
@@ -374,9 +327,9 @@ void Recalc()
          continue;
       g_found++;
       UpdateSession(g_rows[i]);
-      CalcMomentum(g_rows[i]);
-      CalcMove(g_rows[i]);
-      if(g_rows[i].primOk && (!g_useMTF || g_rows[i].confOk))
+      IMC_CalcMomentum(g_rows[i].m, g_rows[i].sym);
+      IMC_CalcMove(g_rows[i].m, g_rows[i].sym);
+      if(g_rows[i].m.primOk && (!g_useMTF || g_rows[i].m.confOk))
          g_ready++;
      }
    bool complete = (g_ready >= g_found);
@@ -386,7 +339,7 @@ void Recalc()
    if(InpDebugLog && !g_loading)
       for(int i = 0; i < g_n; i++)
         {
-         if(!g_rows[i].ok || !g_rows[i].primOk)
+         if(!g_rows[i].ok || !g_rows[i].m.primOk)
             continue;
          datetime t = iTime(g_rows[i].sym, g_tfPrim, 0);
          if(t > 0 && t != g_rows[i].dbgBar)
@@ -452,26 +405,6 @@ string GmtText()
 int SymDigits(const string sym)
   {
    return((int)SymbolInfoInteger(sym, SYMBOL_DIGITS));
-  }
-//+------------------------------------------------------------------+
-ENUM_TIMEFRAMES TfOrChart(const ENUM_TIMEFRAMES tf)
-  {
-   return((tf == PERIOD_CURRENT) ? (ENUM_TIMEFRAMES)_Period : tf);
-  }
-//+------------------------------------------------------------------+
-string TFName(const ENUM_TIMEFRAMES tf)
-  {
-   return(StringSubstr(EnumToString(tf), 7));
-  }
-//+------------------------------------------------------------------+
-//| "M15+H1" / "M5" - short label of the timeframes in use.           |
-//+------------------------------------------------------------------+
-string TFLabel()
-  {
-   string s = TFName(g_tfPrim);
-   if(g_useMTF)
-      s += "+" + TFName(g_tfConf);
-   return(s);
   }
 
 //+------------------------------------------------------------------+
@@ -636,13 +569,7 @@ void InitRow(IdxRow &r)
    r.name = ""; r.key = ""; r.known = -1; r.forced = ""; r.sym = ""; r.tried = "";
    r.ok = false; r.zone = Z_SRV; r.openMin = 0; r.closeMin = 1440; r.hasSess = false;
    r.sOpen = 0; r.sClose = 0; r.isOpen = false;
-   r.hAtrP = INVALID_HANDLE; r.hAtrC = INVALID_HANDLE;
-   r.hAdx  = INVALID_HANDLE; r.hEma  = INVALID_HANDLE;
-   r.primOk = false; r.confOk = false;
-   r.vPrim = 0.0; r.vConf = 0.0; r.value = 0.0;
-   r.rawPrim = 0.0; r.c0 = 0.0; r.cN = 0.0; r.atr0 = 0.0;
-   r.move = MV_WAIT; r.adx = 0.0; r.adxRising = false; r.ema = 0.0; r.stretch = 0.0;
-   r.pdi = 0.0; r.ndi = 0.0; r.diPull = false;
+   IMC_Reset(r.m);
    r.dbgBar = 0;
   }
 //+------------------------------------------------------------------+
@@ -712,8 +639,7 @@ int FindRow(const string name)
    return(-1);
   }
 //+------------------------------------------------------------------+
-//| ATR on both timeframes, ADX and EMA on the primary one, as CSM.   |
-//| Touching the series starts the history download.                  |
+//| Indicator handles per index (IMC_CreateHandles).                  |
 //+------------------------------------------------------------------+
 void CreateHandles()
   {
@@ -721,20 +647,8 @@ void CreateHandles()
      {
       if(!g_rows[i].ok)
          continue;
-      string s = g_rows[i].sym;
-      double tmp[];
-      CopyClose(s, g_tfPrim, 0, g_roc + 2, tmp);
-      if(g_useMTF)
-         CopyClose(s, g_tfConf, 0, g_roc + 2, tmp);
-
-      g_rows[i].hAtrP = iATR(s, g_tfPrim, g_atrN);
-      if(g_useMTF)
-         g_rows[i].hAtrC = iATR(s, g_tfConf, g_atrN);
-      g_rows[i].hAdx = iADX(s, g_tfPrim, InpADXPeriod);
-      g_rows[i].hEma = iMA(s, g_tfPrim, InpExtEMA, 0, MODE_EMA, PRICE_CLOSE);
-      if(g_rows[i].hAtrP == INVALID_HANDLE || (g_useMTF && g_rows[i].hAtrC == INVALID_HANDLE) ||
-         g_rows[i].hAdx == INVALID_HANDLE || g_rows[i].hEma == INVALID_HANDLE)
-         PrintFormat("IMM: indicator handles for %s could not all be created (error %d)", s, GetLastError());
+      if(!IMC_CreateHandles(g_rows[i].m, g_rows[i].sym))
+         PrintFormat("IMM: indicator handles for %s could not all be created (error %d)", g_rows[i].sym, GetLastError());
      }
   }
 
@@ -839,7 +753,7 @@ string SessText(const IdxRow &r)
 void LogSetup()
   {
    PrintFormat("IMM: momentum on %s%s, %d-bar log return / ATR(%d), EMA(%d) over bars; move state on %s",
-               TFLabel(), g_chartTF ? " (chart timeframe)" : "", g_roc, g_atrN, g_smooth, TFName(g_tfPrim));
+               IMC_TFLabel(), g_chartTF ? " (chart timeframe)" : "", g_roc, g_atrN, g_smooth, IMC_TFName(g_tfPrim));
    PrintFormat("IMM: server time %s%s", GmtText(),
                g_srvNyRule ? " (New York close: GMT+2 in U.S. winter, GMT+3 in U.S. summer)"
                            : " (assumed fixed for past dates)");
@@ -1020,217 +934,21 @@ void UpdateSession(IdxRow &r)
   }
 
 //+------------------------------------------------------------------+
-//| Momentum. Ported from Include/CurrencyStrengthCore.mqh: per index |
-//| instead of per currency, always ATR-normalized, no z-score.       |
-//| Like CSM it includes the forming bar (shift 0); the EMA runs      |
-//| across bars, so a reload gives the same values.                   |
-//+------------------------------------------------------------------+
-bool SeriesReady(const string sym, const ENUM_TIMEFRAMES tf, const int bars)
-  {
-   if(!(bool)SymbolInfoInteger(sym, SYMBOL_SELECT))
-      return(false);
-   long have = SeriesInfoInteger(sym, tf, SERIES_BARS_COUNT);
-   return(have >= MathMax(bars, g_roc + 1));
-  }
-//+------------------------------------------------------------------+
-int SmoothBars()
-  {
-   return((g_smooth > 1) ? g_smooth * EMA_WARMUP : 1);
-  }
-//+------------------------------------------------------------------+
-//| CSM's PairReturnSeries: log return over g_roc bars /              |
-//| ((ATR / price) * sqrt(g_roc)), the move in "expected moves", at   |
-//| bar shifts 0..m-1. All or nothing. c0, cN, atr0 are shift 0's     |
-//| inputs, for the debug log.                                        |
-//+------------------------------------------------------------------+
-bool ReturnSeries(const string sym, const ENUM_TIMEFRAMES tf, const int atrHandle,
-                  const int m, double &ret[], double &c0, double &cN, double &atr0)
-  {
-   int need = g_roc + m;
-   if(!SeriesReady(sym, tf, need))
-      return(false);
-
-   double c[];
-   ArraySetAsSeries(c, true);
-   if(CopyClose(sym, tf, 0, need, c) < need)
-      return(false);
-
-   double a[];
-   ArraySetAsSeries(a, true);
-   if(atrHandle == INVALID_HANDLE)
-      return(false);
-   if(BarsCalculated(atrHandle) < g_atrN + m)
-      return(false);
-   if(CopyBuffer(atrHandle, 0, 0, m, a) < m)
-      return(false);
-
-   ArrayResize(ret, m);
-   double sqrtN = MathSqrt((double)g_roc);
-   for(int k = 0; k < m; k++)
-     {
-      double x0 = c[k], xN = c[k + g_roc];
-      if(x0 <= 0.0 || xN <= 0.0)
-         return(false);
-      if(a[k] <= 0.0 || a[k] == EMPTY_VALUE)
-         return(false);
-      ret[k] = MathLog(x0 / xN) / ((a[k] / x0) * sqrtN);
-     }
-   c0   = c[0];
-   cN   = c[g_roc];
-   atr0 = a[0];
-   return(true);
-  }
-//+------------------------------------------------------------------+
-//| CSM's StrengthOnTF smoothing: EMA from the oldest bar to the      |
-//| current one.                                                      |
-//+------------------------------------------------------------------+
-double SmoothSeries(const double &ret[], const int m)
-  {
-   double alpha = (g_smooth > 1) ? 2.0 / (g_smooth + 1.0) : 1.0;
-   double out = 0.0;
-   for(int k = m - 1; k >= 0; k--)               // oldest bar -> current bar
-      out = (k == m - 1) ? ret[k] : out + alpha * (ret[k] - out);
-   return(out);
-  }
-//+------------------------------------------------------------------+
-//| Value = w * primary + (1 - w) * confirmation, or the primary      |
-//| alone when there is no confirmation value (CSM's blend).          |
-//+------------------------------------------------------------------+
-void CalcMomentum(IdxRow &r)
-  {
-   int m = SmoothBars();
-   double ret[];
-   double c0 = 0.0, cN = 0.0, a0 = 0.0;
-   r.primOk = ReturnSeries(r.sym, g_tfPrim, r.hAtrP, m, ret, c0, cN, a0);
-   if(r.primOk)
-     {
-      r.vPrim   = SmoothSeries(ret, m);
-      r.rawPrim = ret[0];
-      r.c0      = c0;
-      r.cN      = cN;
-      r.atr0    = a0;
-     }
-
-   r.confOk = false;
-   if(g_useMTF)
-     {
-      double rc[];
-      double d0 = 0.0, dN = 0.0, b0 = 0.0;
-      r.confOk = ReturnSeries(r.sym, g_tfConf, r.hAtrC, m, rc, d0, dN, b0);
-      if(r.confOk)
-         r.vConf = SmoothSeries(rc, m);
-     }
-
-   if(r.primOk)
-      r.value = (g_useMTF && r.confOk) ? g_w * r.vPrim + (1.0 - g_w) * r.vConf : r.vPrim;
-  }
-//+------------------------------------------------------------------+
-//| CSM's PairMoveState on the primary timeframe, oriented to the     |
-//| value's direction, with two IMM-only rules:                       |
-//| - MV_FLAT below |VALUE| InpMinValue. CSM only classifies pairs    |
-//|   with a strength gap >= 1.0; without this every flat row would   |
-//|   get a direction from noise.                                     |
-//| - EARLY / RUN need +DI / -DI to point the same way as the value;  |
-//|   otherwise the last bars push against the move: PULL.            |
-//| MV_WAIT while the data loads.                                     |
-//+------------------------------------------------------------------+
-void CalcMove(IdxRow &r)
-  {
-   r.move   = MV_WAIT;
-   r.diPull = false;
-   if(!r.primOk)
-      return;
-   string sym = r.sym;
-   ENUM_TIMEFRAMES tf = g_tfPrim;
-   if(!SeriesReady(sym, tf, 0))
-      return;
-
-   if(r.hAdx == INVALID_HANDLE || BarsCalculated(r.hAdx) < g_adxSlope + 1)
-      return;
-   double adx[], pdi[], ndi[];
-   ArraySetAsSeries(adx, true);
-   if(CopyBuffer(r.hAdx, MAIN_LINE, 0, g_adxSlope + 1, adx) < g_adxSlope + 1)
-      return;
-   if(CopyBuffer(r.hAdx, PLUSDI_LINE, 0, 1, pdi) < 1 || CopyBuffer(r.hAdx, MINUSDI_LINE, 0, 1, ndi) < 1)
-      return;
-
-   if(r.hEma == INVALID_HANDLE || BarsCalculated(r.hEma) < 1)
-      return;
-   double ema[];
-   ArraySetAsSeries(ema, true);
-   if(CopyBuffer(r.hEma, 0, 0, 1, ema) < 1)
-      return;
-
-   if(r.hAtrP == INVALID_HANDLE || BarsCalculated(r.hAtrP) < 1)
-      return;
-   double atr[];
-   ArraySetAsSeries(atr, true);
-   if(CopyBuffer(r.hAtrP, 0, 0, 1, atr) < 1 || atr[0] <= 0.0)
-      return;
-
-   double c[];
-   ArraySetAsSeries(c, true);
-   if(CopyClose(sym, tf, 0, 1, c) < 1)
-      return;
-
-   int dir     = (r.value >= 0.0) ? 1 : -1;
-   r.adx       = adx[0];
-   r.adxRising = (adx[0] > adx[g_adxSlope]);
-   r.pdi       = pdi[0];
-   r.ndi       = ndi[0];
-   r.ema       = ema[0];
-   double s    = (c[0] - ema[0]) / atr[0];       // signed stretch in ATR
-   r.stretch   = (dir >= 0) ? s : -s;            // oriented to the move
-   bool diWith = (dir > 0) ? (r.pdi > r.ndi) : (r.ndi > r.pdi);
-
-   if(MathAbs(r.value) < InpMinValue)
-      r.move = MV_FLAT;
-   else if(r.adx < InpADXTrend)
-      r.move = MV_RANGE;
-   else if(r.stretch > InpStretchMax)
-      r.move = MV_EXT;
-   else if(r.stretch < STRETCH_PULL)
-      r.move = MV_PULL;
-   else if(!diWith)
-     {
-      r.move   = MV_PULL;                        // trend labels need the DI lines on its side
-      r.diPull = true;
-     }
-   else if(r.adxRising && r.stretch <= InpStretchEarly)
-      r.move = MV_EARLY;
-   else
-      r.move = MV_RUN;
-  }
-//+------------------------------------------------------------------+
-string MoveName(const int mv)
-  {
-   switch(mv)
-     {
-      case MV_EARLY: return("EARLY");
-      case MV_RUN:   return("RUN");
-      case MV_PULL:  return("PULL");
-      case MV_EXT:   return("EXT");
-      case MV_RANGE: return("RANGE");
-      case MV_FLAT:  return("\x2014");
-     }
-   return("WAIT");
-  }
-//+------------------------------------------------------------------+
 //| InpDebugLog: enough to check the unsmoothed value by hand:        |
 //| ln(close / close N bars ago) / ((ATR / close) * sqrt(N)).         |
 //+------------------------------------------------------------------+
 void DebugLine(const IdxRow &r)
   {
    int dg = SymDigits(r.sym);
-   string conf = (g_useMTF && r.confOk) ? StringFormat(", %s %+.2f", TFName(g_tfConf), r.vConf) : "";
+   string conf = (g_useMTF && r.m.confOk) ? StringFormat(", %s %+.2f", IMC_TFName(g_tfConf), r.m.vConf) : "";
    PrintFormat("IMM dbg %s (%s) %s: close %s, %d bars ago %s, ln return %+.3f%%, ATR(%d) %s = %.3f%% of price -> raw %+.2f | smoothed %s %+.2f%s -> VALUE %+.2f | ADX %.1f%s, +DI %.1f, -DI %.1f, EMA%d %s, stretch %+.2f ATR -> %s",
-               r.name, r.sym, TFName(g_tfPrim),
-               DoubleToString(r.c0, dg), g_roc, DoubleToString(r.cN, dg),
-               (r.cN > 0.0 && r.c0 > 0.0) ? 100.0 * MathLog(r.c0 / r.cN) : 0.0,
-               g_atrN, DoubleToString(r.atr0, dg), (r.c0 > 0.0) ? 100.0 * r.atr0 / r.c0 : 0.0,
-               r.rawPrim, TFName(g_tfPrim), r.vPrim, conf, r.value,
-               r.adx, r.adxRising ? " rising" : "", r.pdi, r.ndi, InpExtEMA, DoubleToString(r.ema, dg),
-               r.stretch, (r.move == MV_FLAT) ? "flat" : MoveName(r.move));
+               r.name, r.sym, IMC_TFName(g_tfPrim),
+               DoubleToString(r.m.c0, dg), g_roc, DoubleToString(r.m.cN, dg),
+               (r.m.cN > 0.0 && r.m.c0 > 0.0) ? 100.0 * MathLog(r.m.c0 / r.m.cN) : 0.0,
+               g_atrN, DoubleToString(r.m.atr0, dg), (r.m.c0 > 0.0) ? 100.0 * r.m.atr0 / r.m.c0 : 0.0,
+               r.m.rawPrim, IMC_TFName(g_tfPrim), r.m.vPrim, conf, r.m.value,
+               r.m.adx, r.m.adxRising ? " rising" : "", r.m.pdi, r.m.ndi, InpExtEMA, DoubleToString(r.m.ema, dg),
+               r.m.stretch, (r.m.move == MV_FLAT) ? "flat" : IMC_MoveName(r.m.move));
   }
 //+------------------------------------------------------------------+
 void UpdateChartValue()
@@ -1238,9 +956,9 @@ void UpdateChartValue()
    g_chartVal = EMPTY_VALUE;
    if(!g_loading)
       for(int i = 0; i < g_n; i++)
-         if(g_rows[i].ok && g_rows[i].sym == _Symbol && g_rows[i].primOk)
+         if(g_rows[i].ok && g_rows[i].sym == _Symbol && g_rows[i].m.primOk)
            {
-            g_chartVal = g_rows[i].value;
+            g_chartVal = g_rows[i].m.value;
             break;
            }
    int sz = ArraySize(g_buf);
@@ -1258,11 +976,11 @@ bool SortsBefore(const int a, const int b)
       return(g_rows[a].ok);
    if(!g_rows[a].ok)
       return(false);
-   if(g_rows[a].primOk != g_rows[b].primOk)
-      return(g_rows[a].primOk);
-   if(!g_rows[a].primOk)
+   if(g_rows[a].m.primOk != g_rows[b].m.primOk)
+      return(g_rows[a].m.primOk);
+   if(!g_rows[a].m.primOk)
       return(false);
-   return(g_rows[a].value > g_rows[b].value);
+   return(g_rows[a].m.value > g_rows[b].m.value);
   }
 //+------------------------------------------------------------------+
 void BuildOrder()
@@ -1328,7 +1046,7 @@ string OpenTemplatePath()
 string OpenTFName()
   {
    ENUM_TIMEFRAMES tf = (InpOpenTF == PERIOD_CURRENT) ? (ENUM_TIMEFRAMES)_Period : InpOpenTF;
-   return(TFName(tf));
+   return(IMC_TFName(tf));
   }
 
 //+------------------------------------------------------------------+
@@ -1388,27 +1106,19 @@ void SetTheme()
      }
   }
 //+------------------------------------------------------------------+
-string StateLegend()
-  {
-   return(StringFormat("EARLY trend starting, room to run | RUN mid-trend | "
-                       "PULL pulled back against trend (price back across EMA%d, or -DI / +DI against the move) | "
-                       "EXT > %.1f ATR stretched, revert risk | RANGE ADX < %.0f, no trend | "
-                       "\x2014 |VALUE| below %.1f, no clear move", InpExtEMA, InpStretchMax, InpADXTrend, InpMinValue));
-  }
-//+------------------------------------------------------------------+
 void BuildTips()
   {
    string tfs = g_useMTF
-                ? StringFormat("%.0f%% %s + %.0f%% %s", g_w * 100.0, TFName(g_tfPrim),
-                               (1.0 - g_w) * 100.0, TFName(g_tfConf))
-                : TFName(g_tfPrim) + (g_chartTF ? " (the chart's timeframe)" : "");
+                ? StringFormat("%.0f%% %s + %.0f%% %s", g_w * 100.0, IMC_TFName(g_tfPrim),
+                               (1.0 - g_w) * 100.0, IMC_TFName(g_tfConf))
+                : IMC_TFName(g_tfPrim) + (g_chartTF ? " (the chart's timeframe)" : "");
    g_tipValue = StringFormat("Momentum: %d-bar log return / (ATR(%d) / price x sqrt %d), EMA(%d) over bars, %s. "
                              "+ = up, - = down: each index's own move, not ranked against the others. "
                              "Same math as CurrencyStrengthMatrix, without its z-score. Bar full at +/-%.1f.",
                              g_roc, g_atrN, g_roc, g_smooth, tfs, InpBarFull);
-   g_tipMove  = StateLegend();
-   g_tipAdx   = StringFormat("ADX(%d) on %s; trending at >= %.0f", InpADXPeriod, TFName(g_tfPrim), InpADXTrend);
-   g_tipStr   = StringFormat("Distance from EMA%d on %s in ATRs, in the move's direction", InpExtEMA, TFName(g_tfPrim));
+   g_tipMove  = IMC_StateLegend();
+   g_tipAdx   = StringFormat("ADX(%d) on %s; trending at >= %.0f", InpADXPeriod, IMC_TFName(g_tfPrim), InpADXTrend);
+   g_tipStr   = StringFormat("Distance from EMA%d on %s in ATRs, in the move's direction", InpExtEMA, IMC_TFName(g_tfPrim));
    g_tipCash  = "\x25CF = the cash session is open now (exchange hours, DST handled). "
                 "Information only: values and states run around the clock.";
   }
@@ -1553,34 +1263,17 @@ string SymTip(const int i)
 //+------------------------------------------------------------------+
 string ValueTip(const int i)
   {
-   if(g_useMTF && g_rows[i].confOk)
+   if(g_useMTF && g_rows[i].m.confOk)
       return(StringFormat("%s momentum %+.2f = %.2f x %s %+.2f + %.2f x %s %+.2f. %s",
-                          g_rows[i].name, g_rows[i].value, g_w, TFName(g_tfPrim), g_rows[i].vPrim,
-                          1.0 - g_w, TFName(g_tfConf), g_rows[i].vConf, g_tipValue));
-   return(StringFormat("%s momentum %+.2f on %s. %s", g_rows[i].name, g_rows[i].value,
-                       TFName(g_tfPrim), g_tipValue));
+                          g_rows[i].name, g_rows[i].m.value, g_w, IMC_TFName(g_tfPrim), g_rows[i].m.vPrim,
+                          1.0 - g_w, IMC_TFName(g_tfConf), g_rows[i].m.vConf, g_tipValue));
+   return(StringFormat("%s momentum %+.2f on %s. %s", g_rows[i].name, g_rows[i].m.value,
+                       IMC_TFName(g_tfPrim), g_tipValue));
   }
 //+------------------------------------------------------------------+
 string MoveTip(const int i)
   {
-   int mv = g_rows[i].move;
-   bool up = (g_rows[i].value >= 0.0);
-   if(mv == MV_FLAT)
-      return(StringFormat("%s: |VALUE| %.2f is below %.1f, no clear move, so no direction or state "
-                          "(CurrencyStrengthMatrix only labels pairs with a strength gap of at least 1.0). ADX %.0f.",
-                          g_rows[i].name, MathAbs(g_rows[i].value), InpMinValue, g_rows[i].adx));
-   string why;
-   if(mv == MV_EARLY)      why = StringFormat("ADX rising, stretch <= %.1f ATR: move starting", InpStretchEarly);
-   else if(mv == MV_RUN)   why = "trending, mid-move";
-   else if(mv == MV_PULL && g_rows[i].diPull)
-      why = StringFormat("trending, but %s is above %s: the last bars push against the move", up ? "-DI" : "+DI", up ? "+DI" : "-DI");
-   else if(mv == MV_PULL)  why = StringFormat("trending, price pulled back across EMA%d", InpExtEMA);
-   else if(mv == MV_EXT)   why = StringFormat("stretched > %.1f ATR from EMA%d: revert risk", InpStretchMax, InpExtEMA);
-   else if(mv == MV_RANGE) why = StringFormat("ADX < %.0f: no trend", InpADXTrend);
-   else                    return(g_rows[i].name + ": ADX / EMA data still loading");
-   return(StringFormat("%s %s %s: %s (ADX %.0f%s, +DI %.0f, -DI %.0f, stretch %+.1f ATR)", g_rows[i].name,
-                       up ? "up" : "down", MoveName(mv), why, g_rows[i].adx,
-                       g_rows[i].adxRising ? " rising" : "", g_rows[i].pdi, g_rows[i].ndi, g_rows[i].stretch));
+   return(IMC_MoveTip(g_rows[i].m, g_rows[i].name));
   }
 //+------------------------------------------------------------------+
 string CashTip(const int i)
@@ -1639,11 +1332,11 @@ void DrawPanel()
    MakeLabel(PREFIX + "h_title", cx, y0 + vpad, "INDEX MOMENTUM", g_th.text, InpFontSize, FONT_BOLD,
              ANCHOR_LEFT_UPPER, "IndexMomentumMatrix: where the momentum is, per equity index. Insight only.");
    MakeLabel(PREFIX + "h_sub", cx, y0 + subY0,
-             StringFormat("%s%s \x00B7 LR%d \x00B7 ATR%d \x00B7 %s %s", TFLabel(), g_chartTF ? " chart" : "",
+             StringFormat("%s%s \x00B7 LR%d \x00B7 ATR%d \x00B7 %s %s", IMC_TFLabel(), g_chartTF ? " chart" : "",
                           g_roc, g_atrN, GmtText(), TimeToString(g_now, TIME_MINUTES)),
              g_th.muted, g_fsS, FONT_MONO, ANCHOR_LEFT_UPPER,
              StringFormat("%s %s, %d-bar log return in ATR(%d) units. Server time and its offset from GMT.",
-                          g_chartTF ? "Chart timeframe" : "Timeframes", TFLabel(), g_roc, g_atrN));
+                          g_chartTF ? "Chart timeframe" : "Timeframes", IMC_TFLabel(), g_roc, g_atrN));
    bool allReady = (g_found > 0 && g_ready == g_found);
    MakeLabel(PREFIX + "h_cnt", right, y0 + subY0, StringFormat("%d/%d", g_ready, g_found),
              allReady ? Mix(g_th.pos, g_th.muted, 0.35) : g_th.warn, g_fsS, FONT_MONO, ANCHOR_RIGHT_UPPER,
@@ -1734,12 +1427,12 @@ void DrawRow(const int k, const int i, const int cx, const int ry, const int row
      }
 
    MakeRect(p + "t", trackX, by, trackW, barH, cTrack);
-   Cell(p + "s", cx + CX(C_NAME), ty, g_rows[i].name, g_rows[i].primOk ? g_th.text : g_th.muted,
+   Cell(p + "s", cx + CX(C_NAME), ty, g_rows[i].name, g_rows[i].m.primOk ? g_th.text : g_th.muted,
         SymTip(i), ANCHOR_LEFT_UPPER);
    Cell(p + "c", cx + CX(C_CASH) + CX(1.0), ty, g_rows[i].isOpen ? "\x25CF" : "\x00B7",
         g_rows[i].isOpen ? g_th.accent : g_th.dim, CashTip(i), ANCHOR_LEFT_UPPER);
 
-   if(!g_rows[i].primOk)
+   if(!g_rows[i].m.primOk)
      {
       string gone[] = {"b", "a"};
       DelCells(p, gone);
@@ -1753,7 +1446,7 @@ void DrawRow(const int k, const int i, const int cx, const int ry, const int row
      }
 
    //--- rank, value and its bar
-   double v   = g_rows[i].value;
+   double v   = g_rows[i].m.value;
    color  vc  = ScaleColor(v, InpBarFull);
    string vt  = ValueTip(i);
    Cell(p + "n", cx + CX(C_RANK),  ty, IntegerToString(k + 1), g_th.muted, "");
@@ -1771,7 +1464,7 @@ void DrawRow(const int k, const int i, const int cx, const int ry, const int row
 
    //--- direction and move state (CSM's right-hand columns); a flat
    //    value gets no arrow, state or stretch: its sign is noise
-   int    mv   = g_rows[i].move;
+   int    mv   = g_rows[i].m.move;
    string mt   = MoveTip(i);
    bool   rdy  = (mv != MV_WAIT);
    bool   flat = (mv == MV_FLAT);
@@ -1781,12 +1474,12 @@ void DrawRow(const int k, const int i, const int cx, const int ry, const int row
       Cell(p + "a", cx + CX(C_ARROW), ty, (v >= 0.0) ? "\x2191" : "\x2193",
            (mv == MV_RANGE || !rdy) ? g_th.dim : (v >= 0.0) ? g_th.pos : g_th.neg, mt,
            ANCHOR_LEFT_UPPER, FONT_BOLD);
-   Cell(p + "m", cx + CX(C_MOVE), ty, MoveName(mv), MoveColor(mv), mt, ANCHOR_LEFT_UPPER,
+   Cell(p + "m", cx + CX(C_MOVE), ty, IMC_MoveName(mv), MoveColor(mv), mt, ANCHOR_LEFT_UPPER,
         (rdy && !flat) ? FONT_BOLD : FONT_MONO);
-   Cell(p + "x", cx + CX(C_ADX), ty, rdy ? StringFormat("%.0f", g_rows[i].adx) : "--",
-        !rdy ? g_th.dim : (!flat && g_rows[i].adx >= InpADXTrend) ? g_th.text : g_th.muted, mt);
-   Cell(p + "r", cx + CX(C_STR), ty, (rdy && !flat) ? StringFormat("%+.1f", g_rows[i].stretch) : "--",
-        (!rdy || flat) ? g_th.dim : (g_rows[i].stretch > InpStretchMax) ? g_th.warn
-                                  : (g_rows[i].stretch < STRETCH_PULL) ? g_th.pull : g_th.text, mt);
+   Cell(p + "x", cx + CX(C_ADX), ty, rdy ? StringFormat("%.0f", g_rows[i].m.adx) : "--",
+        !rdy ? g_th.dim : (!flat && g_rows[i].m.adx >= InpADXTrend) ? g_th.text : g_th.muted, mt);
+   Cell(p + "r", cx + CX(C_STR), ty, (rdy && !flat) ? StringFormat("%+.1f", g_rows[i].m.stretch) : "--",
+        (!rdy || flat) ? g_th.dim : (g_rows[i].m.stretch > InpStretchMax) ? g_th.warn
+                                  : (g_rows[i].m.stretch < IMC_STRETCH_PULL) ? g_th.pull : g_th.text, mt);
   }
 //+------------------------------------------------------------------+

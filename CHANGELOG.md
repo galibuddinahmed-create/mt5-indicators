@@ -4,6 +4,9 @@ Versions match `#property version` in each `.mq5`.
 
 ## IndexMomentumMatrix
 
+### 2.04 (2026-10-17)
+- No change on the panel. The VALUE and MOVE math moved, unchanged, into the new `Include/IndexMomentumCore.mqh` (`IMC_*` functions and the `IMC_State` struct), so IndexMomentumPanel shows exactly the same numbers. Each index row holds its state in `IdxRow.m`.
+
 ### 2.03 (2026-10-17)
 - **Fixes 2.01–2.02 showing almost only `—` or EXT.** The 1.0 gate let through only rows that had already moved about 2–4 ATR from EMA50, so CSM's "EXT above 3 ATR" fired on nearly every label. On real data: `—` 93% of the time, EXT 6%, EARLY / RUN / PULL each 0%.
 - **New defaults** (IMM only; CSM unchanged):
@@ -78,6 +81,20 @@ Versions match `#property version` in each `.mq5`.
   - The CSV has a `server` column.
 - Alerts: popup / push / sound, once per index, state and session. CSV log `MQL5\Files\IMM_log.csv`. Buffer 0 holds the chart index's state for a future bridge EA. Object prefix `IMM_`.
 - Design notes: [docs/IndexMomentumMatrix.md](docs/IndexMomentumMatrix.md).
+
+## IndexMomentumPanel
+
+### 1.00 (2026-10-17)
+- New: PairStrengthSpread's top-right panel for the chart's own index.
+  - **Rows:** title strip, momentum on the primary and confirmation timeframe (M15 / H1), and a status chip with the move state (↑ EARLY / RUN / PULL / EXT, RANGE or NO CLEAR MOVE) and the blended VALUE.
+  - **Tooltips:** the reason, ADX, +DI / −DI, the stretch and the blend.
+  - **Engine:** the same as IndexMomentumMatrix (`Include/IndexMomentumCore.mqh`), with the same inputs and defaults.
+  - **Housekeeping:** template-safe like PairStrengthSpread. Object prefix `IMP_`.
+
+## IndexMomentumCore (include)
+
+### 1.00 (2026-10-17)
+- Momentum and move-state engine taken out of IndexMomentumMatrix 2.03, unchanged, and shared with IndexMomentumPanel.
 
 ## CurrencyStrengthMatrix
 
