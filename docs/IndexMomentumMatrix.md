@@ -1,6 +1,6 @@
 # IndexMomentumMatrix: design and maintenance notes
 
-Current version: **2.02** (`#property version` in `IndexMomentumMatrix.mq5`). Object prefix `IMM_`.
+Current version: **2.03** (`#property version` in `IndexMomentumMatrix.mq5`). Object prefix `IMM_`.
 
 These notes cover what the indicator shows, how each number is calculated, every input, the code map, known behaviour and how to test a change. Read them before changing it.
 
@@ -63,7 +63,7 @@ This is a port of `Include/CurrencyStrengthCore.mqh`, per index instead of per c
 | value = 0.65 × primary + 0.35 × confirmation, or the primary alone if the confirmation has no data | `CalculateStrength` | `CalcMomentum` |
 | z-score across the basket | `ZScoreSubset` | **not used** |
 
-r is the move in "expected moves". ATR is about 1.6 times a bar's standard deviation, so on pure noise VALUE has a spread of about ±0.6 and stays within ±1 about 89% of the time. A steady trend reads about 1.2–2.5. The EMA runs across bars, not across timer ticks, so a reload (MT5 reloads on every timeframe change) gives the same value.
+r is the move in "expected moves". ATR is about 1.6 times a bar's standard deviation, so on pure noise VALUE has a spread of about ±0.6 and stays within ±1 about 89% of the time. A steady trend reads about 1.2–2.5. On Fusion's real data (M15 + H1) the spread is ±0.55: VALUE is beyond ±1 7% of the time, beyond ±1.5 1%, and almost never beyond ±2. The EMA runs across bars, not across timer ticks, so a reload (MT5 reloads on every timeframe change) gives the same value.
 
 **Why no z-score.** In FX every pair is one currency against another, so strength has to be relative. An index isn't priced against the other indices. On a day when everything rallies, a z-score would paint half of them "weak". So VALUE is each index's own move: + is up, − is down. Sorting strongest up to strongest down reads the same as CSM's strong-to-weak list. Because the scale is fixed rather than relative, a quiet day shows short bars everywhere, which is itself information.
 
@@ -90,7 +90,7 @@ For the H1-trend view CSM gives on FX, set H1 + H4.
 
 ### Move state: MOVE, ADX, STR (`CalcMove`)
 
-A port of CSM's `PairMoveState`, measured on the primary timeframe (M15 by default), plus two IMM-only rules (2.01). The direction comes from the sign of VALUE.
+A port of CSM's `PairMoveState`, measured on the primary timeframe (M15 by default), with IMM-only rules and thresholds (2.01, 2.03). The direction comes from the sign of VALUE.
 
 - ADX(14), its value `InpADXSlope` (3) bars back, and its +DI / −DI lines.
 - stretch = (close − EMA50) ÷ ATR(14), flipped for a down move, so + always means "beyond the EMA in the move's direction".
@@ -99,34 +99,25 @@ First match wins:
 
 | MOVE | Rule (defaults) | Meaning |
 |---|---|---|
-| `—` | \|VALUE\| < 1.0 (`InpMinValue`) | no clear move: no arrow, state or stretch (IMM only) |
+| `—` | \|VALUE\| < 0.5 (`InpMinValue`) | no clear move: no arrow, state or stretch (IMM only) |
 | `RANGE` | ADX < 23 | no trend |
-| `EXT` | stretch > 3.0 | stretched, revert risk |
+| `EXT` | stretch > 6.0 (CSM: 3.0) | stretched, revert risk |
 | `PULL` | stretch < −0.3 | trending, price pulled back across the EMA against the move |
 | `PULL` | −DI above +DI on an up move (+DI above −DI on a down move) | trending, but the last bars push against the move (IMM only) |
-| `EARLY` | ADX rising and stretch ≤ 1.5 | trend starting, room to run |
+| `EARLY` | ADX rising and stretch ≤ 3.0 (CSM: 1.5) | trend starting, room to run |
 | `RUN` | anything else | mid-trend |
 | `WAIT` | ADX / EMA / ATR data not loaded yet | |
 
 The colours are CSM's: EARLY green, RUN pale green, PULL cyan, EXT amber, RANGE grey. The arrow is green ↑ or red ↓ from VALUE, grey on RANGE, and absent on `—`. The MOVE tooltip shows ADX, +DI, −DI and the stretch, and says which PULL rule applied.
 
-**Why the two IMM-only rules** (2.01). Both come from a simulation of IMM's formulas on random prices (pure noise) and on steady trends that start at a known hour. It is a test of the math, not a backtest.
+**Why IMM's rules differ from CSM's:**
 
-- **The `—` gate is CSM's own filter.** CSM's `PairMoveState` only runs on pairs whose strength gap is at least 1.0 (`InpMinSpread`). 2.00 labelled every row, so a flat row got a direction and a state from noise. On pure noise, 2.00 said EARLY or RUN 39% of the time.
-- **The DI check.** Of those noise trend labels, 21% had the DI lines pointing the other way.
-
-**The cost: labels come later.** The scales differ. CSM's 1.0 is on a z-score that spreads the currencies out. IMM's 1.0 is absolute: pure noise gets past it only about 11% of the time.
-
-The table shows when a steady "normal" trend (about 1% over 8 hours) gets its label. The simulation is scale-free: H1 is 4 M15 bars just as H4 is 4 H1 bars. So the M15 + H1 column is the H1 + H4 result in quarter-hours, for the same trend measured on M15.
-
-| MOVE from \|VALUE\| | Noise labelled EARLY / RUN | Label after, M15 + H1 (default) | Label after, H1 + H4 | EARLY ever shown (M15+H1 / H1+H4) |
-|---|---|---|---|---|
-| none (2.00) | 39% of the time | 1¼ h | 4 h | 48% / 34% of trends |
-| 0.5 | 13% | 2¼ h | 8 h | 14% / 12% |
-| 0.75 | 4% | 2¾ h | 10 h | 1% / 2% |
-| 1.0 (default) | 0.4% | 3¼ h | 12 h | none / none |
-
-With the 1.0 default, EARLY effectively never shows on either setting. By the time VALUE reaches 1.0, the price is more than 1.5 ATR beyond EMA50, so the move reads RUN or EXT. Lower `InpMinValue` for earlier and noisier labels.
+- **The `—` gate is CSM's own filter.** CSM's `PairMoveState` only runs on pairs whose strength gap is at least 1.0 (`InpMinSpread`). 2.00 labelled every row, so a flat row got a direction and a state from noise. In the synthetic test, 2.00 said EARLY or RUN 39% of the time on pure noise.
+- **The DI check (2.01).** In the same test, 21% of those noise trend labels had the DI lines pointing the other way.
+- **The gate is 0.5, not CSM's 1.0 (2.03).** CSM's 1.0 is on a z-score that spreads the currencies out. IMM's value is absolute: on real data it is beyond ±1 only 7% of the time (11% on pure noise). At 1.0, IMM found only 44% of real trends, and it took a median 12 hours.
+- **EARLY ≤ 3 ATR and EXT > 6 ATR, not CSM's 1.5 / 3 (2.03).** A row that passes IMM's gate has already moved a lot in ATR terms: |VALUE| 0.5 means roughly 2 ATR in 14 bars. On real data the median stretch was 2.4 ATR at |VALUE| 0.5–0.75 and 4.5 ATR at 1–1.5.
+  - With CSM's thresholds, 2.01 and 2.02 showed `—` 93% of the time and `EXT` almost all the rest. EARLY, RUN and PULL each rounded to 0%.
+  - The [real-data test](#tested-on-real-data-fusion-m15-2022-2026) has the numbers.
 
 ### CASH (`UpdateSession`, sessions and DST)
 
@@ -172,7 +163,7 @@ M15+H1 · LR14 · ATR14 · GMT+3 09:40                           12/12
  3 EU50      +0.35            |██               —       18    --  ●
  ...
 11 JP225     -1.40       ███████|             ↓ RUN     24  +1.8  ·
-12 HK50      -2.05  ██████████|               ↓ EXT     31  +3.4  ●
+12 HK50      -2.05  ██████████|               ↓ EXT     31  +6.4  ●
 ```
 
 - **Row order:** strongest up first, strongest down last (`InpSortMode`), or the order of the symbol list. Rows without data go after the others, and `N/A` rows go last.
@@ -202,10 +193,10 @@ M15+H1 · LR14 · ATR14 · GMT+3 09:40                           12/12
 | | Weight on primary (`InpPrimaryWeight`) | 0.65 | 0..1 |
 | | ATR period (`InpATRPeriod`) | 14 | |
 | | EMA smoothing (`InpSmoothPeriod`) | 3 | bars; 1 = none |
-| Move state | MOVE and arrow from \|VALUE\| (`InpMinValue`) | 1.0 | below it: `—`. Lower = earlier, noisier labels (see the table above) |
+| Move state | MOVE and arrow from \|VALUE\| (`InpMinValue`) | 0.5 | below it: `—`. 2.01–2.02: 1.0. Lower = earlier, noisier labels (see the real-data test) |
 | | ADX period / trending at / slope bars | 14 / 23 / 3 | |
 | | EMA period (`InpExtEMA`) | 50 | |
-| | EARLY up to / EXT above (`InpStretchEarly` / `InpStretchMax`) | 1.5 / 3.0 | ATRs from the EMA |
+| | EARLY up to / EXT above (`InpStretchEarly` / `InpStretchMax`) | 3.0 / 6.0 | ATRs from the EMA; CSM and 2.00–2.02: 1.5 / 3.0 |
 | Cash sessions | `InpSessions` | the 12 defaults, in exchange time | `NAME=ZONE HH:MM-HH:MM;...`; unlisted indices use the built-in table, unknown ones the whole server day |
 | Display | Corner, X, Y | top-left, 10, 22 | |
 | | Font size / Row height | 9 / 0 (from font) | |
@@ -216,17 +207,68 @@ M15+H1 · LR14 · ATR14 · GMT+3 09:40                           12/12
 | | Refresh every N seconds | 5 | |
 | Debug | Debug log (`InpDebugLog`) | off | one Experts line per index per new primary bar |
 
-The momentum and move-state inputs have CSM's names and defaults. `InpMinValue` plays the role of CSM's `InpMinSpread`.
+The momentum and move-state inputs have CSM's names. The defaults are CSM's too, except the stretch thresholds. `InpMinValue` plays the role of CSM's `InpMinSpread`.
 
 ## Debug log
 
 With `InpDebugLog` on, each index writes one line when a new primary bar opens:
 
 ```
-IMM dbg NAS100 (NAS100) M15: close 21034.5, 14 bars ago 20941.0, ln return +0.446%, ATR(14) 18.4 = 0.087% of price -> raw +1.36 | smoothed M15 +1.22, H1 +0.85 -> VALUE +1.09 | ADX 27.1 rising, +DI 29.4, -DI 14.2, EMA50 20990.6, stretch +2.39 ATR -> RUN
+IMM dbg NAS100 (NAS100) M15: close 21034.5, 14 bars ago 20941.0, ln return +0.446%, ATR(14) 18.4 = 0.087% of price -> raw +1.36 | smoothed M15 +1.22, H1 +0.85 -> VALUE +1.09 | ADX 27.1 rising, +DI 29.4, -DI 14.2, EMA50 20990.6, stretch +2.39 ATR -> EARLY
 ```
 
 **Check by hand:** raw = ln return ÷ (ATR% × √14). In the line above: 0.446 ÷ (0.087 × 3.742) = 1.36. Raw is the forming bar, unsmoothed. VALUE is the EMA-smoothed blend.
+
+## Tested on real data (Fusion M15, 2022-2026)
+
+Run on 17 Oct 2026. It was read-only and didn't open MT5.
+
+- **Data:** Fusion's M15 history caches (`bases/FusionMarkets-Demo/history/<symbol>/cache/M15.hc`) for the 12 indices, from 2022. That gave 487,000 M15 readings after warm-up.
+  - NAS100, US30, UK100, AUS200 and HK50 go back to 2022, so they carry most of the weight.
+  - GER40 goes back to March 2025.
+  - The other six cover only June–October 2026.
+- **Check:** H1 bars built from the M15 bars matched MT5's own H1 cache exactly: 37,022 of 37,022.
+- **Replay:** IMM's math in Node: ATR = SMA of TR, ADX / DI as in MT5's ADX.mq5, EMA50, and the forming H1 bar at each M15 close.
+  - Readings are taken at M15 closes, so flicker inside a bar isn't measured.
+- **Scripts:** in `research/imm_test/` (not in git). Run `node imm_real.js "<history dir>"` and `node imm_fix.js "<history dir>"`.
+
+**Label mix** (share of time, all indices):
+
+| Setting | `—` | RANGE | PULL | EXT | EARLY | RUN |
+|---|---|---|---|---|---|---|
+| 2.02 (gate 1.0, EARLY ≤ 1.5, EXT > 3) | 93% | 0% | 0% | 6% | 0% | 0% |
+| **2.03 (gate 0.5, EARLY ≤ 3, EXT > 6)** | **64%** | **4%** | **2%** | **2%** | **8%** | **20%** |
+| 2.00 rules on M15 + H1 (no gate, no DI) | 0% | 30% | 5% | 21% | 10% | 34% |
+
+**Finding real trends.** Trend legs were marked with hindsight:
+
+- a zigzag on M15 closes, reversing on a move of 2 H1 ATRs;
+- only legs of at least 3 H1 ATRs and 2 hours were kept.
+
+That gave 7,093 legs, median 12 hours long, covering 78% of the time.
+
+| Setting | Legs found | Median wait | Move left at first label | Wrong-way | Label right |
+|---|---|---|---|---|---|
+| 2.02 (gate 1.0) | 44% | 12.3 h | 25% | 1% | 85% |
+| M15 + H1, gate 0.75 | 71% | 7.8 h | 33% | 2% | 81% |
+| **2.03 (gate 0.5)** | **88%** | **4.5 h** | **42%** | **5%** | **75%** |
+| M15 + H1, no gate / DI | 97% | 2.5 h | 62% | 16% | 61% |
+| 2.00 (H1 + H4, no gate / DI) | 79% | 5.0 h | 53% | 23% | 54% |
+| 2.01 (H1 + H4, gate 1.0) | 19% | 18.0 h | 20% | 1% | 72% |
+
+- **Found:** an arrow and state in the leg's direction appeared before the leg ended.
+- **Move left:** the median share of the leg still ahead at the first label.
+- **Wrong-way:** time inside legs with the arrow the other way.
+- **Label right:** the share of all label time that fell inside a qualifying leg going the same way. A random arrow would score 39%.
+- The EARLY / EXT thresholds don't change these numbers, because any state counts as a label. They only change which state is shown.
+
+**Follow-through.** After a row turns EARLY or RUN, its move in the arrow's direction over the next 1, 2 and 4 hours averaged within ±0.04 H1 ATR on every setting. The price moved the arrow's way 47–51% of the time. The same held:
+
+- per index (only NAS100 had a small edge: +0.03 ATR, 52%);
+- in and out of cash hours;
+- for PULL onsets.
+
+**What it means.** The panel describes momentum that is really there. With 2.03, 75% of label time is inside a real same-direction trend, and about 40% of the move is usually still ahead at the first label. But a lit row doesn't make the next hours more likely to continue the move. The edge has to come from the setup taken on the chart. These are fixed-time-window returns, not trades with stops and targets.
 
 ## Names it uses in the terminal
 
@@ -267,7 +309,8 @@ IMM dbg NAS100 (NAS100) M15: close 21034.5, 14 bars ago 20941.0, ln return +0.44
 | CSM's math and labels, ported, not refactored into a shared include (2.00) | Both panels read the same way. Porting leaves `CurrencyStrengthCore.mqh` and CSM untouched, the same way TrendPatternScanner ports TSMomentum. Any change to CSM's math has to be ported here (`CLAUDE.md`). |
 | No z-score (2.00) | Indices aren't priced against each other. When everything rallies, a z-score would call half of them weak. |
 | M15 + H1 by default, not CSM's H1 + H4 (2.02) | An intraday view. In the simulation, a strong new trend reached the top 2 within 4 hours 78% of the time, against 36%, and the MOVE label came after about 3 hours instead of 12 (see [Timeframes](#momentum-value-returnseries-smoothseries-calcmomentum)). |
-| MOVE only from \|VALUE\| 1.0; EARLY / RUN need the DI lines on their side (2.01, IMM only) | Restores CSM's strength-gap filter, which the 2.00 port had lost, and removes trend labels that the DI lines contradict. On pure noise, EARLY / RUN fell from 39% of readings to 0.4%. The cost is later labels (see [Move state](#move-state-move-adx-str-calcmove)). CSM itself is unchanged. |
+| A MOVE gate; EARLY / RUN need the DI lines on their side (2.01, IMM only) | Restores CSM's strength-gap filter, which the 2.00 port had lost, and removes trend labels that the DI lines contradict. CSM itself is unchanged. |
+| Gate 0.5, EARLY ≤ 3 ATR, EXT > 6 ATR (2.03, IMM only; 2.01–2.02: 1.0, 1.5, 3.0) | Tested on Fusion's real data. The 1.0 gate together with CSM's 3-ATR EXT made almost every label EXT (`—` 93%, EXT 6%), and it found only 44% of real trends. With 2.03, 88% of trends are found, after a median 4.5 h, with 42% of the move still ahead and 75% of label time inside a real same-direction trend. See [Tested on real data](#tested-on-real-data-fusion-m15-2022-2026). |
 | Values and states around the clock; sessions only for the CASH dot (2.00) | Most of Galib's index trades are outside cash hours, where 1.02 showed nothing. |
 | No alerts, CSV or prediction states (2.00; 1.00–1.02 had them) | Galib wants insight, not prediction, and CSM has neither. |
 | Built-in aliases and a suffix scan | Fusion is `EUSTX50` / `JPN225`; FTMO uses `.cash` names. The symbol list stays the only thing to edit, and usually nothing needs editing. |
@@ -282,7 +325,9 @@ MT5 can't run from the repo. Compile with `deploy.ps1` (`0 errors, 0 warnings` i
 - [ ] The Experts log at start lists the timeframes and each index with its broker symbol and today's server window.
 - [ ] At any hour, including the European morning before the cash open, every row shows a value and a move state.
 - [ ] The panel agrees with the chart: a clear rise over the last 14 bars (3.5 hours) on the M15 chart reads +, and a flat, choppy stretch reads near 0 with `—` and no arrow.
-- [ ] A row with |VALUE| ≥ 1.0 whose recent bars push against the move shows `PULL`, and its MOVE tooltip says −DI is above +DI (or the reverse).
+- [ ] A row with |VALUE| ≥ 0.5 whose recent bars push against the move shows `PULL`, and its MOVE tooltip says −DI is above +DI (or the reverse).
+- [ ] Over a normal day, roughly a third of the rows carry a state at any time, mostly RUN and EARLY, with EXT rare. If EXT dominates again, the stretch thresholds no longer fit.
+- [ ] After a change to the math, rerun `research/imm_test/imm_real.js` and compare with [Tested on real data](#tested-on-real-data-fusion-m15-2022-2026).
 - [ ] With "Debug log" on, check one line by hand: raw = ln return ÷ (ATR% × √14).
 - [ ] In Fixed mode, the values are the same on two host charts with different symbols and timeframes.
 - [ ] A missing index shows `N/A` (the tooltip lists the names tried) and the other rows still work.

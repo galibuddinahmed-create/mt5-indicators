@@ -164,11 +164,12 @@ CurrencyStrengthMatrix for indices: where the momentum is, which way, and what k
 | Column | |
 |---|---|
 | VALUE | momentum: the 14-bar return in ATR units, smoothed, 65% M15 + 35% H1 (3.5 hours and 14 hours), with a DOWN / UP bar. The same math as CurrencyStrengthMatrix, but not ranked against the other indices: + is up, − is down |
-| MOVE | `EARLY` (trend starting, room to run), `RUN` (mid-trend), `PULL` (pulled back against the trend), `EXT` (more than 3 ATR stretched), `RANGE` (ADX below 23, no trend). The same rules as CurrencyStrengthMatrix's POTENTIAL TRADES, plus two: `—` with no arrow while \|VALUE\| is below 1.0, and EARLY / RUN only when ADX's +DI / −DI agree with the direction (else `PULL`) |
+| MOVE | `EARLY` (trend starting, within 3 ATR of EMA50), `RUN` (mid-trend), `PULL` (pulled back against the trend), `EXT` (more than 6 ATR stretched), `RANGE` (ADX below 23, no trend). CurrencyStrengthMatrix's POTENTIAL TRADES rules with thresholds fitted to indices, plus `—` with no arrow while \|VALUE\| is below 0.5, and EARLY / RUN only when ADX's +DI / −DI agree with the direction (else `PULL`) |
 | ADX / STR | ADX(14) on M15, and the distance from EMA50 in ATRs |
 | CASH | ● while the cash session is open; information only, everything else works around the clock |
 
 - Click an index to open its M5 chart.
+- Tested on Fusion's real M15 data (2022–2026). It finds 88% of real intraday trends, after a median 4.5 hours, with about 40% of the move still ahead. 75% of the time it shows a state, a real trend is running that way. It shows where momentum is, not whether it will continue: the next 1–4 hours after a label were a coin flip. Details in the docs.
 - For CSM's slower view (the H1 trend), set Primary H1 and Confirmation H4. "Momentum timeframe: Chart timeframe" measures on the chart's own timeframe instead.
 - Symbol names are found automatically (Fusion's `EUSTX50` and `JPN225`, `.cash` suffixes and so on). If one shows `N/A`, add `NAME=BROKERSYMBOL` to the symbol list, e.g. `NAS100=USTEC`.
 - FundingPips and FundedNext terminals aren't on this PC, so `deploy.ps1` doesn't install it there; copy `IndexMomentumMatrix.ex5` into their `MQL5\Indicators` by hand.

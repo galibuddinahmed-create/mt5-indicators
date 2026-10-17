@@ -17,10 +17,14 @@
 //|           + is up and - is down.                                 |
 //|     MOVE  EARLY / RUN / PULL / EXT / RANGE: CSM's PairMoveState  |
 //|           on the primary timeframe, in the value's direction,    |
-//|           plus two IMM-only rules: no state or arrow below       |
-//|           |VALUE| 1.0 (CSM only labels pairs with a strength gap |
-//|           >= 1.0), and EARLY / RUN need ADX's +DI / -DI to point |
-//|           the same way (else PULL).                              |
+//|           plus IMM-only rules: no state or arrow below |VALUE|   |
+//|           0.5 (CSM only labels pairs with a strength gap >= 1.0),|
+//|           EARLY / RUN need ADX's +DI / -DI to point the same way |
+//|           (else PULL), and EARLY up to 3 / EXT above 6 ATR from  |
+//|           EMA50 (CSM: 1.5 / 3). IMM's value is absolute, so a    |
+//|           row that passes the gate is already ~2-4 ATR from the  |
+//|           EMA: CSM's 3 ATR made almost every label EXT. Tested   |
+//|           on Fusion's real M15 data, see the docs.               |
 //|     ADX   ADX(14). STR = distance from EMA50 in ATRs.            |
 //|     CASH  dot while the cash session is open (exchange hours     |
 //|           with DST). Information only: everything else runs      |
@@ -31,7 +35,7 @@
 //|   Design notes: docs/IndexMomentumMatrix.md.                     |
 //+------------------------------------------------------------------+
 #property copyright   "Galib"
-#property version     "2.02"
+#property version     "2.03"
 #property description "CurrencyStrengthMatrix for equity indices: momentum value and move state (EARLY / RUN / PULL / EXT / RANGE) per index, around the clock. Insight only."
 #property indicator_chart_window
 #property indicator_buffers 1
@@ -96,14 +100,14 @@ input double          InpPrimaryWeight = 0.65;        // Weight on primary TF (0
 input int             InpATRPeriod     = 14;          // ATR period for normalization
 input int             InpSmoothPeriod  = 3;           // EMA smoothing on momentum (bars)
 
-input group "Move state (CurrencyStrengthMatrix rules + DI check)"
-input double InpMinValue     = 1.0;         // MOVE and arrow only from this |VALUE| (CSM: min strength gap)
+input group "Move state (CurrencyStrengthMatrix rules, IMM thresholds)"
+input double InpMinValue     = 0.5;         // MOVE and arrow only from this |VALUE| (CSM: min strength gap)
 input int    InpADXPeriod    = 14;          // ADX period (trend strength)
 input double InpADXTrend     = 23.0;        // ADX >= this = trending
 input int    InpADXSlope     = 3;           // Bars to gauge ADX rising
 input int    InpExtEMA       = 50;          // EMA period (extension anchor)
-input double InpStretchEarly = 1.5;         // <= ATR-stretch = early/room
-input double InpStretchMax   = 3.0;         // > ATR-stretch = extended
+input double InpStretchEarly = 3.0;         // <= ATR-stretch = early/room (CSM: 1.5)
+input double InpStretchMax   = 6.0;         // > ATR-stretch = extended (CSM: 3.0)
 
 input group "Cash sessions (CASH dot only)"
 // Exchange local time, converted to server time with each zone's DST.

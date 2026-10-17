@@ -4,6 +4,25 @@ Versions match `#property version` in each `.mq5`.
 
 ## IndexMomentumMatrix
 
+### 2.03 (2026-10-17)
+- **Fixes 2.01–2.02 showing almost only `—` or EXT.** The 1.0 gate let through only rows that had already moved about 2–4 ATR from EMA50, so CSM's "EXT above 3 ATR" fired on nearly every label. On real data: `—` 93% of the time, EXT 6%, EARLY / RUN / PULL each 0%.
+- **New defaults** (IMM only; CSM unchanged):
+
+  | Input | 2.01–2.02 | 2.03 |
+  |---|---|---|
+  | MOVE gate (`InpMinValue`) | 1.0 | 0.5 |
+  | EARLY up to (`InpStretchEarly`) | 1.5 ATR | 3.0 ATR |
+  | EXT above (`InpStretchMax`) | 3.0 ATR | 6.0 ATR |
+
+  The DI check stays.
+- **Tested on Fusion's real M15 data** (12 indices, from 2022, 487,000 readings; read from the terminal's history cache without opening MT5):
+  - **Label mix:** `—` 64%, RUN 20%, EARLY 8%, RANGE 4%, PULL 2%, EXT 2%.
+  - **Real trends:** of 7,093 trend legs (at least 3 H1 ATRs and 2 h, marked with hindsight), 2.03 finds 88% (2.02: 44%). The median wait is 4.5 h (2.02: 12.3 h), and 42% of the move is still ahead at the first label (2.02: 25%).
+  - **Accuracy:** 75% of label time falls inside a real trend going the same way; a random arrow would score 39%.
+  - **Follow-through:** the next 1–4 h after a label are a coin flip on every setting tested, so the panel shows where momentum is, not whether it continues.
+  - Full tables in the docs. Scripts in `research/imm_test/` (not in git).
+- Charts that already have IMM keep the old saved values until the inputs are reset or it's added again.
+
 ### 2.02 (2026-10-17)
 - **Timeframes default to M15 + H1** (were H1 + H4, as in CSM). The 14-bar windows are now 3.5 hours and 14 hours, an intraday view. ADX, EMA50 and ATR for MOVE are now on M15.
 - In a simulation of the formulas:
