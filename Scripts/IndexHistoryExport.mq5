@@ -13,12 +13,13 @@
 //|   <INDEX> is IMM's name (NAS100, EU50, JP225 ...), whatever the   |
 //|   broker calls it, so the test scripts work on every broker.      |
 //|   Broker names are found the IMM way: the typed name, the         |
-//|   built-in aliases, then the same names with a broker suffix.     |
+//|   built-in aliases (Include/IndexSessions.mqh), then the same     |
+//|   names with a broker suffix.                                     |
 //|   Read-only: no orders, no chart changes; only the indices found  |
 //|   are added to Market Watch (IMM selects them anyway).            |
 //+------------------------------------------------------------------+
 #property copyright "Galib"
-#property version   "1.00"
+#property version   "1.01"
 #property script_show_inputs
 
 input string          InpSymbols   = "US500,NAS100,US30,US2000,GER40,UK100,EU50,FRA40,E35,JP225,HK50,AUS200"; // Indices (IMM names or broker symbols; NAME=BROKERSYMBOL forces one)
@@ -26,32 +27,7 @@ input ENUM_TIMEFRAMES InpTimeframe = PERIOD_M15;     // Timeframe
 input datetime        InpFrom      = D'2022.01.01';  // Export from (server time)
 input int             InpWaitSec   = 180;            // Max seconds to wait for each index's history
 
-//--- the same indices and aliases as IndexMomentumMatrix (g_kName / g_kAlias); keep in sync
-#define KNOWN_COUNT 16
-string g_kName[KNOWN_COUNT] =
-  {
-   "US500", "NAS100", "US30", "US2000", "GER40", "UK100", "EU50", "FRA40",
-   "JP225", "AUS200", "HK50", "CHINAH", "CA60", "E35", "NETH25", "SWI20"
-  };
-string g_kAlias[KNOWN_COUNT] =
-  {
-   "SPX500,SP500,USA500,SPX",                              // US500
-   "US100,USTEC,NDX100,NQ100,NASDAQ100,USTECH,NDX",        // NAS100
-   "DJ30,WS30,DJI30,USA30,DOW30,DJI",                      // US30
-   "RUSSELL2000,RUS2000,US2K,RTY,USSC2000",                // US2000
-   "DE40,DAX40,GER30,DE30,DAX,GERMANY40",                  // GER40
-   "FTSE100,GB100,UKX,FTSE",                               // UK100
-   "EUSTX50,STOXX50,ESTX50,EUROSTOXX50,STOXX50E,EUR50",    // EU50
-   "F40,CAC40,FR40,FRANCE40,CAC",                          // FRA40
-   "JPN225,NIKKEI225,JAP225,NIK225,NI225",                 // JP225
-   "ASX200,AU200,XJO,AUSTRALIA200",                        // AUS200
-   "HK33,HSI,HKG50,HSI50,HONGKONG50",                      // HK50
-   "HSCEI,CHINAHSHAR,CHINAHSH",                            // CHINAH
-   "CAN60,TSX60,CANADA60",                                 // CA60
-   "ESP35,SPA35,IBEX35,ES35",                              // E35
-   "NL25,AEX25,AEX,NED25",                                 // NETH25
-   "SMI20,CH20,SUI20,SMI,SWISS20"                          // SWI20
-  };
+#include <IndexSessions.mqh>   // index names and aliases (g_kName / g_kAlias), shared with IMM
 
 string g_bkName[];
 string g_bkUpper[];
@@ -275,33 +251,6 @@ string ScanSymbol(const string base)
    return((best >= 0) ? g_bkName[best] : "");
   }
 //+------------------------------------------------------------------+
-bool SuffixOk(const string rest)
-  {
-   if(rest == "")
-      return(true);
-   ushort ch = StringGetCharacter(rest, 0);
-   if(ch == '.' || ch == '-' || ch == '_' || ch == '#')
-      return(true);
-   return(rest == "CASH" || rest == "M" || rest == "C" || rest == "I" ||
-          rest == "R" || rest == "PRO" || rest == "ECN");
-  }
-//+------------------------------------------------------------------+
-int KnownIndex(const string name)
-  {
-   string u = Upper(Trim(name));
-   for(int k = 0; k < KNOWN_COUNT; k++)
-     {
-      if(g_kName[k] == u)
-         return(k);
-      string a[];
-      int na = StringSplit(g_kAlias[k], ',', a);
-      for(int j = 0; j < na; j++)
-         if(a[j] == u)
-            return(k);
-     }
-   return(-1);
-  }
-//+------------------------------------------------------------------+
 void AddCand(string &arr[], int &n, const string c)
   {
    string t = Trim(c);
@@ -333,18 +282,5 @@ string SafeName(const string s)
       out += ok ? ShortToString(ch) : "_";
      }
    return((out == "") ? "unknown" : out);
-  }
-//+------------------------------------------------------------------+
-string Trim(string s)
-  {
-   StringTrimLeft(s);
-   StringTrimRight(s);
-   return(s);
-  }
-//+------------------------------------------------------------------+
-string Upper(string s)
-  {
-   StringToUpper(s);
-   return(s);
   }
 //+------------------------------------------------------------------+

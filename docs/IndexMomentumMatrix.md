@@ -1,8 +1,8 @@
 # IndexMomentumMatrix: design and maintenance notes
 
-Current version: **2.04** (`#property version` in `IndexMomentumMatrix.mq5`). Object prefix `IMM_`.
+Current version: **2.05** (`#property version` in `IndexMomentumMatrix.mq5`). Object prefix `IMM_`.
 
-The VALUE and MOVE math lives in `Include/IndexMomentumCore.mqh` (since 2.04), shared with the one-index chart panel [IndexMomentumPanel](#indexmomentumpanel-companion-panel), so both always show the same numbers.
+The VALUE and MOVE math lives in `Include/IndexMomentumCore.mqh` (since 2.04). The index names, aliases, cash sessions and DST rules live in `Include/IndexSessions.mqh` (since 2.05). Both are shared with the one-index chart panel [IndexMomentumPanel](#indexmomentumpanel-companion-panel), so both always show the same numbers.
 
 These notes cover what the indicator shows, how each number is calculated, every input, the code map, known behaviour and how to test a change. Read them before changing it.
 
@@ -125,7 +125,7 @@ The colours are CSM's: EARLY green, RUN pale green, PULL cyan, EXT amber, RANGE 
 
 CASH is a dot (●) while the index's cash session is open, otherwise a dim `·`. The tooltip gives the session in server time and the time to the close, or to the next open. **It is information only**: VALUE and MOVE are calculated the same way at every hour.
 
-Each index has a cash session in **exchange local time**: built in (`g_kSess`), overridden by `InpSessions` entries of the form `NAME=ZONE HH:MM-HH:MM`.
+Each index has a cash session in **exchange local time**: built in (`g_kSess`), overridden by `InpSessions` entries of the form `NAME=ZONE HH:MM-HH:MM`. The tables, the DST rules and the session functions are in `Include/IndexSessions.mqh`, shared with IndexMomentumPanel's close countdown.
 
 | Zone | Rule |
 |---|---|
@@ -318,21 +318,28 @@ But a lit row doesn't make the next hours more likely to continue the move. The 
 
 ## IndexMomentumPanel (companion panel)
 
-`IndexMomentumPanel.mq5` (1.00) is a compact top-right panel for the chart's own index, built on PairStrengthSpread's design. IMM shows every index at once; the panel shows the one you're looking at.
+`IndexMomentumPanel.mq5` (1.10) is a compact top-right panel for the chart's own index, built on PairStrengthSpread's design. IMM shows every index at once; the panel shows the one you're looking at.
 
 ```
-NAS100       M15+H1 momentum
+NAS100        closes in 2h10
 M15   +1.40   H1    +0.85
 ↑ RUN               +1.21
 ```
 
-- **Title strip:** the chart's symbol and the timeframes. Long broker names (`US100.cash`) drop the word "momentum".
+- **Title strip:** the chart's symbol, and on the right the time to the index's cash close (since 1.10):
+  - `closes in 2h10` while the cash session is open, in amber and bold in the last 30 minutes (`InpCloseWindowMin`);
+  - `opens in 3h20` when it is shut, or `opens Mon 16:30` when that is more than a day away;
+  - its tooltip gives the session in exchange and server time;
+  - long broker names (`US100.cash`) get the short form (`close 2h10`).
+  - **Which index it is:** the chart symbol is matched to IMM's built-in list, by name or alias, with or without a broker suffix (`US100.cash` is NAS100). The session and DST rules are IMM's (`Include/IndexSessions.mqh`).
+  - **Override:** "Cash session override" (`InpSession`, e.g. `NY 09:30-16:00`) sets the session for a symbol the list doesn't know, or replaces the built-in one.
+  - **No known session:** the strip shows the timeframes instead (`M15+H1 momentum`).
 - **Timeframes row** (PairStrengthSpread's base / quote row): momentum on the primary and confirmation timeframe. Without a confirmation timeframe (Chart mode, or blending off) the right side shows ADX instead.
 - **Status chip:**
   - left: the move state (`↑ EARLY` / `↑ RUN` / `↑ PULL` / `↑ EXT`, `RANGE`, or `NO CLEAR MOVE` below the gate), with IMM's colours;
   - right: the blended VALUE;
   - its tooltip gives the reason, ADX, +DI / −DI, the stretch and the blend.
-- **Same math as IMM:** it uses `Include/IndexMomentumCore.mqh`, and its inputs have IMM's names and defaults. Keep them equal to IMM's to see the same numbers. No CASH dot: the session table stays in IMM.
+- **Same math as IMM:** it uses `Include/IndexMomentumCore.mqh`, and its inputs have IMM's names and defaults. Keep them equal to IMM's to see the same numbers. Like IMM, "open" means inside the cash window and quoting in the last 15 minutes.
 - **Works on any symbol:** the thresholds were tested on equity indices only.
 - **Loading:** it waits for both timeframes, or 60 s, as IMM does.
 - **Refresh:** every "Recalc throttle" seconds (5).
@@ -353,8 +360,8 @@ M15   +1.40   H1    +0.85
 | Area | Functions |
 |---|---|
 | Lifecycle | `OnInit`, `OnDeinit`, `OnCalculate` (buffer only), `OnTimer`, `OnChartEvent` (bg deleted, corner, row click), `Recalc` |
-| Symbols | `KnownIndex`, `KeyOf`, `LoadBrokerSymbols`, `TrySymbol`, `SuffixOk`, `ScanSymbol`, `ResolveRow`, `ParseSymbols`, `FindRow`, `CreateHandles` |
-| Sessions | `ParseSessSpec`, `ParseSessions`, `LogSetup`, `UsDst` / `EuDst` / `AuDst`, `UpdateServerOffset`, `ServerOffsetAt`, `ZoneOffsetSec`, `SessionOn`, `LastSession`, `NextSession`, `UpdateSession` |
+| Symbols | `LoadBrokerSymbols`, `TrySymbol`, `ScanSymbol`, `ResolveRow`, `ParseSymbols`, `FindRow`, `CreateHandles`; in `Include/IndexSessions.mqh`: `g_kName` / `g_kAlias` / `g_kSess`, `KnownIndex`, `KeyOf`, `SuffixOk`, `IXS_IndexOfSymbol` |
+| Sessions | `ParseSessions`, `LogSetup`; in `Include/IndexSessions.mqh`: `IXS_Session`, `IXS_ResetSession`, `ParseSessSpec`, `SessText`, `UsDst` / `EuDst` / `AuDst`, `UpdateServerOffset`, `ServerOffsetAt`, `ZoneOffsetSec`, `SessionOn`, `LastSession`, `NextSession`, `UpdateSession`, and the string / time helpers (`Trim`, `Upper`, `HHMM`, `MinsText`, `DayTime`, `GmtText`) |
 | Momentum (port of CSM), in `Include/IndexMomentumCore.mqh` | `IMC_Setup`, `IMC_SeriesReady`, `IMC_SmoothBars`, `IMC_ReturnSeries`, `IMC_SmoothSeries`, `IMC_CalcMomentum`; per-symbol state `IMC_State` with `IMC_Reset`, `IMC_CreateHandles`, `IMC_Release` |
 | Move state (port of CSM + IMM-only rules), in the include | `IMC_CalcMove`, `IMC_MoveName`, `IMC_StateLegend`, `IMC_MoveTip` |
 | Output | `DebugLine`, `UpdateChartValue`, `SortsBefore`, `BuildOrder`, `OpenChart` |

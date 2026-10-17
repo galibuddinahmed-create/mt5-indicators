@@ -4,6 +4,9 @@ Versions match `#property version` in each `.mq5`.
 
 ## IndexMomentumMatrix
 
+### 2.05 (2026-10-17)
+- No change on the panel. The index names, aliases, cash sessions, DST rules and time helpers moved, unchanged, into the new `Include/IndexSessions.mqh`. IndexMomentumPanel uses it for its close countdown. Each index row holds its session in `IdxRow.ss`.
+
 ### 2.04 (2026-10-17)
 - No change on the panel. The VALUE and MOVE math moved, unchanged, into the new `Include/IndexMomentumCore.mqh` (`IMC_*` functions and the `IMC_State` struct), so IndexMomentumPanel shows exactly the same numbers. Each index row holds its state in `IdxRow.m`.
 
@@ -84,12 +87,27 @@ Versions match `#property version` in each `.mq5`.
 
 ## IndexMomentumPanel
 
+### 1.10 (2026-10-17)
+- **Close countdown** on the right of the title strip, where the timeframes used to be (they're still in the row below):
+  - `closes in 2h10` while the index's cash session is open, amber and bold in the last 30 minutes ("Highlight the last N minutes before the cash close");
+  - `opens in 3h20` (or `opens Mon 16:30`) when it is shut.
+- **Which index:** the chart symbol is matched to IMM's index list by name or alias, with or without a broker suffix, and uses IMM's sessions and DST rules (`Include/IndexSessions.mqh`).
+- **New input "Cash session override"** (e.g. `NY 09:30-16:00`). Symbols with no known session show the timeframes as before.
+
 ### 1.00 (2026-10-17)
 - New: PairStrengthSpread's top-right panel for the chart's own index.
   - **Rows:** title strip, momentum on the primary and confirmation timeframe (M15 / H1), and a status chip with the move state (↑ EARLY / RUN / PULL / EXT, RANGE or NO CLEAR MOVE) and the blended VALUE.
   - **Tooltips:** the reason, ADX, +DI / −DI, the stretch and the blend.
   - **Engine:** the same as IndexMomentumMatrix (`Include/IndexMomentumCore.mqh`), with the same inputs and defaults.
   - **Housekeeping:** template-safe like PairStrengthSpread. Object prefix `IMP_`.
+
+## IndexSessions (include)
+
+### 1.00 (2026-10-17)
+- Taken out of IndexMomentumMatrix 2.04, unchanged: index names and aliases, cash sessions, the New York / Europe / Tokyo / Hong Kong / Sydney DST rules, the server-offset logic and the string / time helpers.
+  - Session fields now sit in an `IXS_Session` struct.
+  - New `IXS_IndexOfSymbol`: which index a broker symbol is.
+- Shared by IndexMomentumMatrix, IndexMomentumPanel and IndexHistoryExport.
 
 ## IndexMomentumCore (include)
 
@@ -153,6 +171,9 @@ Versions match `#property version` in each `.mq5`.
 - Writes symbol, path, class (forex / index / oil / other), price, 60-day average daily range, 00 spacing and lines per day for every broker symbol to `MQL5\Files\RoundNumberAudit.csv`. Read-only.
 
 ## IndexHistoryExport (script)
+
+### 1.01 (2026-10-17)
+- Uses the shared index names and aliases from `Include/IndexSessions.mqh` instead of its own copy. No change in output.
 
 ### 1.00 (2026-10-17)
 - New. Loads the history of the IndexMomentumMatrix indices from the broker's server and writes it to CSV for testing IMM outside MT5.

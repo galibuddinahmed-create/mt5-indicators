@@ -5,12 +5,15 @@
 //|    - momentum on the primary and confirmation timeframe           |
 //|    - a status chip with the move state (EARLY / RUN / PULL / EXT /|
 //|      RANGE, or NO CLEAR MOVE) and the blended momentum value      |
+//|    - in the title strip, the time left to the index's cash close  |
+//|      (amber in the last minutes), or to the next open when shut   |
 //|   Same engine and numbers as IndexMomentumMatrix                  |
-//|   (Include/IndexMomentumCore.mqh). Keep the inputs equal to IMM's |
-//|   to see identical values. Insight only: it never trades.         |
+//|   (Include/IndexMomentumCore.mqh), same index names and sessions  |
+//|   (Include/IndexSessions.mqh). Keep the inputs equal to IMM's to  |
+//|   see identical values. Insight only: it never trades.            |
 //+------------------------------------------------------------------+
 #property copyright "Galib"
-#property version   "1.00"
+#property version   "1.10"
 #property indicator_chart_window
 #property indicator_plots 0
 
@@ -38,6 +41,9 @@ input int              InpADXSlope      = 3;            // Bars to gauge ADX ris
 input int              InpExtEMA        = 50;           // EMA period (extension anchor)
 input double           InpStretchEarly  = 3.0;          // <= ATR-stretch = early/room
 input double           InpStretchMax    = 6.0;          // > ATR-stretch = extended
+//--- cash session (countdown in the title strip)
+input string           InpSession       = "";           // Cash session override, e.g. NY 09:30-16:00 ("" = built-in)
+input int              InpCloseWindowMin = 30;          // Highlight the last N minutes before the cash close
 //--- display inputs
 input int              InpRefreshSeconds = 5;           // Recalc throttle (seconds)
 input int              InpMarginX       = 10;           // Gap from chart's right edge (px)
@@ -47,11 +53,14 @@ input color            InpBgColor       = C'17,19,26';  // Panel background
 input color            InpAccentColor   = C'86,156,255'; // Accent (title bar)
 
 #include <IndexMomentumCore.mqh>
+#include <IndexSessions.mqh>
 
 #define FONT_MONO     "Consolas"
 #define FONT_BOLD     "Consolas Bold"
 #define CLR_TEXT      C'226,229,237'
 #define CLR_MUTED     C'128,134,152'
+#define CLR_DIM       C'82,86,102'
+#define CLR_WARN      C'245,166,35'
 #define CLR_POS       C'38,208,124'
 #define CLR_NEG       C'240,84,84'
 #define CLR_NEUTRAL   C'150,155,168'
@@ -66,9 +75,11 @@ input color            InpAccentColor   = C'86,156,255'; // Accent (title bar)
 #define LOAD_TIMEOUT  60        // s; after this, show the primary timeframe alone (as IMM)
 
 string    g_prefix   = "IMP_";
-IMC_State g_s;                  // momentum and move state of the chart's symbol
-int       g_tick     = 0;       // 1-second timer ticks since last calc
-datetime  g_initTime = 0;
+IMC_State   g_s;                // momentum and move state of the chart's symbol
+IXS_Session g_ss;               // its cash session (hasSess false = unknown)
+int         g_index    = -1;    // built-in index the chart's symbol is, -1 = none
+int         g_tick     = 0;     // 1-second timer ticks since last calc
+datetime    g_initTime = 0;
 
 //--- font metrics (measured each draw: fits any font size / display scaling)
 double g_cw  = 9.0;
@@ -88,6 +99,18 @@ int OnInit()
    if(!IMC_CreateHandles(g_s, _Symbol))
       PrintFormat("IMP: indicator handles for %s could not all be created (error %d)", _Symbol, GetLastError());
    g_initTime = TimeLocal();
+
+   // cash session: the input if set, else the built-in one for this index
+   IXS_ResetSession(g_ss);
+   g_index = IXS_IndexOfSymbol(_Symbol);
+   if(Trim(InpSession) != "")
+     {
+      if(!ParseSessSpec(InpSession, g_ss))
+         PrintFormat("IMP: cash session \"%s\" can't be read: use e.g. NY 09:30-16:00 (zones NY LON EU TKY HKG SYD SRV)",
+                     InpSession);
+     }
+   else if(g_index >= 0)
+      ParseSessSpec(g_kSess[g_index], g_ss);
 
    IndicatorSetString(INDICATOR_SHORTNAME, "Index Momentum Panel");
    EventSetTimer(1);
@@ -132,6 +155,48 @@ void Calc()
   {
    IMC_CalcMomentum(g_s, _Symbol);
    IMC_CalcMove(g_s, _Symbol);
+   g_now = TimeTradeServer();
+   UpdateServerOffset();
+   if(g_ss.hasSess)
+      UpdateSession(g_ss, _Symbol);
+  }
+//+------------------------------------------------------------------+
+//| Title-strip countdown: time left to the cash close while open     |
+//| (amber in the last InpCloseWindowMin minutes), else time to the   |
+//| next open. shortForm drops words for long broker names.           |
+//+------------------------------------------------------------------+
+void CashLabel(const bool shortForm, string &txt, color &clr, bool &bold, string &tip)
+  {
+   string who  = (g_index >= 0) ? g_kName[g_index] : _Symbol;
+   string sess = StringFormat("%s cash session %s", who, SessText(g_ss));
+   if(g_ss.isOpen)
+     {
+      int  mins = (int)(((long)g_ss.sClose - (long)g_now + 59) / 60);
+      bool hot  = (mins <= InpCloseWindowMin);
+      txt  = (shortForm ? "close " : "closes in ") + MinsText(mins);
+      clr  = hot ? CLR_WARN : CLR_TEXT;
+      bold = hot;
+      tip  = StringFormat("%s = server %s-%s. Open: it closes at %s server, %s left.%s",
+                          sess, TimeToString(g_ss.sOpen, TIME_MINUTES), TimeToString(g_ss.sClose, TIME_MINUTES),
+                          TimeToString(g_ss.sClose, TIME_MINUTES), MinsText(mins),
+                          hot ? StringFormat(" Amber: the last %d minutes.", InpCloseWindowMin) : "");
+      return;
+     }
+   clr  = CLR_DIM;
+   bold = false;
+   datetime no, nc;
+   if(!NextSession(g_ss, g_now, no, nc))
+     {
+      txt = "shut";
+      tip = sess + ". Closed.";
+      return;
+     }
+   int mins = (int)(((long)no - (long)g_now + 59) / 60);
+   if(mins < 24 * 60)
+      txt = (shortForm ? "opens " : "opens in ") + MinsText(mins);
+   else
+      txt = (shortForm ? "" : "opens ") + DayTime(no);
+   tip = StringFormat("%s. Closed: next open %s server (in %s).", sess, DayTime(no), MinsText(mins));
   }
 //+------------------------------------------------------------------+
 //| Momentum on every timeframe in use (or, after LOAD_TIMEOUT, on    |
@@ -274,20 +339,33 @@ void DrawPanel()
    if(ObjectFind(0, P+"bg") < 0) ObjectsDeleteAll(0, P);
    MakeRect(P+"bg", x0, y0, pw, 10, cBg, cBorder);   // height set at end
 
-   //--- title strip ------------------------------------------------
-   string tfText = g_chartTF ? IMC_TFLabel() + " \x00B7 chart" : IMC_TFLabel() + " momentum";
+   //--- title strip: symbol, and the cash-session countdown (or the
+   //    timeframes when the symbol has no known cash session) ----------
+   string tfTip  = StringFormat("Momentum on %s%s, %d-bar return in ATR(%d) units - same engine as IndexMomentumMatrix",
+                                IMC_TFLabel(), g_chartTF ? " (chart timeframe)" : "", g_roc, g_atrN);
    double small  = (double)g_fsS / InpFontSize;      // small-font width in main-font chars
-   if(StringLen(_Symbol) + 1 + StringLen(tfText) * small > CONTENT_CHARS)
-      tfText = IMC_TFLabel();                        // long broker names (US100.cash ...)
+   string rText, rTip = tfTip;
+   color  rCol  = CLR_MUTED;
+   bool   rBold = false;
+   if(g_ss.hasSess)
+     {
+      CashLabel(false, rText, rCol, rBold, rTip);
+      if(StringLen(_Symbol) + 1 + StringLen(rText) * small > CONTENT_CHARS)
+         CashLabel(true, rText, rCol, rBold, rTip);  // long broker names (US100.cash ...)
+     }
+   else
+     {
+      rText = g_chartTF ? IMC_TFLabel() + " \x00B7 chart" : IMC_TFLabel() + " momentum";
+      if(StringLen(_Symbol) + 1 + StringLen(rText) * small > CONTENT_CHARS)
+         rText = IMC_TFLabel();
+     }
    int titleY = y0 + vpad;
    int hdrH   = g_lh + 2 * vpad;
    MakeRect(P+"hd_strip", x0+1, y0+1, pw-2, hdrH-1, cHead);
    MakeRect(P+"hd_acc",   x0+1, y0+1, 3,    hdrH-1, InpAccentColor);
-   MakeLabel(P+"hd_sym", cx, titleY, _Symbol, clrWhite, InpFontSize, FONT_BOLD);
+   MakeLabel(P+"hd_sym", cx, titleY, _Symbol, clrWhite, InpFontSize, FONT_BOLD, ANCHOR_LEFT_UPPER, tfTip);
    MakeLabel(P+"hd_tf",  right, titleY + (g_lh - g_lhs) * 3 / 4,
-             tfText, CLR_MUTED, g_fsS, FONT_MONO, ANCHOR_RIGHT_UPPER,
-             StringFormat("Momentum on %s%s, %d-bar return in ATR(%d) units - same engine as IndexMomentumMatrix",
-                          IMC_TFLabel(), g_chartTF ? " (chart timeframe)" : "", g_roc, g_atrN));
+             rText, rCol, g_fsS, rBold ? FONT_BOLD : FONT_MONO, ANCHOR_RIGHT_UPPER, rTip);
    int y = y0 + hdrH + gap;
 
    //--- momentum block ---------------------------------------------

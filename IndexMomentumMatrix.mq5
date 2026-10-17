@@ -30,14 +30,16 @@
 //|           with DST). Information only: everything else runs      |
 //|           around the clock.                                      |
 //|   The VALUE and MOVE math lives in Include/IndexMomentumCore.mqh,|
-//|   shared with IndexMomentumPanel. If CSM's momentum or           |
-//|   move-state math changes, port it there.                        |
+//|   the index names, aliases, cash sessions and DST in             |
+//|   Include/IndexSessions.mqh; both are shared with                |
+//|   IndexMomentumPanel. If CSM's momentum or move-state math       |
+//|   changes, port it into IndexMomentumCore.mqh.                   |
 //|   All work runs on a timer, so the values don't depend on the    |
 //|   chart it is attached to (Fixed mode). Object prefix IMM_.      |
 //|   Design notes: docs/IndexMomentumMatrix.md.                     |
 //+------------------------------------------------------------------+
 #property copyright   "Galib"
-#property version     "2.04"
+#property version     "2.05"
 #property description "CurrencyStrengthMatrix for equity indices: momentum value and move state (EARLY / RUN / PULL / EXT / RANGE) per index, around the clock. Insight only."
 #property indicator_chart_window
 #property indicator_buffers 1
@@ -47,19 +49,7 @@
 
 #define PREFIX        "IMM_"
 #define MAX_ROWS      20
-#define QUOTE_STALE   900       // s without a quote inside the window = not trading (holiday)
 #define LOAD_TIMEOUT  60        // s; after this, show the rows that did load (CSM's CS_LOAD_TIMEOUT)
-
-//--- session time zones
-#define Z_SRV  0
-#define Z_NY   1
-#define Z_LON  2
-#define Z_EU   3
-#define Z_TKY  4
-#define Z_HKG  5
-#define Z_SYD  6
-#define ZONE_COUNT 7
-string g_zoneName[ZONE_COUNT] = {"SRV", "NY", "LON", "EU", "TKY", "HKG", "SYD"};
 
 enum ENUM_IMM_TF_MODE
   {
@@ -124,41 +114,8 @@ input group "Debug"
 input bool   InpDebugLog     = false;       // Experts log: one line per index per new primary bar
 
 #include <IndexMomentumCore.mqh>   // momentum and move state, shared with IndexMomentumPanel
+#include <IndexSessions.mqh>       // index names, aliases, cash sessions and DST, shared too
 
-//--- built-in indices: canonical name, other broker names, cash session.
-//    A name typed in the symbol list can be the canonical name or any alias.
-#define KNOWN_COUNT 16
-string g_kName[KNOWN_COUNT] =
-  {
-   "US500", "NAS100", "US30", "US2000", "GER40", "UK100", "EU50", "FRA40",
-   "JP225", "AUS200", "HK50", "CHINAH", "CA60", "E35", "NETH25", "SWI20"
-  };
-string g_kAlias[KNOWN_COUNT] =
-  {
-   "SPX500,SP500,USA500,SPX",                              // US500
-   "US100,USTEC,NDX100,NQ100,NASDAQ100,USTECH,NDX",        // NAS100
-   "DJ30,WS30,DJI30,USA30,DOW30,DJI",                      // US30
-   "RUSSELL2000,RUS2000,US2K,RTY,USSC2000",                // US2000
-   "DE40,DAX40,GER30,DE30,DAX,GERMANY40",                  // GER40
-   "FTSE100,GB100,UKX,FTSE",                               // UK100
-   "EUSTX50,STOXX50,ESTX50,EUROSTOXX50,STOXX50E,EUR50",    // EU50
-   "F40,CAC40,FR40,FRANCE40,CAC",                          // FRA40
-   "JPN225,NIKKEI225,JAP225,NIK225,NI225",                 // JP225
-   "ASX200,AU200,XJO,AUSTRALIA200",                        // AUS200
-   "HK33,HSI,HKG50,HSI50,HONGKONG50",                      // HK50
-   "HSCEI,CHINAHSHAR,CHINAHSH",                            // CHINAH
-   "CAN60,TSX60,CANADA60",                                 // CA60
-   "ESP35,SPA35,IBEX35,ES35",                              // E35
-   "NL25,AEX25,AEX,NED25",                                 // NETH25
-   "SMI20,CH20,SUI20,SMI,SWISS20"                          // SWI20
-  };
-string g_kSess[KNOWN_COUNT] =
-  {
-   "NY 09:30-16:00",  "NY 09:30-16:00",  "NY 09:30-16:00",  "NY 09:30-16:00",
-   "EU 09:00-17:30",  "LON 08:00-16:30", "EU 09:00-17:30",  "EU 09:00-17:30",
-   "TKY 09:00-15:30", "SYD 10:00-16:00", "HKG 09:30-16:00", "HKG 09:30-16:00",
-   "NY 09:30-16:00",  "EU 09:00-17:30",  "EU 09:00-17:30",  "EU 09:00-17:30"
-  };
 
 //--- one index
 struct IdxRow
@@ -170,13 +127,7 @@ struct IdxRow
    string   sym;           // broker symbol in use
    string   tried;         // names tried when it wasn't found
    bool     ok;            // found at this broker
-   int      zone;          // Z_*
-   int      openMin;       // cash session in zone-local minutes after midnight
-   int      closeMin;
-   bool     hasSess;
-   datetime sOpen;         // current or most recent cash session, server time
-   datetime sClose;
-   bool     isOpen;        // inside the window and quoting
+   IXS_Session ss;        // cash session (IndexSessions.mqh)
    IMC_State m;           // momentum and move state (IndexMomentumCore.mqh)
    datetime dbgBar;        // last primary bar written to the debug log
   };
@@ -191,9 +142,6 @@ int      g_n         = 0;
 int      g_order[];
 double   g_buf[];
 double   g_chartVal  = EMPTY_VALUE;
-datetime g_now       = 0;
-int      g_srvOff    = 0;       // server minus GMT, seconds
-bool     g_srvNyRule = false;   // server follows GMT+2 / GMT+3 with U.S. DST
 bool     g_loading   = true;
 int      g_found     = 0;       // indices found at this broker
 int      g_ready     = 0;       // ... with momentum on every timeframe in use
@@ -326,7 +274,7 @@ void Recalc()
       if(!g_rows[i].ok)
          continue;
       g_found++;
-      UpdateSession(g_rows[i]);
+      UpdateSession(g_rows[i].ss, g_rows[i].sym);
       IMC_CalcMomentum(g_rows[i].m, g_rows[i].sym);
       IMC_CalcMove(g_rows[i].m, g_rows[i].sym);
       if(g_rows[i].m.primOk && (!g_useMTF || g_rows[i].m.confOk))
@@ -355,53 +303,6 @@ void Recalc()
   }
 
 //+------------------------------------------------------------------+
-//| String helpers                                                    |
-//+------------------------------------------------------------------+
-string Trim(string s)
-  {
-   StringTrimLeft(s);
-   StringTrimRight(s);
-   return(s);
-  }
-//+------------------------------------------------------------------+
-string Upper(string s)
-  {
-   StringToUpper(s);
-   return(s);
-  }
-//+------------------------------------------------------------------+
-string HHMM(const int minutes)
-  {
-   return(StringFormat("%02d:%02d", minutes / 60, minutes % 60));
-  }
-//+------------------------------------------------------------------+
-//| "2h10" / "28m"                                                    |
-//+------------------------------------------------------------------+
-string MinsText(const int mins)
-  {
-   if(mins >= 60)
-      return(StringFormat("%dh%02d", mins / 60, mins % 60));
-   return(StringFormat("%dm", mins));
-  }
-//+------------------------------------------------------------------+
-string DayTime(const datetime t)
-  {
-   string days[7] = {"Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"};
-   MqlDateTime d;
-   TimeToStruct(t, d);
-   return(days[d.day_of_week] + " " + TimeToString(t, TIME_MINUTES));
-  }
-//+------------------------------------------------------------------+
-string GmtText()
-  {
-   int m  = g_srvOff / 60;
-   int am = (m < 0) ? -m : m;
-   string s = StringFormat("GMT%s%d", (m < 0) ? "-" : "+", am / 60);
-   if(am % 60 != 0)
-      s += StringFormat(":%02d", am % 60);
-   return(s);
-  }
-//+------------------------------------------------------------------+
 int SymDigits(const string sym)
   {
    return((int)SymbolInfoInteger(sym, SYMBOL_DIGITS));
@@ -409,28 +310,6 @@ int SymDigits(const string sym)
 
 //+------------------------------------------------------------------+
 //| Symbols                                                           |
-//+------------------------------------------------------------------+
-int KnownIndex(const string name)
-  {
-   string u = Upper(Trim(name));
-   for(int k = 0; k < KNOWN_COUNT; k++)
-     {
-      if(g_kName[k] == u)
-         return(k);
-      string a[];
-      int na = StringSplit(g_kAlias[k], ',', a);
-      for(int j = 0; j < na; j++)
-         if(a[j] == u)
-            return(k);
-     }
-   return(-1);
-  }
-//+------------------------------------------------------------------+
-string KeyOf(const string name)
-  {
-   int k = KnownIndex(name);
-   return((k >= 0) ? g_kName[k] : Upper(Trim(name)));
-  }
 //+------------------------------------------------------------------+
 void LoadBrokerSymbols()
   {
@@ -453,20 +332,6 @@ bool TrySymbol(const string name, string &sym)
       return(false);
    sym = name;
    return(true);
-  }
-//+------------------------------------------------------------------+
-//| What may follow a base name: "", ".cash", "-ECN", "_i", "#", "m"  |
-//| ... but not more letters or digits ("US30" must not match US3000).|
-//+------------------------------------------------------------------+
-bool SuffixOk(const string rest)
-  {
-   if(rest == "")
-      return(true);
-   ushort ch = StringGetCharacter(rest, 0);
-   if(ch == '.' || ch == '-' || ch == '_' || ch == '#')
-      return(true);
-   return(rest == "CASH" || rest == "M" || rest == "C" || rest == "I" ||
-          rest == "R" || rest == "PRO" || rest == "ECN");
   }
 //+------------------------------------------------------------------+
 //| Broker symbol = base + some suffix, any case. Cash CFDs win over  |
@@ -567,8 +432,8 @@ bool ResolveRow(IdxRow &r)
 void InitRow(IdxRow &r)
   {
    r.name = ""; r.key = ""; r.known = -1; r.forced = ""; r.sym = ""; r.tried = "";
-   r.ok = false; r.zone = Z_SRV; r.openMin = 0; r.closeMin = 1440; r.hasSess = false;
-   r.sOpen = 0; r.sClose = 0; r.isOpen = false;
+   r.ok = false;
+   IXS_ResetSession(r.ss);
    IMC_Reset(r.m);
    r.dbgBar = 0;
   }
@@ -655,63 +520,13 @@ void CreateHandles()
 //+------------------------------------------------------------------+
 //| Sessions (CASH dot only)                                          |
 //+------------------------------------------------------------------+
-int ZoneFromName(const string z)
-  {
-   string u = Upper(Trim(z));
-   for(int k = 0; k < ZONE_COUNT; k++)
-      if(g_zoneName[k] == u)
-         return(k);
-   return(-1);
-  }
-//+------------------------------------------------------------------+
-int ParseHHMM(const string text)
-  {
-   string s = Trim(text);
-   int colon = StringFind(s, ":");
-   if(colon <= 0)
-      return(-1);
-   int h = (int)StringToInteger(StringSubstr(s, 0, colon));
-   int m = (int)StringToInteger(StringSubstr(s, colon + 1));
-   if(h < 0 || h > 24 || m < 0 || m > 59 || (h == 24 && m > 0))
-      return(-1);
-   return(h * 60 + m);
-  }
-//+------------------------------------------------------------------+
-//| "EU 09:00-17:30", "SRV 10:00-18:30" or "10:00-18:30" (= server).  |
-//+------------------------------------------------------------------+
-bool ParseSessSpec(const string spec, IdxRow &r)
-  {
-   string s = Trim(spec);
-   int zone = Z_SRV;
-   int sp = StringFind(s, " ");
-   if(sp > 0)
-     {
-      zone = ZoneFromName(StringSubstr(s, 0, sp));
-      if(zone < 0)
-         return(false);
-      s = Trim(StringSubstr(s, sp + 1));
-     }
-   int dash = StringFind(s, "-");
-   if(dash <= 0)
-      return(false);
-   int o = ParseHHMM(StringSubstr(s, 0, dash));
-   int c = ParseHHMM(StringSubstr(s, dash + 1));
-   if(o < 0 || c < 0 || o == c || o >= 1440)
-      return(false);
-   r.zone    = zone;
-   r.openMin = o;
-   r.closeMin = c;
-   r.hasSess = true;
-   return(true);
-  }
-//+------------------------------------------------------------------+
 //| Built-in session first, then InpSessions entries override it.     |
 //+------------------------------------------------------------------+
 void ParseSessions()
   {
    for(int i = 0; i < g_n; i++)
       if(g_rows[i].known >= 0)
-         ParseSessSpec(g_kSess[g_rows[i].known], g_rows[i]);
+         ParseSessSpec(g_kSess[g_rows[i].known], g_rows[i].ss);
 
    string ents[];
    int ne = StringSplit(InpSessions, ';', ents);
@@ -729,25 +544,20 @@ void ParseSessions()
       int i = FindRow(StringSubstr(t, 0, eq));
       if(i < 0)
          continue;                               // index not in the symbol list
-      if(!ParseSessSpec(StringSubstr(t, eq + 1), g_rows[i]))
+      if(!ParseSessSpec(StringSubstr(t, eq + 1), g_rows[i].ss))
          PrintFormat("IMM: session \"%s\" for %s can't be read: use e.g. EU 09:00-17:30 (zones NY LON EU TKY HKG SYD SRV)",
                      Trim(StringSubstr(t, eq + 1)), g_rows[i].name);
      }
 
    for(int i = 0; i < g_n; i++)
-      if(!g_rows[i].hasSess)
+      if(!g_rows[i].ss.hasSess)
         {
-         g_rows[i].zone     = Z_SRV;
-         g_rows[i].openMin  = 0;
-         g_rows[i].closeMin = 1440;
+         g_rows[i].ss.zone     = Z_SRV;
+         g_rows[i].ss.openMin  = 0;
+         g_rows[i].ss.closeMin = 1440;
          PrintFormat("IMM: no cash session known for %s: using the whole server day. Add %s=ZONE HH:MM-HH:MM to the sessions input.",
                      g_rows[i].name, g_rows[i].name);
         }
-  }
-//+------------------------------------------------------------------+
-string SessText(const IdxRow &r)
-  {
-   return(StringFormat("%s %s-%s", g_zoneName[r.zone], HHMM(r.openMin), HHMM(r.closeMin)));
   }
 //+------------------------------------------------------------------+
 void LogSetup()
@@ -767,170 +577,12 @@ void LogSetup()
          continue;
         }
       datetime o, c;
-      SessionOn(g_rows[i], today, o, c);
+      SessionOn(g_rows[i].ss, today, o, c);
       PrintFormat("IMM: %s -> %s, cash session %s = server %s-%s on %s",
-                  g_rows[i].name, g_rows[i].sym, SessText(g_rows[i]),
+                  g_rows[i].name, g_rows[i].sym, SessText(g_rows[i].ss),
                   TimeToString(o, TIME_MINUTES), TimeToString(c, TIME_MINUTES),
                   TimeToString(today, TIME_DATE));
      }
-  }
-
-//+------------------------------------------------------------------+
-//| Time zones. DST changes happen at weekends, so they are decided   |
-//| by date alone; sessions only run on weekdays.                     |
-//+------------------------------------------------------------------+
-datetime DayStart(const datetime t)
-  {
-   return((datetime)(((long)t / 86400) * 86400));
-  }
-//+------------------------------------------------------------------+
-int DayOfWeek(const datetime t)
-  {
-   MqlDateTime d;
-   TimeToStruct(t, d);
-   return(d.day_of_week);
-  }
-//+------------------------------------------------------------------+
-bool IsWeekday(const datetime t)
-  {
-   int dow = DayOfWeek(t);
-   return(dow >= 1 && dow <= 5);
-  }
-//+------------------------------------------------------------------+
-datetime MakeDate(const int y, const int m, const int d)
-  {
-   MqlDateTime s;
-   ZeroMemory(s);
-   s.year = y;
-   s.mon  = m;
-   s.day  = d;
-   return(StructToTime(s));
-  }
-//+------------------------------------------------------------------+
-datetime NthSunday(const int y, const int m, const int nth)
-  {
-   datetime first = MakeDate(y, m, 1);
-   int add = (7 - DayOfWeek(first)) % 7 + 7 * (nth - 1);
-   return(first + add * 86400);
-  }
-//+------------------------------------------------------------------+
-datetime LastSunday(const int y, const int m)
-  {
-   datetime last = ((m == 12) ? MakeDate(y + 1, 1, 1) : MakeDate(y, m + 1, 1)) - 86400;
-   return(last - DayOfWeek(last) * 86400);
-  }
-//+------------------------------------------------------------------+
-int YearOf(const datetime t)
-  {
-   MqlDateTime d;
-   TimeToStruct(t, d);
-   return(d.year);
-  }
-//+------------------------------------------------------------------+
-bool UsDst(const datetime day)      // 2nd Sunday of March to 1st Sunday of November
-  {
-   int y = YearOf(day);
-   return(day >= NthSunday(y, 3, 2) && day < NthSunday(y, 11, 1));
-  }
-//+------------------------------------------------------------------+
-bool EuDst(const datetime day)      // last Sunday of March to last Sunday of October
-  {
-   int y = YearOf(day);
-   return(day >= LastSunday(y, 3) && day < LastSunday(y, 10));
-  }
-//+------------------------------------------------------------------+
-bool AuDst(const datetime day)      // 1st Sunday of October to 1st Sunday of April
-  {
-   int y = YearOf(day);
-   return(day < NthSunday(y, 4, 1) || day >= NthSunday(y, 10, 1));
-  }
-//+------------------------------------------------------------------+
-//| Server minus GMT. The live value is exact; for past dates a       |
-//| New York close server (GMT+2 / GMT+3) follows U.S. DST.           |
-//+------------------------------------------------------------------+
-void UpdateServerOffset()
-  {
-   long off = (long)TimeTradeServer() - (long)TimeGMT();
-   g_srvOff = (int)(MathRound(off / 1800.0) * 1800);
-   g_srvNyRule = (g_srvOff == (UsDst(DayStart(TimeGMT())) ? 3 : 2) * 3600);
-  }
-//+------------------------------------------------------------------+
-int ServerOffsetAt(const datetime day)
-  {
-   if(g_srvNyRule)
-      return((UsDst(day) ? 3 : 2) * 3600);
-   return(g_srvOff);
-  }
-//+------------------------------------------------------------------+
-//| Exchange-local time minus GMT on that local date.                 |
-//+------------------------------------------------------------------+
-int ZoneOffsetSec(const int zone, const datetime day)
-  {
-   switch(zone)
-     {
-      case Z_NY:  return((UsDst(day) ? -4 : -5) * 3600);
-      case Z_LON: return((EuDst(day) ? 1 : 0) * 3600);
-      case Z_EU:  return((EuDst(day) ? 2 : 1) * 3600);
-      case Z_TKY: return(9 * 3600);
-      case Z_HKG: return(8 * 3600);
-      case Z_SYD: return((AuDst(day) ? 11 : 10) * 3600);
-     }
-   return(ServerOffsetAt(day));               // SRV: already server time
-  }
-//+------------------------------------------------------------------+
-//| Cash session held on exchange-local date `day`, in server time.   |
-//+------------------------------------------------------------------+
-void SessionOn(const IdxRow &r, const datetime day, datetime &o, datetime &c)
-  {
-   long shift = (long)ServerOffsetAt(day) - (long)ZoneOffsetSec(r.zone, day);
-   int closeMin = (r.closeMin <= r.openMin) ? r.closeMin + 1440 : r.closeMin;
-   o = (datetime)((long)day + r.openMin * 60 + shift);
-   c = (datetime)((long)day + closeMin * 60 + shift);
-  }
-//+------------------------------------------------------------------+
-//| The most recent session that opened at or before T. Weekdays only.|
-//+------------------------------------------------------------------+
-bool LastSession(const IdxRow &r, const datetime T, datetime &o, datetime &c)
-  {
-   datetime day = DayStart(T) + 86400;       // the exchange date can run a day ahead
-   for(int k = 0; k < 14; k++, day -= 86400)
-     {
-      if(!IsWeekday(day))
-         continue;
-      SessionOn(r, day, o, c);
-      if(o <= T)
-         return(true);
-     }
-   return(false);
-  }
-//+------------------------------------------------------------------+
-bool NextSession(const IdxRow &r, const datetime T, datetime &o, datetime &c)
-  {
-   datetime day = DayStart(T) - 86400;
-   for(int k = 0; k < 14; k++, day += 86400)
-     {
-      if(!IsWeekday(day))
-         continue;
-      SessionOn(r, day, o, c);
-      if(o > T)
-         return(true);
-     }
-   return(false);
-  }
-//+------------------------------------------------------------------+
-//| Open = inside the window on an exchange weekday and quoting.      |
-//+------------------------------------------------------------------+
-void UpdateSession(IdxRow &r)
-  {
-   r.isOpen = false;
-   datetime o, c;
-   if(!LastSession(r, g_now, o, c))
-      return;
-   r.sOpen  = o;
-   r.sClose = c;
-   long lastQuote = SymbolInfoInteger(r.sym, SYMBOL_TIME);
-   r.isOpen = (g_now >= o && g_now < c) &&
-              (lastQuote <= 0 || (long)g_now - lastQuote < QUOTE_STALE);
   }
 
 //+------------------------------------------------------------------+
@@ -1253,10 +905,10 @@ void DelCells(const string p, const string &cells[])
 string SymTip(const int i)
   {
    string s = StringFormat("%s = %s at this broker. Cash session %s", g_rows[i].name, g_rows[i].sym,
-                           SessText(g_rows[i]));
-   if(g_rows[i].sOpen > 0)
-      s += StringFormat(" = server %s-%s", TimeToString(g_rows[i].sOpen, TIME_MINUTES),
-                        TimeToString(g_rows[i].sClose, TIME_MINUTES));
+                           SessText(g_rows[i].ss));
+   if(g_rows[i].ss.sOpen > 0)
+      s += StringFormat(" = server %s-%s", TimeToString(g_rows[i].ss.sOpen, TIME_MINUTES),
+                        TimeToString(g_rows[i].ss.sClose, TIME_MINUTES));
    s += StringFormat(". Click to open its %s chart.", OpenTFName());
    return(s);
   }
@@ -1278,12 +930,12 @@ string MoveTip(const int i)
 //+------------------------------------------------------------------+
 string CashTip(const int i)
   {
-   if(g_rows[i].isOpen)
+   if(g_rows[i].ss.isOpen)
       return(StringFormat("Cash session open until %s server (%s left). %s",
-                          TimeToString(g_rows[i].sClose, TIME_MINUTES),
-                          MinsText((int)(((long)g_rows[i].sClose - (long)g_now + 59) / 60)), g_tipCash));
+                          TimeToString(g_rows[i].ss.sClose, TIME_MINUTES),
+                          MinsText((int)(((long)g_rows[i].ss.sClose - (long)g_now + 59) / 60)), g_tipCash));
    datetime no, nc;
-   if(NextSession(g_rows[i], g_now, no, nc))
+   if(NextSession(g_rows[i].ss, g_now, no, nc))
       return(StringFormat("Cash session closed. Next open %s server (in %s). %s", DayTime(no),
                           MinsText((int)(((long)no - (long)g_now + 59) / 60)), g_tipCash));
    return("Cash session closed. " + g_tipCash);
@@ -1429,8 +1081,8 @@ void DrawRow(const int k, const int i, const int cx, const int ry, const int row
    MakeRect(p + "t", trackX, by, trackW, barH, cTrack);
    Cell(p + "s", cx + CX(C_NAME), ty, g_rows[i].name, g_rows[i].m.primOk ? g_th.text : g_th.muted,
         SymTip(i), ANCHOR_LEFT_UPPER);
-   Cell(p + "c", cx + CX(C_CASH) + CX(1.0), ty, g_rows[i].isOpen ? "\x25CF" : "\x00B7",
-        g_rows[i].isOpen ? g_th.accent : g_th.dim, CashTip(i), ANCHOR_LEFT_UPPER);
+   Cell(p + "c", cx + CX(C_CASH) + CX(1.0), ty, g_rows[i].ss.isOpen ? "\x25CF" : "\x00B7",
+        g_rows[i].ss.isOpen ? g_th.accent : g_th.dim, CashTip(i), ANCHOR_LEFT_UPPER);
 
    if(!g_rows[i].m.primOk)
      {
