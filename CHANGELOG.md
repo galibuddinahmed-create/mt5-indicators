@@ -4,6 +4,22 @@ Versions match `#property version` in each `.mq5`.
 
 ## IndexMomentumMatrix
 
+### 2.00 (2026-10-17)
+- Redesigned as CurrencyStrengthMatrix for indices: where the intraday momentum is, which way and what kind of move. Insight, not prediction. Galib's spec: `research/IndexMomentumMatrix_v2_Prompt.md` (not in git).
+  - **VALUE**: CSM's momentum math per index, ported from `CurrencyStrengthCore.mqh`. It is the 14-bar log return ÷ (ATR(14) / price × √14), EMA(3) across bars, blended 0.65 H1 + 0.35 H4.
+  - **No z-score.** An index isn't priced against the other indices, so + is up and − is down. Rows sort from strongest up to strongest down.
+  - **MOVE**: CSM's `PairMoveState` on the primary timeframe, in the value's direction. EARLY / RUN / PULL / EXT / RANGE, with ADX and stretch columns and CSM's colours.
+  - **Timeframe mode** as in CSM: Fixed (H1 + H4) or Chart timeframe.
+  - **CASH** dot while the cash session is open. It is information only; values and states now show around the clock. 1.02 showed nothing outside cash hours, and 9 of Galib's 11 index trades on 12–15 Oct were outside cash hours.
+  - E35 and HK50 added to the default list.
+- Removed:
+  - SESS, T-H1, T-H4, REL and rank, STR5, VOL;
+  - LONG CONT, SHORT CONT, FADE WATCH, `vs US` and the shorts mode;
+  - the pinned US500 row;
+  - alerts and the CSV log.
+- Buffer 0 now holds the chart index's momentum value (it was the state code).
+- **Inputs changed.** Charts and templates that already have IMM must have it removed and added again.
+
 ### 1.02 (2026-10-16)
 - LONG / SHORT CONT trigger on SESS. T-H1 and T-H4 now only have to not point against it: "CONT: T-H1 at least" default 0.0, was 2.0.
   - The old gate missed clear session moves. GER40 at +1.32 daily sigmas, T-H1 +0.9, T-H4 +1.6 showed no state.

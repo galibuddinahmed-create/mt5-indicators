@@ -1,70 +1,52 @@
 //+------------------------------------------------------------------+
 //|                                        IndexMomentumMatrix.mq5   |
-//|   Equity-index momentum panel: which index has a tradable        |
-//|   intraday trend right now, so lower-timeframe pullbacks can be  |
-//|   taken in it. Decision support only: it never places trades.    |
+//|   CurrencyStrengthMatrix for equity indices: which indices are   |
+//|   moving, which way, and whether each move is fresh, running,    |
+//|   pulling back or stretched. Insight only: no prediction, and it |
+//|   never places trades.                                           |
 //|                                                                  |
-//|   One row per index, the U.S. driver (US500) pinned on top:      |
-//|     OPEN  time left in the cash session, "shut" when closed      |
-//|     SESS  return since the prior cash close / 20-day daily sigma |
-//|     T-H1  t-stat of the last 14 closed H1 log returns            |
-//|     T-H4  t-stat of the last 14 closed H4 log returns            |
-//|     REL   SESS minus the average of the open indices, and rank   |
-//|     STR5  5-day return in sigmas minus the basket average        |
-//|     VOL   session range so far / average range at the same      |
-//|           point of the last 20 sessions                          |
-//|     STATE LONG CONT / SHORT CONT / FADE WATCH / -                |
-//|                                                                  |
-//|   Research basis (details in docs/IndexMomentumMatrix.md):       |
-//|   - Gao, Han, Li & Zhou (2018) and Baltussen, Da, Lammers &      |
-//|     Martens (2021): the return from the prior close into the     |
-//|     session predicts the LAST 30 MINUTES of the session, more    |
-//|     so on volatile days. Hence SESS as the main column, VOL and  |
-//|     the close-window highlight. That intraday momentum partly    |
-//|     reverses over the next days (Baltussen et al.).              |
-//|   - Baltussen, van Bekkum & Da (2019): daily to weekly index     |
-//|     returns now show negative serial dependence, so STR5 marks   |
-//|     fade / reaction candidates, not continuation.                |
-//|   - Baz, Granger, Harvey, Le Roux & Rattray (2015): index        |
-//|     momentum works in time series, not cross-sectionally, so the |
-//|     trend columns are absolute and REL is only a tiebreaker.     |
-//|   - Rapach, Strauss & Zhou (2013, monthly data): lagged U.S.     |
-//|     returns predict other markets. Used here intraday by         |
-//|     extension: the US500 driver row and the "vs US" caution.     |
-//|   - Every score is in sigmas, so NAS100 isn't "strongest" just   |
-//|     because it moves more. (Barroso & Santa-Clara 2015 showed    |
-//|     the benefit of volatility scaling for stock momentum.)       |
-//|   CAVEAT: the papers test fixed windows into the close on        |
-//|   futures / ETFs. Timing M3-M5 pullbacks earlier in the day with |
-//|   these scores is an extrapolation, and every threshold below is |
-//|   a starting heuristic, not a research value. All are inputs.    |
-//|                                                                  |
-//|   Sessions are entered in exchange time and converted to server  |
-//|   time with the DST rules of New York, Europe, Tokyo, Hong Kong  |
-//|   and Sydney. All work runs on a timer, so the values don't      |
-//|   depend on the chart it is attached to. Object prefix IMM_.     |
+//|   One row per index, strongest up at the top, strongest down at  |
+//|   the bottom:                                                    |
+//|     VALUE momentum: 14-bar log return / (ATR(14) / price x       |
+//|           sqrt(14)), EMA(3) across bars, 0.65 H1 + 0.35 H4.      |
+//|           Ported from Include/CurrencyStrengthCore.mqh           |
+//|           (PairReturnSeries, StrengthOnTF) without the z-score:  |
+//|           an index isn't priced against the other indices, so    |
+//|           + is up and - is down.                                 |
+//|     MOVE  EARLY / RUN / PULL / EXT / RANGE: CSM's PairMoveState  |
+//|           on the primary timeframe, in the value's direction.    |
+//|     ADX   ADX(14). STR = distance from EMA50 in ATRs.            |
+//|     CASH  dot while the cash session is open (exchange hours     |
+//|           with DST). Information only: everything else runs      |
+//|           around the clock.                                      |
+//|   If CSM's momentum or move-state math changes, port it here.    |
+//|   All work runs on a timer, so the values don't depend on the    |
+//|   chart it is attached to (Fixed mode). Object prefix IMM_.      |
+//|   Design notes: docs/IndexMomentumMatrix.md.                     |
 //+------------------------------------------------------------------+
 #property copyright   "Galib"
-#property version     "1.02"
-#property description "Equity-index momentum panel: session score, H1 / H4 trend, 5-day stretch, volatility regime and a state per index. Decision support only."
+#property version     "2.00"
+#property description "CurrencyStrengthMatrix for equity indices: momentum value and move state (EARLY / RUN / PULL / EXT / RANGE) per index, around the clock. Insight only."
 #property indicator_chart_window
 #property indicator_buffers 1
 #property indicator_plots   1
 #property indicator_type1   DRAW_NONE
-#property indicator_label1  "IMM state"
+#property indicator_label1  "IMM momentum"
 
-#define PREFIX       "IMM_"
-#define MAX_ROWS     20
-#define MAX_STEPS    288        // M5 steps in 24 h (VOL baseline)
-#define QUOTE_STALE  900        // s without a quote inside the window = not trading (holiday)
-#define CSV_FILE     "IMM_log.csv"
-#define LOAD_PATIENCE 60        // s after start: VOL baseline accepts fewer sessions after this
+#define PREFIX        "IMM_"
+#define MAX_ROWS      20
+#define QUOTE_STALE   900       // s without a quote inside the window = not trading (holiday)
+#define LOAD_TIMEOUT  60        // s; after this, show the rows that did load (CSM's CS_LOAD_TIMEOUT)
+#define EMA_WARMUP    4         // EMA warm-up length, in multiples of the smoothing period (CSM's CS_EMA_WARMUP)
+#define STRETCH_PULL  (-0.3)    // PULL below this stretch, as in CSM
 
-//--- states (also the alert slots)
-#define ST_NONE   0
-#define ST_LONG   1
-#define ST_SHORT  2
-#define ST_FADE   3
+//--- move states
+#define MV_WAIT   0
+#define MV_RANGE  1
+#define MV_EXT    2
+#define MV_PULL   3
+#define MV_EARLY  4
+#define MV_RUN    5
 
 //--- session time zones
 #define Z_SRV  0
@@ -77,17 +59,15 @@
 #define ZONE_COUNT 7
 string g_zoneName[ZONE_COUNT] = {"SRV", "NY", "LON", "EU", "TKY", "HKG", "SYD"};
 
-enum ENUM_IMM_SHORTS
+enum ENUM_IMM_TF_MODE
   {
-   IMM_SHORTS_FULL    = 0,   // Full (SHORT CONT)
-   IMM_SHORTS_REDUCED = 1,   // Reduced (label SHORT (1/2))
-   IMM_SHORTS_OFF     = 2    // Off (no short states)
+   IMM_TF_FIXED = 0,         // Fixed: Primary (+ Confirmation) timeframe settings
+   IMM_TF_CHART = 1          // Chart timeframe (follows the chart)
   };
 enum ENUM_IMM_SORT
   {
-   IMM_SORT_SESS  = 0,       // Biggest |SESS| first (open sessions first)
-   IMM_SORT_RANK  = 1,       // REL rank (strongest first)
-   IMM_SORT_FIXED = 2        // Order of the symbol list
+   IMM_SORT_VALUE = 0,       // Strongest up first, strongest down last
+   IMM_SORT_FIXED = 1        // Order of the symbol list
   };
 enum ENUM_IMM_SCHEME
   {
@@ -95,32 +75,34 @@ enum ENUM_IMM_SCHEME
    IMM_LIGHT = 1             // Light
   };
 
-input group "Universe"
-input string InpSymbols      = "US500,NAS100,US30,US2000,GER40,UK100,EU50,FRA40,JP225,AUS200"; // Indices, comma-separated (NAME=BROKERSYMBOL forces a name)
+input group "Indices"
+input string InpSymbols      = "US500,NAS100,US30,US2000,GER40,UK100,EU50,FRA40,E35,JP225,HK50,AUS200"; // Indices, comma-separated (NAME=BROKERSYMBOL forces a name)
 input string InpSymbolSuffix = "";          // Broker suffix, e.g. .cash (common ones are found anyway)
-input string InpDriverSymbol = "US500";     // U.S. lead row, pinned at the top
 
-input group "Sessions"
+input group "Momentum (same math as CurrencyStrengthMatrix)"
+input ENUM_IMM_TF_MODE InpTFMode     = IMM_TF_FIXED; // Momentum timeframe
+input int             InpROCPeriod     = 14;          // Return lookback (bars)
+input ENUM_TIMEFRAMES InpTimeframe     = PERIOD_H1;   // Primary timeframe (Fixed mode)
+input bool            InpUseMTF        = true;        // Blend a confirmation timeframe (Fixed mode)
+input ENUM_TIMEFRAMES InpConfirmTF     = PERIOD_H4;   // Confirmation timeframe (Fixed mode)
+input double          InpPrimaryWeight = 0.65;        // Weight on primary TF (0..1)
+input int             InpATRPeriod     = 14;          // ATR period for normalization
+input int             InpSmoothPeriod  = 3;           // EMA smoothing on momentum (bars)
+
+input group "Move state (same rules as CurrencyStrengthMatrix)"
+input int    InpADXPeriod    = 14;          // ADX period (trend strength)
+input double InpADXTrend     = 23.0;        // ADX >= this = trending
+input int    InpADXSlope     = 3;           // Bars to gauge ADX rising
+input int    InpExtEMA       = 50;          // EMA period (extension anchor)
+input double InpStretchEarly = 1.5;         // <= ATR-stretch = early/room
+input double InpStretchMax   = 3.0;         // > ATR-stretch = extended
+
+input group "Cash sessions (CASH dot only)"
 // Exchange local time, converted to server time with each zone's DST.
 // Zones: NY, LON, EU, TKY, HKG, SYD. "SRV" or no zone = server time as
 // typed (no DST handling). Indices without an entry use the built-in
 // session (table below), or the whole server day if unknown.
-input string InpSessions = "US500=NY 09:30-16:00;NAS100=NY 09:30-16:00;US30=NY 09:30-16:00;US2000=NY 09:30-16:00;GER40=EU 09:00-17:30;UK100=LON 08:00-16:30;EU50=EU 09:00-17:30;FRA40=EU 09:00-17:30;JP225=TKY 09:00-15:30;AUS200=SYD 10:00-16:00"; // Cash sessions: NAME=ZONE HH:MM-HH:MM; ...
-input int    InpCloseWindowMin = 30;        // Highlight the last N minutes before the cash close
-
-input group "Scores"
-input int    InpVolDays      = 20;          // Days for the daily sigma and the VOL baseline
-input int    InpTrendBarsH1  = 14;          // T-H1: closed H1 bars in the t-stat
-input int    InpTrendBarsH4  = 14;          // T-H4: closed H4 bars in the t-stat
-
-input group "State rules"
-input double InpSessMin      = 0.5;         // CONT: |SESS| at least (daily sigmas)
-input double InpTH1Min       = 0.0;         // CONT: T-H1 at least this, in the trade direction (0 = not against)
-input double InpTH4Min       = 0.0;         // CONT: T-H4 at least this, in the trade direction (0 = not against)
-input double InpStretchZ     = 1.5;         // Stretched when |STR5| >= this (blocks CONT, can trigger FADE)
-input double InpFadeTH1Max   = 1.0;         // FADE also when |T-H1| is below this
-input double InpHighVol      = 1.2;         // VOL highlighted from this multiple
-input ENUM_IMM_SHORTS InpShortsMode = IMM_SHORTS_REDUCED; // Short states
+input string InpSessions = "US500=NY 09:30-16:00;NAS100=NY 09:30-16:00;US30=NY 09:30-16:00;US2000=NY 09:30-16:00;GER40=EU 09:00-17:30;UK100=LON 08:00-16:30;EU50=EU 09:00-17:30;FRA40=EU 09:00-17:30;E35=EU 09:00-17:30;JP225=TKY 09:00-15:30;HK50=HKG 09:30-16:00;AUS200=SYD 10:00-16:00"; // Cash sessions: NAME=ZONE HH:MM-HH:MM; ...
 
 input group "Display"
 input ENUM_BASE_CORNER InpCorner = CORNER_LEFT_UPPER; // Panel corner
@@ -129,18 +111,14 @@ input int    InpY            = 22;          // Distance from the top / bottom ed
 input int    InpFontSize     = 9;           // Font size
 input int    InpRowHeight    = 0;           // Row height in px (0 = from the font)
 input ENUM_IMM_SCHEME InpScheme = IMM_DARK; // Colours
-input ENUM_IMM_SORT InpSortMode = IMM_SORT_SESS; // Row order under the driver
+input ENUM_IMM_SORT InpSortMode = IMM_SORT_VALUE; // Row order
+input double InpBarFull      = 3.0;         // Bar and colour full at this value (+/-)
 input ENUM_TIMEFRAMES InpOpenTF = PERIOD_M5; // Click an index: chart timeframe
 input string InpOpenTemplate = "";          // Click an index: template for new charts ("" = none)
 input int    InpRefreshSec   = 5;           // Refresh every N seconds
 
-input group "Alerts"
-input bool   InpAlertPopup   = true;        // Popup alert
-input bool   InpAlertPush    = false;       // Push notification (MT5 mobile app)
-input bool   InpAlertSound   = false;       // Sound
-input string InpAlertSoundFile = "alert.wav"; // Sound file
-input bool   InpLogCSV       = true;        // Log state changes to MQL5\Files\IMM_log.csv
-input bool   InpDebugLog     = false;       // Experts log: one line per index per closed M5 bar
+input group "Debug"
+input bool   InpDebugLog     = false;       // Experts log: one line per index per new primary bar
 
 //--- built-in indices: canonical name, other broker names, cash session.
 //    A name typed in the symbol list can be the canonical name or any alias.
@@ -194,48 +172,56 @@ struct IdxRow
    datetime sOpen;         // current or most recent cash session, server time
    datetime sClose;
    bool     isOpen;        // inside the window and quoting
-   datetime d1Bar, h1Bar, h4Bar, m5Bar;   // last bar each statistic was computed on
-   bool     d1Ok, th1Ok, th4Ok, p0Ok, baseOk, sessOk, volOk, relOk, str5Ok;
-   double   sigma;         // stdev of daily log returns
-   double   ret5;          // 5-day log return in sigmas (before demeaning)
-   double   th1, th4;      // trend t-stats
-   double   p0;            // prior cash close
-   datetime p0Time;
-   double   sess, vol, rel, str5;
-   int      rank;          // REL rank, 1 = strongest
-   int      baseSteps;     // M5 steps in the session
-   double   base[MAX_STEPS];   // average range from the open, per M5 step
-   int      state;         // live state (display)
-   int      barState;      // state on the last closed M5 bar (alerts, log, buffer)
-   bool     barSeeded;
-   datetime alertSess;     // session the alert flags belong to
-   bool     alerted[4];
+   int      hAtrP;         // ATR on the primary / confirmation timeframe
+   int      hAtrC;
+   int      hAdx;          // ADX and EMA on the primary timeframe (move state)
+   int      hEma;
+   bool     primOk;        // momentum computed on the primary / confirmation timeframe
+   bool     confOk;
+   double   vPrim;
+   double   vConf;
+   double   value;         // blended momentum (valid when primOk)
+   double   rawPrim;       // debug: unsmoothed primary value on the forming bar
+   double   c0, cN, atr0;  // debug: its close, the close g_roc bars back, its ATR
+   int      move;          // MV_*
+   double   adx;
+   bool     adxRising;
+   double   ema;
+   double   stretch;       // distance from the EMA in ATRs, in the value's direction
+   datetime dbgBar;        // last primary bar written to the debug log
   };
 
 struct ImmTheme
   {
-   color bg, text, muted, dim, closed, pos, neg, neutral, warn, accent;
+   color bg, text, muted, dim, pos, neg, neutral, warn, accent, early, run, pull, range;
   };
 
 IdxRow   g_rows[];
 int      g_n         = 0;
-int      g_driver    = -1;
 int      g_order[];
 double   g_buf[];
-double   g_chartCode = 0.0;
+double   g_chartVal  = EMPTY_VALUE;
 datetime g_now       = 0;
 int      g_srvOff    = 0;       // server minus GMT, seconds
 bool     g_srvNyRule = false;   // server follows GMT+2 / GMT+3 with U.S. DST
 bool     g_loading   = true;
+int      g_found     = 0;       // indices found at this broker
+int      g_ready     = 0;       // ... with momentum on every timeframe in use
 int      g_tick      = 0;
 datetime g_initTime  = 0;
-int      g_volDays   = 20;
-int      g_nH1       = 14;
-int      g_nH4       = 14;
+ENUM_TIMEFRAMES g_tfPrim = PERIOD_H1;
+ENUM_TIMEFRAMES g_tfConf = PERIOD_H4;
+bool     g_useMTF    = true;
+bool     g_chartTF   = false;
+int      g_roc       = 14;
+int      g_atrN      = 14;
+int      g_smooth    = 3;
+int      g_adxSlope  = 3;
+double   g_w         = 0.65;
 ImmTheme g_th;
 string   g_bkName[];            // broker symbols, for the name scan at start-up
 string   g_bkUpper[];
-string   g_tipOpen, g_tipSess, g_tipTH1, g_tipTH4, g_tipRel, g_tipStr5, g_tipVol, g_tipState;
+string   g_tipValue, g_tipMove, g_tipAdx, g_tipStr, g_tipCash;
 
 //+------------------------------------------------------------------+
 int OnInit()
@@ -247,12 +233,21 @@ int OnInit()
 
    SetIndexBuffer(0, g_buf, INDICATOR_DATA);
    PlotIndexSetInteger(0, PLOT_DRAW_TYPE, DRAW_NONE);
-   IndicatorSetInteger(INDICATOR_DIGITS, 0);
+   PlotIndexSetDouble(0, PLOT_EMPTY_VALUE, EMPTY_VALUE);
+   IndicatorSetInteger(INDICATOR_DIGITS, 2);
    IndicatorSetString(INDICATOR_SHORTNAME, "IndexMomentumMatrix");
 
-   g_volDays  = (InpVolDays < 5) ? 5 : InpVolDays;
-   g_nH1      = (InpTrendBarsH1 < 5) ? 5 : InpTrendBarsH1;
-   g_nH4      = (InpTrendBarsH4 < 5) ? 5 : InpTrendBarsH4;
+   // timeframes, as CurrencyStrengthCore's CS_Init: the inputs (Fixed)
+   // or the chart's own timeframe with no blend (Chart)
+   g_chartTF  = (InpTFMode == IMM_TF_CHART);
+   g_tfPrim   = g_chartTF ? (ENUM_TIMEFRAMES)_Period : TfOrChart(InpTimeframe);
+   g_tfConf   = TfOrChart(InpConfirmTF);
+   g_useMTF   = g_chartTF ? false : InpUseMTF;
+   g_roc      = (InpROCPeriod < 2) ? 2 : InpROCPeriod;
+   g_atrN     = (InpATRPeriod < 1) ? 1 : InpATRPeriod;
+   g_smooth   = (InpSmoothPeriod < 1) ? 1 : InpSmoothPeriod;
+   g_adxSlope = (InpADXSlope < 1) ? 1 : InpADXSlope;
+   g_w        = (InpPrimaryWeight < 0.0) ? 0.0 : (InpPrimaryWeight > 1.0) ? 1.0 : InpPrimaryWeight;
    g_initTime = TimeLocal();
    g_loading  = true;
    SetTheme();
@@ -265,6 +260,7 @@ int OnInit()
    ParseSessions();
    ArrayFree(g_bkName);
    ArrayFree(g_bkUpper);
+   CreateHandles();
    LogSetup();
 
    EventSetTimer(1);
@@ -275,13 +271,20 @@ int OnInit()
 void OnDeinit(const int reason)
   {
    EventKillTimer();
+   for(int i = 0; i < g_n; i++)
+     {
+      if(g_rows[i].hAtrP != INVALID_HANDLE) IndicatorRelease(g_rows[i].hAtrP);
+      if(g_rows[i].hAtrC != INVALID_HANDLE) IndicatorRelease(g_rows[i].hAtrC);
+      if(g_rows[i].hAdx  != INVALID_HANDLE) IndicatorRelease(g_rows[i].hAdx);
+      if(g_rows[i].hEma  != INVALID_HANDLE) IndicatorRelease(g_rows[i].hEma);
+     }
    ObjectsDeleteAll(0, PREFIX);
    ChartRedraw();
   }
 //+------------------------------------------------------------------+
-//| Buffer 0 = state of the chart's own index on the last closed M5   |
-//| bar: 1 LONG CONT, -1 SHORT CONT, 2 FADE WATCH, 0 none. Older bars |
-//| keep the value they had when they were the current bar.           |
+//| Buffer 0 = momentum value of the chart's own index (for a future  |
+//| bridge EA via iCustom). History before the indicator loaded is    |
+//| empty; later bars keep the value they had while current.          |
 //+------------------------------------------------------------------+
 int OnCalculate(const int rates_total, const int prev_calculated,
                 const datetime &time[], const double &open[],
@@ -293,7 +296,7 @@ int OnCalculate(const int rates_total, const int prev_calculated,
       return(0);
    int from = (prev_calculated > 0) ? prev_calculated - 1 : 0;
    for(int k = from; k < rates_total; k++)
-      g_buf[k] = (prev_calculated == 0 && k < rates_total - 1) ? 0.0 : g_chartCode;
+      g_buf[k] = (prev_calculated == 0 && k < rates_total - 1) ? EMPTY_VALUE : g_chartVal;
    return(rates_total);
   }
 //+------------------------------------------------------------------+
@@ -338,30 +341,49 @@ void OnChartEvent(const int id, const long &lparam, const double &dparam,
       OpenChart(g_rows[i].sym);
   }
 //+------------------------------------------------------------------+
+//| Nothing is shown until every index found has momentum on every    |
+//| timeframe in use, or LOAD_TIMEOUT has passed (as CSM), so a half- |
+//| loaded first pass never shows.                                    |
+//+------------------------------------------------------------------+
 void Recalc()
   {
    g_tick = 0;
    g_now  = TimeTradeServer();
    UpdateServerOffset();
 
-   bool loading = false;
+   g_found = 0;
+   g_ready = 0;
    for(int i = 0; i < g_n; i++)
      {
-      UpdateRow(g_rows[i], g_now);
-      if(g_rows[i].ok && !Loaded(g_rows[i]))
-         loading = true;
+      if(!g_rows[i].ok)
+         continue;
+      g_found++;
+      UpdateSession(g_rows[i]);
+      CalcMomentum(g_rows[i]);
+      CalcMove(g_rows[i]);
+      if(g_rows[i].primOk && (!g_useMTF || g_rows[i].confOk))
+         g_ready++;
      }
-   CrossSection();
-   for(int i = 0; i < g_n; i++)
-      g_rows[i].state = (g_rows[i].ok && g_rows[i].isOpen && g_rows[i].sessOk)
-                        ? StateOf(g_rows[i], g_rows[i].sess) : ST_NONE;
-   for(int i = 0; i < g_n; i++)
-      CheckBarState(i);
+   bool complete = (g_ready >= g_found);
+   bool timedOut = (TimeLocal() - g_initTime >= LOAD_TIMEOUT);
+   g_loading = (g_found > 0 && (g_ready == 0 || (!complete && !timedOut)));
 
-   UpdateChartCode();
+   if(InpDebugLog && !g_loading)
+      for(int i = 0; i < g_n; i++)
+        {
+         if(!g_rows[i].ok || !g_rows[i].primOk)
+            continue;
+         datetime t = iTime(g_rows[i].sym, g_tfPrim, 0);
+         if(t > 0 && t != g_rows[i].dbgBar)
+           {
+            g_rows[i].dbgBar = t;
+            DebugLine(g_rows[i]);
+           }
+        }
+
+   UpdateChartValue();
    BuildOrder();
    DrawPanel();
-   g_loading = loading;
   }
 
 //+------------------------------------------------------------------+
@@ -415,6 +437,26 @@ string GmtText()
 int SymDigits(const string sym)
   {
    return((int)SymbolInfoInteger(sym, SYMBOL_DIGITS));
+  }
+//+------------------------------------------------------------------+
+ENUM_TIMEFRAMES TfOrChart(const ENUM_TIMEFRAMES tf)
+  {
+   return((tf == PERIOD_CURRENT) ? (ENUM_TIMEFRAMES)_Period : tf);
+  }
+//+------------------------------------------------------------------+
+string TFName(const ENUM_TIMEFRAMES tf)
+  {
+   return(StringSubstr(EnumToString(tf), 7));
+  }
+//+------------------------------------------------------------------+
+//| "H1+H4" / "M15" - short label of the timeframes in use.           |
+//+------------------------------------------------------------------+
+string TFLabel()
+  {
+   string s = TFName(g_tfPrim);
+   if(g_useMTF)
+      s += "+" + TFName(g_tfConf);
+   return(s);
   }
 
 //+------------------------------------------------------------------+
@@ -579,16 +621,13 @@ void InitRow(IdxRow &r)
    r.name = ""; r.key = ""; r.known = -1; r.forced = ""; r.sym = ""; r.tried = "";
    r.ok = false; r.zone = Z_SRV; r.openMin = 0; r.closeMin = 1440; r.hasSess = false;
    r.sOpen = 0; r.sClose = 0; r.isOpen = false;
-   r.d1Bar = 0; r.h1Bar = 0; r.h4Bar = 0; r.m5Bar = 0;
-   r.d1Ok = false; r.th1Ok = false; r.th4Ok = false; r.p0Ok = false; r.baseOk = false;
-   r.sessOk = false; r.volOk = false; r.relOk = false; r.str5Ok = false;
-   r.sigma = 0.0; r.ret5 = 0.0; r.th1 = 0.0; r.th4 = 0.0; r.p0 = 0.0; r.p0Time = 0;
-   r.sess = 0.0; r.vol = 0.0; r.rel = 0.0; r.str5 = 0.0; r.rank = 0;
-   r.baseSteps = 0;
-   ArrayInitialize(r.base, 0.0);
-   r.state = ST_NONE; r.barState = ST_NONE; r.barSeeded = false; r.alertSess = 0;
-   for(int k = 0; k < 4; k++)
-      r.alerted[k] = false;
+   r.hAtrP = INVALID_HANDLE; r.hAtrC = INVALID_HANDLE;
+   r.hAdx  = INVALID_HANDLE; r.hEma  = INVALID_HANDLE;
+   r.primOk = false; r.confOk = false;
+   r.vPrim = 0.0; r.vConf = 0.0; r.value = 0.0;
+   r.rawPrim = 0.0; r.c0 = 0.0; r.cN = 0.0; r.atr0 = 0.0;
+   r.move = MV_WAIT; r.adx = 0.0; r.adxRising = false; r.ema = 0.0; r.stretch = 0.0;
+   r.dbgBar = 0;
   }
 //+------------------------------------------------------------------+
 int FindName(const string &names[], const int n, const string name)
@@ -600,7 +639,7 @@ int FindName(const string &names[], const int n, const string name)
    return(-1);
   }
 //+------------------------------------------------------------------+
-//| InpSymbols -> rows. The driver is added first if it isn't listed. |
+//| InpSymbols -> rows.                                               |
 //+------------------------------------------------------------------+
 void ParseSymbols()
   {
@@ -628,21 +667,6 @@ void ParseSymbols()
       forced[n] = fz;
       n++;
      }
-
-   string drv = Upper(Trim(InpDriverSymbol));
-   if(drv != "" && FindName(names, n, drv) < 0)
-     {
-      ArrayResize(names, n + 1);
-      ArrayResize(forced, n + 1);
-      for(int k = n; k > 0; k--)
-        {
-         names[k]  = names[k - 1];
-         forced[k] = forced[k - 1];
-        }
-      names[0]  = drv;
-      forced[0] = "";
-      n++;
-     }
    if(n > MAX_ROWS)
      {
       PrintFormat("IMM: %d indices listed, only the first %d are used", n, MAX_ROWS);
@@ -651,8 +675,6 @@ void ParseSymbols()
 
    g_n = n;
    ArrayResize(g_rows, n);
-   g_driver = -1;
-   string drvKey = (drv != "") ? KeyOf(drv) : "";
    for(int i = 0; i < n; i++)
      {
       InitRow(g_rows[i]);
@@ -661,8 +683,6 @@ void ParseSymbols()
       g_rows[i].known  = KnownIndex(names[i]);
       g_rows[i].key    = KeyOf(names[i]);
       g_rows[i].ok     = ResolveRow(g_rows[i]);
-      if(drvKey != "" && g_rows[i].key == drvKey && g_driver < 0)
-         g_driver = i;
      }
   }
 //+------------------------------------------------------------------+
@@ -675,9 +695,35 @@ int FindRow(const string name)
          return(i);
    return(-1);
   }
+//+------------------------------------------------------------------+
+//| ATR on both timeframes, ADX and EMA on the primary one, as CSM.   |
+//| Touching the series starts the history download.                  |
+//+------------------------------------------------------------------+
+void CreateHandles()
+  {
+   for(int i = 0; i < g_n; i++)
+     {
+      if(!g_rows[i].ok)
+         continue;
+      string s = g_rows[i].sym;
+      double tmp[];
+      CopyClose(s, g_tfPrim, 0, g_roc + 2, tmp);
+      if(g_useMTF)
+         CopyClose(s, g_tfConf, 0, g_roc + 2, tmp);
+
+      g_rows[i].hAtrP = iATR(s, g_tfPrim, g_atrN);
+      if(g_useMTF)
+         g_rows[i].hAtrC = iATR(s, g_tfConf, g_atrN);
+      g_rows[i].hAdx = iADX(s, g_tfPrim, InpADXPeriod);
+      g_rows[i].hEma = iMA(s, g_tfPrim, InpExtEMA, 0, MODE_EMA, PRICE_CLOSE);
+      if(g_rows[i].hAtrP == INVALID_HANDLE || (g_useMTF && g_rows[i].hAtrC == INVALID_HANDLE) ||
+         g_rows[i].hAdx == INVALID_HANDLE || g_rows[i].hEma == INVALID_HANDLE)
+         PrintFormat("IMM: indicator handles for %s could not all be created (error %d)", s, GetLastError());
+     }
+  }
 
 //+------------------------------------------------------------------+
-//| Sessions                                                          |
+//| Sessions (CASH dot only)                                          |
 //+------------------------------------------------------------------+
 int ZoneFromName(const string z)
   {
@@ -776,6 +822,8 @@ string SessText(const IdxRow &r)
 //+------------------------------------------------------------------+
 void LogSetup()
   {
+   PrintFormat("IMM: momentum on %s%s, %d-bar log return / ATR(%d), EMA(%d) over bars; move state on %s",
+               TFLabel(), g_chartTF ? " (chart timeframe)" : "", g_roc, g_atrN, g_smooth, TFName(g_tfPrim));
    PrintFormat("IMM: server time %s%s", GmtText(),
                g_srvNyRule ? " (New York close: GMT+2 in U.S. winter, GMT+3 in U.S. summer)"
                            : " (assumed fixed for past dates)");
@@ -910,29 +958,18 @@ void SessionOn(const IdxRow &r, const datetime day, datetime &o, datetime &c)
    c = (datetime)((long)day + closeMin * 60 + shift);
   }
 //+------------------------------------------------------------------+
-//| The most recent session that opened at or before T, skipping      |
-//| `skip` newer ones (skip 1 = the one before it). Weekdays only.    |
+//| The most recent session that opened at or before T. Weekdays only.|
 //+------------------------------------------------------------------+
-bool FindSession(const IdxRow &r, const datetime T, const int skip,
-                 datetime &o, datetime &c)
+bool LastSession(const IdxRow &r, const datetime T, datetime &o, datetime &c)
   {
    datetime day = DayStart(T) + 86400;       // the exchange date can run a day ahead
-   int found = 0;
-   for(int k = 0; k < 14 + skip * 2; k++, day -= 86400)
+   for(int k = 0; k < 14; k++, day -= 86400)
      {
       if(!IsWeekday(day))
          continue;
-      datetime so, sc;
-      SessionOn(r, day, so, sc);
-      if(so > T)
-         continue;
-      if(found == skip)
-        {
-         o = so;
-         c = sc;
+      SessionOn(r, day, o, c);
+      if(o <= T)
          return(true);
-        }
-      found++;
      }
    return(false);
   }
@@ -951,549 +988,233 @@ bool NextSession(const IdxRow &r, const datetime T, datetime &o, datetime &c)
    return(false);
   }
 //+------------------------------------------------------------------+
-bool HistoryCovers(const string sym, const datetime t)
-  {
-   datetime first = (datetime)SeriesInfoInteger(sym, PERIOD_M5, SERIES_FIRSTDATE);
-   return(first > 0 && first <= t);
-  }
+//| Open = inside the window on an exchange weekday and quoting.      |
 //+------------------------------------------------------------------+
-//| Current session, or the last one that traded: a closed window     |
-//| with no M5 bars was a holiday and is skipped.                     |
-//+------------------------------------------------------------------+
-bool CurrentSession(const IdxRow &r, const datetime T, datetime &o, datetime &c)
+void UpdateSession(IdxRow &r)
   {
-   for(int skip = 0; skip <= 5; skip++)
-     {
-      if(!FindSession(r, T, skip, o, c))
-         return(false);
-      if(T < c)
-         return(true);
-      MqlRates b[];
-      if(CopyRates(r.sym, PERIOD_M5, o, c - 1, b) > 0)
-         return(true);
-      if(!HistoryCovers(r.sym, o))
-         return(true);                           // can't tell yet
-     }
-   return(false);
+   r.isOpen = false;
+   datetime o, c;
+   if(!LastSession(r, g_now, o, c))
+      return;
+   r.sOpen  = o;
+   r.sClose = c;
+   long lastQuote = SymbolInfoInteger(r.sym, SYMBOL_TIME);
+   r.isOpen = (g_now >= o && g_now < c) &&
+              (lastQuote <= 0 || (long)g_now - lastQuote < QUOTE_STALE);
   }
 
 //+------------------------------------------------------------------+
-//| Calculations. Timeframe statistics use closed bars only; SESS on  |
-//| the panel uses the live Bid.                                      |
+//| Momentum. Ported from Include/CurrencyStrengthCore.mqh: per index |
+//| instead of per currency, always ATR-normalized, no z-score.       |
+//| Like CSM it includes the forming bar (shift 0); the EMA runs      |
+//| across bars, so a reload gives the same values.                   |
 //+------------------------------------------------------------------+
-bool Synced(const string sym, const ENUM_TIMEFRAMES tf)
+bool SeriesReady(const string sym, const ENUM_TIMEFRAMES tf, const int bars)
   {
-   return(SeriesInfoInteger(sym, tf, SERIES_SYNCHRONIZED) != 0);
-  }
-//+------------------------------------------------------------------+
-bool Loaded(const IdxRow &r)
-  {
-   return(r.d1Ok && r.p0Ok && r.th1Ok && r.th4Ok);
-  }
-//+------------------------------------------------------------------+
-//| Daily sigma (stdev of the last InpVolDays daily log returns) and  |
-//| the 5-day return in sigmas, from closed D1 bars.                  |
-//+------------------------------------------------------------------+
-bool CalcDaily(IdxRow &r)
-  {
-   int need = MathMax(g_volDays + 1, 6);
-   if(!Synced(r.sym, PERIOD_D1))
+   if(!(bool)SymbolInfoInteger(sym, SYMBOL_SELECT))
       return(false);
+   long have = SeriesInfoInteger(sym, tf, SERIES_BARS_COUNT);
+   return(have >= MathMax(bars, g_roc + 1));
+  }
+//+------------------------------------------------------------------+
+int SmoothBars()
+  {
+   return((g_smooth > 1) ? g_smooth * EMA_WARMUP : 1);
+  }
+//+------------------------------------------------------------------+
+//| CSM's PairReturnSeries: log return over g_roc bars /              |
+//| ((ATR / price) * sqrt(g_roc)), the move in "expected moves", at   |
+//| bar shifts 0..m-1. All or nothing. c0, cN, atr0 are shift 0's     |
+//| inputs, for the debug log.                                        |
+//+------------------------------------------------------------------+
+bool ReturnSeries(const string sym, const ENUM_TIMEFRAMES tf, const int atrHandle,
+                  const int m, double &ret[], double &c0, double &cN, double &atr0)
+  {
+   int need = g_roc + m;
+   if(!SeriesReady(sym, tf, need))
+      return(false);
+
    double c[];
-   if(CopyClose(r.sym, PERIOD_D1, 1, need, c) != need)   // oldest first
+   ArraySetAsSeries(c, true);
+   if(CopyClose(sym, tf, 0, need, c) < need)
       return(false);
-   double sum = 0.0, sq = 0.0;
-   for(int k = need - g_volDays; k < need; k++)
+
+   double a[];
+   ArraySetAsSeries(a, true);
+   if(atrHandle == INVALID_HANDLE)
+      return(false);
+   if(BarsCalculated(atrHandle) < g_atrN + m)
+      return(false);
+   if(CopyBuffer(atrHandle, 0, 0, m, a) < m)
+      return(false);
+
+   ArrayResize(ret, m);
+   double sqrtN = MathSqrt((double)g_roc);
+   for(int k = 0; k < m; k++)
      {
-      if(c[k] <= 0.0 || c[k - 1] <= 0.0)
+      double x0 = c[k], xN = c[k + g_roc];
+      if(x0 <= 0.0 || xN <= 0.0)
          return(false);
-      double x = MathLog(c[k] / c[k - 1]);
-      sum += x;
-      sq  += x * x;
+      if(a[k] <= 0.0 || a[k] == EMPTY_VALUE)
+         return(false);
+      ret[k] = MathLog(x0 / xN) / ((a[k] / x0) * sqrtN);
      }
-   double n = (double)g_volDays;
-   double var = (sq - sum * sum / n) / (n - 1.0);
-   if(var <= 0.0 || c[need - 6] <= 0.0)
-      return(false);
-   double sigma = MathSqrt(var);
-   r.sigma = sigma;
-   r.ret5  = MathLog(c[need - 1] / c[need - 6]) / (sigma * MathSqrt(5.0));
+   c0   = c[0];
+   cN   = c[g_roc];
+   atr0 = a[0];
    return(true);
   }
 //+------------------------------------------------------------------+
-//| Trend t-stat of the last n closed bars: mean log return / its     |
-//| standard error = sum / (stdev * sqrt(n)). Fixed window, absolute  |
-//| (not demeaned across the basket), not the TSMomentum engine.      |
+//| CSM's StrengthOnTF smoothing: EMA from the oldest bar to the      |
+//| current one.                                                      |
 //+------------------------------------------------------------------+
-bool TStat(const string sym, const ENUM_TIMEFRAMES tf, const int n, double &t)
+double SmoothSeries(const double &ret[], const int m)
   {
-   if(!Synced(sym, tf))
-      return(false);
+   double alpha = (g_smooth > 1) ? 2.0 / (g_smooth + 1.0) : 1.0;
+   double out = 0.0;
+   for(int k = m - 1; k >= 0; k--)               // oldest bar -> current bar
+      out = (k == m - 1) ? ret[k] : out + alpha * (ret[k] - out);
+   return(out);
+  }
+//+------------------------------------------------------------------+
+//| Value = w * primary + (1 - w) * confirmation, or the primary      |
+//| alone when there is no confirmation value (CSM's blend).          |
+//+------------------------------------------------------------------+
+void CalcMomentum(IdxRow &r)
+  {
+   int m = SmoothBars();
+   double ret[];
+   double c0 = 0.0, cN = 0.0, a0 = 0.0;
+   r.primOk = ReturnSeries(r.sym, g_tfPrim, r.hAtrP, m, ret, c0, cN, a0);
+   if(r.primOk)
+     {
+      r.vPrim   = SmoothSeries(ret, m);
+      r.rawPrim = ret[0];
+      r.c0      = c0;
+      r.cN      = cN;
+      r.atr0    = a0;
+     }
+
+   r.confOk = false;
+   if(g_useMTF)
+     {
+      double rc[];
+      double d0 = 0.0, dN = 0.0, b0 = 0.0;
+      r.confOk = ReturnSeries(r.sym, g_tfConf, r.hAtrC, m, rc, d0, dN, b0);
+      if(r.confOk)
+         r.vConf = SmoothSeries(rc, m);
+     }
+
+   if(r.primOk)
+      r.value = (g_useMTF && r.confOk) ? g_w * r.vPrim + (1.0 - g_w) * r.vConf : r.vPrim;
+  }
+//+------------------------------------------------------------------+
+//| CSM's PairMoveState on the primary timeframe, oriented to the     |
+//| value's direction. MV_WAIT while the data loads.                  |
+//+------------------------------------------------------------------+
+void CalcMove(IdxRow &r)
+  {
+   r.move = MV_WAIT;
+   if(!r.primOk)
+      return;
+   string sym = r.sym;
+   ENUM_TIMEFRAMES tf = g_tfPrim;
+   if(!SeriesReady(sym, tf, 0))
+      return;
+
+   if(r.hAdx == INVALID_HANDLE || BarsCalculated(r.hAdx) < g_adxSlope + 1)
+      return;
+   double adx[];
+   ArraySetAsSeries(adx, true);
+   if(CopyBuffer(r.hAdx, 0, 0, g_adxSlope + 1, adx) < g_adxSlope + 1)
+      return;
+
+   if(r.hEma == INVALID_HANDLE || BarsCalculated(r.hEma) < 1)
+      return;
+   double ema[];
+   ArraySetAsSeries(ema, true);
+   if(CopyBuffer(r.hEma, 0, 0, 1, ema) < 1)
+      return;
+
+   if(r.hAtrP == INVALID_HANDLE || BarsCalculated(r.hAtrP) < 1)
+      return;
+   double atr[];
+   ArraySetAsSeries(atr, true);
+   if(CopyBuffer(r.hAtrP, 0, 0, 1, atr) < 1 || atr[0] <= 0.0)
+      return;
+
    double c[];
-   if(CopyClose(sym, tf, 1, n + 1, c) != n + 1)
-      return(false);
-   double sum = 0.0, sq = 0.0;
-   for(int k = 1; k <= n; k++)
-     {
-      if(c[k] <= 0.0 || c[k - 1] <= 0.0)
-         return(false);
-      double x = MathLog(c[k] / c[k - 1]);
-      sum += x;
-      sq  += x * x;
-     }
-   double var = (sq - sum * sum / n) / (n - 1.0);
-   t = (var > 1e-18) ? sum / (MathSqrt(var) * MathSqrt((double)n)) : 0.0;
-   return(true);
-  }
-//+------------------------------------------------------------------+
-//| P0 = close of the last M5 bar before the prior session's close    |
-//| (the bar that opens at 22:55 for a 23:00 close). Sessions with no |
-//| bars (holidays) are skipped.                                      |
-//+------------------------------------------------------------------+
-bool CalcP0(IdxRow &r)
-  {
-   for(int skip = 1; skip <= 6; skip++)
-     {
-      datetime po, pc;
-      if(!FindSession(r, r.sOpen, skip, po, pc))
-         return(false);
-      MqlRates b[];
-      int n = CopyRates(r.sym, PERIOD_M5, po, pc - 1, b);
-      if(n > 0)
-        {
-         r.p0     = b[n - 1].close;
-         r.p0Time = b[n - 1].time + PeriodSeconds(PERIOD_M5);
-         return(true);
-        }
-      if(!HistoryCovers(r.sym, po))
-         return(false);                          // still loading
-     }
-   return(false);
-  }
-//+------------------------------------------------------------------+
-//| VOL baseline: for each of the last InpVolDays sessions, the range |
-//| from the open to the end of each M5 step; averaged per step. So   |
-//| "x1.0" at 11:00 means a normal range for 11:00, not for the day.  |
-//+------------------------------------------------------------------+
-bool CalcBaseline(IdxRow &r)
-  {
-   int steps = (int)(((long)r.sClose - (long)r.sOpen) / 300);
-   if(steps < 1)
-      return(false);
-   if(steps > MAX_STEPS)
-      steps = MAX_STEPS;
-   double sum[MAX_STEPS];
-   int    cnt[MAX_STEPS];
-   ArrayInitialize(sum, 0.0);
-   ArrayInitialize(cnt, 0);
-
-   int got = 0;
-   for(int skip = 1; skip <= g_volDays + 10 && got < g_volDays; skip++)
-     {
-      datetime so, sc;
-      if(!FindSession(r, r.sOpen, skip, so, sc))
-         break;
-      MqlRates b[];
-      int n = CopyRates(r.sym, PERIOD_M5, so, sc - 1, b);
-      if(n <= 0)
-        {
-         if(!HistoryCovers(r.sym, so))
-            break;                               // older history not loaded (yet)
-         continue;                               // holiday: no bars in the window
-        }
-      double hi = -DBL_MAX, lo = DBL_MAX;
-      int j = 0;
-      for(int k = 0; k < steps; k++)
-        {
-         datetime stepEnd = so + (k + 1) * 300;
-         while(j < n && b[j].time < stepEnd)
-           {
-            if(b[j].high > hi) hi = b[j].high;
-            if(b[j].low  < lo) lo = b[j].low;
-            j++;
-           }
-         if(hi >= lo)
-           {
-            sum[k] += hi - lo;
-            cnt[k]++;
-           }
-        }
-      got++;
-     }
-
-   // wait for the full baseline while history may still be downloading
-   int needSessions = (TimeLocal() - g_initTime < LOAD_PATIENCE) ? g_volDays : 3;
-   if(got < needSessions)
-      return(false);
-   for(int k = 0; k < steps; k++)
-      r.base[k] = (cnt[k] > 0) ? sum[k] / cnt[k] : 0.0;
-   r.baseSteps = steps;
-   return(true);
-  }
-//+------------------------------------------------------------------+
-//| Live SESS and VOL. A closed session keeps its final values.       |
-//+------------------------------------------------------------------+
-void CalcLive(IdxRow &r, const datetime T)
-  {
-   r.sessOk = false;
-   r.volOk  = false;
-   if(r.sOpen <= 0)
+   ArraySetAsSeries(c, true);
+   if(CopyClose(sym, tf, 0, 1, c) < 1)
       return;
-   datetime to = (T < r.sClose) ? T : r.sClose - 1;
-   MqlRates b[];
-   int n = (to >= r.sOpen) ? CopyRates(r.sym, PERIOD_M5, r.sOpen, to, b) : 0;
-   double hi = -DBL_MAX, lo = DBL_MAX, price = 0.0;
-   for(int k = 0; k < n; k++)
-     {
-      if(b[k].high > hi) hi = b[k].high;
-      if(b[k].low  < lo) lo = b[k].low;
-     }
-   if(n > 0)
-      price = b[n - 1].close;
-   if(r.isOpen)
-     {
-      double bid = SymbolInfoDouble(r.sym, SYMBOL_BID);
-      if(bid > 0.0)
-        {
-         price = bid;
-         if(bid > hi) hi = bid;
-         if(bid < lo) lo = bid;
-        }
-     }
 
-   if(r.p0Ok && r.d1Ok && r.sigma > 0.0 && r.p0 > 0.0 && price > 0.0)
-     {
-      r.sess   = MathLog(price / r.p0) / r.sigma;
-      r.sessOk = true;
-     }
-   if(r.baseOk && r.baseSteps > 0 && n > 0 && hi >= lo)
-     {
-      int k = (int)(((long)to - (long)r.sOpen) / 300);
-      if(k < 0) k = 0;
-      if(k >= r.baseSteps) k = r.baseSteps - 1;
-      if(r.base[k] > 0.0)
-        {
-         r.vol   = (hi - lo) / r.base[k];
-         r.volOk = true;
-        }
-     }
+   int dir     = (r.value >= 0.0) ? 1 : -1;
+   r.adx       = adx[0];
+   r.adxRising = (adx[0] > adx[g_adxSlope]);
+   r.ema       = ema[0];
+   double s    = (c[0] - ema[0]) / atr[0];       // signed stretch in ATR
+   r.stretch   = (dir >= 0) ? s : -s;            // oriented to the move
+
+   if(r.adx < InpADXTrend)
+      r.move = MV_RANGE;
+   else if(r.stretch > InpStretchMax)
+      r.move = MV_EXT;
+   else if(r.stretch < STRETCH_PULL)
+      r.move = MV_PULL;
+   else if(r.adxRising && r.stretch <= InpStretchEarly)
+      r.move = MV_EARLY;
+   else
+      r.move = MV_RUN;
   }
 //+------------------------------------------------------------------+
-void UpdateRow(IdxRow &r, const datetime T)
+string MoveName(const int mv)
   {
-   if(!r.ok)
-      return;
-   string s = r.sym;
-
-   datetime o = 0, c = 0;
-   if(CurrentSession(r, T, o, c) && o != r.sOpen)
+   switch(mv)
      {
-      r.sOpen  = o;                              // a new session: new P0 and baseline
-      r.sClose = c;
-      r.p0Ok   = false;
-      r.baseOk = false;
+      case MV_EARLY: return("EARLY");
+      case MV_RUN:   return("RUN");
+      case MV_PULL:  return("PULL");
+      case MV_EXT:   return("EXT");
+      case MV_RANGE: return("RANGE");
      }
-   long lastQuote = SymbolInfoInteger(s, SYMBOL_TIME);
-   bool inWindow  = (T >= r.sOpen && T < r.sClose);
-   r.isOpen = inWindow && (lastQuote <= 0 || (long)T - lastQuote < QUOTE_STALE);
-
-   // closed-bar statistics only when a new bar has opened on that timeframe;
-   // a failed attempt is retried next refresh and keeps the previous values
-   double t = 0.0;
-   datetime d1 = iTime(s, PERIOD_D1, 0);
-   if(d1 > 0 && d1 != r.d1Bar && CalcDaily(r))
-     {
-      r.d1Ok  = true;
-      r.d1Bar = d1;
-     }
-   datetime h1 = iTime(s, PERIOD_H1, 0);
-   if(h1 > 0 && h1 != r.h1Bar && TStat(s, PERIOD_H1, g_nH1, t))
-     {
-      r.th1   = t;
-      r.th1Ok = true;
-      r.h1Bar = h1;
-     }
-   datetime h4 = iTime(s, PERIOD_H4, 0);
-   if(h4 > 0 && h4 != r.h4Bar && TStat(s, PERIOD_H4, g_nH4, t))
-     {
-      r.th4   = t;
-      r.th4Ok = true;
-      r.h4Bar = h4;
-     }
-
-   if(!r.p0Ok && r.sOpen > 0)
-      r.p0Ok = CalcP0(r);
-   if(!r.baseOk && r.sOpen > 0)
-      r.baseOk = CalcBaseline(r);
-   CalcLive(r, T);
+   return("WAIT");
   }
 //+------------------------------------------------------------------+
-//| REL: SESS demeaned across the open indices (3 or more), rank.     |
-//| STR5: ret5 demeaned across every index with daily data.           |
+//| InpDebugLog: enough to check the unsmoothed value by hand:        |
+//| ln(close / close N bars ago) / ((ATR / close) * sqrt(N)).         |
 //+------------------------------------------------------------------+
-void CrossSection()
+void DebugLine(const IdxRow &r)
   {
-   int nOpen = 0;
-   double sum = 0.0;
-   for(int i = 0; i < g_n; i++)
-     {
-      g_rows[i].relOk = false;
-      g_rows[i].rank  = 0;
-      if(g_rows[i].ok && g_rows[i].isOpen && g_rows[i].sessOk)
-        {
-         nOpen++;
-         sum += g_rows[i].sess;
-        }
-     }
-   if(nOpen >= 3)
-     {
-      double mean = sum / nOpen;
+   int dg = SymDigits(r.sym);
+   string conf = (g_useMTF && r.confOk) ? StringFormat(", %s %+.2f", TFName(g_tfConf), r.vConf) : "";
+   PrintFormat("IMM dbg %s (%s) %s: close %s, %d bars ago %s, ln return %+.3f%%, ATR(%d) %s = %.3f%% of price -> raw %+.2f | smoothed %s %+.2f%s -> VALUE %+.2f | ADX %.1f%s, EMA%d %s, stretch %+.2f ATR -> %s",
+               r.name, r.sym, TFName(g_tfPrim),
+               DoubleToString(r.c0, dg), g_roc, DoubleToString(r.cN, dg),
+               (r.cN > 0.0 && r.c0 > 0.0) ? 100.0 * MathLog(r.c0 / r.cN) : 0.0,
+               g_atrN, DoubleToString(r.atr0, dg), (r.c0 > 0.0) ? 100.0 * r.atr0 / r.c0 : 0.0,
+               r.rawPrim, TFName(g_tfPrim), r.vPrim, conf, r.value,
+               r.adx, r.adxRising ? " rising" : "", InpExtEMA, DoubleToString(r.ema, dg),
+               r.stretch, MoveName(r.move));
+  }
+//+------------------------------------------------------------------+
+void UpdateChartValue()
+  {
+   g_chartVal = EMPTY_VALUE;
+   if(!g_loading)
       for(int i = 0; i < g_n; i++)
-        {
-         if(!(g_rows[i].ok && g_rows[i].isOpen && g_rows[i].sessOk))
-            continue;
-         g_rows[i].rel   = g_rows[i].sess - mean;
-         g_rows[i].relOk = true;
-         int rank = 1;
-         for(int j = 0; j < g_n; j++)
-            if(j != i && g_rows[j].ok && g_rows[j].isOpen && g_rows[j].sessOk &&
-               g_rows[j].sess > g_rows[i].sess)
-               rank++;
-         g_rows[i].rank = rank;
-        }
-     }
-
-   int nValid = 0;
-   sum = 0.0;
-   for(int i = 0; i < g_n; i++)
-     {
-      g_rows[i].str5Ok = false;
-      if(g_rows[i].ok && g_rows[i].d1Ok)
-        {
-         nValid++;
-         sum += g_rows[i].ret5;
-        }
-     }
-   if(nValid >= 3)
-     {
-      double mean = sum / nValid;
-      for(int i = 0; i < g_n; i++)
-         if(g_rows[i].ok && g_rows[i].d1Ok)
+         if(g_rows[i].ok && g_rows[i].sym == _Symbol && g_rows[i].primOk)
            {
-            g_rows[i].str5   = g_rows[i].ret5 - mean;
-            g_rows[i].str5Ok = true;
+            g_chartVal = g_rows[i].value;
+            break;
            }
-     }
-  }
-//+------------------------------------------------------------------+
-//| Composite state for a given SESS. First match wins:               |
-//| LONG CONT, SHORT CONT, FADE WATCH, none.                          |
-//| SESS is the trigger (the research's signal). By default T-H1 and  |
-//| T-H4 only have to not point against it: a t-stat of 2 needs about |
-//| a 2-sigma move inside its own window, which missed clear session  |
-//| moves (GER40 +1.32 with T-H1 +0.9 on 2026-10-16).                 |
-//+------------------------------------------------------------------+
-int StateOf(const IdxRow &r, const double sess)
-  {
-   if(!r.th1Ok || !r.th4Ok)
-      return(ST_NONE);
-   double st = r.str5Ok ? r.str5 : 0.0;
-   if(sess >= InpSessMin && r.th1 >= InpTH1Min && r.th4 >= InpTH4Min && st < InpStretchZ)
-      return(ST_LONG);
-   if(InpShortsMode != IMM_SHORTS_OFF &&
-      sess <= -InpSessMin && r.th1 <= -InpTH1Min && r.th4 <= -InpTH4Min && st > -InpStretchZ)
-      return(ST_SHORT);
-   if(r.str5Ok && MathAbs(st) >= InpStretchZ &&
-      (sess * st < 0.0 || MathAbs(r.th1) < InpFadeTH1Max))
-      return(ST_FADE);
-   return(ST_NONE);
-  }
-//+------------------------------------------------------------------+
-int StateDir(const IdxRow &r, const int st)
-  {
-   if(st == ST_LONG)  return(1);
-   if(st == ST_SHORT) return(-1);
-   if(st == ST_FADE)  return((r.str5 > 0.0) ? -1 : 1);   // a fade goes against the stretch
-   return(0);
-  }
-//+------------------------------------------------------------------+
-//| Non-U.S. row whose state points against the US500 session.       |
-//+------------------------------------------------------------------+
-bool VsUs(const int i, const int st)
-  {
-   if(g_driver < 0 || i == g_driver || !g_rows[g_driver].ok || !g_rows[g_driver].sessOk)
-      return(false);
-   int dir = StateDir(g_rows[i], st);
-   return(dir != 0 && g_rows[g_driver].sess * dir < 0.0);
-  }
-//+------------------------------------------------------------------+
-string StateLabel(const int st)
-  {
-   if(st == ST_LONG)  return("LONG CONT");
-   if(st == ST_SHORT) return((InpShortsMode == IMM_SHORTS_REDUCED) ? "SHORT (\x00BD)" : "SHORT CONT");
-   if(st == ST_FADE)  return("FADE WATCH");
-   return("\x2014");
-  }
-//+------------------------------------------------------------------+
-string CsvState(const int st)
-  {
-   if(st == ST_LONG)  return("LONG CONT");
-   if(st == ST_SHORT) return("SHORT CONT");
-   if(st == ST_FADE)  return("FADE WATCH");
-   return("none");
-  }
-//+------------------------------------------------------------------+
-double StateCode(const int st)
-  {
-   if(st == ST_LONG)  return(1.0);
-   if(st == ST_SHORT) return(-1.0);
-   if(st == ST_FADE)  return(2.0);
-   return(0.0);
-  }
-
-//+------------------------------------------------------------------+
-//| Alerts and log: evaluated once per closed M5 bar of each index,   |
-//| with SESS from that bar's close, so popup, push and CSV agree.    |
-//+------------------------------------------------------------------+
-void CheckBarState(const int i)
-  {
-   if(!g_rows[i].ok)
-      return;
-   string s = g_rows[i].sym;
-   datetime m5 = iTime(s, PERIOD_M5, 0);
-   if(m5 == 0 || m5 == g_rows[i].m5Bar)
-      return;
-   if(!Loaded(g_rows[i]))
-      return;                                    // evaluate once the data is in
-   MqlRates b[];
-   if(CopyRates(s, PERIOD_M5, 1, 1, b) != 1)
-      return;                                    // try again next refresh
-   g_rows[i].m5Bar = m5;
-
-   bool   inSess  = (b[0].time >= g_rows[i].sOpen && b[0].time < g_rows[i].sClose);
-   bool   sessOk  = (g_rows[i].sigma > 0.0 && g_rows[i].p0 > 0.0 && b[0].close > 0.0);
-   double sessBar = sessOk ? MathLog(b[0].close / g_rows[i].p0) / g_rows[i].sigma : 0.0;
-   int    st      = (sessOk && inSess) ? StateOf(g_rows[i], sessBar) : ST_NONE;
-
-   if(InpDebugLog)
-      DebugLine(i, b[0], inSess, sessBar, st);
-
-   if(!g_rows[i].barSeeded)
-     {
-      g_rows[i].barState  = st;                  // no alert for the state found at start-up
-      g_rows[i].barSeeded = true;
-      return;
-     }
-   if(st == g_rows[i].barState)
-      return;
-
-   g_rows[i].barState = st;
-   LogCsv(i, st, sessBar, b[0].time + PeriodSeconds(PERIOD_M5));
-   if(st == ST_NONE)
-      return;
-   if(g_rows[i].alertSess != g_rows[i].sOpen)
-     {
-      for(int k = 0; k < 4; k++)
-         g_rows[i].alerted[k] = false;
-      g_rows[i].alertSess = g_rows[i].sOpen;
-     }
-   if(g_rows[i].alerted[st])
-      return;                                    // once per index, state and session
-   g_rows[i].alerted[st] = true;
-   FireAlert(i, st, sessBar);
-  }
-//+------------------------------------------------------------------+
-void FireAlert(const int i, const int st, const double sessBar)
-  {
-   if(!InpAlertPopup && !InpAlertPush && !InpAlertSound)
-      return;
-   string msg = StringFormat("IMM: %s \x2192 %s | SESS %+.1f | T-H1 %+.1f | VOL %s",
-                             g_rows[i].name, StateLabel(st), sessBar, g_rows[i].th1,
-                             g_rows[i].volOk ? StringFormat("x%.1f", g_rows[i].vol) : "--");
-   if(st == ST_FADE)
-      msg += StringFormat(" | STR5 %+.1f", g_rows[i].str5);
-   if(VsUs(i, st))
-      msg += " | vs US";
-
-   if(InpAlertPopup)
-      Alert(msg);
-   if(InpAlertPush && !SendNotification(msg))
-      PrintFormat("IMM: SendNotification failed (error %d): check the MetaQuotes ID in Tools > Options > Notifications",
-                  GetLastError());
-   if(InpAlertSound)
-      PlaySound(InpAlertSoundFile);
-  }
-//+------------------------------------------------------------------+
-string CsvTime(const datetime t)
-  {
-   string s = TimeToString(t, TIME_DATE | TIME_SECONDS);
-   StringReplace(s, ".", "-");                   // 2026-10-16 14:05:00, which Excel reads as a date
-   return(s);
-  }
-//+------------------------------------------------------------------+
-//| One line per state change, for reviewing live signals against the |
-//| trade journal. server_time = close of the M5 bar that changed it. |
-//+------------------------------------------------------------------+
-void LogCsv(const int i, const int st, const double sessBar, const datetime when)
-  {
-   if(!InpLogCSV)
-      return;
-   int h = FileOpen(CSV_FILE, FILE_READ | FILE_WRITE | FILE_CSV | FILE_ANSI | FILE_SHARE_READ, ',');
-   if(h == INVALID_HANDLE)
-     {
-      PrintFormat("IMM: can't open MQL5\\Files\\%s (error %d)", CSV_FILE, GetLastError());
-      return;
-     }
-   if(FileSize(h) == 0)
-      FileWrite(h, "server_time", "symbol", "state", "SESS", "T_H1", "T_H4",
-                "REL", "STR5", "VOL", "driver_SESS", "server");
-   FileSeek(h, 0, SEEK_END);
-   string drv = (g_driver >= 0 && g_rows[g_driver].sessOk) ? DoubleToString(g_rows[g_driver].sess, 2) : "";
-   FileWrite(h, CsvTime(when), g_rows[i].name, CsvState(st),
-             DoubleToString(sessBar, 2),
-             DoubleToString(g_rows[i].th1, 2),
-             DoubleToString(g_rows[i].th4, 2),
-             g_rows[i].relOk  ? DoubleToString(g_rows[i].rel, 2)  : "",
-             g_rows[i].str5Ok ? DoubleToString(g_rows[i].str5, 2) : "",
-             g_rows[i].volOk  ? DoubleToString(g_rows[i].vol, 2)  : "",
-             drv, AccountInfoString(ACCOUNT_SERVER));
-   FileClose(h);
-  }
-//+------------------------------------------------------------------+
-//| InpDebugLog: everything needed to check SESS by hand:             |
-//| ln(close / P0) / sigma.                                           |
-//+------------------------------------------------------------------+
-void DebugLine(const int i, const MqlRates &bar, const bool inSess,
-               const double sessBar, const int st)
-  {
-   int dg = SymDigits(g_rows[i].sym);
-   PrintFormat("IMM dbg %s (%s) bar %s %s | sigma %.3f%% | P0 %s at %s | close %s | SESS %+.2f | T-H1 %+.2f | T-H4 %+.2f | STR5 %s | VOL %s | %s",
-               g_rows[i].name, g_rows[i].sym, TimeToString(bar.time, TIME_MINUTES),
-               inSess ? "in session" : "outside session",
-               g_rows[i].sigma * 100.0,
-               DoubleToString(g_rows[i].p0, dg), DayTime(g_rows[i].p0Time),
-               DoubleToString(bar.close, dg), sessBar, g_rows[i].th1, g_rows[i].th4,
-               g_rows[i].str5Ok ? StringFormat("%+.2f", g_rows[i].str5) : "--",
-               g_rows[i].volOk  ? StringFormat("x%.2f", g_rows[i].vol)  : "--",
-               CsvState(st));
-  }
-//+------------------------------------------------------------------+
-void UpdateChartCode()
-  {
-   g_chartCode = 0.0;
-   for(int i = 0; i < g_n; i++)
-      if(g_rows[i].ok && g_rows[i].sym == _Symbol && g_rows[i].barSeeded)
-        {
-         g_chartCode = StateCode(g_rows[i].barState);
-         break;
-        }
    int sz = ArraySize(g_buf);
    if(sz > 0)
-      g_buf[sz - 1] = g_chartCode;
+      g_buf[sz - 1] = g_chartVal;
   }
 
 //+------------------------------------------------------------------+
-//| Row order: the driver first, then the others by the sort input.   |
+//| Row order: found indices with a value first, strongest up to      |
+//| strongest down (CSM's strong-to-weak), or the symbol list order.  |
 //+------------------------------------------------------------------+
 bool SortsBefore(const int a, const int b)
   {
@@ -1501,34 +1222,25 @@ bool SortsBefore(const int a, const int b)
       return(g_rows[a].ok);
    if(!g_rows[a].ok)
       return(false);
-   if(InpSortMode == IMM_SORT_RANK && g_rows[a].relOk != g_rows[b].relOk)
-      return(g_rows[a].relOk);
-   if(InpSortMode == IMM_SORT_RANK && g_rows[a].relOk)
-      return(g_rows[a].rank < g_rows[b].rank);
-   if(g_rows[a].isOpen != g_rows[b].isOpen)
-      return(g_rows[a].isOpen);
-   if(g_rows[a].sessOk != g_rows[b].sessOk)
-      return(g_rows[a].sessOk);
-   return(MathAbs(g_rows[a].sess) > MathAbs(g_rows[b].sess));
+   if(g_rows[a].primOk != g_rows[b].primOk)
+      return(g_rows[a].primOk);
+   if(!g_rows[a].primOk)
+      return(false);
+   return(g_rows[a].value > g_rows[b].value);
   }
 //+------------------------------------------------------------------+
 void BuildOrder()
   {
    ArrayResize(g_order, g_n);
-   int m = 0;
-   if(g_driver >= 0)
-      g_order[m++] = g_driver;
    for(int i = 0; i < g_n; i++)
-      if(i != g_driver)
-         g_order[m++] = i;
+      g_order[i] = i;
    if(InpSortMode == IMM_SORT_FIXED)
       return;
-   int from = (g_driver >= 0) ? 1 : 0;
-   for(int a = from + 1; a < g_n; a++)
+   for(int a = 1; a < g_n; a++)
      {
       int key = g_order[a];
       int j = a - 1;
-      while(j >= from && SortsBefore(key, g_order[j]))
+      while(j >= 0 && SortsBefore(key, g_order[j]))
         {
          g_order[j + 1] = g_order[j];
          j--;
@@ -1580,7 +1292,7 @@ string OpenTemplatePath()
 string OpenTFName()
   {
    ENUM_TIMEFRAMES tf = (InpOpenTF == PERIOD_CURRENT) ? (ENUM_TIMEFRAMES)_Period : InpOpenTF;
-   return(StringSubstr(EnumToString(tf), 7));
+   return(TFName(tf));
   }
 
 //+------------------------------------------------------------------+
@@ -1590,17 +1302,18 @@ string OpenTFName()
 #define FONT_BOLD "Consolas Bold"
 
 //--- columns, in characters of the main font from the left text edge
-//    (labels anchored left or right as noted); a row is 69 characters
-#define C_OPEN    7.5      // left
-#define C_SESS   18.0      // right edge
-#define C_TH1    24.0      // right
-#define C_TH4    30.0      // right
-#define C_REL    36.5      // right
-#define C_RANK   39.5      // right
-#define C_STR5   45.5      // right
-#define C_VOL    51.5      // right
-#define C_STATE  53.0      // left
-#define W_CHARS  69.0
+//    (labels anchored left or right as noted); a row is 64 characters
+#define C_RANK    2.0      // right edge
+#define C_NAME    3.0      // left
+#define C_VALUE  16.0      // right
+#define C_TRACK0 17.5      // bar track, left edge
+#define C_TRACK1 39.0      // bar track, right edge
+#define C_ARROW  40.5      // left
+#define C_MOVE   42.0      // left
+#define C_ADX    51.0      // right
+#define C_STR    57.5      // right
+#define C_CASH   59.5      // left
+#define W_CHARS  64.0
 
 void SetTheme()
   {
@@ -1610,56 +1323,57 @@ void SetTheme()
       g_th.text    = C'28,32,42';
       g_th.muted   = C'96,102,116';
       g_th.dim     = C'168,172,184';
-      g_th.closed  = C'140,145,158';
       g_th.pos     = C'0,145,80';
       g_th.neg     = C'205,45,45';
       g_th.neutral = C'118,123,136';
       g_th.warn    = C'205,120,0';
       g_th.accent  = C'35,105,215';
+      g_th.early   = C'0,145,80';
+      g_th.run     = C'70,135,85';
+      g_th.pull    = C'0,135,165';
+      g_th.range   = C'118,123,136';
      }
    else
      {
+      // move-state colours as in CurrencyStrengthMatrix
       g_th.bg      = C'17,19,26';
       g_th.text    = C'226,229,237';
       g_th.muted   = C'128,134,152';
       g_th.dim     = C'82,86,102';
-      g_th.closed  = C'104,109,126';
       g_th.pos     = C'38,208,124';
       g_th.neg     = C'240,84,84';
       g_th.neutral = C'150,155,168';
       g_th.warn    = C'245,166,35';
       g_th.accent  = C'86,156,255';
+      g_th.early   = C'38,208,124';
+      g_th.run     = C'130,190,140';
+      g_th.pull    = C'64,196,220';
+      g_th.range   = C'125,130,145';
      }
+  }
+//+------------------------------------------------------------------+
+string StateLegend()
+  {
+   return(StringFormat("EARLY trend starting, room to run | RUN mid-trend | "
+                       "PULL pulled back against trend | EXT > %.1f ATR stretched, revert risk | "
+                       "RANGE ADX < %.0f, no trend", InpStretchMax, InpADXTrend));
   }
 //+------------------------------------------------------------------+
 void BuildTips()
   {
-   g_tipOpen  = StringFormat("Time left in the cash session, \"shut\" when closed. The last %d minutes are highlighted: "
-                             "the research predicts the final 30 minutes from the session so far.", InpCloseWindowMin);
-   g_tipSess  = StringFormat("Return since the prior cash close, in daily sigmas (%d-day). Live price; "
-                             "frozen at the close when the session is shut.", g_volDays);
-   g_tipTH1   = StringFormat("t-stat of the last %d closed H1 log returns (fixed window, not TSMomentum). "
-                             "CONT needs %+.1f or more in the trade direction; around 2 = a clean trend.",
-                             g_nH1, InpTH1Min);
-   g_tipTH4   = StringFormat("t-stat of the last %d closed H4 log returns (fixed window, not TSMomentum). "
-                             "CONT needs %+.1f or more in the trade direction.", g_nH4, InpTH4Min);
-   g_tipRel   = "SESS minus the average of the open indices, and rank (1 = strongest). "
-                "Tiebreaker only; needs 3 open indices.";
-   g_tipStr5  = StringFormat("5-day return in sigmas minus the basket average. |STR5| >= %.1f = stretched: "
-                             "fade / reaction candidate, not continuation.", InpStretchZ);
-   g_tipVol   = StringFormat("Session range so far / average range at the same point of the last %d sessions. "
-                             "x%.1f or more is highlighted: intraday momentum is stronger on volatile days.",
-                             g_volDays, InpHighVol);
-   g_tipState = StringFormat("LONG CONT: SESS >= %+.1f, T-H1 >= %+.1f, T-H4 >= %+.1f, STR5 < %+.1f: look for long pullbacks.\n"
-                             "SHORT CONT: the mirror%s.\n"
-                             "FADE WATCH: |STR5| >= %.1f and SESS against STR5 or |T-H1| < %.1f: stretched over 5 days, "
-                             "watch for a reaction at a higher-timeframe level, not continuation.\n"
-                             "vs US: the US500 session points the other way.\n"
-                             "Only while the cash session is open.",
-                             InpSessMin, InpTH1Min, InpTH4Min, InpStretchZ,
-                             (InpShortsMode == IMM_SHORTS_REDUCED) ? " (SHORT (\x00BD): index downtrends whipsaw more, size down)"
-                             : (InpShortsMode == IMM_SHORTS_OFF) ? " (turned off)" : "",
-                             InpStretchZ, InpFadeTH1Max);
+   string tfs = g_useMTF
+                ? StringFormat("%.0f%% %s + %.0f%% %s", g_w * 100.0, TFName(g_tfPrim),
+                               (1.0 - g_w) * 100.0, TFName(g_tfConf))
+                : TFName(g_tfPrim) + (g_chartTF ? " (the chart's timeframe)" : "");
+   g_tipValue = StringFormat("Momentum: %d-bar log return / (ATR(%d) / price x sqrt %d), EMA(%d) over bars, %s. "
+                             "+ = up, - = down: each index's own move, not ranked against the others. "
+                             "Same math as CurrencyStrengthMatrix, without its z-score. Bar full at +/-%.1f.",
+                             g_roc, g_atrN, g_roc, g_smooth, tfs, InpBarFull);
+   g_tipMove  = StateLegend();
+   g_tipAdx   = StringFormat("ADX(%d) on %s; trending at >= %.0f", InpADXPeriod, TFName(g_tfPrim), InpADXTrend);
+   g_tipStr   = StringFormat("Distance from EMA%d on %s in ATRs, in the move's direction", InpExtEMA, TFName(g_tfPrim));
+   g_tipCash  = "\x25CF = the cash session is open now (exchange hours, DST handled). "
+                "Information only: values and states run around the clock.";
   }
 //+------------------------------------------------------------------+
 //--- font metrics, measured each draw so the layout fits any font
@@ -1709,7 +1423,7 @@ color Mix(const color a, const color b, double t)
   }
 //+------------------------------------------------------------------+
 //| Diverging ramp: neutral grey at 0 -> green (+) / red (-), full    |
-//| colour at |v| >= full.                                            |
+//| colour at |v| >= full. The ease curve keeps small values readable.|
 //+------------------------------------------------------------------+
 color ScaleColor(const double v, const double full)
   {
@@ -1720,11 +1434,16 @@ color ScaleColor(const double v, const double full)
    return(Mix(g_th.neutral, (norm >= 0.0) ? g_th.pos : g_th.neg, t));
   }
 //+------------------------------------------------------------------+
-color StateColor(const int st)
+color MoveColor(const int mv)
   {
-   if(st == ST_LONG)  return(g_th.pos);
-   if(st == ST_SHORT) return((InpShortsMode == IMM_SHORTS_REDUCED) ? Mix(g_th.neg, g_th.muted, 0.35) : g_th.neg);
-   if(st == ST_FADE)  return(g_th.warn);
+   switch(mv)
+     {
+      case MV_EARLY: return(g_th.early);
+      case MV_RUN:   return(g_th.run);
+      case MV_PULL:  return(g_th.pull);
+      case MV_EXT:   return(g_th.warn);
+      case MV_RANGE: return(g_th.range);
+     }
    return(g_th.dim);
   }
 //+------------------------------------------------------------------+
@@ -1778,9 +1497,8 @@ void DelPrefix(const string p)
    ObjectsDeleteAll(0, PREFIX + p);
   }
 //+------------------------------------------------------------------+
-void DelCells(const string p)
+void DelCells(const string p, const string &cells[])
   {
-   string cells[] = {"c", "v", "1", "4", "r", "k", "x", "w", "t", "u"};
    for(int k = 0; k < ArraySize(cells); k++)
       ObjectDelete(0, p + cells[k]);
   }
@@ -1792,15 +1510,46 @@ string SymTip(const int i)
    if(g_rows[i].sOpen > 0)
       s += StringFormat(" = server %s-%s", TimeToString(g_rows[i].sOpen, TIME_MINUTES),
                         TimeToString(g_rows[i].sClose, TIME_MINUTES));
-   if(g_rows[i].p0Ok)
-      s += StringFormat(". Prior cash close %s (%s)", DoubleToString(g_rows[i].p0, SymDigits(g_rows[i].sym)),
-                        DayTime(g_rows[i].p0Time));
-   if(g_rows[i].d1Ok)
-      s += StringFormat(". Daily sigma %.2f%%", g_rows[i].sigma * 100.0);
-   if(i == g_driver)
-      s += ". U.S. driver: context for the other rows (\"vs US\")";
    s += StringFormat(". Click to open its %s chart.", OpenTFName());
    return(s);
+  }
+//+------------------------------------------------------------------+
+string ValueTip(const int i)
+  {
+   if(g_useMTF && g_rows[i].confOk)
+      return(StringFormat("%s momentum %+.2f = %.2f x %s %+.2f + %.2f x %s %+.2f. %s",
+                          g_rows[i].name, g_rows[i].value, g_w, TFName(g_tfPrim), g_rows[i].vPrim,
+                          1.0 - g_w, TFName(g_tfConf), g_rows[i].vConf, g_tipValue));
+   return(StringFormat("%s momentum %+.2f on %s. %s", g_rows[i].name, g_rows[i].value,
+                       TFName(g_tfPrim), g_tipValue));
+  }
+//+------------------------------------------------------------------+
+string MoveTip(const int i)
+  {
+   int mv = g_rows[i].move;
+   string why;
+   if(mv == MV_EARLY)      why = StringFormat("ADX rising, stretch <= %.1f ATR: move starting", InpStretchEarly);
+   else if(mv == MV_RUN)   why = "trending, mid-move";
+   else if(mv == MV_PULL)  why = StringFormat("trending, price pulled back across EMA%d", InpExtEMA);
+   else if(mv == MV_EXT)   why = StringFormat("stretched > %.1f ATR from EMA%d: revert risk", InpStretchMax, InpExtEMA);
+   else if(mv == MV_RANGE) why = StringFormat("ADX < %.0f: no trend", InpADXTrend);
+   else                    return(g_rows[i].name + ": ADX / EMA data still loading");
+   return(StringFormat("%s %s %s: %s (ADX %.0f%s, stretch %+.1f ATR)", g_rows[i].name,
+                       (g_rows[i].value >= 0.0) ? "up" : "down", MoveName(mv), why,
+                       g_rows[i].adx, g_rows[i].adxRising ? " rising" : "", g_rows[i].stretch));
+  }
+//+------------------------------------------------------------------+
+string CashTip(const int i)
+  {
+   if(g_rows[i].isOpen)
+      return(StringFormat("Cash session open until %s server (%s left). %s",
+                          TimeToString(g_rows[i].sClose, TIME_MINUTES),
+                          MinsText((int)(((long)g_rows[i].sClose - (long)g_now + 59) / 60)), g_tipCash));
+   datetime no, nc;
+   if(NextSession(g_rows[i], g_now, no, nc))
+      return(StringFormat("Cash session closed. Next open %s server (in %s). %s", DayTime(no),
+                          MinsText((int)(((long)no - (long)g_now + 59) / 60)), g_tipCash));
+   return("Cash session closed. " + g_tipCash);
   }
 //+------------------------------------------------------------------+
 void DrawPanel()
@@ -1811,11 +1560,11 @@ void DrawPanel()
    int gap   = MathMax(4, g_lh / 3);
    int rowH  = (InpRowHeight > 0) ? InpRowHeight : g_lh + MathMax(3, g_lh / 4);
    int colH  = g_lhs + 4;
-   int sepH  = (g_driver >= 0 && g_n > 1) ? MathMax(4, rowH / 4) : 0;
    int subY0 = vpad + g_lh + 1;                  // subtitle offset from the top
    int hdrH  = subY0 + g_lhs + vpad;
    int pw    = pad * 2 + CX(W_CHARS);
-   int ph    = hdrH + gap + colH + g_n * rowH + sepH + pad / 2 + 2;
+   int ph    = g_loading ? hdrH + gap + g_lh + pad
+                         : hdrH + gap + colH + g_n * rowH + pad / 2 + 2;
 
    int x0 = InpX, y0 = InpY;
    if(InpCorner == CORNER_RIGHT_UPPER || InpCorner == CORNER_RIGHT_LOWER)
@@ -1828,9 +1577,9 @@ void DrawPanel()
    color cBg     = g_th.bg;
    color cHead   = Mix(cBg, g_th.text, 0.06);
    color cZebra  = Mix(cBg, g_th.text, 0.03);
+   color cTrack  = Mix(cBg, g_th.text, 0.07);
    color cLine   = Mix(cBg, g_th.text, 0.13);
    color cBorder = Mix(cBg, g_th.text, 0.16);
-   color cDriver = Mix(cBg, g_th.accent, 0.08);
 
    // objects draw in creation order: if the background has to be
    // (re)created, rebuild everything so text never ends up beneath it
@@ -1841,56 +1590,63 @@ void DrawPanel()
    //--- header ------------------------------------------------------
    int cx    = x0 + pad;
    int right = cx + CX(W_CHARS);
-   int nOpen = 0, nOk = 0;
-   for(int i = 0; i < g_n; i++)
-     {
-      if(g_rows[i].ok) nOk++;
-      if(g_rows[i].ok && g_rows[i].isOpen) nOpen++;
-     }
    MakeRect(PREFIX + "h_strip", x0 + 1, y0 + 1, pw - 2, hdrH - 1, cHead);
    MakeRect(PREFIX + "h_acc",   x0 + 1, y0 + 1, 3,      hdrH - 1, g_th.accent);
    MakeLabel(PREFIX + "h_title", cx, y0 + vpad, "INDEX MOMENTUM", g_th.text, InpFontSize, FONT_BOLD,
-             ANCHOR_LEFT_UPPER, "IndexMomentumMatrix: intraday momentum per equity index. Decision support only.");
+             ANCHOR_LEFT_UPPER, "IndexMomentumMatrix: where the momentum is, per equity index. Insight only.");
    MakeLabel(PREFIX + "h_sub", cx, y0 + subY0,
-             StringFormat("SESS in daily \x03C3 (%dd) \x00B7 T-H1 %d \x00B7 T-H4 %d \x00B7 %s %s",
-                          g_volDays, g_nH1, g_nH4, GmtText(), TimeToString(g_now, TIME_MINUTES)),
+             StringFormat("%s%s \x00B7 LR%d \x00B7 ATR%d \x00B7 %s %s", TFLabel(), g_chartTF ? " chart" : "",
+                          g_roc, g_atrN, GmtText(), TimeToString(g_now, TIME_MINUTES)),
              g_th.muted, g_fsS, FONT_MONO, ANCHOR_LEFT_UPPER,
-             "Server time and its offset from GMT. Sessions are converted from exchange time.");
-   MakeLabel(PREFIX + "h_cnt", right, y0 + subY0, StringFormat("%d/%d open", nOpen, nOk),
-             (nOpen > 0) ? g_th.muted : g_th.dim, g_fsS, FONT_MONO, ANCHOR_RIGHT_UPPER,
-             "Indices whose cash session is open now / indices found at this broker");
+             StringFormat("%s %s, %d-bar log return in ATR(%d) units. Server time and its offset from GMT.",
+                          g_chartTF ? "Chart timeframe" : "Timeframes", TFLabel(), g_roc, g_atrN));
+   bool allReady = (g_found > 0 && g_ready == g_found);
+   MakeLabel(PREFIX + "h_cnt", right, y0 + subY0, StringFormat("%d/%d", g_ready, g_found),
+             allReady ? Mix(g_th.pos, g_th.muted, 0.35) : g_th.warn, g_fsS, FONT_MONO, ANCHOR_RIGHT_UPPER,
+             "Indices with data / indices found at this broker");
+
+   int y = y0 + hdrH + gap;
+
+   //--- loading -----------------------------------------------------
+   if(g_loading)
+     {
+      MakeLabel(PREFIX + "load", cx, y, StringFormat("loading data\x2026 %d/%d indices", g_ready, g_found),
+                g_th.muted, InpFontSize);
+      DelPrefix("r");
+      DelPrefix("c_");
+      ObjectDelete(0, PREFIX + "axis");
+      ChartRedraw();
+      return;
+     }
+   ObjectDelete(0, PREFIX + "load");
 
    //--- column headers (small font, aligned to the main-font grid) ---
-   int y = y0 + hdrH + gap;
    color ch = g_th.dim;
-   MakeLabel(PREFIX + "h_c0", cx,                y, "INDEX", ch, g_fsS, FONT_MONO, ANCHOR_LEFT_UPPER,
+   int trackX = cx + CX(C_TRACK0);
+   int trackW = CX(C_TRACK1) - CX(C_TRACK0);
+   MakeLabel(PREFIX + "c_n", cx + CX(C_RANK),  y, "#",     ch, g_fsS, FONT_MONO, ANCHOR_RIGHT_UPPER,
+             (InpSortMode == IMM_SORT_FIXED) ? "Order of the symbol list" : "Strongest up first, strongest down last");
+   MakeLabel(PREFIX + "c_s", cx + CX(C_NAME),  y, "INDEX", ch, g_fsS, FONT_MONO, ANCHOR_LEFT_UPPER,
              StringFormat("Click an index to open its %s chart", OpenTFName()));
-   MakeLabel(PREFIX + "h_c1", cx + CX(C_OPEN),  y, "OPEN",  ch, g_fsS, FONT_MONO, ANCHOR_LEFT_UPPER,  g_tipOpen);
-   MakeLabel(PREFIX + "h_c2", cx + CX(C_SESS),  y, "SESS",  ch, g_fsS, FONT_MONO, ANCHOR_RIGHT_UPPER, g_tipSess);
-   MakeLabel(PREFIX + "h_c3", cx + CX(C_TH1),   y, "T-H1",  ch, g_fsS, FONT_MONO, ANCHOR_RIGHT_UPPER, g_tipTH1);
-   MakeLabel(PREFIX + "h_c4", cx + CX(C_TH4),   y, "T-H4",  ch, g_fsS, FONT_MONO, ANCHOR_RIGHT_UPPER, g_tipTH4);
-   MakeLabel(PREFIX + "h_c5", cx + CX(C_REL),   y, "REL",   ch, g_fsS, FONT_MONO, ANCHOR_RIGHT_UPPER, g_tipRel);
-   MakeLabel(PREFIX + "h_c6", cx + CX(C_RANK),  y, "#",     ch, g_fsS, FONT_MONO, ANCHOR_RIGHT_UPPER, g_tipRel);
-   MakeLabel(PREFIX + "h_c7", cx + CX(C_STR5),  y, "STR5",  ch, g_fsS, FONT_MONO, ANCHOR_RIGHT_UPPER, g_tipStr5);
-   MakeLabel(PREFIX + "h_c8", cx + CX(C_VOL),   y, "VOL",   ch, g_fsS, FONT_MONO, ANCHOR_RIGHT_UPPER, g_tipVol);
-   MakeLabel(PREFIX + "h_c9", cx + CX(C_STATE), y, "STATE", ch, g_fsS, FONT_MONO, ANCHOR_LEFT_UPPER,  g_tipState);
+   MakeLabel(PREFIX + "c_v", cx + CX(C_VALUE), y, "VALUE", ch, g_fsS, FONT_MONO, ANCHOR_RIGHT_UPPER, g_tipValue);
+   MakeLabel(PREFIX + "c_d", trackX,           y, "DOWN",  ch, g_fsS, FONT_MONO, ANCHOR_LEFT_UPPER,  g_tipValue);
+   MakeLabel(PREFIX + "c_u", trackX + trackW,  y, "UP",    ch, g_fsS, FONT_MONO, ANCHOR_RIGHT_UPPER, g_tipValue);
+   MakeLabel(PREFIX + "c_m", cx + CX(C_ARROW), y, "MOVE",  ch, g_fsS, FONT_MONO, ANCHOR_LEFT_UPPER,  g_tipMove);
+   MakeLabel(PREFIX + "c_x", cx + CX(C_ADX),   y, "ADX",   ch, g_fsS, FONT_MONO, ANCHOR_RIGHT_UPPER, g_tipAdx);
+   MakeLabel(PREFIX + "c_r", cx + CX(C_STR),   y, "STR",   ch, g_fsS, FONT_MONO, ANCHOR_RIGHT_UPPER, g_tipStr);
+   MakeLabel(PREFIX + "c_c", cx + CX(C_CASH),  y, "CASH",  ch, g_fsS, FONT_MONO, ANCHOR_LEFT_UPPER,  g_tipCash);
 
    //--- rows --------------------------------------------------------
-   int ry = y + colH;
+   int rowsTop = y + colH;
    for(int k = 0; k < g_n; k++)
      {
-      if(k == 1 && sepH > 0)
-        {
-         MakeRect(PREFIX + "sep", x0 + 1, ry + sepH / 2, pw - 2, 1, cLine);
-         ry += sepH;
-        }
-      int i = g_order[k];
-      color rowBg = (i == g_driver) ? cDriver : (k % 2 == 0) ? cZebra : cBg;
-      DrawRow(k, i, cx, ry, rowH, x0, pw, rowBg);
-      ry += rowH;
+      int ry = rowsTop + k * rowH;
+      DrawRow(k, g_order[k], cx, ry, rowH, x0, pw, (k % 2 == 1) ? cZebra : cBg, cTrack);
      }
-   if(sepH == 0)
-      ObjectDelete(0, PREFIX + "sep");
+   if(g_n > 0)
+      MakeRect(PREFIX + "axis", trackX + trackW / 2, rowsTop + 2, 1, g_n * rowH - 4, cLine);
+   else
+      ObjectDelete(0, PREFIX + "axis");
    for(int k = g_n; k < MAX_ROWS; k++)
       DelPrefix("r" + IntegerToString(k) + "_");
    ChartRedraw();
@@ -1904,128 +1660,84 @@ void Cell(const string name, const int x, const int y, const string text,
    MakeLabel(name, x, y, text, clr, InpFontSize, font, anchor, tip);
   }
 //+------------------------------------------------------------------+
+//| Cells: z background (click target), n rank, s name, v value,      |
+//| t track, b bar, a arrow, m move, x ADX, r stretch, c cash.        |
+//+------------------------------------------------------------------+
 void DrawRow(const int k, const int i, const int cx, const int ry, const int rowH,
-             const int x0, const int pw, const color rowBg)
+             const int x0, const int pw, const color rowBg, const color cTrack)
   {
-   string p   = PREFIX + "r" + IntegerToString(k) + "_";
-   int    ty  = ry + (rowH - g_lh) / 2;
-   bool   drv = (i == g_driver);
+   string p       = PREFIX + "r" + IntegerToString(k) + "_";
+   int    ty      = ry + (rowH - g_lh) / 2;
+   int    barH    = MathMax(4, (g_lh * 11) / 20);
+   int    by      = ry + (rowH - barH) / 2;
+   int    trackX  = cx + CX(C_TRACK0);
+   int    trackW  = CX(C_TRACK1) - CX(C_TRACK0);
+   int    midX    = trackX + trackW / 2;
+   int    barHalf = trackW / 2 - 1;
 
-   MakeRect(p + "z", x0 + 1, ry, pw - 2, rowH, rowBg);   // row background, also a click target
+   MakeRect(p + "z", x0 + 1, ry, pw - 2, rowH, rowBg);
 
    if(!g_rows[i].ok)
      {
-      DelCells(p);
+      string gone[] = {"t", "b", "a", "m", "x", "r", "c"};
+      DelCells(p, gone);
       string why = StringFormat("%s isn't at this broker (tried %s). Add %s=BROKERSYMBOL to the symbol list.",
                                 g_rows[i].name, g_rows[i].tried, g_rows[i].name);
-      Cell(p + "s", cx, ty, g_rows[i].name, g_th.dim, why, ANCHOR_LEFT_UPPER, drv ? FONT_BOLD : FONT_MONO);
-      Cell(p + "o", cx + CX(C_OPEN), ty, "N/A", g_th.dim, why, ANCHOR_LEFT_UPPER);
+      Cell(p + "n", cx + CX(C_RANK), ty, "-", g_th.dim, why);
+      Cell(p + "s", cx + CX(C_NAME), ty, g_rows[i].name, g_th.dim, why, ANCHOR_LEFT_UPPER);
+      Cell(p + "v", cx + CX(C_VALUE), ty, "N/A", g_th.dim, why);
       return;
      }
 
-   //--- OPEN: time to the cash close, highlighted in the final minutes
-   bool open = g_rows[i].isOpen;
-   bool hot  = false;
-   string ot, otip;
-   if(open)
+   MakeRect(p + "t", trackX, by, trackW, barH, cTrack);
+   Cell(p + "s", cx + CX(C_NAME), ty, g_rows[i].name, g_rows[i].primOk ? g_th.text : g_th.muted,
+        SymTip(i), ANCHOR_LEFT_UPPER);
+   Cell(p + "c", cx + CX(C_CASH) + CX(1.0), ty, g_rows[i].isOpen ? "\x25CF" : "\x00B7",
+        g_rows[i].isOpen ? g_th.accent : g_th.dim, CashTip(i), ANCHOR_LEFT_UPPER);
+
+   if(!g_rows[i].primOk)
      {
-      int mins = (int)(((long)g_rows[i].sClose - (long)g_now + 59) / 60);
-      hot  = (mins <= InpCloseWindowMin);
-      ot   = MinsText(mins);
-      otip = StringFormat("Cash session open until %s server, %s left.%s",
-                          TimeToString(g_rows[i].sClose, TIME_MINUTES), ot,
-                          hot ? " Final minutes: the window the research covers." : "");
+      string gone[] = {"b", "a"};
+      DelCells(p, gone);
+      string tip = g_rows[i].name + ": no data yet";
+      Cell(p + "n", cx + CX(C_RANK),  ty, "-",    g_th.dim, tip);
+      Cell(p + "v", cx + CX(C_VALUE), ty, "--",   g_th.dim, tip);
+      Cell(p + "m", cx + CX(C_MOVE),  ty, "WAIT", g_th.dim, tip, ANCHOR_LEFT_UPPER);
+      Cell(p + "x", cx + CX(C_ADX),   ty, "--",   g_th.dim, tip);
+      Cell(p + "r", cx + CX(C_STR),   ty, "--",   g_th.dim, tip);
+      return;
      }
+
+   //--- rank, value and its bar
+   double v   = g_rows[i].value;
+   color  vc  = ScaleColor(v, InpBarFull);
+   string vt  = ValueTip(i);
+   Cell(p + "n", cx + CX(C_RANK),  ty, IntegerToString(k + 1), g_th.muted, "");
+   Cell(p + "v", cx + CX(C_VALUE), ty, StringFormat("%+.2f", v), vc, vt);
+   double frac = (InpBarFull > 0.0) ? MathAbs(v) / InpBarFull : 0.0;
+   if(frac > 1.0)
+      frac = 1.0;
+   int len = (int)MathRound(barHalf * frac);
+   if(len < 1 && MathAbs(v) > 0.0001)
+      len = 1;
+   if(len > 0)
+      MakeRect(p + "b", (v >= 0.0) ? midX + 1 : midX - len, by, len, barH, vc);
    else
-     {
-      ot = "shut";
-      datetime no, nc;
-      if(NextSession(g_rows[i], g_now, no, nc))
-         otip = StringFormat("Cash session closed. Next open %s server (in %s).", DayTime(no),
-                             MinsText((int)(((long)no - (long)g_now + 59) / 60)));
-      else
-         otip = "Cash session closed.";
-     }
-   string chip = p + "c";
-   if(hot)
-     {
-      bool had = (ObjectFind(0, chip) >= 0);
-      MakeRect(chip, cx + CX(C_OPEN) - CX(0.4), ry + 2, CX(5.0), rowH - 4, Mix(g_th.bg, g_th.accent, 0.30));
-      if(!had)
-         ObjectDelete(0, p + "o");               // recreate the text above the new chip
-     }
-   else
-      ObjectDelete(0, chip);
+      ObjectDelete(0, p + "b");
 
-   color off = g_th.closed;                      // values of a closed session
-   Cell(p + "s", cx, ty, g_rows[i].name, open ? g_th.text : g_th.muted, SymTip(i),
-        ANCHOR_LEFT_UPPER, drv ? FONT_BOLD : FONT_MONO);
-   Cell(p + "o", cx + CX(C_OPEN), ty, ot, hot ? g_th.text : open ? g_th.muted : g_th.dim, otip,
-        ANCHOR_LEFT_UPPER, hot ? FONT_BOLD : FONT_MONO);
-
-   //--- SESS, T-H1, T-H4
-   Cell(p + "v", cx + CX(C_SESS), ty, g_rows[i].sessOk ? StringFormat("%+.2f", g_rows[i].sess) : "--",
-        !g_rows[i].sessOk ? g_th.dim : open ? ScaleColor(g_rows[i].sess, 1.5) : off,
-        g_rows[i].p0Ok ? StringFormat("%s  P0 %s", g_tipSess,
-                                      DoubleToString(g_rows[i].p0, SymDigits(g_rows[i].sym))) : g_tipSess);
-   Cell(p + "1", cx + CX(C_TH1), ty, g_rows[i].th1Ok ? StringFormat("%+.1f", g_rows[i].th1) : "--",
-        !g_rows[i].th1Ok ? g_th.dim : open ? ScaleColor(g_rows[i].th1, 3.0) : off, g_tipTH1);
-   Cell(p + "4", cx + CX(C_TH4), ty, g_rows[i].th4Ok ? StringFormat("%+.1f", g_rows[i].th4) : "--",
-        !g_rows[i].th4Ok ? g_th.dim : open ? ScaleColor(g_rows[i].th4, 3.0) : off, g_tipTH4);
-
-   //--- REL and rank (open indices only)
-   if(g_rows[i].relOk)
-     {
-      Cell(p + "r", cx + CX(C_REL), ty, StringFormat("%+.2f", g_rows[i].rel),
-           ScaleColor(g_rows[i].rel, 1.0), g_tipRel);
-      MakeLabel(p + "k", cx + CX(C_RANK), ty + (g_lh - g_lhs) * 3 / 4, IntegerToString(g_rows[i].rank),
-                g_th.muted, g_fsS, FONT_MONO, ANCHOR_RIGHT_UPPER, g_tipRel);
-     }
-   else
-     {
-      Cell(p + "r", cx + CX(C_REL), ty, "\x2014", g_th.dim, g_tipRel);
-      ObjectDelete(0, p + "k");
-     }
-
-   //--- STR5: amber when stretched
-   bool stretched = g_rows[i].str5Ok && MathAbs(g_rows[i].str5) >= InpStretchZ;
-   Cell(p + "x", cx + CX(C_STR5), ty, g_rows[i].str5Ok ? StringFormat("%+.1f", g_rows[i].str5) : "--",
-        !g_rows[i].str5Ok ? g_th.dim : stretched ? (open ? g_th.warn : Mix(g_th.warn, off, 0.4))
-                                                 : (open ? g_th.muted : off),
-        g_tipStr5, ANCHOR_RIGHT_UPPER, stretched ? FONT_BOLD : FONT_MONO);
-
-   //--- VOL: highlighted on high-volatility days
-   bool highVol = g_rows[i].volOk && g_rows[i].vol >= InpHighVol;
-   Cell(p + "w", cx + CX(C_VOL), ty, g_rows[i].volOk ? StringFormat("x%.1f", g_rows[i].vol) : "--",
-        !g_rows[i].volOk ? g_th.dim : !open ? off : highVol ? g_th.accent : g_th.muted,
-        g_tipVol, ANCHOR_RIGHT_UPPER, (highVol && open) ? FONT_BOLD : FONT_MONO);
-
-   //--- STATE (+ "vs US")
-   int st = g_rows[i].state;
-   string label;
-   color  sc;
-   if(!Loaded(g_rows[i]))
-     {
-      label = "loading\x2026";
-      sc    = g_th.muted;
-     }
-   else if(!open)
-     {
-      label = "\x2014";
-      sc    = g_th.dim;
-     }
-   else
-     {
-      label = StateLabel(st);
-      sc    = StateColor(st);
-     }
-   Cell(p + "t", cx + CX(C_STATE), ty, label, sc, g_tipState, ANCHOR_LEFT_UPPER,
-        (st != ST_NONE && open) ? FONT_BOLD : FONT_MONO);
-   if(open && Loaded(g_rows[i]) && VsUs(i, st))
-      Cell(p + "u", cx + CX(C_STATE + StringLen(label) + 1), ty, "vs US", g_th.warn,
-           "The US500 session points the other way: U.S. returns tend to lead other markets.",
-           ANCHOR_LEFT_UPPER);
-   else
-      ObjectDelete(0, p + "u");
+   //--- direction and move state (CSM's right-hand columns)
+   int    mv  = g_rows[i].move;
+   string mt  = MoveTip(i);
+   bool   rdy = (mv != MV_WAIT);
+   Cell(p + "a", cx + CX(C_ARROW), ty, (v >= 0.0) ? "\x2191" : "\x2193",
+        (mv == MV_RANGE || !rdy) ? g_th.dim : (v >= 0.0) ? g_th.pos : g_th.neg, mt,
+        ANCHOR_LEFT_UPPER, FONT_BOLD);
+   Cell(p + "m", cx + CX(C_MOVE), ty, MoveName(mv), MoveColor(mv), mt, ANCHOR_LEFT_UPPER,
+        rdy ? FONT_BOLD : FONT_MONO);
+   Cell(p + "x", cx + CX(C_ADX), ty, rdy ? StringFormat("%.0f", g_rows[i].adx) : "--",
+        !rdy ? g_th.dim : (g_rows[i].adx >= InpADXTrend) ? g_th.text : g_th.muted, mt);
+   Cell(p + "r", cx + CX(C_STR), ty, rdy ? StringFormat("%+.1f", g_rows[i].stretch) : "--",
+        !rdy ? g_th.dim : (g_rows[i].stretch > InpStretchMax) ? g_th.warn
+                       : (g_rows[i].stretch < STRETCH_PULL) ? g_th.pull : g_th.text, mt);
   }
 //+------------------------------------------------------------------+

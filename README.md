@@ -12,7 +12,7 @@ MetaTrader 5 indicators. Each `.mq5` is the source; the `.ex5` next to it is the
 | `CandleCountdown.mq5` | Time left until the current candle closes, next to the candle (at the bid) and/or in a chart corner. Counts every second even without ticks, turns orange-red in the last 30 seconds, optional sound. |
 | `CurrencyStrengthMatrix.mq5` | Ranks the 8 major currencies by strength (ATR-normalized log-return across all 28 pairs, z-scored, H1 + H4 blend or the chart's timeframe) with bars, plus a POTENTIAL TRADES column: every pair whose strong currency is above 0, weak currency below 0 and gap at least the minimum, with ADX / stretch state and an OPEN button per row (new charts get the template `regular currency pair ltf (clean)`, Fusion only, set by an input). Needs `Include/CurrencyStrengthCore.mqh`. |
 | `PairStrengthSpread.mq5` | Compact top-right panel for the chart's own pair: base and quote strength, and a status line with their gap and whether they're in opposite phases (POTENTIAL BUY / SELL, GAP < min, BOTH STRONG / WEAK). Same numbers as CurrencyStrengthMatrix. Needs `Include/CurrencyStrengthCore.mqh`. |
-| `IndexMomentumMatrix.mq5` | Equity-index momentum panel: per index (US500 pinned on top) the return since the prior cash close in daily sigmas, H1 / H4 trend t-stats, rank among the open indices, 5-day stretch, volatility regime and a state (LONG CONT / SHORT CONT / FADE WATCH). Sessions are entered in exchange time with automatic DST. Alerts on closed M5 bars and a CSV log. See [IndexMomentumMatrix](#indexmomentummatrix). |
+| `IndexMomentumMatrix.mq5` | CurrencyStrengthMatrix for equity indices: per index a momentum value (14-bar return in ATR units, H1 + H4) and a move state (EARLY / RUN / PULL / EXT / RANGE), strongest up to strongest down, around the clock, with a dot while the cash session is open. See [IndexMomentumMatrix](#indexmomentummatrix). |
 | `Scripts/RoundNumberAudit.mq5` | Script: writes the round-number spacing DailyPivots would use for every broker symbol to `MQL5\Files\RoundNumberAudit.csv`. |
 | `Scripts/OpenAllCharts.mq5` | Script: opens one chart per Market Watch symbol on a chosen timeframe (H4 by default) with a template on each, optionally closing every other chart first. See [OpenAllCharts](#openallcharts). |
 | `Include/RoundNumberStep.mqh` | Shared round-number spacing rule used by the two above. |
@@ -159,25 +159,21 @@ To see the spacing for every symbol at once, run the `RoundNumberAudit` script a
 
 ## IndexMomentumMatrix
 
-Attach it to any chart (the chart's symbol doesn't matter). One row per index:
+CurrencyStrengthMatrix for indices: where the momentum is, which way, and what kind of move it is. Attach it to any chart (the chart's symbol doesn't matter). One row per index, strongest up at the top, strongest down at the bottom:
 
 | Column | |
 |---|---|
-| OPEN | time left in the cash session, highlighted in the last 30 minutes (the window the research covers); `shut` when closed |
-| SESS | return since the prior cash close, in daily sigmas (20-day) |
-| T-H1 / T-H4 | t-stat of the last 14 H1 / 14 H4 closed returns (about 14 hours / 2.3 days, the same lookback as CurrencyStrengthMatrix; a fixed window, not TSMomentum) |
-| REL, # | SESS minus the average of the open indices, and rank: a tiebreaker only |
-| STR5 | 5-day return in sigmas minus the basket average; amber when stretched (fade candidate) |
-| VOL | today's session range against a normal range at the same time of the session |
-| STATE | LONG CONT when SESS ≥ +0.5 and T-H1 / T-H4 don't point against it (and not stretched); SHORT CONT the mirror (`SHORT (½)` by default); FADE WATCH when stretched. Only while the session is open; `vs US` when US500 points the other way |
+| VALUE | momentum: the 14-bar return in ATR units, smoothed, 65% H1 + 35% H4, with a DOWN / UP bar. The same math as CurrencyStrengthMatrix, but not ranked against the other indices: + is up, − is down |
+| MOVE | `EARLY` (trend starting, room to run), `RUN` (mid-trend), `PULL` (pulled back against the trend), `EXT` (more than 3 ATR stretched), `RANGE` (ADX below 23, no trend). The same rules as CurrencyStrengthMatrix's POTENTIAL TRADES |
+| ADX / STR | ADX(14) on H1, and the distance from EMA50 in ATRs |
+| CASH | ● while the cash session is open; information only, everything else works around the clock |
 
 - Click an index to open its M5 chart.
+- "Momentum timeframe: Chart timeframe" measures on the chart's own timeframe instead, e.g. M15 for lower-timeframe trends.
 - Symbol names are found automatically (Fusion's `EUSTX50` and `JPN225`, `.cash` suffixes and so on). If one shows `N/A`, add `NAME=BROKERSYMBOL` to the symbol list, e.g. `NAS100=USTEC`.
-- Sessions are in exchange time (`GER40=EU 09:00-17:30`) and follow each exchange's DST, so they don't need changing during the year. The Experts tab lists every index's server window at start.
-- Alerts fire once per index, state and session, on a closed M5 bar. Every state change is logged to `MQL5\Files\IMM_log.csv` for review against the trade journal.
 - FundingPips and FundedNext terminals aren't on this PC, so `deploy.ps1` doesn't install it there; copy `IndexMomentumMatrix.ex5` into their `MQL5\Indicators` by hand.
 
-Research basis, every input, how each column is calculated, known behaviour and a test checklist: [docs/IndexMomentumMatrix.md](docs/IndexMomentumMatrix.md).
+Every input, how each column is calculated, known behaviour and a test checklist: [docs/IndexMomentumMatrix.md](docs/IndexMomentumMatrix.md).
 
 ## OpenAllCharts
 
