@@ -221,17 +221,19 @@ IMM dbg NAS100 (NAS100) M15: close 21034.5, 14 bars ago 20941.0, ln return +0.44
 
 ## Tested on real data (Fusion M15, 2022-2026)
 
-Run on 17 Oct 2026. It was read-only and didn't open MT5.
+Run on 17 Oct 2026, outside MT5, without changing anything in it. The 2.03 thresholds were first chosen on a smaller set: the terminal's M15 cache files, 487,000 readings, where six indices covered only June–October 2026. The tables below are the full export, and the [out-of-sample check](#out-of-sample-check) uses only the part that wasn't in the smaller set.
 
-- **Data:** Fusion's M15 history caches (`bases/FusionMarkets-Demo/history/<symbol>/cache/M15.hc`) for the 12 indices, from 2022. That gave 487,000 M15 readings after warm-up.
-  - NAS100, US30, UK100, AUS200 and HK50 go back to 2022, so they carry most of the weight.
-  - GER40 goes back to March 2025.
-  - The other six cover only June–October 2026.
-- **Check:** H1 bars built from the M15 bars matched MT5's own H1 cache exactly: 37,022 of 37,022.
+- **Data:** `Scripts/IndexHistoryExport.mq5` run in the Fusion terminal (`Common\Files\IMM_export\FusionMarkets-Demo`): all 12 indices, M15 from 2022. That gave 1,027,000 readings after warm-up.
+  - US2000 starts in October 2023, as far back as the server goes.
+  - Five indices hit the 100,000-bar cap and start between February and July 2022.
+- **Checks:**
+  - No broken bars.
+  - Every bar that also sits in the terminal's cache files is identical.
+  - H1 bars built from M15 matched MT5's own H1 cache: 37,022 of 37,022.
 - **Replay:** IMM's math in Node: ATR = SMA of TR, ADX / DI as in MT5's ADX.mq5, EMA50, and the forming H1 bar at each M15 close.
   - Readings are taken at M15 closes, so flicker inside a bar isn't measured.
 - **Scripts:** in `research/imm_test/` (not in git).
-  - Run `node imm_real.js "<folder>"`, `node imm_fix.js "<folder>"` and `node imm_robust.js "<folder>"` (the splits by year, region and trend definition).
+  - Run `node imm_fix.js "<folder>"` (the tables below), `node imm_robust.js "<folder>"` (splits by year, region and trend definition) and `node imm_oos.js "<folder>"` (out-of-sample check).
   - `<folder>` is either a terminal's `bases\<server>\history` (its M15 cache files) or an export folder from `Scripts/IndexHistoryExport.mq5` (`Common\Files\IMM_export\<server>`). The export gives every index the full history the broker serves, up to "Max bars in chart", and works for any broker.
   - The two sources give identical results on the same bars.
 
@@ -240,24 +242,25 @@ Run on 17 Oct 2026. It was read-only and didn't open MT5.
 | Setting | `—` | RANGE | PULL | EXT | EARLY | RUN |
 |---|---|---|---|---|---|---|
 | 2.02 (gate 1.0, EARLY ≤ 1.5, EXT > 3) | 93% | 0% | 0% | 6% | 0% | 0% |
-| **2.03 (gate 0.5, EARLY ≤ 3, EXT > 6)** | **64%** | **4%** | **2%** | **2%** | **8%** | **20%** |
-| 2.00 rules on M15 + H1 (no gate, no DI) | 0% | 30% | 5% | 21% | 10% | 34% |
+| **2.03 (gate 0.5, EARLY ≤ 3, EXT > 6)** | **63%** | **4%** | **2%** | **2%** | **8%** | **21%** |
+| 2.00 rules on M15 + H1 (no gate, no DI) | 0% | 29% | 5% | 21% | 10% | 34% |
 
 **Finding real trends.** Trend legs were marked with hindsight:
 
 - a zigzag on M15 closes, reversing on a move of 2 H1 ATRs;
 - only legs of at least 3 H1 ATRs and 2 hours were kept.
 
-That gave 7,093 legs, median 12 hours long, covering 78% of the time.
+That gave 14,335 legs, median 12.3 hours long, covering 79% of the time.
 
 | Setting | Legs found | Median wait | Move left at first label | Wrong-way | Label right |
 |---|---|---|---|---|---|
-| 2.02 (gate 1.0) | 44% | 12.3 h | 25% | 1% | 85% |
-| M15 + H1, gate 0.75 | 71% | 7.8 h | 33% | 2% | 81% |
-| **2.03 (gate 0.5)** | **88%** | **4.5 h** | **42%** | **5%** | **75%** |
-| M15 + H1, no gate / DI | 97% | 2.5 h | 62% | 16% | 61% |
-| 2.00 (H1 + H4, no gate / DI) | 79% | 5.0 h | 53% | 23% | 54% |
-| 2.01 (H1 + H4, gate 1.0) | 19% | 18.0 h | 20% | 1% | 72% |
+| 2.02 (gate 1.0) | 45% | 13.0 h | 25% | 1% | 86% |
+| M15 + H1, gate 0.75 | 71% | 7.8 h | 33% | 2% | 82% |
+| **2.03 (gate 0.5)** | **88%** | **4.5 h** | **43%** | **5%** | **76%** |
+| M15 + H1, no gate / DI | 97% | 2.5 h | 62% | 16% | 62% |
+| 2.00 (H1 + H4, no gate / DI) | 80% | 5.0 h | 53% | 23% | 55% |
+
+In the smaller first test, 2.01 (H1 + H4, gate 1.0) found only 19% of the legs, after a median 18 h.
 
 - **Found:** an arrow and state in the leg's direction appeared before the leg ended.
 - **Move left:** the median share of the leg still ahead at the first label.
@@ -265,13 +268,51 @@ That gave 7,093 legs, median 12 hours long, covering 78% of the time.
 - **Label right:** the share of all label time that fell inside a qualifying leg going the same way. A random arrow would score 39%.
 - The EARLY / EXT thresholds don't change these numbers, because any state counts as a label. They only change which state is shown.
 
-**Follow-through.** After a row turns EARLY or RUN, its move in the arrow's direction over the next 1, 2 and 4 hours averaged within ±0.04 H1 ATR on every setting. The price moved the arrow's way 47–51% of the time. The same held:
+**Follow-through.** After a row turns EARLY or RUN, its move in the arrow's direction over the next 1, 2 and 4 hours:
 
-- per index (only NAS100 had a small edge: +0.03 ATR, 52%);
-- in and out of cash hours;
-- for PULL onsets.
+- With 2.03 it averaged 0.00 H1 ATR (95% range −0.02 to +0.02), and the price moved the arrow's way 49–50% of the time.
+- Every other setting stayed within ±0.02 ATR. H1 + H4 without a gate leaned slightly the wrong way (−0.02).
+- Simply being long every bar did better (+0.01 to +0.02 ATR, 51–52%): the indices' upward drift is larger than any momentum effect here.
+- Per index, only NAS100 was marginally positive (+0.035 ATR, 95% range +0.001 to +0.070, 52%). With 12 indices tested, one at the edge of the 95% range is what chance alone would produce.
+- In and out of cash hours: the same.
 
-**What it means.** The panel describes momentum that is really there. With 2.03, 75% of label time is inside a real same-direction trend, and about 40% of the move is usually still ahead at the first label. But a lit row doesn't make the next hours more likely to continue the move. The edge has to come from the setup taken on the chart. These are fixed-time-window returns, not trades with stops and targets.
+**Stability** (`imm_robust.js`):
+
+| 2.03 | 2022 | 2023 | 2024 | 2025 | 2026 |
+|---|---|---|---|---|---|
+| Legs found | 90% | 87% | 88% | 88% | 89% |
+| Move left | 42% | 44% | 44% | 43% | 44% |
+| Label right | 77% | 76% | 75% | 76% | 75% |
+| Wrong-way | 5% | 5% | 5% | 5% | 5% |
+
+- **Settings:** every setting ranks the same in every year.
+- **Label mix:** about RUN 20–21%, EARLY 8–9% and EXT 2% in every year.
+- **Distance from EMA50 behind the gate:** a median 2.4–2.5 ATR at |VALUE| 0.5–0.75 and 4.5–4.6 ATR at 1–1.5, every year.
+- **By region:** legs found US 83%, Europe 91%, Asia 91%; label right 73–77%.
+- **By trend definition:** looser or stricter definitions move the absolute numbers (found 71% / 88% / 97%), but not the ranking of the settings.
+
+### Out-of-sample check
+
+`imm_oos.js` keeps only data that wasn't in the set the 2.03 thresholds were chosen on: US500, US2000, EU50, FRA40, E35 and JP225 before 1 June 2026. That's 444,000 readings and 6,154 legs.
+
+| 2.03 | Tuned-on data | Never-seen data |
+|---|---|---|
+| Legs found | 88% | 89% |
+| Median wait | 4.5 h | 4.5 h |
+| Move left at first label | 43% | 44% |
+| Wrong-way | 5% | 5% |
+| Label right (random arrow) | 76% (39%) | 76% (40%) |
+| RUN / EARLY share of time | 21% / 8% | 21% / 8% |
+| 2 h after EARLY / RUN | 0.00 ATR, 50% | +0.01 ATR, 50% |
+
+The thresholds carry over unchanged to data they never saw, so they aren't fitted to noise.
+
+**What it means.** The panel describes momentum that is really there:
+
+- 76% of label time is inside a real same-direction trend;
+- about 40% of the move is usually still ahead at the first label.
+
+But a lit row doesn't make the next hours more likely to continue the move. The edge has to come from the setup taken on the chart. These are fixed-time-window returns, not trades with stops and targets.
 
 ## Names it uses in the terminal
 
@@ -313,7 +354,7 @@ That gave 7,093 legs, median 12 hours long, covering 78% of the time.
 | No z-score (2.00) | Indices aren't priced against each other. When everything rallies, a z-score would call half of them weak. |
 | M15 + H1 by default, not CSM's H1 + H4 (2.02) | An intraday view. In the simulation, a strong new trend reached the top 2 within 4 hours 78% of the time, against 36%, and the MOVE label came after about 3 hours instead of 12 (see [Timeframes](#momentum-value-returnseries-smoothseries-calcmomentum)). |
 | A MOVE gate; EARLY / RUN need the DI lines on their side (2.01, IMM only) | Restores CSM's strength-gap filter, which the 2.00 port had lost, and removes trend labels that the DI lines contradict. CSM itself is unchanged. |
-| Gate 0.5, EARLY ≤ 3 ATR, EXT > 6 ATR (2.03, IMM only; 2.01–2.02: 1.0, 1.5, 3.0) | Tested on Fusion's real data. The 1.0 gate together with CSM's 3-ATR EXT made almost every label EXT (`—` 93%, EXT 6%), and it found only 44% of real trends. With 2.03, 88% of trends are found, after a median 4.5 h, with 42% of the move still ahead and 75% of label time inside a real same-direction trend. See [Tested on real data](#tested-on-real-data-fusion-m15-2022-2026). |
+| Gate 0.5, EARLY ≤ 3 ATR, EXT > 6 ATR (2.03, IMM only; 2.01–2.02: 1.0, 1.5, 3.0) | Tested on Fusion's real data. The 1.0 gate together with CSM's 3-ATR EXT made almost every label EXT (`—` 93%, EXT 6%), and it found only 44% of real trends. With 2.03, 88% of trends are found, after a median 4.5 h, with 43% of the move still ahead and 76% of label time inside a real same-direction trend. The same holds in every year and on data the thresholds were never tuned on. See [Tested on real data](#tested-on-real-data-fusion-m15-2022-2026). |
 | Values and states around the clock; sessions only for the CASH dot (2.00) | Most of Galib's index trades are outside cash hours, where 1.02 showed nothing. |
 | No alerts, CSV or prediction states (2.00; 1.00–1.02 had them) | Galib wants insight, not prediction, and CSM has neither. |
 | Built-in aliases and a suffix scan | Fusion is `EUSTX50` / `JPN225`; FTMO uses `.cash` names. The symbol list stays the only thing to edit, and usually nothing needs editing. |
