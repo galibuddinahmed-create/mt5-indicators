@@ -12,7 +12,7 @@ MetaTrader 5 indicators. Each `.mq5` is the source; the `.ex5` next to it is the
 | `CandleCountdown.mq5` | Time left until the current candle closes, next to the candle (at the bid) and/or in a chart corner. Counts every second even without ticks, turns orange-red in the last 30 seconds, optional sound. |
 | `CurrencyStrengthMatrix.mq5` | Ranks the 8 major currencies by strength (ATR-normalized log-return across all 28 pairs, z-scored, H1 + H4 blend or the chart's timeframe) with bars, plus a POTENTIAL TRADES column: every pair whose strong currency is above 0, weak currency below 0 and gap at least the minimum, with ADX / stretch state and an OPEN button per row (new charts get the template `regular currency pair ltf (clean)`, Fusion only, set by an input). Needs `Include/CurrencyStrengthCore.mqh`. |
 | `PairStrengthSpread.mq5` | Compact top-right panel for the chart's own pair: base and quote strength, and a status line with their gap and whether they're in opposite phases (POTENTIAL BUY / SELL, GAP < min, BOTH STRONG / WEAK). Same numbers as CurrencyStrengthMatrix. Needs `Include/CurrencyStrengthCore.mqh`. |
-| `IndexMomentumMatrix.mq5` | CurrencyStrengthMatrix for equity indices: per index a momentum value (14-bar return in ATR units, H1 + H4) and a move state (EARLY / RUN / PULL / EXT / RANGE), strongest up to strongest down, around the clock, with a dot while the cash session is open. See [IndexMomentumMatrix](#indexmomentummatrix). |
+| `IndexMomentumMatrix.mq5` | CurrencyStrengthMatrix for equity indices: per index a momentum value (14-bar return in ATR units, M15 + H1) and a move state (EARLY / RUN / PULL / EXT / RANGE), strongest up to strongest down, around the clock, with a dot while the cash session is open. See [IndexMomentumMatrix](#indexmomentummatrix). |
 | `Scripts/RoundNumberAudit.mq5` | Script: writes the round-number spacing DailyPivots would use for every broker symbol to `MQL5\Files\RoundNumberAudit.csv`. |
 | `Scripts/OpenAllCharts.mq5` | Script: opens one chart per Market Watch symbol on a chosen timeframe (H4 by default) with a template on each, optionally closing every other chart first. See [OpenAllCharts](#openallcharts). |
 | `Include/RoundNumberStep.mqh` | Shared round-number spacing rule used by the two above. |
@@ -163,13 +163,13 @@ CurrencyStrengthMatrix for indices: where the momentum is, which way, and what k
 
 | Column | |
 |---|---|
-| VALUE | momentum: the 14-bar return in ATR units, smoothed, 65% H1 + 35% H4, with a DOWN / UP bar. The same math as CurrencyStrengthMatrix, but not ranked against the other indices: + is up, − is down |
+| VALUE | momentum: the 14-bar return in ATR units, smoothed, 65% M15 + 35% H1 (3.5 hours and 14 hours), with a DOWN / UP bar. The same math as CurrencyStrengthMatrix, but not ranked against the other indices: + is up, − is down |
 | MOVE | `EARLY` (trend starting, room to run), `RUN` (mid-trend), `PULL` (pulled back against the trend), `EXT` (more than 3 ATR stretched), `RANGE` (ADX below 23, no trend). The same rules as CurrencyStrengthMatrix's POTENTIAL TRADES, plus two: `—` with no arrow while \|VALUE\| is below 1.0, and EARLY / RUN only when ADX's +DI / −DI agree with the direction (else `PULL`) |
-| ADX / STR | ADX(14) on H1, and the distance from EMA50 in ATRs |
+| ADX / STR | ADX(14) on M15, and the distance from EMA50 in ATRs |
 | CASH | ● while the cash session is open; information only, everything else works around the clock |
 
 - Click an index to open its M5 chart.
-- "Momentum timeframe: Chart timeframe" measures on the chart's own timeframe instead, e.g. M15 for lower-timeframe trends.
+- For CSM's slower view (the H1 trend), set Primary H1 and Confirmation H4. "Momentum timeframe: Chart timeframe" measures on the chart's own timeframe instead.
 - Symbol names are found automatically (Fusion's `EUSTX50` and `JPN225`, `.cash` suffixes and so on). If one shows `N/A`, add `NAME=BROKERSYMBOL` to the symbol list, e.g. `NAS100=USTEC`.
 - FundingPips and FundedNext terminals aren't on this PC, so `deploy.ps1` doesn't install it there; copy `IndexMomentumMatrix.ex5` into their `MQL5\Indicators` by hand.
 

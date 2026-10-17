@@ -1,6 +1,6 @@
 # IndexMomentumMatrix: design and maintenance notes
 
-Current version: **2.01** (`#property version` in `IndexMomentumMatrix.mq5`). Object prefix `IMM_`.
+Current version: **2.02** (`#property version` in `IndexMomentumMatrix.mq5`). Object prefix `IMM_`.
 
 These notes cover what the indicator shows, how each number is calculated, every input, the code map, known behaviour and how to test a change. Read them before changing it.
 
@@ -63,7 +63,7 @@ This is a port of `Include/CurrencyStrengthCore.mqh`, per index instead of per c
 | value = 0.65 × primary + 0.35 × confirmation, or the primary alone if the confirmation has no data | `CalculateStrength` | `CalcMomentum` |
 | z-score across the basket | `ZScoreSubset` | **not used** |
 
-r is the move in "expected moves": a random walk gives values around ±1, and a clean trend over the window reads 2–3 or more. The EMA runs across bars, not across timer ticks, so a reload (MT5 reloads on every timeframe change) gives the same value.
+r is the move in "expected moves". ATR is about 1.6 times a bar's standard deviation, so on pure noise VALUE has a spread of about ±0.6 and stays within ±1 about 89% of the time. A steady trend reads about 1.2–2.5. The EMA runs across bars, not across timer ticks, so a reload (MT5 reloads on every timeframe change) gives the same value.
 
 **Why no z-score.** In FX every pair is one currency against another, so strength has to be relative. An index isn't priced against the other indices. On a day when everything rallies, a z-score would paint half of them "weak". So VALUE is each index's own move: + is up, − is down. Sorting strongest up to strongest down reads the same as CSM's strong-to-weak list. Because the scale is fixed rather than relative, a quiet day shows short bars everywhere, which is itself information.
 
@@ -71,12 +71,26 @@ r is the move in "expected moves": a random walk gives values around ±1, and a 
 
 | Mode | Timeframes |
 |---|---|
-| Fixed (default) | `InpTimeframe` H1 + `InpConfirmTF` H4, blended 0.65 / 0.35. 14 bars is about 14 hours on H1 and 2.3 trading days on H4. |
-| Chart timeframe | the chart's own timeframe, no blend. On M15, 14 bars is 3.5 hours. MT5 reloads the indicator on a timeframe change, so it follows the chart. |
+| Fixed (default) | `InpTimeframe` M15 + `InpConfirmTF` H1, blended 0.65 / 0.35. 14 bars is 3.5 hours on M15 and 14 hours on H1. The move state is measured on M15 too. |
+| Chart timeframe | the chart's own timeframe, no blend. MT5 reloads the indicator on a timeframe change, so it follows the chart. |
+
+**Why M15 + H1** (2.02; CSM, 2.00 and 2.01 use H1 + H4). H1 + H4 looks back 14 hours and 2.3 days, which describes yesterday-to-today, not this session. A simulation of the formulas tested this: one index starts a steady trend while 11 others are pure noise, and the question is how often it ranks in the top 2 of 12 (chance alone is 17%).
+
+| Trend | Settings | 2 h | 4 h | 6 h | 8 h |
+|---|---|---|---|---|---|
+| Strong (~2% over 8 h) | H1 + H4 | 27% | 36% | 57% | 74% |
+| | M15 + H1 | 48% | 78% | 81% | 86% |
+| Normal (~1% over 8 h) | H1 + H4 | 20% | 23% | 33% | 39% |
+| | M15 + H1 | 30% | 43% | 47% | 45% |
+
+- The cost is a little more noise: noise rows beyond ±1 rise from 8% to 10%.
+- M15 alone was no better than M15 + H1 and fell behind after about 6 hours. M5 alone did clearly worse: 14 bars that short carry too little signal against the noise.
+
+For the H1-trend view CSM gives on FX, set H1 + H4.
 
 ### Move state: MOVE, ADX, STR (`CalcMove`)
 
-A port of CSM's `PairMoveState`, measured on the primary timeframe, plus two IMM-only rules (2.01). The direction comes from the sign of VALUE.
+A port of CSM's `PairMoveState`, measured on the primary timeframe (M15 by default), plus two IMM-only rules (2.01). The direction comes from the sign of VALUE.
 
 - ADX(14), its value `InpADXSlope` (3) bars back, and its +DI / −DI lines.
 - stretch = (close − EMA50) ÷ ATR(14), flipped for a down move, so + always means "beyond the EMA in the move's direction".
@@ -101,16 +115,18 @@ The colours are CSM's: EARLY green, RUN pale green, PULL cyan, EXT amber, RANGE 
 - **The `—` gate is CSM's own filter.** CSM's `PairMoveState` only runs on pairs whose strength gap is at least 1.0 (`InpMinSpread`). 2.00 labelled every row, so a flat row got a direction and a state from noise. On pure noise, 2.00 said EARLY or RUN 39% of the time.
 - **The DI check.** Of those noise trend labels, 21% had the DI lines pointing the other way.
 
-**The cost: labels come later.** The scales differ. CSM's 1.0 is on a z-score that spreads the currencies out. IMM's 1.0 is absolute: pure noise gets past it only about 11% of the time. So on H1 + H4 the gate opens late.
+**The cost: labels come later.** The scales differ. CSM's 1.0 is on a z-score that spreads the currencies out. IMM's 1.0 is absolute: pure noise gets past it only about 11% of the time.
 
-| MOVE from \|VALUE\| | Noise labelled EARLY / RUN | Trend label after a steady 0.5σ/h trend starts | EARLY ever shown |
-|---|---|---|---|
-| none (2.00) | 39% | 4 h | 34% of trends |
-| 0.5 | 13% | 8 h | 12% |
-| 0.75 | 4% | 10 h | 2% |
-| 1.0 (default) | 0.4% | 12 h | none |
+The table shows when a steady "normal" trend (about 1% over 8 hours) gets its label. The simulation is scale-free: H1 is 4 M15 bars just as H4 is 4 H1 bars. So the M15 + H1 column is the H1 + H4 result in quarter-hours, for the same trend measured on M15.
 
-With the 1.0 default on H1 + H4, EARLY effectively never shows. By the time VALUE reaches 1.0, the price is more than 1.5 ATR beyond EMA50, so the move reads RUN or EXT. Lower `InpMinValue` for earlier and noisier labels. A faster timeframe setting (e.g. M15 + H1) also shortens the wait; that combination isn't simulated.
+| MOVE from \|VALUE\| | Noise labelled EARLY / RUN | Label after, M15 + H1 (default) | Label after, H1 + H4 | EARLY ever shown (M15+H1 / H1+H4) |
+|---|---|---|---|---|
+| none (2.00) | 39% of the time | 1¼ h | 4 h | 48% / 34% of trends |
+| 0.5 | 13% | 2¼ h | 8 h | 14% / 12% |
+| 0.75 | 4% | 2¾ h | 10 h | 1% / 2% |
+| 1.0 (default) | 0.4% | 3¼ h | 12 h | none / none |
+
+With the 1.0 default, EARLY effectively never shows on either setting. By the time VALUE reaches 1.0, the price is more than 1.5 ATR beyond EMA50, so the move reads RUN or EXT. Lower `InpMinValue` for earlier and noisier labels.
 
 ### CASH (`UpdateSession`, sessions and DST)
 
@@ -149,7 +165,7 @@ On a New York close server (Fusion, 2026):
 
 ```
 INDEX MOMENTUM
-H1+H4 · LR14 · ATR14 · GMT+3 09:40                            12/12
+M15+H1 · LR14 · ATR14 · GMT+3 09:40                           12/12
  # INDEX     VALUE DOWN                     UP MOVE    ADX   STR CASH
  1 NAS100    +2.31            |███████████    ↑ RUN     27  +2.1  ·
  2 GER40     +1.48            |███████        ↑ PULL    25  +0.9  ●
@@ -163,7 +179,7 @@ H1+H4 · LR14 · ATR14 · GMT+3 09:40                            12/12
 - **VALUE:**
   - Text and bar are on a green / red ramp, full at ±`InpBarFull` (2.0 since 2.01; it was 3.0). A strong trend reads about 1.2–2.5, and pure noise stays within ±1 about 89% of the time, so at 3.0 the bars rarely filled.
   - The bar grows from the centre axis: right for up, left for down.
-  - The tooltip shows the H1 and H4 parts of the blend.
+  - The tooltip shows the M15 and H1 parts of the blend.
 - **Click an index** to open its chart on `InpOpenTF` (M5). An already open chart is only brought to the front. A new one gets `InpOpenTemplate` if set (`OpenChart` and `OpenTemplatePath`, the same as CSM).
 - **Width:** a row is 64 characters (`W_CHARS`), inside the ~70 that fit at 150% display scaling. Font metrics are measured on each draw (`MeasureFont`, from CSM).
 - **Template safety** uses the CSM 2.41 pattern:
@@ -181,7 +197,7 @@ H1+H4 · LR14 · ATR14 · GMT+3 09:40                            12/12
 | | Broker suffix (`InpSymbolSuffix`) | "" | tried first; common suffixes are found anyway |
 | Momentum | Momentum timeframe (`InpTFMode`) | Fixed | Fixed / Chart timeframe |
 | | Return lookback (`InpROCPeriod`) | 14 | minimum 2 |
-| | Primary / confirmation timeframe | H1 / H4 | Fixed mode |
+| | Primary / confirmation timeframe | M15 / H1 | Fixed mode; 2.00–2.01 and CSM: H1 / H4 |
 | | Blend a confirmation timeframe (`InpUseMTF`) | on | Fixed mode |
 | | Weight on primary (`InpPrimaryWeight`) | 0.65 | 0..1 |
 | | ATR period (`InpATRPeriod`) | 14 | |
@@ -207,10 +223,10 @@ The momentum and move-state inputs have CSM's names and defaults. `InpMinValue` 
 With `InpDebugLog` on, each index writes one line when a new primary bar opens:
 
 ```
-IMM dbg NAS100 (NAS100) H1: close 21034.5, 14 bars ago 20810.2, ln return +1.072%, ATR(14) 45.2 = 0.215% of price -> raw +1.33 | smoothed H1 +1.20, H4 +0.85 -> VALUE +1.08 | ADX 27.1 rising, +DI 29.4, -DI 14.2, EMA50 20950.3, stretch +1.86 ATR -> RUN
+IMM dbg NAS100 (NAS100) M15: close 21034.5, 14 bars ago 20941.0, ln return +0.446%, ATR(14) 18.4 = 0.087% of price -> raw +1.36 | smoothed M15 +1.22, H1 +0.85 -> VALUE +1.09 | ADX 27.1 rising, +DI 29.4, -DI 14.2, EMA50 20990.6, stretch +2.39 ATR -> RUN
 ```
 
-**Check by hand:** raw = ln return ÷ (ATR% × √14). In the line above: 1.072 ÷ (0.215 × 3.742) = 1.33. Raw is the forming bar, unsmoothed. VALUE is the EMA-smoothed blend.
+**Check by hand:** raw = ln return ÷ (ATR% × √14). In the line above: 0.446 ÷ (0.087 × 3.742) = 1.36. Raw is the forming bar, unsmoothed. VALUE is the EMA-smoothed blend.
 
 ## Names it uses in the terminal
 
@@ -240,7 +256,8 @@ IMM dbg NAS100 (NAS100) H1: close 21034.5, 14 bars ago 20810.2, ln return +1.072
 - **Holidays.** With no holiday calendar, a cash holiday whose CFD still quotes shows the CASH dot.
 - **Lunch breaks** (Tokyo 11:30–12:30, Hong Kong 12:00–13:00) aren't modelled.
 - **Moving rows.** Rows move as values change. Use list order to keep them fixed.
-- **First load.** Rows show `loading…` until every index has H1 and H4 data (up to 60 s).
+- **First load.** Rows show `loading…` until every index has M15 and H1 data (up to 60 s).
+- **M15 and the cash open.** On M15 the 3.5-hour window soon includes the cash open, the busiest part of an index's day. In the H1 simulation, uneven volatility through the day (quiet night, busy open) roughly doubled how often noise rows read beyond ±1. That hasn't been checked on M15 or on real data.
 - **Other terminals.** FundingPips and FundedNext terminals aren't on this PC, so `deploy.ps1` doesn't reach them. Copy the `.ex5` into their `MQL5\Indicators` by hand.
 
 ## Design decisions
@@ -249,6 +266,7 @@ IMM dbg NAS100 (NAS100) H1: close 21034.5, 14 bars ago 20810.2, ln return +1.072
 |---|---|
 | CSM's math and labels, ported, not refactored into a shared include (2.00) | Both panels read the same way. Porting leaves `CurrencyStrengthCore.mqh` and CSM untouched, the same way TrendPatternScanner ports TSMomentum. Any change to CSM's math has to be ported here (`CLAUDE.md`). |
 | No z-score (2.00) | Indices aren't priced against each other. When everything rallies, a z-score would call half of them weak. |
+| M15 + H1 by default, not CSM's H1 + H4 (2.02) | An intraday view. In the simulation, a strong new trend reached the top 2 within 4 hours 78% of the time, against 36%, and the MOVE label came after about 3 hours instead of 12 (see [Timeframes](#momentum-value-returnseries-smoothseries-calcmomentum)). |
 | MOVE only from \|VALUE\| 1.0; EARLY / RUN need the DI lines on their side (2.01, IMM only) | Restores CSM's strength-gap filter, which the 2.00 port had lost, and removes trend labels that the DI lines contradict. On pure noise, EARLY / RUN fell from 39% of readings to 0.4%. The cost is later labels (see [Move state](#move-state-move-adx-str-calcmove)). CSM itself is unchanged. |
 | Values and states around the clock; sessions only for the CASH dot (2.00) | Most of Galib's index trades are outside cash hours, where 1.02 showed nothing. |
 | No alerts, CSV or prediction states (2.00; 1.00–1.02 had them) | Galib wants insight, not prediction, and CSM has neither. |
@@ -263,7 +281,7 @@ MT5 can't run from the repo. Compile with `deploy.ps1` (`0 errors, 0 warnings` i
 
 - [ ] The Experts log at start lists the timeframes and each index with its broker symbol and today's server window.
 - [ ] At any hour, including the European morning before the cash open, every row shows a value and a move state.
-- [ ] The panel agrees with the chart: a clear 14-bar rise on the H1 chart reads +, and a flat, choppy stretch reads near 0 with `—` and no arrow.
+- [ ] The panel agrees with the chart: a clear rise over the last 14 bars (3.5 hours) on the M15 chart reads +, and a flat, choppy stretch reads near 0 with `—` and no arrow.
 - [ ] A row with |VALUE| ≥ 1.0 whose recent bars push against the move shows `PULL`, and its MOVE tooltip says −DI is above +DI (or the reverse).
 - [ ] With "Debug log" on, check one line by hand: raw = ln return ÷ (ATR% × √14).
 - [ ] In Fixed mode, the values are the same on two host charts with different symbols and timeframes.

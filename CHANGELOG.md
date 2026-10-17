@@ -4,6 +4,15 @@ Versions match `#property version` in each `.mq5`.
 
 ## IndexMomentumMatrix
 
+### 2.02 (2026-10-17)
+- **Timeframes default to M15 + H1** (were H1 + H4, as in CSM). The 14-bar windows are now 3.5 hours and 14 hours, an intraday view. ADX, EMA50 and ATR for MOVE are now on M15.
+- In a simulation of the formulas:
+  - A strong new trend reached the top 2 of 12 within 4 hours 78% of the time, against 36%.
+  - A steady trend's MOVE label came after about 3 hours instead of 12.
+  - Noise rows beyond ±1 rose from 8% to 10%.
+- Charts that already have IMM keep their saved H1 / H4 until the inputs are reset or it's added again.
+- For CSM's slower view, set Primary H1 and Confirmation H4.
+
 ### 2.01 (2026-10-17)
 - **MOVE and the arrow only from |VALUE| 1.0** (new input "MOVE and arrow only from this |VALUE|"). Below it the row shows `—`, with no arrow and no stretch.
   - This is CSM's own filter: CSM only labels pairs with a strength gap of at least 1.0. 2.00 had dropped it and labelled every row, so a flat row got a direction from noise.

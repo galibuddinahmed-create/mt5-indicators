@@ -8,7 +8,9 @@
 //|   One row per index, strongest up at the top, strongest down at  |
 //|   the bottom:                                                    |
 //|     VALUE momentum: 14-bar log return / (ATR(14) / price x       |
-//|           sqrt(14)), EMA(3) across bars, 0.65 H1 + 0.35 H4.      |
+//|           sqrt(14)), EMA(3) across bars, 0.65 M15 + 0.35 H1 by   |
+//|           default (CSM uses H1 + H4; 2.00-2.01 did too): 14 bars |
+//|           = 3.5 h on M15 and 14 h on H1, an intraday view.       |
 //|           Ported from Include/CurrencyStrengthCore.mqh           |
 //|           (PairReturnSeries, StrengthOnTF) without the z-score:  |
 //|           an index isn't priced against the other indices, so    |
@@ -29,7 +31,7 @@
 //|   Design notes: docs/IndexMomentumMatrix.md.                     |
 //+------------------------------------------------------------------+
 #property copyright   "Galib"
-#property version     "2.01"
+#property version     "2.02"
 #property description "CurrencyStrengthMatrix for equity indices: momentum value and move state (EARLY / RUN / PULL / EXT / RANGE) per index, around the clock. Insight only."
 #property indicator_chart_window
 #property indicator_buffers 1
@@ -87,9 +89,9 @@ input string InpSymbolSuffix = "";          // Broker suffix, e.g. .cash (common
 input group "Momentum (same math as CurrencyStrengthMatrix)"
 input ENUM_IMM_TF_MODE InpTFMode     = IMM_TF_FIXED; // Momentum timeframe
 input int             InpROCPeriod     = 14;          // Return lookback (bars)
-input ENUM_TIMEFRAMES InpTimeframe     = PERIOD_H1;   // Primary timeframe (Fixed mode)
+input ENUM_TIMEFRAMES InpTimeframe     = PERIOD_M15;  // Primary timeframe (Fixed mode; also the move state's)
 input bool            InpUseMTF        = true;        // Blend a confirmation timeframe (Fixed mode)
-input ENUM_TIMEFRAMES InpConfirmTF     = PERIOD_H4;   // Confirmation timeframe (Fixed mode)
+input ENUM_TIMEFRAMES InpConfirmTF     = PERIOD_H1;   // Confirmation timeframe (Fixed mode)
 input double          InpPrimaryWeight = 0.65;        // Weight on primary TF (0..1)
 input int             InpATRPeriod     = 14;          // ATR period for normalization
 input int             InpSmoothPeriod  = 3;           // EMA smoothing on momentum (bars)
@@ -218,8 +220,8 @@ int      g_found     = 0;       // indices found at this broker
 int      g_ready     = 0;       // ... with momentum on every timeframe in use
 int      g_tick      = 0;
 datetime g_initTime  = 0;
-ENUM_TIMEFRAMES g_tfPrim = PERIOD_H1;
-ENUM_TIMEFRAMES g_tfConf = PERIOD_H4;
+ENUM_TIMEFRAMES g_tfPrim = PERIOD_M15;
+ENUM_TIMEFRAMES g_tfConf = PERIOD_H1;
 bool     g_useMTF    = true;
 bool     g_chartTF   = false;
 int      g_roc       = 14;
@@ -458,7 +460,7 @@ string TFName(const ENUM_TIMEFRAMES tf)
    return(StringSubstr(EnumToString(tf), 7));
   }
 //+------------------------------------------------------------------+
-//| "H1+H4" / "M15" - short label of the timeframes in use.           |
+//| "M15+H1" / "M5" - short label of the timeframes in use.           |
 //+------------------------------------------------------------------+
 string TFLabel()
   {
