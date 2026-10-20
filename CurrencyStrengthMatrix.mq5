@@ -1,17 +1,18 @@
 //+------------------------------------------------------------------+
 //|                                       CurrencyStrengthMatrix.mq5  |
 //|   Relative Currency Strength Matrix + Potential Trades           |
-//|   v2.70  OPEN button applies your template to new charts         |
+//|   v2.80  PIVOT column: daily Fibonacci R/S level hit today       |
 //|   Panel 1: per-currency strength (log-return, ATR-normalized,    |
 //|            MTF-blended, z-scored, ranked).                        |
 //|   Panel 2: POTENTIAL TRADES - every strong(+) vs weak(-) pair    |
-//|            with gap >= InpMinSpread, classified as early/run/ext  |
-//|            using ADX (trend persistence) + ATR-stretch (extension)|
+//|            with gap >= InpMinSpread: the furthest daily pivot     |
+//|            hit today in the trade direction (DailyPivots math),   |
+//|            ADX and ATR-stretch; the move state is in the tooltip  |
 //|   Strength engine: Include\CurrencyStrengthCore.mqh (shared with |
 //|   PairStrengthSpread so both show the same numbers).             |
 //+------------------------------------------------------------------+
 #property copyright "Galib"
-#property version   "2.70"
+#property version   "2.80"
 #property indicator_chart_window
 #property indicator_plots 0
 
@@ -77,6 +78,10 @@ struct ScanRes
    double stretch;    // ATR-stretch oriented to the trade direction
    double spread;     // strength spread (sort key)
    bool   ready;      // ADX/EMA/ATR data available for the state
+   int    pivLevel;   // furthest R (BUY) / S (SELL) level hit today: 1..3, 0 = none, -1 = D1 data loading
+   double pivPP;      // today's pivot point
+   double pivLv[3];   // R1..R3 (BUY) or S1..S3 (SELL)
+   double pivExt;     // today's high (BUY) or low (SELL)
   };
 ScanRes g_scan[];
 int     g_scanN = 0;
@@ -236,6 +241,35 @@ bool PairMoveState(const int p, const int dir,
    state = "RUN"; col = C'130,190,140'; return(true);
   }
 //+------------------------------------------------------------------+
+//| Today's daily Fibonacci pivots, DailyPivots' formula: PP = (H+L+C)|
+//| /3 of the previous D1 bar, R/S = PP +/- 0.382, 0.618, 1.000 x its |
+//| range. "Today" is the newest D1 bar, as in DailyPivots. level =   |
+//| the furthest R (dir > 0) or S (dir < 0) today's high / low has    |
+//| reached, 0 = none. Returns false while D1 data loads.            |
+//+------------------------------------------------------------------+
+bool PairPivotHit(const int p, const int dir,
+                  int &level, double &pp, double &lv[], double &extreme)
+  {
+   MqlRates d[];
+   ArraySetAsSeries(d, true);
+   if(CopyRates(g_sym[p], PERIOD_D1, 0, 2, d) < 2) return(false);
+
+   int    digits = (int)SymbolInfoInteger(g_sym[p], SYMBOL_DIGITS);
+   double rawPP  = (d[1].high + d[1].low + d[1].close) / 3.0;
+   double range  = d[1].high - d[1].low;
+   double fib[3] = {0.382, 0.618, 1.000};
+   pp      = NormalizeDouble(rawPP, digits);
+   extreme = (dir >= 0) ? d[0].high : d[0].low;
+   level   = 0;
+   for(int i = 0; i < 3; i++)
+     {
+      // rounded like DailyPivots' price labels, so a high that touches the shown level counts
+      lv[i] = NormalizeDouble(rawPP + ((dir >= 0) ? fib[i] : -fib[i]) * range, digits);
+      if((dir >= 0) ? (extreme >= lv[i]) : (extreme <= lv[i])) level = i + 1;
+     }
+   return(true);
+  }
+//+------------------------------------------------------------------+
 //| Build the potential-trades list: every pair whose strong ccy is   |
 //| positive, weak ccy is negative, and gap >= InpMinSpread.          |
 //| Classified, sorted by gap, capped at InpScanCount (0 = all).      |
@@ -265,6 +299,8 @@ void ComputeScanner()
          if(!ready) { state = "WAIT"; col = C'82,86,102'; }
 
          ArrayResize(tmp, n+1);
+         if(!PairPivotHit(pIdx, dir, tmp[n].pivLevel, tmp[n].pivPP, tmp[n].pivLv, tmp[n].pivExt))
+            tmp[n].pivLevel = -1;
          tmp[n].pidx    = pIdx;
          tmp[n].sym     = g_sym[pIdx];
          tmp[n].dir     = dir;
@@ -305,6 +341,7 @@ void ComputeScanner()
 #define CLR_NEUTRAL C'150,155,168'
 #define CLR_WARN    C'245,166,35'
 #define CLR_PULLC   C'64,196,220'
+#define CLR_PIV2    C'230,200,90'
 
 //--- font metrics, measured each draw so the layout fits any font
 //    size and any Windows display scaling
@@ -427,7 +464,7 @@ void DelPrefix(const string p) { ObjectsDeleteAll(0, g_prefix + p); }
 //| Two-column layout (in characters of the main font):               |
 //|   left  (strength, 24 wide): rank|1 ccy@2 value right@12          |
 //|                              bar track 13.5..24, signal strip     |
-//|   right (trades, 34 wide)  : marker@0 pair@1 arrow@8 state@10     |
+//|   right (trades, 34 wide)  : marker@0 pair@1 arrow@8 pivot@10     |
 //|                              adx right@18 stretch right@23.5      |
 //|                              gap right@29 OPEN 30..34             |
 //|   Both columns share the header strip and the row grid, so the    |
@@ -512,7 +549,7 @@ void DrawPanel()
       MakeLabel(g_prefix+"sc_tf", cxR, subY,
                 StringFormat("%d pairs \x00B7 gap>=%.2f \x00B7 %s", g_scanN, InpMinSpread, tfName),
                 CLR_MUTED, g_fsS, FONT_MONO, ANCHOR_LEFT_UPPER,
-                StringFormat("%d pairs listed; state measured on %s; min gap %.2f",
+                StringFormat("%d pairs listed; ADX and STR measured on %s, PIVOT on today's daily pivots; min gap %.2f",
                              g_scanN, tfName, InpMinSpread));
      }
    else
@@ -553,8 +590,8 @@ void DrawPanel()
    if(InpShowScanner)
      {
       MakeLabel(g_prefix+"sc_h1", cxR+CX(1),  y, "PAIR",  CLR_DIM, g_fsS);
-      MakeLabel(g_prefix+"sc_h2", cxR+CX(10), y, "STATE", CLR_DIM, g_fsS, FONT_MONO, ANCHOR_LEFT_UPPER,
-                StateLegend());
+      MakeLabel(g_prefix+"sc_h2", cxR+CX(10), y, "PIVOT", CLR_DIM, g_fsS, FONT_MONO, ANCHOR_LEFT_UPPER,
+                PivotLegend());
       MakeLabel(g_prefix+"sc_h3", cxR+CX(18), y, "ADX", CLR_DIM, g_fsS, FONT_MONO, ANCHOR_RIGHT_UPPER,
                 StringFormat("ADX(%d) on %s; trending at >= %.0f", InpADXPeriod, tfName, InpADXTrend));
       MakeLabel(g_prefix+"sc_h4", cxR+CX(23.5), y, "STR", CLR_DIM, g_fsS, FONT_MONO, ANCHOR_RIGHT_UPPER,
@@ -678,7 +715,7 @@ void DrawPanel()
             ScanRes s = g_scan[r];
             string tip = ScanTip(s);
 
-            color stCol = s.col;
+            color stCol = PivotColor(s.pivLevel);
             color axCol = (s.adx >= InpADXTrend) ? CLR_TEXT : CLR_MUTED;
             color sxCol = (s.stretch > InpStretchMax) ? CLR_WARN
                         : (s.stretch < -0.3)          ? CLR_PULLC : CLR_TEXT;
@@ -692,7 +729,7 @@ void DrawPanel()
             MakeLabel(p+"a", cxR+CX(8),  ty, (s.dir >= 0) ? "\x2191" : "\x2193",
                       (s.dir >= 0) ? CLR_POS : CLR_NEG, InpFontSize,
                       FONT_BOLD, ANCHOR_LEFT_UPPER, tip);
-            MakeLabel(p+"s", cxR+CX(10), ty, s.state, stCol, InpFontSize,
+            MakeLabel(p+"s", cxR+CX(10), ty, PivotText(s), stCol, InpFontSize,
                       FONT_BOLD, ANCHOR_LEFT_UPPER, tip);
             MakeLabel(p+"x", cxR+CX(18), ty, s.ready ? StringFormat("%.0f", s.adx) : "--",
                       s.ready ? axCol : CLR_DIM, InpFontSize, FONT_MONO, ANCHOR_RIGHT_UPPER, tip);
@@ -716,16 +753,50 @@ void DrawPanel()
    ChartRedraw();
   }
 //+------------------------------------------------------------------+
-string StateLegend()
+string PivotLegend()
   {
-   return(StringFormat("EARLY trend starting, room to run | RUN mid-trend | "
-                       "PULL pulled back against trend | EXT > %.1f ATR stretched, revert risk | "
-                       "RANGE ADX < %.0f, no trend", InpStretchMax, InpADXTrend));
+   return("Furthest daily Fibonacci pivot reached today in the trade direction: R1 / R2 / R3 "
+          "for BUY rows (today's high), S1 / S2 / S3 for SELL rows (today's low). "
+          "\x2014 = not even R1 / S1 yet. Same levels as DailyPivots: yesterday's PP +/- "
+          "0.382 / 0.618 / 1.000 x yesterday's range. Hover a row for the prices.");
+  }
+//+------------------------------------------------------------------+
+//| R1-R3 / S1-S3 hit today, deeper = further from the pivot.         |
+//+------------------------------------------------------------------+
+string PivotText(const ScanRes &s)
+  {
+   if(s.pivLevel < 0)  return("--");
+   if(s.pivLevel == 0) return("\x2014");
+   return(((s.dir >= 0) ? "R" : "S") + (string)s.pivLevel);
+  }
+//+------------------------------------------------------------------+
+color PivotColor(const int level)
+  {
+   if(level == 1) return(CLR_POS);
+   if(level == 2) return(CLR_PIV2);
+   if(level == 3) return(CLR_WARN);
+   return(CLR_DIM);
   }
 //+------------------------------------------------------------------+
 string ScanTip(const ScanRes &s)
   {
    string act = (s.dir >= 0) ? "BUY" : "SELL";
+   string piv;
+   if(s.pivLevel < 0)
+      piv = "Pivots: daily data still loading";
+   else
+     {
+      int    digits = (int)SymbolInfoInteger(s.sym, SYMBOL_DIGITS);
+      string side   = (s.dir >= 0) ? "R" : "S";
+      piv = StringFormat("Pivots: today's %s %s %s  (PP %s, %s1 %s, %s2 %s, %s3 %s)",
+                         (s.dir >= 0) ? "high" : "low", DoubleToString(s.pivExt, digits),
+                         (s.pivLevel > 0) ? "hit " + side + (string)s.pivLevel
+                                          : "has not reached " + side + "1",
+                         DoubleToString(s.pivPP, digits),
+                         side, DoubleToString(s.pivLv[0], digits),
+                         side, DoubleToString(s.pivLv[1], digits),
+                         side, DoubleToString(s.pivLv[2], digits));
+     }
    string why;
    if(s.state == "EARLY")      why = StringFormat("ADX rising, stretch <= %.1f ATR: move starting", InpStretchEarly);
    else if(s.state == "RUN")   why = "trending, mid-move";
@@ -733,8 +804,8 @@ string ScanTip(const ScanRes &s)
    else if(s.state == "EXT")   why = StringFormat("stretched > %.1f ATR from EMA%d: revert risk", InpStretchMax, InpExtEMA);
    else if(s.state == "WAIT")  why = "ADX/EMA data still loading";
    else                        why = StringFormat("ADX < %.0f: no trend", InpADXTrend);
-   return(StringFormat("%s %s  %s: %s  (ADX %.0f, stretch %+.1f ATR, spread %.2f)",
-                       act, g_pairs[s.pidx], s.state, why, s.adx, s.stretch, s.spread));
+   return(StringFormat("%s %s\n%s\nMove: %s, %s  (ADX %.0f, stretch %+.1f ATR, spread %.2f)",
+                       act, g_pairs[s.pidx], piv, s.state, why, s.adx, s.stretch, s.spread));
   }
 //+------------------------------------------------------------------+
 void SuggestTrade(const string strong, const string weak, string &action, string &pair)

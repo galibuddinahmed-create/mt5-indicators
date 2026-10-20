@@ -121,6 +121,15 @@ Versions match `#property version` in each `.mq5`.
 
 ## CurrencyStrengthMatrix
 
+### 2.80 (2026-10-20)
+- POTENTIAL TRADES: the STATE column is replaced by **PIVOT** (Galib's request). It shows the furthest daily Fibonacci pivot reached today in the trade direction:
+  - BUY rows (↑): R1 / R2 / R3 from today's high.
+  - SELL rows (↓): S1 / S2 / S3 from today's low.
+  - `—` means not even R1 / S1 yet; `--` means daily data is still loading.
+- The levels use DailyPivots' formula and day: PP = (H + L + C) / 3 of the previous D1 bar, R/S = PP ± 0.382 / 0.618 / 1.000 × its range, and "today" is the newest D1 bar (server time). They are rounded to the symbol's digits like DailyPivots' labels, so a high that touches the shown level counts. `PairPivotHit()`.
+- Colours: R1/S1 green, R2/S2 yellow, R3/S3 amber, `—` grey. The row's marker bar uses the same colour.
+- The row tooltip lists today's high or low, PP and the three levels. The old move state (EARLY / RUN / PULL / EXT / RANGE) is still calculated and is now in the tooltip (`Move: …`). ADX and STR columns are unchanged.
+
 ### 2.70 (2026-10-16)
 - OPEN button applies a template to the charts it opens: input "OPEN button: template for new charts", default `regular currency pair ltf (clean)` (DailyPivots, StochDivergence, CandleCountdown, PairStrengthSpread, no saved drawings). A chart that's already open is only brought to the front, so its drawings aren't wiped. Template names resolve to `MQL5\Profiles\Templates\<name>.tpl`, `.tpl` optional, same rule as TrendPatternScanner (the old code passed a bare file name, which MT5 doesn't look up in Profiles\Templates). Only Fusion has this template; other terminals open the chart with MT5's default and log the error to the Experts tab.
 
