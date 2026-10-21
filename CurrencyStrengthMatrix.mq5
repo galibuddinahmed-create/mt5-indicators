@@ -1,7 +1,7 @@
 //+------------------------------------------------------------------+
 //|                                       CurrencyStrengthMatrix.mq5  |
 //|   Relative Currency Strength Matrix + Potential Trades           |
-//|   v2.90  MARKET line: the 28 pairs' activity vs usual            |
+//|   v2.91  MARKET line: the 28 pairs' activity vs usual            |
 //|   Panel 1: per-currency strength (log-return, ATR-normalized,    |
 //|            MTF-blended, z-scored, ranked), then a MARKET line:    |
 //|            QUIET / NORMAL / ACTIVE from candle size vs usual.     |
@@ -13,7 +13,7 @@
 //|   PairStrengthSpread so both show the same numbers).             |
 //+------------------------------------------------------------------+
 #property copyright "Galib"
-#property version   "2.90"
+#property version   "2.91"
 #property indicator_chart_window
 #property indicator_plots 0
 
@@ -395,7 +395,7 @@ double PairActivity(const int p)
 //| MARKET line: the mean of the pairs' activity ratios, so every     |
 //| pair counts the same (GBPJPY's big candles don't outweigh         |
 //| EURCHF). A pair is re-measured only when it starts a new bar.     |
-//| CLOSED when most pairs have had no new bar for over an hour.      |
+//| CLOSED when most pairs have had no new quote for over an hour.    |
 //+------------------------------------------------------------------+
 void ComputeActivity()
   {
@@ -407,16 +407,22 @@ void ComputeActivity()
    if(!InpShowActivity) return;
 
    datetime now = TimeTradeServer();
-   int      sec = PeriodSeconds(InpActTF);
    int      stale = 0;
    double   sum = 0.0;
    for(int p = 0; p < PAIR_COUNT; p++)
      {
       if(!g_resolved[p]) continue;
       g_actFound++;
-      datetime last = (datetime)SeriesInfoInteger(g_sym[p], InpActTF, SERIES_LASTBAR_DATE);
+      // last quote time: Market Watch symbols get every tick, so this is
+      // current whether or not anything reads the activity series
+      datetime tick = (datetime)SymbolInfoInteger(g_sym[p], SYMBOL_TIME);
+      if(tick > 0 && now - tick > 3600) { stale++; continue; }
+
+      // iTime reads the series, which keeps the terminal updating it.
+      // 2.90 used SERIES_LASTBAR_DATE, which froze once nothing read the
+      // series, so the line showed CLOSED an hour after loading.
+      datetime last = iTime(g_sym[p], InpActTF, 0);
       if(last == 0) continue;
-      if(now - last > sec + 3600) { stale++; continue; }
 
       if(g_actFor[p] != last || g_actRatio[p] < 0.0)
         {
@@ -814,7 +820,7 @@ void DrawPanel()
       if(g_actState == ACT_CLOSED)
         {
          st  = "CLOSED"; col = CLR_MUTED;
-         tip = StringFormat("No new %s bars for over an hour on most pairs: market closed", actTf);
+         tip = "No new prices on most pairs for over an hour: market closed";
         }
       else if(g_actState != ACT_LOADING)
         {

@@ -121,6 +121,10 @@ Versions match `#property version` in each `.mq5`.
 
 ## CurrencyStrengthMatrix
 
+### 2.91 (2026-10-21)
+- Fix: MARKET showed `CLOSED` on a weekday with the market open (Galib's screenshot, Fusion, indicator loaded at 08:03 and still CLOSED at 21:14 UAE). 2.90 took each pair's newest bar time from `SeriesInfoInteger(SERIES_LASTBAR_DATE)` and only re-read the M15 bars when that time changed. Nothing else on the chart reads those M15 series, so the terminal stopped updating them, the time froze, and an hour later every pair looked stale.
+- `CLOSED` now uses each pair's last quote time (`SYMBOL_TIME`, live for Market Watch symbols): no new quote on most pairs for over an hour. The new-bar check uses `iTime()`, which reads the series and so keeps the terminal updating it.
+
 ### 2.90 (2026-10-21)
 - New **MARKET** line under the BUY / SELL strip (Galib's request: are the 28 pairs busy or quiet?). It shows `QUIET` (grey), `NORMAL` (white) or `ACTIVE` (amber) and the market's % of usual. `CLOSED` when most pairs have had no new bar for over an hour (weekends, holidays); `--` while history loads. The tooltip gives the % and how many pairs are moving more than usual.
 - How it's measured: per pair, the average high-low of the last 4 closed M15 bars (the last hour) / the average of the last 480 (about a week, so every session counts). The market % is the mean of the 28 ratios, so each pair counts the same. A pair is re-measured only when it starts a new bar. `ComputeActivity()`, `PairActivity()`.
