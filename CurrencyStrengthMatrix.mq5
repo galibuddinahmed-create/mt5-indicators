@@ -1,9 +1,10 @@
 //+------------------------------------------------------------------+
 //|                                       CurrencyStrengthMatrix.mq5  |
 //|   Relative Currency Strength Matrix + Potential Trades           |
-//|   v2.80  PIVOT column: daily Fibonacci R/S level hit today       |
+//|   v2.90  MARKET line: the 28 pairs' activity vs usual            |
 //|   Panel 1: per-currency strength (log-return, ATR-normalized,    |
-//|            MTF-blended, z-scored, ranked).                        |
+//|            MTF-blended, z-scored, ranked), then a MARKET line:    |
+//|            QUIET / NORMAL / ACTIVE from candle size vs usual.     |
 //|   Panel 2: POTENTIAL TRADES - every strong(+) vs weak(-) pair    |
 //|            with gap >= InpMinSpread: the furthest daily pivot     |
 //|            hit today in the trade direction (DailyPivots math),   |
@@ -12,7 +13,7 @@
 //|   PairStrengthSpread so both show the same numbers).             |
 //+------------------------------------------------------------------+
 #property copyright "Galib"
-#property version   "2.80"
+#property version   "2.90"
 #property indicator_chart_window
 #property indicator_plots 0
 
@@ -45,6 +46,14 @@ input int               InpADXSlope       = 3;           // Bars to gauge ADX ri
 input int               InpExtEMA         = 50;          // EMA period (extension anchor)
 input double            InpStretchEarly   = 1.5;         // <= ATR-stretch = early/room
 input double            InpStretchMax     = 3.0;         // > ATR-stretch = extended/revert
+//--- market activity inputs
+input bool              InpShowActivity   = true;        // Show MARKET activity line
+input ENUM_TIMEFRAMES   InpActTF          = PERIOD_M15;  // Activity: timeframe
+input int               InpActBars        = 4;           // Activity: recent closed bars (4 x M15 = last hour)
+input int               InpActBaseBars    = 480;         // Activity: usual = average of this many bars (480 x M15 = 1 week)
+input double            InpActQuiet       = 75.0;        // Activity: QUIET below this % of usual
+input double            InpActBusy        = 125.0;       // Activity: ACTIVE above this % of usual
+input int               InpActRollover    = 75;          // Activity: skip bars this many min after server midnight (rollover; 0 = off)
 //--- open-chart button
 input ENUM_TIMEFRAMES   InpOpenTF         = PERIOD_CURRENT; // OPEN button: chart timeframe
 input string            InpOpenTemplate   = "regular currency pair ltf (clean)"; // OPEN button: template for new charts ("" = none)
@@ -86,6 +95,16 @@ struct ScanRes
 ScanRes g_scan[];
 int     g_scanN = 0;
 
+//--- market activity output
+enum ENUM_ACT_STATE { ACT_LOADING, ACT_QUIET, ACT_NORMAL, ACT_ACTIVE, ACT_CLOSED };
+ENUM_ACT_STATE g_actState = ACT_LOADING;
+double   g_actPct   = 0.0;           // market: mean of the pairs' recent / usual, in %
+int      g_actPairs = 0;             // pairs measured
+int      g_actAbove = 0;             // of those, moving more than usual
+int      g_actFound = 0;             // pairs found on this broker
+double   g_actRatio[PAIR_COUNT];     // per pair recent / usual, -1 = no data yet
+datetime g_actFor[PAIR_COUNT];       // newest bar's open time when the ratio was taken
+
 //+------------------------------------------------------------------+
 int OnInit()
   {
@@ -104,6 +123,17 @@ int OnInit()
       g_adxP[p] = iADX(g_sym[p], g_tfPrim, InpADXPeriod);
       g_emaP[p] = iMA(g_sym[p], g_tfPrim, InpExtEMA, 0, MODE_EMA, PRICE_CLOSE);
      }
+
+   // touch the activity series so the terminal starts loading history
+   ArrayInitialize(g_actRatio, -1.0);
+   ArrayInitialize(g_actFor, 0);
+   if(InpShowActivity)
+      for(int p = 0; p < PAIR_COUNT; p++)
+        {
+         if(!g_resolved[p]) continue;
+         double tmp[];
+         CopyClose(g_sym[p], InpActTF, 0, 2, tmp);
+        }
 
    IndicatorSetString(INDICATOR_SHORTNAME, "Currency Strength + Potential Trades");
    EventSetTimer(1);
@@ -145,6 +175,7 @@ void Recalc()
    g_tick = 0;
    CalculateStrength();
    ComputeScanner();
+   ComputeActivity();
    DrawPanel();
   }
 //+------------------------------------------------------------------+
@@ -327,6 +358,85 @@ void ComputeScanner()
    for(int i = 0; i < keep; i++) g_scan[i] = tmp[i];
   }
 //+------------------------------------------------------------------+
+//| One pair's activity: average high-low of the last InpActBars      |
+//| closed bars / average of the last InpActBaseBars. Bars opening in |
+//| the first InpActRollover minutes after server midnight are left   |
+//| out: rollover spreads make their bid range about 2x the bars      |
+//| either side (Fusion M15, 12 weeks, 2026-10-21). -1 = no data yet. |
+//+------------------------------------------------------------------+
+double PairActivity(const int p)
+  {
+   int recentN = MathMax(1, InpActBars);
+   int baseN   = MathMax(recentN, InpActBaseBars);
+   int sec     = PeriodSeconds(InpActTF);
+   int perDay  = MathMax(1, 86400 / sec);
+   int skipSec = MathMax(0, InpActRollover) * 60;
+   int skip    = MathMin(perDay - 1, (skipSec + sec - 1) / sec);
+   int need    = (int)MathCeil((double)baseN * perDay / (perDay - skip)) + perDay;
+
+   MqlRates r[];
+   ArraySetAsSeries(r, true);
+   int got = CopyRates(g_sym[p], InpActTF, 1, need, r);   // closed bars, newest first
+
+   double recent = 0.0, usual = 0.0;
+   int n = 0;
+   for(int i = 0; i < got && n < baseN; i++)
+     {
+      if((long)r[i].time % 86400 < skipSec) continue;
+      double range = r[i].high - r[i].low;
+      if(n < recentN) recent += range;
+      usual += range;
+      n++;
+     }
+   if(n < baseN || usual <= 0.0) return(-1.0);
+   return((recent / recentN) / (usual / baseN));
+  }
+//+------------------------------------------------------------------+
+//| MARKET line: the mean of the pairs' activity ratios, so every     |
+//| pair counts the same (GBPJPY's big candles don't outweigh         |
+//| EURCHF). A pair is re-measured only when it starts a new bar.     |
+//| CLOSED when most pairs have had no new bar for over an hour.      |
+//+------------------------------------------------------------------+
+void ComputeActivity()
+  {
+   g_actState = ACT_LOADING;
+   g_actPct   = 0.0;
+   g_actPairs = 0;
+   g_actAbove = 0;
+   g_actFound = 0;
+   if(!InpShowActivity) return;
+
+   datetime now = TimeTradeServer();
+   int      sec = PeriodSeconds(InpActTF);
+   int      stale = 0;
+   double   sum = 0.0;
+   for(int p = 0; p < PAIR_COUNT; p++)
+     {
+      if(!g_resolved[p]) continue;
+      g_actFound++;
+      datetime last = (datetime)SeriesInfoInteger(g_sym[p], InpActTF, SERIES_LASTBAR_DATE);
+      if(last == 0) continue;
+      if(now - last > sec + 3600) { stale++; continue; }
+
+      if(g_actFor[p] != last || g_actRatio[p] < 0.0)
+        {
+         g_actRatio[p] = PairActivity(p);
+         g_actFor[p]   = last;
+        }
+      if(g_actRatio[p] < 0.0) continue;
+      sum += g_actRatio[p];
+      g_actPairs++;
+      if(g_actRatio[p] > 1.0) g_actAbove++;
+     }
+
+   if(g_actFound > 0 && stale * 2 > g_actFound) { g_actState = ACT_CLOSED; return; }
+   if(g_actFound == 0 || g_actPairs * 2 < g_actFound) return;   // still loading
+
+   g_actPct   = 100.0 * sum / g_actPairs;
+   g_actState = (g_actPct < InpActQuiet) ? ACT_QUIET
+              : (g_actPct > InpActBusy)  ? ACT_ACTIVE : ACT_NORMAL;
+  }
+//+------------------------------------------------------------------+
 //+------------------------------------------------------------------+
 //| Panel theme. Surfaces are derived from InpBgColor so a custom     |
 //| background keeps consistent zebra / track / divider shades.       |
@@ -463,7 +573,9 @@ void DelPrefix(const string p) { ObjectsDeleteAll(0, g_prefix + p); }
 //+------------------------------------------------------------------+
 //| Two-column layout (in characters of the main font):               |
 //|   left  (strength, 24 wide): rank|1 ccy@2 value right@12          |
-//|                              bar track 13.5..24, signal strip     |
+//|                              bar track 13.5..24, signal strip,    |
+//|                              MARKET strip: label@0.5 state@6.5    |
+//|                              % right@23.5                         |
 //|   right (trades, 34 wide)  : marker@0 pair@1 arrow@8 pivot@10     |
 //|                              adx right@18 stretch right@23.5      |
 //|                              gap right@29 OPEN 30..34             |
@@ -568,6 +680,7 @@ void DrawPanel()
                 CLR_MUTED, InpFontSize);
       DelPrefix("r"); DelPrefix("axis"); DelPrefix("sg_"); DelPrefix("lh_");
       DelPrefix("div"); DelPrefix("sc_h"); DelPrefix("sc_empty"); DelPrefix("sr");
+      DelPrefix("mk_");
       ObjectSetInteger(0, g_prefix+"bg", OBJPROP_YSIZE, y + g_lh + pad - y0);
       ChartRedraw();
       return;
@@ -689,6 +802,48 @@ void DrawPanel()
       DelPrefix("sg_");
       yL -= gap;
      }
+
+   //--- left: market activity strip ---------------------------------
+   if(InpShowActivity)
+     {
+      yL += (validCount >= 2) ? MathMax(3, gap / 3) : gap;
+      string actTf = StringSubstr(EnumToString(InpActTF == PERIOD_CURRENT ? (ENUM_TIMEFRAMES)_Period : InpActTF), 7);
+      string st = "--", val = " ";   // an empty OBJ_LABEL would show "Label"
+      color  col = CLR_DIM;
+      string tip = StringFormat("Loading %s history: %d/%d pairs measured", actTf, g_actPairs, g_actFound);
+      if(g_actState == ACT_CLOSED)
+        {
+         st  = "CLOSED"; col = CLR_MUTED;
+         tip = StringFormat("No new %s bars for over an hour on most pairs: market closed", actTf);
+        }
+      else if(g_actState != ACT_LOADING)
+        {
+         st  = (g_actState == ACT_QUIET) ? "QUIET" : (g_actState == ACT_ACTIVE) ? "ACTIVE" : "NORMAL";
+         col = (g_actState == ACT_QUIET) ? CLR_MUTED : (g_actState == ACT_ACTIVE) ? CLR_WARN : CLR_TEXT;
+         val = StringFormat("%.0f%%", g_actPct);
+         tip = StringFormat("Candle size of the last %d closed %s bars vs the average of the last %d: "
+                            "%.0f%% of usual over %d pairs, %d of them above usual. "
+                            "QUIET < %.0f%%, ACTIVE > %.0f%%.",
+                            InpActBars, actTf, InpActBaseBars, g_actPct, g_actPairs, g_actAbove,
+                            InpActQuiet, InpActBusy);
+         if(InpActRollover > 0)
+            tip += StringFormat(" Bars in the first %d min after server midnight (rollover spreads) are left out.",
+                                InpActRollover);
+        }
+      int ty = yL + (sigH - g_lh) / 2;
+
+      MakeRect(g_prefix+"mk_bg",  cxL-CX(0.5), yL, WL+CX(1.0), sigH, Mix(cBg, col, 0.16));
+      MakeRect(g_prefix+"mk_bar", cxL-CX(0.5), yL, 3, sigH, col);
+      MakeLabel(g_prefix+"mk_lbl", cxL+CX(0.5), ty + (g_lh - g_lhs) * 3 / 4, "MARKET",
+                CLR_MUTED, g_fsS, FONT_MONO, ANCHOR_LEFT_UPPER, tip);
+      MakeLabel(g_prefix+"mk_st",  cxL+CX(6.5), ty, st, col, InpFontSize,
+                FONT_BOLD, ANCHOR_LEFT_UPPER, tip);
+      MakeLabel(g_prefix+"mk_val", rightL-CX(0.5), ty, val, CLR_TEXT, InpFontSize,
+                FONT_MONO, ANCHOR_RIGHT_UPPER, tip);
+      yL += sigH;
+     }
+   else
+      DelPrefix("mk_");
 
    //--- right: potential trades -------------------------------------
    int yR = rowsTop;

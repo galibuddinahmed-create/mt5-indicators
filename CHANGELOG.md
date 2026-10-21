@@ -121,6 +121,13 @@ Versions match `#property version` in each `.mq5`.
 
 ## CurrencyStrengthMatrix
 
+### 2.90 (2026-10-21)
+- New **MARKET** line under the BUY / SELL strip (Galib's request: are the 28 pairs busy or quiet?). It shows `QUIET` (grey), `NORMAL` (white) or `ACTIVE` (amber) and the market's % of usual. `CLOSED` when most pairs have had no new bar for over an hour (weekends, holidays); `--` while history loads. The tooltip gives the % and how many pairs are moving more than usual.
+- How it's measured: per pair, the average high-low of the last 4 closed M15 bars (the last hour) / the average of the last 480 (about a week, so every session counts). The market % is the mean of the 28 ratios, so each pair counts the same. A pair is re-measured only when it starts a new bar. `ComputeActivity()`, `PairActivity()`.
+- Bars opening in the first 75 minutes after server midnight are left out. Rollover spreads make their bid range about 2x the bars either side, which showed the dead 00:00-01:00 hour as ACTIVE 39% of the time.
+- Tested on Fusion's real M15 history (28 pairs, 12 weeks to 2026-10-20) with `research/activity_test/act_real.js`: overall 33% QUIET / 47% NORMAL / 21% ACTIVE, about 11 state changes a day. By server hour, readings taken at 16:00-18:00 (London / New York overlap) are ACTIVE 56-73% of the time, and readings taken at 21:00-02:00 are QUIET 63-83%. Close-to-close movement instead of high-low was noisier (17 changes a day) and didn't remove the rollover effect.
+- New inputs: Show MARKET activity line, Activity: timeframe (M15), recent closed bars (4), usual = average of this many bars (480), QUIET below (75%), ACTIVE above (125%), skip bars this many min after server midnight (75, 0 = off).
+
 ### 2.80 (2026-10-20)
 - POTENTIAL TRADES: the STATE column is replaced by **PIVOT** (Galib's request). It shows the furthest daily Fibonacci pivot reached today in the trade direction:
   - BUY rows (↑): R1 / R2 / R3 from today's high.
