@@ -825,8 +825,9 @@ void DrawPanel()
    MakeRect(PREFIX + "h_strip", x0 + 1, y0 + 1, pw - 2, hdrH - 1, cHead);
    MakeRect(PREFIX + "h_acc",   x0 + 1, y0 + 1, 3,      hdrH - 1, g_th.accent);
    MakeLabel(PREFIX + "h_title", cx, y0 + vpad, "FX MOMENTUM " + FMM_VERSION, g_th.text, InpFontSize, FONT_BOLD,
-             ANCHOR_LEFT_UPPER, "FxMomentumMatrix " + FMM_VERSION + ": where the momentum is, per FX pair. Insight only. "
-             "The move-state thresholds are IndexMomentumMatrix's (tested on indices) until the FX test sets them.");
+             ANCHOR_LEFT_UPPER, "FxMomentumMatrix " + FMM_VERSION + ": where the momentum is, per FX pair. Insight only: "
+             "on Fusion's 2022-2026 data, price moved slightly against the arrow in the 1-2 h after a row turned EARLY / RUN. "
+             "Thresholds tested there (docs/FxMomentumMatrix.md).");
    MakeLabel(PREFIX + "h_sub", cx, y0 + subY0,
              StringFormat("%s \x00B7 LR%d \x00B7 ATR%d \x00B7 %s %s", IMC_TFLabel(), g_roc, g_atrN,
                           GmtText(), TimeToString(g_now, TIME_MINUTES)),

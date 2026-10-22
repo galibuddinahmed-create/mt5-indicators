@@ -14,7 +14,7 @@ MetaTrader 5 indicators. Each `.mq5` is the source; the `.ex5` next to it is the
 | `PairStrengthSpread.mq5` | Compact top-right panel for the chart's own pair: base and quote strength, and a status line with their gap and whether they're in opposite phases (POTENTIAL BUY / SELL, GAP < min, BOTH STRONG / WEAK). Same numbers as CurrencyStrengthMatrix. Needs `Include/CurrencyStrengthCore.mqh`. |
 | `IndexMomentumMatrix.mq5` | CurrencyStrengthMatrix for equity indices: per index a momentum value (14-bar return in ATR units, M15 + H1) and a move state (EARLY / RUN / PULL / EXT / RANGE), strongest up to strongest down, around the clock, with a dot while the cash session is open. See [IndexMomentumMatrix](#indexmomentummatrix). |
 | `IndexMomentumPanel.mq5` | Compact top-right panel for the chart's own index, PairStrengthSpread's design for IndexMomentumMatrix: momentum on M15 and H1, a status chip with the move state (↑ EARLY / RUN / PULL / EXT, RANGE, NO CLEAR MOVE) and the blended value, and the time to the index's cash close (amber in the last 30 minutes). Same numbers as IndexMomentumMatrix. Needs `Include/IndexMomentumCore.mqh` and `Include/IndexSessions.mqh`. |
-| `FxMomentumMatrix_M30.mq5`, `FxMomentumMatrix_H1.mq5` | IndexMomentumMatrix for the 28 major FX pairs, in an M30 version (M30 + H2) and an H1 version (H1 + H4): pairs moving up under UPTRENDS, pairs moving down under DOWNTRENDS, each with its momentum value and move state, and a count of the pairs with no clear move. Both can sit on one chart. Need `Include/FxMomentumMatrix.mqh`, `Include/IndexMomentumCore.mqh` and `Include/IndexSessions.mqh`. See [FxMomentumMatrix](#fxmomentummatrix). |
+| `FxMomentumMatrix_M30.mq5`, `FxMomentumMatrix_H1.mq5` | IndexMomentumMatrix for the 28 major FX pairs, in an M30 version (M30) and an H1 version (H1 + H2), with thresholds tested on Fusion's FX data: pairs moving up under UPTRENDS, pairs moving down under DOWNTRENDS, each with its momentum value and move state, and a count of the pairs with no clear move. Both can sit on one chart. Need `Include/FxMomentumMatrix.mqh`, `Include/IndexMomentumCore.mqh` and `Include/IndexSessions.mqh`. See [FxMomentumMatrix](#fxmomentummatrix). |
 | `Scripts/RoundNumberAudit.mq5` | Script: writes the round-number spacing DailyPivots would use for every broker symbol to `MQL5\Files\RoundNumberAudit.csv`. |
 | `Scripts/OpenAllCharts.mq5` | Script: opens one chart per Market Watch symbol on a chosen timeframe (H4 by default) with a template on each, optionally closing every other chart first. See [OpenAllCharts](#openallcharts). |
 | `Scripts/IndexHistoryExport.mq5` | Script: loads the IndexMomentumMatrix indices' history from the broker (M15 from 2022 by default) and writes it to CSV for testing IMM outside MT5. See [IndexHistoryExport](#indexhistoryexport). |
@@ -190,8 +190,8 @@ Every input, how each column is calculated, known behaviour and a test checklist
 IndexMomentumMatrix for FX pairs: which pairs are trending up, which down, and what kind of move each is. Use it to pick pairs, then take the entry on M15 or M5. Attach it to any chart (the chart's symbol doesn't matter).
 
 ```
-FX MOMENTUM M30
-M30+H2 · LR14 · ATR14 · GMT+3 09:40              28/28
+FX MOMENTUM H1
+H1+H2 · LR14 · ATR14 · GMT+3 09:40               28/28
 UPTRENDS 4
  #  PAIR      VALUE                MOVE      ADX   STR
  1  GBPJPY    +1.62 ██████████     ↑ RUN      31  +2.4
@@ -201,16 +201,19 @@ DOWNTRENDS 3
 NO CLEAR MOVE 21 pairs                hover for the list
 ```
 
-| Version | Momentum | MOVE, ADX, STR on | 14 bars = |
-|---|---|---|---|
-| **FxMomentumMatrix_M30** | 65% M30 + 35% H2 | M30 | 7 hours on M30, 28 hours on H2 |
-| **FxMomentumMatrix_H1** | 65% H1 + 35% H4 | H1 | 14 hours on H1, 2.3 days on H4 |
+| Version | Momentum | MOVE, ADX, STR on | 14 bars = | In a section from | Typically in a section |
+|---|---|---|---|---|---|
+| **FxMomentumMatrix_M30** | M30 | M30 | 7 hours | \|VALUE\| 0.75, ADX trending at 20 | about 1 pair in 5 |
+| **FxMomentumMatrix_H1** | 65% H1 + 35% H2 | H1 | 14 hours on H1, 28 on H2 | \|VALUE\| 0.5, ADX trending at 23 | about 1 pair in 3 |
 
-- **UPTRENDS / DOWNTRENDS:** pairs whose VALUE is at least +0.5 / at most −0.5, strongest first. VALUE, MOVE, ADX and STR mean the same as in [IndexMomentumMatrix](#indexmomentummatrix). RANGE rows (ADX below 23) are dimmed.
-- **NO CLEAR MOVE:** the number of pairs below the 0.5 gate; hover for the list with their values.
+- **UPTRENDS / DOWNTRENDS:** pairs whose VALUE is at least + / at most − the gate, strongest first. VALUE, MOVE, ADX and STR mean the same as in [IndexMomentumMatrix](#indexmomentummatrix). RANGE rows (ADX below the trending level) are dimmed.
+- **NO CLEAR MOVE:** the number of pairs below the gate; hover for the list with their values.
 - **Click a pair** to open its M5 chart with `regular currency pair ltf (clean)` (only in the Fusion terminal). A chart that's already open is just brought to the front.
 - **Both on one chart:** the M30 panel sits top-left and the H1 panel top-right.
-- **Thresholds are provisional:** gate 0.5, ADX 23, EARLY ≤ 3 ATR and EXT > 6 ATR come from IndexMomentumMatrix, tested on indices. The FX test on history exported with [FxHistoryExport](#fxhistoryexport) will set them.
+- **Tested on Fusion's FX data** (28 pairs, Oct 2022 – Oct 2026, exported with [FxHistoryExport](#fxhistoryexport)). The settings were chosen on half the pairs up to 2024 by rules written down first. They held on the other pairs, on 2025 and on 2026.
+  - **What it shows:** M30 finds 70% of intraday trend legs after a median 7 hours; H1 finds 96% of the longer legs after a median 18 hours. Wrong-way labels are 3–5%.
+  - **What it doesn't show:** shuffled, trendless prices score as well on these measures, so it isn't evidence of real trends. After a row turns EARLY / RUN, price moved slightly against the arrow over the next 1–2 hours.
+  - **Use it to see where momentum is, not where price goes next.** Details in the docs.
 - **Broker names:** a broker suffix (`EURUSD.a`, `EURUSDm`) is found automatically. If a pair shows under "without data", add `NAME=BROKERSYMBOL` to the pair list.
 
 Details: [docs/FxMomentumMatrix.md](docs/FxMomentumMatrix.md).

@@ -13,7 +13,7 @@
 //|   Object prefix FMM30_. Design notes: docs/FxMomentumMatrix.md.   |
 //+------------------------------------------------------------------+
 #property copyright   "Galib"
-#property version     "1.00"
+#property version     "1.01"
 #property description "FX Momentum Matrix, M30 version: the 28 major pairs split into uptrends and downtrends, with momentum value and move state (EARLY / RUN / PULL / EXT / RANGE). IndexMomentumMatrix's math. Insight only."
 #property indicator_chart_window
 #property indicator_plots 0
@@ -39,16 +39,16 @@ input string InpSymbolSuffix = "";          // Broker suffix, e.g. .a (common on
 input group "Momentum (IndexMomentumMatrix's math)"
 input int             InpROCPeriod     = 14;          // Return lookback (bars)
 input ENUM_TIMEFRAMES InpTimeframe     = PERIOD_M30;  // Primary timeframe (also the move state's)
-input bool            InpUseMTF        = true;        // Blend a confirmation timeframe
-input ENUM_TIMEFRAMES InpConfirmTF     = PERIOD_H2;   // Confirmation timeframe
+input bool            InpUseMTF        = false;       // Blend a confirmation timeframe (off: tested best on FX)
+input ENUM_TIMEFRAMES InpConfirmTF     = PERIOD_H2;   // Confirmation timeframe (when blending)
 input double          InpPrimaryWeight = 0.65;        // Weight on primary TF (0..1)
 input int             InpATRPeriod     = 14;          // ATR period for normalization
 input int             InpSmoothPeriod  = 3;           // EMA smoothing on momentum (bars)
 
-input group "Move state (IMM rules; thresholds are IMM's until the FX test)"
-input double InpMinValue     = 0.5;         // Sections, arrow and MOVE only from this |VALUE|
+input group "Move state (IMM rules; thresholds tested on Fusion FX 2022-2026)"
+input double InpMinValue     = 0.75;        // Sections, arrow and MOVE only from this |VALUE|
 input int    InpADXPeriod    = 14;          // ADX period (trend strength)
-input double InpADXTrend     = 23.0;        // ADX >= this = trending
+input double InpADXTrend     = 20.0;        // ADX >= this = trending
 input int    InpADXSlope     = 3;           // Bars to gauge ADX rising
 input int    InpExtEMA       = 50;          // EMA period (extension anchor)
 input double InpStretchEarly = 3.0;         // <= ATR-stretch = early/room

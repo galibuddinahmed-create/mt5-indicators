@@ -6,6 +6,26 @@ Versions match `#property version` in each `.mq5`.
 
 `FxMomentumMatrix_M30.mq5` and `FxMomentumMatrix_H1.mq5` share their code in `Include/FxMomentumMatrix.mqh` and always carry the same version.
 
+### 1.01 (2026-10-22)
+- **Defaults set by a pre-registered test** on Fusion's FX history: 28 pairs, Oct 2022 – Oct 2026, 2.7 million readings, exported with FxHistoryExport. Fusion only: the Ultima and FTMO demo servers don't have the data.
+
+  | | 1.00 | 1.01 |
+  |---|---|---|
+  | M30 version | M30 + H2, gate 0.5, ADX 23, EARLY ≤ 3, EXT > 6 | **M30 alone**, gate **0.75**, ADX **20**, EARLY ≤ 3, EXT > 6 |
+  | H1 version | H1 + H4, gate 0.5, ADX 23, EARLY ≤ 3, EXT > 6 | H1 + **H2**, gate 0.5, ADX 23, EARLY ≤ 3, EXT > **5.5** |
+
+- **How they were chosen:**
+  - **Tuned:** 36 settings per version, on 14 pairs to the end of 2024: confirmation timeframe, gate, ADX level.
+  - **Rule:** wrong-way ≤ 5% and label right ≥ 70%, then the most trend legs found.
+  - **EARLY / EXT:** from the stretch distribution.
+- **Checks:** the other 14 pairs, 2025 and a 2026 hold-out all came within 2 points of the training numbers.
+  - M30: finds 70% of intraday legs after a median 7 h, 3% wrong-way, 76% label right.
+  - H1: finds 96% of the longer legs after a median 18 h, 5% wrong-way, 75% label right.
+- **Caveat:** on shuffled, trendless prices the same measures score as well, so they don't show real trend structure.
+- **Follow-through:** after a row turns EARLY / RUN, price moved slightly against the arrow over the next 1–2 h (47% the arrow's way). The panel shows where momentum is, not where it goes. The title tooltip says so.
+- Full tables in `docs/FxMomentumMatrix.md`; scripts in `research/fmm_test/` (not in git).
+- Charts that already have 1.00 keep its saved values until the inputs are reset or the indicator is added again.
+
 ### 1.00 (2026-10-22)
 - New: IndexMomentumMatrix for the 28 major FX pairs, in two versions for M15–M5 entries:
   - **M30:** momentum on M30 + H2, move state on M30; panel top-left.
