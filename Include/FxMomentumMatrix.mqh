@@ -12,6 +12,9 @@
 //|     UPTRENDS       VALUE >= +InpMinValue, strongest first         |
 //|     DOWNTRENDS     VALUE <= -InpMinValue, strongest down first    |
 //|     NO CLEAR MOVE  the rest, as a count; the tooltip lists them   |
+//|   PIVOT is the furthest daily Fibonacci pivot hit today in the    |
+//|   row's direction (R1-R3 up, S1-S3 down), CurrencyStrengthMatrix's|
+//|   PairPivotHit with DailyPivots' levels.                          |
 //|   Insight only: no signals, alerts or trades.                     |
 //|                                                                   |
 //|   The including file defines FMM_VERSION ("M30"), PREFIX          |
@@ -23,6 +26,8 @@
 //|   IndexMomentumCore.mqh and IndexSessions.mqh (string helpers and |
 //|   the server's GMT offset) before this file; naming all three in  |
 //|   the .mq5 lets deploy.ps1 see that it uses them.                 |
+//|   A version that defines FMM_BELOW (the other version's prefix)   |
+//|   moves its panel below that panel when the two would overlap.    |
 //|   Design notes: docs/FxMomentumMatrix.md.                         |
 //+------------------------------------------------------------------+
 #define MAX_ROWS      40
@@ -45,11 +50,16 @@ struct FxRow
    bool      ok;            // found at this broker
    IMC_State m;             // momentum and move state (IndexMomentumCore.mqh)
    datetime  dbgBar;        // last primary bar written to the debug log
+   int       pivDir;        // direction the pivots were taken in: +1 R levels, -1 S levels
+   int       pivLevel;      // furthest R (up) / S (down) level hit today: 1..3, 0 = none, -1 = D1 data loading
+   double    pivPP;         // today's pivot point
+   double    pivLv[3];      // R1..R3 (up) or S1..S3 (down)
+   double    pivExt;        // today's high (up) or low (down)
   };
 
 struct FmmTheme
   {
-   color bg, text, muted, dim, pos, neg, neutral, warn, accent, early, run, pull, range;
+   color bg, text, muted, dim, pos, neg, neutral, warn, accent, early, run, pull, range, piv2;
   };
 
 FxRow    g_rows[];
@@ -70,7 +80,8 @@ datetime g_initTime  = 0;
 FmmTheme g_th;
 string   g_bkName[];            // broker symbols, for the name scan at start-up
 string   g_bkUpper[];
-string   g_tipValue, g_tipMove, g_tipAdx, g_tipStr, g_tipUp, g_tipDn;
+string   g_tipValue, g_tipMove, g_tipAdx, g_tipStr, g_tipUp, g_tipDn, g_tipPiv;
+string   g_otherKey  = "";      // FMM_BELOW: the other panel's box at the last draw
 
 //+------------------------------------------------------------------+
 int OnInit()
@@ -126,7 +137,15 @@ void OnTimer()
   {
    // every second while data loads, then every InpRefreshSec seconds
    if(++g_tick >= MathMax(1, InpRefreshSec) || g_loading)
+     {
       Recalc();
+      return;
+     }
+#ifdef FMM_BELOW
+   // follow the other panel within a second when it grows, shrinks or goes
+   if(OtherKey() != g_otherKey)
+      DrawPanel();
+#endif
   }
 //+------------------------------------------------------------------+
 //| Row objects are named <PREFIX>r<display row>_<cell>.              |
@@ -183,6 +202,10 @@ void Recalc()
       IMC_CalcMove(g_rows[i].m, g_rows[i].sym);
       if(g_rows[i].m.primOk && (!g_useMTF || g_rows[i].m.confOk))
          g_ready++;
+      g_rows[i].pivDir = (g_rows[i].m.value >= 0.0) ? 1 : -1;
+      if(!g_rows[i].m.primOk ||
+         !PivotHit(g_rows[i].sym, g_rows[i].pivDir, g_rows[i].pivLevel, g_rows[i].pivPP, g_rows[i].pivLv, g_rows[i].pivExt))
+         g_rows[i].pivLevel = -1;
      }
    bool complete = (g_ready >= g_found);
    bool timedOut = (TimeLocal() - g_initTime >= LOAD_TIMEOUT);
@@ -308,6 +331,8 @@ void InitRow(FxRow &r)
    r.ok = false;
    IMC_Reset(r.m);
    r.dbgBar = 0;
+   r.pivDir = 1; r.pivLevel = -1; r.pivPP = 0.0; r.pivExt = 0.0;
+   ArrayInitialize(r.pivLv, 0.0);
   }
 //+------------------------------------------------------------------+
 //| InpSymbols -> rows.                                               |
@@ -369,6 +394,8 @@ void CreateHandles()
       if(!IMC_CreateHandles(g_rows[i].m, g_rows[i].sym))
          PrintFormat("FMM %s: indicator handles for %s could not all be created (error %d)",
                      FMM_VERSION, g_rows[i].sym, GetLastError());
+      double tmp[];
+      CopyClose(g_rows[i].sym, PERIOD_D1, 0, 2, tmp);   // start the D1 download for the pivots
      }
   }
 //+------------------------------------------------------------------+
@@ -475,6 +502,39 @@ void BuildSections()
   }
 
 //+------------------------------------------------------------------+
+//| Today's daily Fibonacci pivots, DailyPivots' formula: PP = (H+L+C)|
+//| /3 of the previous D1 bar, R/S = PP +/- 0.382, 0.618, 1.000 x its |
+//| range. "Today" is the newest D1 bar, as in DailyPivots. level =   |
+//| the furthest R (dir > 0) or S (dir < 0) today's high / low has    |
+//| reached, 0 = none. Returns false while D1 data loads.             |
+//| Same as CurrencyStrengthMatrix's PairPivotHit.                    |
+//+------------------------------------------------------------------+
+bool PivotHit(const string sym, const int dir,
+              int &level, double &pp, double &lv[], double &extreme)
+  {
+   MqlRates d[];
+   ArraySetAsSeries(d, true);
+   if(CopyRates(sym, PERIOD_D1, 0, 2, d) < 2)
+      return(false);
+
+   int    digits = SymDigits(sym);
+   double rawPP  = (d[1].high + d[1].low + d[1].close) / 3.0;
+   double range  = d[1].high - d[1].low;
+   double fib[3] = {0.382, 0.618, 1.000};
+   pp      = NormalizeDouble(rawPP, digits);
+   extreme = (dir >= 0) ? d[0].high : d[0].low;
+   level   = 0;
+   for(int i = 0; i < 3; i++)
+     {
+      // rounded like DailyPivots' price labels, so a high that touches the shown level counts
+      lv[i] = NormalizeDouble(rawPP + ((dir >= 0) ? fib[i] : -fib[i]) * range, digits);
+      if((dir >= 0) ? (extreme >= lv[i]) : (extreme <= lv[i]))
+         level = i + 1;
+     }
+   return(true);
+  }
+
+//+------------------------------------------------------------------+
 //| Open the pair's chart (bring an open one to the front).           |
 //| Same as IndexMomentumMatrix and CurrencyStrengthMatrix.           |
 //+------------------------------------------------------------------+
@@ -527,7 +587,7 @@ string OpenTFName()
 #define FONT_BOLD "Consolas Bold"
 
 //--- columns, in characters of the main font from the left text edge
-//    (labels anchored left or right as noted); a row is 50 characters
+//    (labels anchored left or right as noted); a row is 56 characters
 #define C_RANK    2.0      // right edge
 #define C_NAME    3.0      // left
 #define C_VALUE  16.0      // right
@@ -537,7 +597,8 @@ string OpenTFName()
 #define C_MOVE   34.0      // left
 #define C_ADX    43.0      // right
 #define C_STR    49.5      // right
-#define W_CHARS  50.0
+#define C_PIV    51.5      // left
+#define W_CHARS  56.0
 
 void SetTheme()
   {
@@ -556,6 +617,7 @@ void SetTheme()
       g_th.run     = C'70,135,85';
       g_th.pull    = C'0,135,165';
       g_th.range   = C'118,123,136';
+      g_th.piv2    = C'165,125,0';
      }
    else
      {
@@ -573,6 +635,7 @@ void SetTheme()
       g_th.run     = C'130,190,140';
       g_th.pull    = C'64,196,220';
       g_th.range   = C'125,130,145';
+      g_th.piv2    = C'230,200,90';                  // CSM's CLR_PIV2
      }
   }
 //+------------------------------------------------------------------+
@@ -592,6 +655,10 @@ void BuildTips()
                              "Click a pair to open its %s chart.", InpMinValue, InpADXTrend, OpenTFName());
    g_tipDn    = StringFormat("Pairs with VALUE <= -%.2f, strongest down first. Dimmed: RANGE (ADX < %.0f, no trend). "
                              "Click a pair to open its %s chart.", InpMinValue, InpADXTrend, OpenTFName());
+   g_tipPiv   = "Furthest daily Fibonacci pivot reached today in the row's direction: R1 / R2 / R3 "
+                "for UPTRENDS (today's high), S1 / S2 / S3 for DOWNTRENDS (today's low). "
+                "\x2014 = not even R1 / S1 yet. Same levels as DailyPivots and CurrencyStrengthMatrix: "
+                "yesterday's PP +/- 0.382 / 0.618 / 1.000 x yesterday's range. Hover a row for the prices.";
   }
 //+------------------------------------------------------------------+
 //--- font metrics, measured each draw so the layout fits any font
@@ -778,6 +845,59 @@ string NoneTip()
    return(s);
   }
 //+------------------------------------------------------------------+
+//| PIVOT cell, as CurrencyStrengthMatrix's: R1-R3 / S1-S3 hit today, |
+//| deeper = further from the pivot point.                            |
+//+------------------------------------------------------------------+
+string PivotText(const int i)
+  {
+   if(g_rows[i].pivLevel < 0)
+      return("--");
+   if(g_rows[i].pivLevel == 0)
+      return("\x2014");
+   return(((g_rows[i].pivDir >= 0) ? "R" : "S") + (string)g_rows[i].pivLevel);
+  }
+//+------------------------------------------------------------------+
+color PivotColor(const int level)
+  {
+   if(level == 1) return(g_th.pos);
+   if(level == 2) return(g_th.piv2);
+   if(level == 3) return(g_th.warn);
+   return(g_th.dim);
+  }
+//+------------------------------------------------------------------+
+string PivotTip(const int i)
+  {
+   if(g_rows[i].pivLevel < 0)
+      return(g_rows[i].name + " pivots: daily data still loading");
+   int    dg   = SymDigits(g_rows[i].sym);
+   bool   up   = (g_rows[i].pivDir >= 0);
+   string side = up ? "R" : "S";
+   return(StringFormat("%s pivots: today's %s %s %s (PP %s, %s1 %s, %s2 %s, %s3 %s)", g_rows[i].name,
+                       up ? "high" : "low", DoubleToString(g_rows[i].pivExt, dg),
+                       (g_rows[i].pivLevel > 0) ? "hit " + side + (string)g_rows[i].pivLevel
+                                                : "has not reached " + side + "1",
+                       DoubleToString(g_rows[i].pivPP, dg),
+                       side, DoubleToString(g_rows[i].pivLv[0], dg),
+                       side, DoubleToString(g_rows[i].pivLv[1], dg),
+                       side, DoubleToString(g_rows[i].pivLv[2], dg)));
+  }
+#ifdef FMM_BELOW
+//+------------------------------------------------------------------+
+//| The other version's panel on this chart as "x,y,w,h", "" when it  |
+//| isn't there.                                                      |
+//+------------------------------------------------------------------+
+string OtherKey()
+  {
+   string bg = FMM_BELOW + "bg";
+   if(ObjectFind(0, bg) < 0)
+      return("");
+   return(StringFormat("%d,%d,%d,%d", (int)ObjectGetInteger(0, bg, OBJPROP_XDISTANCE),
+                       (int)ObjectGetInteger(0, bg, OBJPROP_YDISTANCE),
+                       (int)ObjectGetInteger(0, bg, OBJPROP_XSIZE),
+                       (int)ObjectGetInteger(0, bg, OBJPROP_YSIZE)));
+  }
+#endif
+//+------------------------------------------------------------------+
 //| Layout, top to bottom: header, UPTRENDS title, column headers,    |
 //| up rows, DOWNTRENDS title, down rows, NO CLEAR MOVE footer. An    |
 //| empty section shows a dim "none" row so both titles always show.  |
@@ -805,6 +925,22 @@ void DrawPanel()
       y0 = (int)ChartGetInteger(0, CHART_HEIGHT_IN_PIXELS, 0) - ph - InpY;
    if(x0 < 0) x0 = 0;
    if(y0 < 0) y0 = 0;
+#ifdef FMM_BELOW
+   // both versions in one place: this one goes below the other version's
+   // panel (above it in a lower corner) instead of over it
+   g_otherKey = OtherKey();
+   if(g_otherKey != "")
+     {
+      string obg = FMM_BELOW + "bg";
+      int ox = (int)ObjectGetInteger(0, obg, OBJPROP_XDISTANCE);
+      int oy = (int)ObjectGetInteger(0, obg, OBJPROP_YDISTANCE);
+      int ow = (int)ObjectGetInteger(0, obg, OBJPROP_XSIZE);
+      int oh = (int)ObjectGetInteger(0, obg, OBJPROP_YSIZE);
+      if(x0 < ox + ow && ox < x0 + pw && y0 < oy + oh && oy < y0 + ph)
+         y0 = (InpCorner == CORNER_LEFT_LOWER || InpCorner == CORNER_RIGHT_LOWER) ? oy - ph - gap : oy + oh + gap;
+      if(y0 < 0) y0 = 0;
+     }
+#endif
 
    color cBg     = g_th.bg;
    color cHead   = Mix(cBg, g_th.text, 0.06);
@@ -871,6 +1007,7 @@ void DrawPanel()
    MakeLabel(PREFIX + "c_m", cx + CX(C_ARROW),  ty, "MOVE",  ch, g_fsS, FONT_MONO, ANCHOR_LEFT_UPPER,  g_tipMove);
    MakeLabel(PREFIX + "c_x", cx + CX(C_ADX),    ty, "ADX",   ch, g_fsS, FONT_MONO, ANCHOR_RIGHT_UPPER, g_tipAdx);
    MakeLabel(PREFIX + "c_r", cx + CX(C_STR),    ty, "STR",   ch, g_fsS, FONT_MONO, ANCHOR_RIGHT_UPPER, g_tipStr);
+   MakeLabel(PREFIX + "c_p", cx + CX(C_PIV),    ty, "PIVOT", ch, g_fsS, FONT_MONO, ANCHOR_LEFT_UPPER,  g_tipPiv);
    y += colH;
 
    int k = 0;
@@ -949,16 +1086,16 @@ void DrawNone(const int k, const int cx, const int ry, const int rowH,
               const int x0, const int pw, const color rowBg)
   {
    string p = PREFIX + "r" + IntegerToString(k) + "_";
-   string gone[] = {"n", "v", "t", "b", "a", "m", "x", "r"};
+   string gone[] = {"n", "v", "t", "b", "a", "m", "x", "r", "p"};
    DelCells(p, gone);
    MakeRect(p + "z", x0 + 1, ry, pw - 2, rowH, rowBg);
    Cell(p + "s", cx + CX(C_NAME), ry + (rowH - g_lh) / 2, "none", g_th.dim, "", ANCHOR_LEFT_UPPER);
   }
 //+------------------------------------------------------------------+
 //| Cells: z background (click target), n rank, s name, v value,      |
-//| t track, b bar, a arrow, m move, x ADX, r stretch. The bar grows  |
-//| from the left: the section already says which way. RANGE rows    |
-//| (ADX below the trending level) are dimmed.                        |
+//| t track, b bar, a arrow, m move, x ADX, r stretch, p pivot. The   |
+//| bar grows from the left: the section already says which way.      |
+//| RANGE rows (ADX below the trending level) are dimmed.             |
 //+------------------------------------------------------------------+
 void DrawRow(const int k, const int j, const int i, const int cx, const int ry, const int rowH,
              const int x0, const int pw, const color rowBg, const color cTrack)
@@ -1003,5 +1140,9 @@ void DrawRow(const int k, const int j, const int i, const int cx, const int ry, 
         !rdy ? g_th.dim : (g_rows[i].m.stretch > InpStretchMax) ? g_th.warn
                         : (g_rows[i].m.stretch < IMC_STRETCH_PULL) ? g_th.pull
                         : rng ? g_th.muted : g_th.text, mt);
+
+   //--- furthest daily pivot hit today in the row's direction
+   Cell(p + "p", cx + CX(C_PIV), ty, PivotText(i), PivotColor(g_rows[i].pivLevel), PivotTip(i),
+        ANCHOR_LEFT_UPPER, (g_rows[i].pivLevel > 0) ? FONT_BOLD : FONT_MONO);
   }
 //+------------------------------------------------------------------+

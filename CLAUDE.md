@@ -40,5 +40,7 @@ Adding an existing indicator from Documents: copy its `.mq5` and `.ex5` here, ad
   - **Structure:** IMM for the 28 FX pairs. The two `.mq5` files hold only each version's inputs; everything else is in `Include/FxMomentumMatrix.mqh`. Bump both versions together.
   - **Math:** `Include/IndexMomentumCore.mqh`, unchanged, so a math change there changes IMM, the index panel and both FX versions. The FX versions keep IMM's input names but have their own defaults.
   - **Includes:** each `.mq5` names all three includes directly, because `deploy.ps1` only recompiles a source whose own text names the changed include.
+  - **PIVOT:** `PivotHit` is a copy of CurrencyStrengthMatrix's `PairPivotHit` (DailyPivots' Fibonacci levels). If CSM's pivot rule changes, change it here too.
+  - **Placement:** the M30 version defines `FMM_BELOW` to sit under the H1 panel. Keep the H1 version free of it, so only one panel moves.
   - **Defaults:** set by the test in `research/fmm_test/` (not in git) on `Scripts/FxHistoryExport.mq5` exports. Follow its `PROTOCOL.md` and don't re-tune on the hold-out data.
 - No way to run MT5 from here: compile cleanly, then ask the user to check behaviour on a chart.

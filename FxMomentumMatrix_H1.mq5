@@ -3,9 +3,9 @@
 //|   FX Momentum Matrix, H1 version: IndexMomentumMatrix for the 28  |
 //|   major FX pairs, for picking pairs before M15-M5 entries. Pairs  |
 //|   moving up are listed under UPTRENDS, pairs moving down under    |
-//|   DOWNTRENDS, each with its momentum value and move state         |
-//|   (EARLY / RUN / PULL / EXT / RANGE). Insight only: no signals,   |
-//|   alerts or trades.                                               |
+//|   DOWNTRENDS, each with its momentum value, move state (EARLY /   |
+//|   RUN / PULL / EXT / RANGE) and the furthest daily Fib pivot hit  |
+//|   today. Insight only: no signals, alerts or trades.              |
 //|                                                                   |
 //|   This file holds the H1 version's inputs. Everything else is in  |
 //|   Include/FxMomentumMatrix.mqh, shared with FxMomentumMatrix_M30; |
@@ -13,7 +13,7 @@
 //|   Object prefix FMMH1_. Design notes: docs/FxMomentumMatrix.md.   |
 //+------------------------------------------------------------------+
 #property copyright   "Galib"
-#property version     "1.01"
+#property version     "1.02"
 #property description "FX Momentum Matrix, H1 version: the 28 major pairs split into uptrends and downtrends, with momentum value and move state (EARLY / RUN / PULL / EXT / RANGE). IndexMomentumMatrix's math. Insight only."
 #property indicator_chart_window
 #property indicator_plots 0
@@ -55,7 +55,7 @@ input double InpStretchEarly = 3.0;         // <= ATR-stretch = early/room
 input double InpStretchMax   = 5.5;         // > ATR-stretch = extended
 
 input group "Display"
-input ENUM_BASE_CORNER InpCorner = CORNER_RIGHT_UPPER; // Panel corner (the M30 version sits top-left)
+input ENUM_BASE_CORNER InpCorner = CORNER_RIGHT_UPPER; // Panel corner (the M30 panel goes below this one)
 input int    InpX            = 10;          // Distance from the left / right edge (px)
 input int    InpY            = 22;          // Distance from the top / bottom edge (px)
 input int    InpFontSize     = 9;           // Font size

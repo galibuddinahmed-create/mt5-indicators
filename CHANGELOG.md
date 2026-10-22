@@ -6,6 +6,19 @@ Versions match `#property version` in each `.mq5`.
 
 `FxMomentumMatrix_M30.mq5` and `FxMomentumMatrix_H1.mq5` share their code in `Include/FxMomentumMatrix.mqh` and always carry the same version.
 
+### 1.02 (2026-10-22)
+- **New PIVOT column:** the furthest daily Fibonacci pivot each pair has reached today in its direction, ported from CurrencyStrengthMatrix's `PairPivotHit` with DailyPivots' levels.
+  - R1 / R2 / R3 for UPTRENDS (today's high), S1 / S2 / S3 for DOWNTRENDS (today's low).
+  - `—` when not even R1 / S1 has been reached; `--` while daily data loads.
+  - Colours are CSM's (1 green, 2 gold, 3 amber). The tooltip gives today's high / low, PP and the three levels.
+- **Both panels sit top-right** (the M30 panel was top-left). On a chart with both, the M30 panel goes under the H1 panel and follows it within a second as it grows or shrinks. In a lower corner it goes above instead.
+- Rows are 56 characters (were 50).
+- **FTMO check:** the settings frozen in 1.01, run once on FTMO's export (28 pairs, Oct 2022 – Oct 2026), came within about 1 point of Fusion on every measure.
+  - M30: 69% found, 2.9% wrong-way, 75.9% label right.
+  - H1: 97% found, 4.7% wrong-way, 74.8% label right.
+  - The null test and the slight reversal after a new label repeat on FTMO.
+- Charts that already have the indicator keep their saved corner until the inputs are reset or it's added again.
+
 ### 1.01 (2026-10-22)
 - **Defaults set by a pre-registered test** on Fusion's FX history: 28 pairs, Oct 2022 – Oct 2026, 2.7 million readings, exported with FxHistoryExport. Fusion only: the Ultima and FTMO demo servers don't have the data.
 
