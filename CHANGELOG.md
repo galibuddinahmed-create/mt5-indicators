@@ -4,7 +4,14 @@ Versions match `#property version` in each `.mq5`.
 
 ## FxMomentumMatrix (M30 and H1)
 
-`FxMomentumMatrix_M30.mq5` and `FxMomentumMatrix_H1.mq5` share their code in `Include/FxMomentumMatrix.mqh` and always carry the same version.
+`FxMomentumMatrix_H1.mq5`, with its code in `Include/FxMomentumMatrix.mqh`. 1.00–1.05 also had `FxMomentumMatrix_M30.mq5`, which shared that include and the version number.
+
+### 1.06 (2026-10-22)
+- **The M30 version is removed** (Galib uses only H1).
+  - `FxMomentumMatrix_M30.mq5` / `.ex5` are gone from the repo. Their copies in the five terminals and in Documents went to the Recycle Bin.
+  - Its stacking code (`FMM_BELOW`, `OtherKey`: the M30 panel sat under the H1 panel) is gone from the include.
+- **H1 is unchanged:** same numbers, same panel, same inputs.
+- **Old charts:** a chart that still has the M30 version shows it as missing after a restart; remove it there.
 
 ### 1.05 (2026-10-22)
 - **The panel no longer runs off the bottom of the chart.** It now stops `InpY` above the chart's bottom edge.

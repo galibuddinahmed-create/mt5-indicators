@@ -14,7 +14,7 @@ MetaTrader 5 indicators. Each `.mq5` is the source; the `.ex5` next to it is the
 | `PairStrengthSpread.mq5` | Compact top-right panel for the chart's own pair: base and quote strength, and a status line with their gap and whether they're in opposite phases (POTENTIAL BUY / SELL, GAP < min, BOTH STRONG / WEAK). Same numbers as CurrencyStrengthMatrix. Needs `Include/CurrencyStrengthCore.mqh`. |
 | `IndexMomentumMatrix.mq5` | CurrencyStrengthMatrix for equity indices: per index a momentum value (14-bar return in ATR units, M15 + H1) and a move state (EARLY / RUN / PULL / EXT / RANGE), strongest up to strongest down, around the clock, with a dot while the cash session is open. See [IndexMomentumMatrix](#indexmomentummatrix). |
 | `IndexMomentumPanel.mq5` | Compact top-right panel for the chart's own index, PairStrengthSpread's design for IndexMomentumMatrix: momentum on M15 and H1, a status chip with the move state (↑ EARLY / RUN / PULL / EXT, RANGE, NO CLEAR MOVE) and the blended value, and the time to the index's cash close (amber in the last 30 minutes). Same numbers as IndexMomentumMatrix. Needs `Include/IndexMomentumCore.mqh` and `Include/IndexSessions.mqh`. |
-| `FxMomentumMatrix_M30.mq5`, `FxMomentumMatrix_H1.mq5` | IndexMomentumMatrix for the 28 major FX pairs, in an M30 version (M30) and an H1 version (H1 + H2), with thresholds tested on Fusion's and FTMO's FX data. Pairs moving up go under UPTRENDS and pairs moving down under DOWNTRENDS. Each shows its momentum value, move state and the furthest daily Fib pivot hit today (CurrencyStrengthMatrix's PIVOT), and a footer counts the pairs with no clear move. Both panels sit top-left, M30 under H1. Clicking a pair opens it with `regular currency pair ltf fx (clean)`. Need `Include/FxMomentumMatrix.mqh`, `Include/IndexMomentumCore.mqh`, `Include/IndexSessions.mqh` and `Include/DailyPivotHit.mqh`. See [FxMomentumMatrix](#fxmomentummatrix). |
+| `FxMomentumMatrix_H1.mq5` | IndexMomentumMatrix for the 28 major FX pairs on H1 + H2, with thresholds tested on Fusion's and FTMO's FX data. Pairs moving up go under UPTRENDS and pairs moving down under DOWNTRENDS. Each shows its momentum value, move state and the furthest daily Fib pivot hit today (CurrencyStrengthMatrix's PIVOT), and a footer counts the pairs with no clear move. The panel sits top-left and scrolls when the pairs don't fit. Clicking a pair opens it with `regular currency pair ltf fx (clean)`. Need `Include/FxMomentumMatrix.mqh`, `Include/IndexMomentumCore.mqh`, `Include/IndexSessions.mqh` and `Include/DailyPivotHit.mqh`. See [FxMomentumMatrix](#fxmomentummatrix). |
 | `FxMomentumPanel.mq5` | Compact top-right panel for the chart's own FX pair, PairStrengthSpread's design for FxMomentumMatrix_H1. It shows today's furthest daily pivot hit (R1–R3 / S1–S3), momentum on H1 and H2, and a status chip with the move state (↑ EARLY / RUN / PULL / EXT, RANGE, NO CLEAR MOVE) and the blended value. Same numbers as FxMomentumMatrix_H1. It's in `regular currency pair ltf fx (clean)`. Needs `Include/IndexMomentumCore.mqh` and `Include/DailyPivotHit.mqh`. |
 | `Scripts/RoundNumberAudit.mq5` | Script: writes the round-number spacing DailyPivots would use for every broker symbol to `MQL5\Files\RoundNumberAudit.csv`. |
 | `Scripts/OpenAllCharts.mq5` | Script: opens one chart per Market Watch symbol on a chosen timeframe (H4 by default) with a template on each, optionally closing every other chart first. See [OpenAllCharts](#openallcharts). |
@@ -23,7 +23,7 @@ MetaTrader 5 indicators. Each `.mq5` is the source; the `.ex5` next to it is the
 | `Include/RoundNumberStep.mqh` | Shared round-number spacing rule used by the two above. |
 | `Include/CurrencyStrengthCore.mqh` | Shared currency-strength engine used by CurrencyStrengthMatrix and PairStrengthSpread, so both always show the same values. |
 | `Include/IndexMomentumCore.mqh` | Shared momentum and move-state engine used by IndexMomentumMatrix and IndexMomentumPanel, so both always show the same values. FxMomentumMatrix uses it too, with its own defaults. |
-| `Include/FxMomentumMatrix.mqh` | Everything in FxMomentumMatrix except the inputs: symbols, sections, panel. Shared by its M30 and H1 versions. |
+| `Include/FxMomentumMatrix.mqh` | Everything in FxMomentumMatrix_H1 except the inputs: symbols, sections, panel. |
 | `Include/DailyPivotHit.mqh` | Which of today's daily Fibonacci pivots (DailyPivots' levels) a symbol has reached, CurrencyStrengthMatrix's rule. Shared by FxMomentumMatrix and FxMomentumPanel. |
 | `Include/IndexSessions.mqh` | Index names, broker aliases, cash sessions and DST rules, shared by IndexMomentumMatrix, IndexMomentumPanel and IndexHistoryExport. |
 | `Templates/regular currency pair ltf (clean).tpl` | Chart template that CurrencyStrengthMatrix's OPEN button applies: DailyPivots, StochDivergence, CandleCountdown and PairStrengthSpread, no saved drawings. Not deployed by `deploy.ps1`; to use it in another terminal, copy it to that terminal's `MQL5\Profiles\Templates`. |
@@ -204,10 +204,11 @@ DOWNTRENDS 3
 NO CLEAR MOVE 21 pairs                      hover for the list
 ```
 
-| Version | Momentum | MOVE, ADX, STR on | 14 bars = | In a section from | Typically in a section |
-|---|---|---|---|---|---|
-| **FxMomentumMatrix_M30** | M30 | M30 | 7 hours | \|VALUE\| 0.75, ADX trending at 20 | about 1 pair in 5 |
-| **FxMomentumMatrix_H1** | 65% H1 + 35% H2 | H1 | 14 hours on H1, 28 on H2 | \|VALUE\| 0.5, ADX trending at 23 | about 1 pair in 3 |
+| Momentum | MOVE, ADX, STR on | 14 bars = | In a section from | Typically in a section |
+|---|---|---|---|---|
+| 65% H1 + 35% H2 | H1 | 14 hours on H1, 28 on H2 | \|VALUE\| 0.5, ADX trending at 23 | about 1 pair in 3 |
+
+The M30 version (1.00–1.05) was removed in 1.06; Galib uses only H1.
 
 - **UPTRENDS / DOWNTRENDS:** pairs whose VALUE is at least + / at most − the gate, strongest first. VALUE, MOVE, ADX and STR mean the same as in [IndexMomentumMatrix](#indexmomentummatrix). RANGE rows (ADX below the trending level) are dimmed.
 - **PIVOT:** the furthest daily Fibonacci pivot the pair has reached today in its direction, as in CurrencyStrengthMatrix: R1 / R2 / R3 for uptrends (today's high), S1 / S2 / S3 for downtrends (today's low), `—` for not even R1 / S1 yet. The levels are DailyPivots'. Hover for the prices.
@@ -223,9 +224,9 @@ NO CLEAR MOVE 21 pairs                      hover for the list
   ```
 
   The title strip shows the furthest daily pivot hit today, as the PIVOT column does. Below it are momentum on H1 and H2, then the move state and the blended VALUE. Its inputs have FxMomentumMatrix_H1's names and defaults; keep them equal to see the same numbers.
-- **Placement:** both panels sit top-left. On a chart with both, the M30 panel goes under the H1 panel and follows it as its height changes.
+- **Placement:** top-left.
 - **Tested on Fusion's FX data** (28 pairs, Oct 2022 – Oct 2026, exported with [FxHistoryExport](#fxhistoryexport)). The settings were chosen on half the pairs up to 2024 by rules written down first. They held on the other pairs, on 2025, on 2026, and on FTMO's data (within about 1 point of Fusion's).
-  - **What it shows:** M30 finds 70% of intraday trend legs after a median 7 hours; H1 finds 96% of the longer legs after a median 18 hours. Wrong-way labels are 3–5%.
+  - **What it shows:** it finds 96% of the hindsight trend legs (at least 3 H4 ATR and 8 hours) after a median 18 hours, with wrong-way labels 5% of the time.
   - **What it doesn't show:** shuffled, trendless prices score as well on these measures, so it isn't evidence of real trends. After a row turns EARLY / RUN, price moved slightly against the arrow over the next 1–2 hours.
   - **Use it to see where momentum is, not where price goes next.** Details in the docs.
 - **Broker names:** a broker suffix (`EURUSD.a`, `EURUSDm`) is found automatically. If a pair shows under "without data", add `NAME=BROKERSYMBOL` to the pair list.

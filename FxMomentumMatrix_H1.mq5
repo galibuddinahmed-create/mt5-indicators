@@ -7,13 +7,14 @@
 //|   RUN / PULL / EXT / RANGE) and the furthest daily Fib pivot hit  |
 //|   today. Insight only: no signals, alerts or trades.              |
 //|                                                                   |
-//|   This file holds the H1 version's inputs. Everything else is in  |
-//|   Include/FxMomentumMatrix.mqh, shared with FxMomentumMatrix_M30; |
-//|   the math is Include/IndexMomentumCore.mqh, shared with IMM.     |
+//|   This file holds the inputs. Everything else is in               |
+//|   Include/FxMomentumMatrix.mqh (1.00-1.05 shared it with an M30   |
+//|   version, removed in 1.06); the math is                          |
+//|   Include/IndexMomentumCore.mqh, shared with IMM.                 |
 //|   Object prefix FMMH1_. Design notes: docs/FxMomentumMatrix.md.   |
 //+------------------------------------------------------------------+
 #property copyright   "Galib"
-#property version     "1.05"
+#property version     "1.06"
 #property description "FX Momentum Matrix, H1 version: the 28 major pairs split into uptrends and downtrends, with momentum value and move state (EARLY / RUN / PULL / EXT / RANGE). IndexMomentumMatrix's math. Insight only."
 #property indicator_chart_window
 #property indicator_plots 0
@@ -55,7 +56,7 @@ input double InpStretchEarly = 3.0;         // <= ATR-stretch = early/room
 input double InpStretchMax   = 5.5;         // > ATR-stretch = extended
 
 input group "Display"
-input ENUM_BASE_CORNER InpCorner = CORNER_LEFT_UPPER; // Panel corner (the M30 panel goes below this one)
+input ENUM_BASE_CORNER InpCorner = CORNER_LEFT_UPPER; // Panel corner
 input int    InpX            = 10;          // Distance from the left / right edge (px)
 input int    InpY            = 22;          // Distance from the top / bottom edge (px)
 input int    InpFontSize     = 9;           // Font size
@@ -74,5 +75,5 @@ ENUM_IMM_TF_MODE InpTFMode = IMM_TF_FIXED;  // each version has fixed timeframes
 #include <IndexMomentumCore.mqh>   // momentum and move state, shared with IMM and IndexMomentumPanel
 #include <IndexSessions.mqh>       // Trim, Upper, SuffixOk, server GMT offset
 #include <DailyPivotHit.mqh>       // PIVOT, shared with FxMomentumPanel
-#include <FxMomentumMatrix.mqh>    // everything else, shared with FxMomentumMatrix_M30
+#include <FxMomentumMatrix.mqh>    // everything else
 //+------------------------------------------------------------------+

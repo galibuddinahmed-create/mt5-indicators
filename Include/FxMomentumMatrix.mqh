@@ -1,9 +1,8 @@
 //+------------------------------------------------------------------+
 //|                                           FxMomentumMatrix.mqh    |
-//|   FX Momentum Matrix: IndexMomentumMatrix for FX pairs. Shared    |
-//|   body of FxMomentumMatrix_M30.mq5 and FxMomentumMatrix_H1.mq5,   |
-//|   which differ only in their input defaults, version name and     |
-//|   object prefix.                                                  |
+//|   FX Momentum Matrix: IndexMomentumMatrix for FX pairs. Body of   |
+//|   FxMomentumMatrix_H1.mq5, which holds the inputs. (1.00-1.05     |
+//|   shared it with an M30 version, removed in 1.06.)                |
 //|                                                                   |
 //|   Per pair: VALUE (momentum) and MOVE (move state) from           |
 //|   Include/IndexMomentumCore.mqh, the same math as IMM: each pair's|
@@ -18,8 +17,8 @@
 //|   levels), shared with FxMomentumPanel.                           |
 //|   Insight only: no signals, alerts or trades.                     |
 //|                                                                   |
-//|   The including file defines FMM_VERSION ("M30"), PREFIX          |
-//|   ("FMM30_"), ENUM_FMM_SCHEME, InpTFMode (IMM_TF_FIXED) and these |
+//|   The including file defines FMM_VERSION ("H1"), PREFIX           |
+//|   ("FMMH1_"), ENUM_FMM_SCHEME, InpTFMode (IMM_TF_FIXED) and these |
 //|   inputs: InpSymbols, InpSymbolSuffix, the momentum and move-     |
 //|   state inputs IndexMomentumCore.mqh reads, InpCorner, InpX, InpY,|
 //|   InpFontSize, InpRowHeight, InpScheme, InpBarFull, InpOpenTF,    |
@@ -28,8 +27,6 @@
 //|   the server's GMT offset) and DailyPivotHit.mqh before this file;|
 //|   naming all four in the .mq5 lets deploy.ps1 see that it uses    |
 //|   them.                                                           |
-//|   A version that defines FMM_BELOW (the other version's prefix)   |
-//|   moves its panel below that panel when the two would overlap.    |
 //|   Design notes: docs/FxMomentumMatrix.md.                         |
 //+------------------------------------------------------------------+
 #define MAX_ROWS      40
@@ -101,7 +98,6 @@ FmmTheme g_th;
 string   g_bkName[];            // broker symbols, for the name scan at start-up
 string   g_bkUpper[];
 string   g_tipValue, g_tipMove, g_tipAdx, g_tipStr, g_tipUp, g_tipDn, g_tipPiv;
-string   g_otherKey  = "";      // FMM_BELOW: the other panel's box at the last draw
 
 //+------------------------------------------------------------------+
 int OnInit()
@@ -170,15 +166,7 @@ void OnTimer()
   {
    // every second while data loads, then every InpRefreshSec seconds
    if(++g_tick >= MathMax(1, InpRefreshSec) || g_loading)
-     {
       Recalc();
-      return;
-     }
-#ifdef FMM_BELOW
-   // follow the other panel within a second when it grows, shrinks or goes
-   if(OtherKey() != g_otherKey)
-      DrawPanel();
-#endif
   }
 //+------------------------------------------------------------------+
 //| Row objects are named <PREFIX>r<display slot>_<cell>; the         |
@@ -914,22 +902,6 @@ string PivotTip(const int i)
                        side, DoubleToString(g_rows[i].pivLv[1], dg),
                        side, DoubleToString(g_rows[i].pivLv[2], dg)));
   }
-#ifdef FMM_BELOW
-//+------------------------------------------------------------------+
-//| The other version's panel on this chart as "x,y,w,h", "" when it  |
-//| isn't there.                                                      |
-//+------------------------------------------------------------------+
-string OtherKey()
-  {
-   string bg = FMM_BELOW + "bg";
-   if(ObjectFind(0, bg) < 0)
-      return("");
-   return(StringFormat("%d,%d,%d,%d", (int)ObjectGetInteger(0, bg, OBJPROP_XDISTANCE),
-                       (int)ObjectGetInteger(0, bg, OBJPROP_YDISTANCE),
-                       (int)ObjectGetInteger(0, bg, OBJPROP_XSIZE),
-                       (int)ObjectGetInteger(0, bg, OBJPROP_YSIZE)));
-  }
-#endif
 //+------------------------------------------------------------------+
 //| Layout, top to bottom: header, column headers, the list, the NO   |
 //| CLEAR MOVE footer. The list is the UPTRENDS title, its rows, the  |
@@ -961,21 +933,6 @@ void DrawPanel()
 
    int x0 = atRight ? chartW - pw - InpX : InpX;
    int y0 = atLower ? chartH - ph - InpY : InpY;
-#ifdef FMM_BELOW
-   // both versions in one place: this one goes below the other version's
-   // panel (above it in a lower corner) instead of over it
-   g_otherKey = OtherKey();
-   if(g_otherKey != "")
-     {
-      string obg = FMM_BELOW + "bg";
-      int ox = (int)ObjectGetInteger(0, obg, OBJPROP_XDISTANCE);
-      int oy = (int)ObjectGetInteger(0, obg, OBJPROP_YDISTANCE);
-      int ow = (int)ObjectGetInteger(0, obg, OBJPROP_XSIZE);
-      int oh = (int)ObjectGetInteger(0, obg, OBJPROP_YSIZE);
-      if(x0 < ox + ow && ox < x0 + pw && y0 < oy + oh && oy < y0 + ph)
-         y0 = atLower ? oy - ph - gap : oy + oh + gap;
-     }
-#endif
 
    //--- taller than the chart allows: show what fits, the list scrolls
    g_scrollOn = false;
