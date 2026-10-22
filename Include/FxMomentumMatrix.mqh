@@ -33,8 +33,15 @@
 //|   Design notes: docs/FxMomentumMatrix.md.                         |
 //+------------------------------------------------------------------+
 #define MAX_ROWS      40
-#define MAX_DISP      42        // display rows: every pair plus a "none" row per empty section
+#define MAX_DISP      44        // list items: every pair, two section titles, "none" for an empty section
 #define LOAD_TIMEOUT  60        // s; after this, show the rows that did load (IMM's)
+#define MIN_VISIBLE   4         // a scrolling list never shows fewer items than this
+
+//--- list items under the column headers
+#define ITEM_ROW  0             // a pair
+#define ITEM_NONE 1             // "none" in an empty section
+#define ITEM_UPT  2             // UPTRENDS title
+#define ITEM_DNT  3             // DOWNTRENDS title
 
 //--- sections
 #define SEC_UP    0
@@ -72,8 +79,19 @@ int      g_nUp       = 0;
 int      g_nDn       = 0;
 int      g_nFlat     = 0;
 int      g_nNone     = 0;
-int      g_disp[];              // display row -> row index, -1 = "none" placeholder
+int      g_disp[];              // display slot -> row index, -1 = a title or "none"
 int      g_nDisp     = 0;
+int      g_itemKind[];          // the list: ITEM_* per item
+int      g_itemRow[];           // ... row index of an ITEM_ROW, else -1
+int      g_itemRank[];          // ... rank within its section
+int      g_nItems    = 0;
+int      g_first     = 0;       // first item shown when the list scrolls
+int      g_visible   = 0;       // items shown
+bool     g_scrollOn  = false;   // the panel would run past the chart's bottom: the list scrolls
+int      g_thumbY    = 0;
+int      g_px1 = 0, g_py1 = 0, g_px2 = 0, g_py2 = 0;   // panel box, for the mouse
+bool     g_hover     = false;   // mouse over a scrolling panel (chart scrolling paused)
+long     g_origMouseScroll, g_origKeyboard, g_origMouseMove, g_origWheel;
 bool     g_loading   = true;
 int      g_found     = 0;       // pairs found at this broker
 int      g_ready     = 0;       // ... with momentum on every timeframe in use
@@ -93,6 +111,15 @@ int OnInit()
    ObjectsDeleteAll(0, PREFIX);
    ChartSetInteger(0, CHART_EVENT_OBJECT_DELETE, true);
    IndicatorSetString(INDICATOR_SHORTNAME, "FxMomentumMatrix " + FMM_VERSION);
+
+   // mouse events for wheel scrolling (TrendPatternScanner's way); chart
+   // scrolling is paused only while the mouse is over a scrolling panel
+   g_origMouseScroll = ChartGetInteger(0, CHART_MOUSE_SCROLL);
+   g_origKeyboard    = ChartGetInteger(0, CHART_KEYBOARD_CONTROL);
+   g_origMouseMove   = ChartGetInteger(0, CHART_EVENT_MOUSE_MOVE);
+   g_origWheel       = ChartGetInteger(0, CHART_EVENT_MOUSE_WHEEL);
+   ChartSetInteger(0, CHART_EVENT_MOUSE_MOVE, true);
+   ChartSetInteger(0, CHART_EVENT_MOUSE_WHEEL, true);
 
    IMC_Setup();                                 // timeframes and periods (IndexMomentumCore.mqh)
    g_initTime = TimeLocal();
@@ -122,6 +149,10 @@ void OnDeinit(const int reason)
      {
       IMC_Release(g_rows[i].m);
      }
+   ChartSetInteger(0, CHART_MOUSE_SCROLL, g_origMouseScroll);
+   ChartSetInteger(0, CHART_KEYBOARD_CONTROL, g_origKeyboard);
+   ChartSetInteger(0, CHART_EVENT_MOUSE_MOVE, g_origMouseMove);
+   ChartSetInteger(0, CHART_EVENT_MOUSE_WHEEL, g_origWheel);
    ObjectsDeleteAll(0, PREFIX);
    ChartRedraw();
   }
@@ -150,11 +181,31 @@ void OnTimer()
 #endif
   }
 //+------------------------------------------------------------------+
-//| Row objects are named <PREFIX>r<display row>_<cell>.              |
+//| Row objects are named <PREFIX>r<display slot>_<cell>; the         |
+//| scrollbar's <PREFIX>sb_up / sb_dn / sb_tr / sb_th.                |
 //+------------------------------------------------------------------+
 void OnChartEvent(const int id, const long &lparam, const double &dparam,
                   const string &sparam)
   {
+   if(id == CHARTEVENT_MOUSE_MOVE)
+     {
+      bool over = g_scrollOn && InPanel((int)lparam, (int)dparam);
+      if(over != g_hover)
+        {
+         g_hover = over;
+         ChartSetInteger(0, CHART_MOUSE_SCROLL, over ? false : (bool)g_origMouseScroll);
+         ChartSetInteger(0, CHART_KEYBOARD_CONTROL, over ? false : (bool)g_origKeyboard);
+        }
+      return;
+     }
+   if(id == CHARTEVENT_MOUSE_WHEEL)
+     {
+      int x = (int)(short)lparam;
+      int y = (int)(short)(lparam >> 16);
+      if(g_scrollOn && InPanel(x, y))
+         ScrollBy((dparam > 0) ? -3 : 3);
+      return;
+     }
    // a template swap can let the outgoing instance delete our panel
    if(id == CHARTEVENT_OBJECT_DELETE && sparam == PREFIX + "bg")
      {
@@ -163,12 +214,24 @@ void OnChartEvent(const int id, const long &lparam, const double &dparam,
      }
    if(id == CHARTEVENT_CHART_CHANGE)
      {
-      if(InpCorner != CORNER_LEFT_UPPER)
-         DrawPanel();             // keep it pinned to its corner
+      DrawPanel();                // keep it in its corner and fitted to the chart's height
       return;
      }
    if(id != CHARTEVENT_OBJECT_CLICK)
       return;
+
+   if(sparam == PREFIX + "sb_up" || sparam == PREFIX + "sb_dn")
+     {
+      ObjectSetInteger(0, sparam, OBJPROP_STATE, false);
+      ScrollBy((sparam == PREFIX + "sb_up") ? -1 : 1);
+      return;
+     }
+   if(sparam == PREFIX + "sb_tr")
+     {
+      int page = MathMax(1, g_visible - 1);
+      ScrollBy(((int)dparam < g_thumbY) ? -page : page);
+      return;
+     }
 
    string head = PREFIX + "r";
    if(StringFind(sparam, head) != 0)
@@ -501,6 +564,7 @@ void BuildSections()
      }
    SortByValue(g_up, g_nUp, true);
    SortByValue(g_dn, g_nDn, false);
+   BuildItems();
   }
 
 //+------------------------------------------------------------------+
@@ -867,33 +931,36 @@ string OtherKey()
   }
 #endif
 //+------------------------------------------------------------------+
-//| Layout, top to bottom: header, UPTRENDS title, column headers,    |
-//| up rows, DOWNTRENDS title, down rows, NO CLEAR MOVE footer. An    |
-//| empty section shows a dim "none" row so both titles always show.  |
+//| Layout, top to bottom: header, column headers, the list, the NO   |
+//| CLEAR MOVE footer. The list is the UPTRENDS title, its rows, the  |
+//| DOWNTRENDS title and its rows; an empty section shows a dim       |
+//| "none" row so both titles always show. When the panel would run   |
+//| past the chart's bottom edge, it stops there and the list scrolls |
+//| (mouse wheel over the panel, or the arrows), as in                |
+//| TrendPatternScanner.                                              |
 //+------------------------------------------------------------------+
 void DrawPanel()
   {
    MeasureFont();
-   int pad   = MathMax(8, CX(1.3));
-   int vpad  = MathMax(5, g_lh / 2);
-   int gap   = MathMax(4, g_lh / 3);
-   int rowH  = (InpRowHeight > 0) ? InpRowHeight : g_lh + MathMax(3, g_lh / 4);
-   int colH  = g_lhs + 4;
-   int subY0 = vpad + g_lh + 1;                  // subtitle offset from the top
-   int hdrH  = subY0 + g_lhs + vpad;
-   int pw    = pad * 2 + CX(W_CHARS);
-   int bodyH = rowH + colH + MathMax(1, g_nUp) * rowH      // UPTRENDS
-             + gap + rowH + MathMax(1, g_nDn) * rowH       // DOWNTRENDS
-             + gap + rowH;                                 // NO CLEAR MOVE
-   int ph    = g_loading ? hdrH + gap + g_lh + pad : hdrH + gap + bodyH + pad / 2;
+   int pad    = MathMax(8, CX(1.3));
+   int vpad   = MathMax(5, g_lh / 2);
+   int gap    = MathMax(4, g_lh / 3);
+   int rowH   = (InpRowHeight > 0) ? InpRowHeight : g_lh + MathMax(3, g_lh / 4);
+   int colH   = g_lhs + 4;
+   int subY0  = vpad + g_lh + 1;                 // subtitle offset from the top
+   int hdrH   = subY0 + g_lhs + vpad;
+   int sbW    = MathMax(10, CX(1.6));            // scrollbar width
+   int sbGap  = MathMax(4, CX(0.6));
+   int fixedH = hdrH + gap + colH + gap + rowH + pad / 2;   // header, column headers, footer
+   int pw     = pad * 2 + CX(W_CHARS);
+   int ph     = g_loading ? hdrH + gap + g_lh + pad : fixedH + g_nItems * rowH;
+   int chartW = (int)ChartGetInteger(0, CHART_WIDTH_IN_PIXELS);
+   int chartH = (int)ChartGetInteger(0, CHART_HEIGHT_IN_PIXELS, 0);
+   bool atRight = (InpCorner == CORNER_RIGHT_UPPER || InpCorner == CORNER_RIGHT_LOWER);
+   bool atLower = (InpCorner == CORNER_LEFT_LOWER || InpCorner == CORNER_RIGHT_LOWER);
 
-   int x0 = InpX, y0 = InpY;
-   if(InpCorner == CORNER_RIGHT_UPPER || InpCorner == CORNER_RIGHT_LOWER)
-      x0 = (int)ChartGetInteger(0, CHART_WIDTH_IN_PIXELS) - pw - InpX;
-   if(InpCorner == CORNER_LEFT_LOWER || InpCorner == CORNER_RIGHT_LOWER)
-      y0 = (int)ChartGetInteger(0, CHART_HEIGHT_IN_PIXELS, 0) - ph - InpY;
-   if(x0 < 0) x0 = 0;
-   if(y0 < 0) y0 = 0;
+   int x0 = atRight ? chartW - pw - InpX : InpX;
+   int y0 = atLower ? chartH - ph - InpY : InpY;
 #ifdef FMM_BELOW
    // both versions in one place: this one goes below the other version's
    // panel (above it in a lower corner) instead of over it
@@ -906,10 +973,42 @@ void DrawPanel()
       int ow = (int)ObjectGetInteger(0, obg, OBJPROP_XSIZE);
       int oh = (int)ObjectGetInteger(0, obg, OBJPROP_YSIZE);
       if(x0 < ox + ow && ox < x0 + pw && y0 < oy + oh && oy < y0 + ph)
-         y0 = (InpCorner == CORNER_LEFT_LOWER || InpCorner == CORNER_RIGHT_LOWER) ? oy - ph - gap : oy + oh + gap;
-      if(y0 < 0) y0 = 0;
+         y0 = atLower ? oy - ph - gap : oy + oh + gap;
      }
 #endif
+
+   //--- taller than the chart allows: show what fits, the list scrolls
+   g_scrollOn = false;
+   g_visible  = g_nItems;
+   if(!g_loading && chartH > 0)
+     {
+      int top    = atLower ? InpY : y0;
+      int bottom = atLower ? y0 + ph : chartH - InpY;
+      if(bottom - top < ph)
+        {
+         int fit = MathMax(MIN_VISIBLE, (bottom - top - fixedH) / rowH);
+         if(fit < g_nItems)
+           {
+            int newPh  = fixedH + fit * rowH;
+            if(atLower)
+               y0 = bottom - newPh;              // keep the bottom edge in place
+            ph         = newPh;
+            g_visible  = fit;
+            g_scrollOn = true;
+           }
+        }
+     }
+   g_first = g_scrollOn ? MathMax(0, MathMin(g_first, g_nItems - g_visible)) : 0;
+   if(g_scrollOn)
+     {
+      pw += sbW + sbGap;
+      if(atRight)
+         x0 = chartW - pw - InpX;
+     }
+   if(x0 < 0) x0 = 0;
+   if(y0 < 0) y0 = 0;
+   g_px1 = x0;      g_py1 = y0;
+   g_px2 = x0 + pw; g_py2 = y0 + ph;
 
    color cBg     = g_th.bg;
    color cHead   = Mix(cBg, g_th.text, 0.06);
@@ -961,11 +1060,7 @@ void DrawPanel()
      }
    ObjectDelete(0, PREFIX + "load");
 
-   //--- UPTRENDS ----------------------------------------------------
-   SectionTitle("su", cx, y, rowH, "UPTRENDS", g_nUp, g_th.pos, g_tipUp);
-   y += rowH;
-
-   // column headers (small font, aligned to the main-font grid)
+   //--- column headers (small font, aligned to the main-font grid) --
    color ch = g_th.dim;
    int ty = y + 1;
    MakeLabel(PREFIX + "c_n", cx + CX(C_RANK),   ty, "#",     ch, g_fsS, FONT_MONO, ANCHOR_RIGHT_UPPER,
@@ -979,18 +1074,66 @@ void DrawPanel()
    MakeLabel(PREFIX + "c_p", cx + CX(C_PIV),    ty, "PIVOT", ch, g_fsS, FONT_MONO, ANCHOR_LEFT_UPPER,  g_tipPiv);
    y += colH;
 
-   int k = 0;
-   k = DrawSection(g_up, g_nUp, k, cx, y, rowH, x0, pw, cBg, cZebra, cTrack);
+   //--- the list: items g_first .. g_first + g_visible - 1, one per
+   //    display slot; slot objects are reused, so scrolling only
+   //    changes their text and colour --------------------------------
+   int  listTop = y;
+   int  rowPw   = pw - (g_scrollOn ? sbW + sbGap : 0);   // row backgrounds stop left of the scrollbar
+   bool upShown = false, dnShown = false;
+   for(int s = 0; s < g_visible; s++)
+     {
+      int it = g_first + s;
+      int ry = listTop + s * rowH;
+      g_disp[s] = -1;
+      if(g_itemKind[it] == ITEM_UPT || g_itemKind[it] == ITEM_DNT)
+        {
+         DelPrefix("r" + IntegerToString(s) + "_");
+         if(g_itemKind[it] == ITEM_UPT)
+           {
+            SectionTitle("su", cx, ry, rowH, "UPTRENDS", g_nUp, g_th.pos, g_tipUp);
+            upShown = true;
+           }
+         else
+           {
+            MakeRect(PREFIX + "sd_ln", x0 + 1, ry, rowPw - 2, 1, cLine);
+            SectionTitle("sd", cx, ry, rowH, "DOWNTRENDS", g_nDn, g_th.neg, g_tipDn);
+            dnShown = true;
+           }
+        }
+      else if(g_itemKind[it] == ITEM_NONE)
+         DrawNone(s, cx, ry, rowH, x0, rowPw, cBg);
+      else
+        {
+         int j = g_itemRank[it];
+         DrawRow(s, j, g_itemRow[it], cx, ry, rowH, x0, rowPw, (j % 2 == 1) ? cZebra : cBg, cTrack);
+         g_disp[s] = g_itemRow[it];
+        }
+     }
+   if(!upShown)
+      DelPrefix("su");
+   if(!dnShown)
+      DelPrefix("sd");
+   g_nDisp = g_visible;
+   for(int s = g_visible; s < MAX_DISP; s++)
+      DelPrefix("r" + IntegerToString(s) + "_");
+   y = listTop + g_visible * rowH;
 
-   //--- DOWNTRENDS --------------------------------------------------
-   y += gap;
-   MakeRect(PREFIX + "sd_ln", x0 + 1, y - gap / 2 - 1, pw - 2, 1, cLine);
-   SectionTitle("sd", cx, y, rowH, "DOWNTRENDS", g_nDn, g_th.neg, g_tipDn);
-   y += rowH;
-   k = DrawSection(g_dn, g_nDn, k, cx, y, rowH, x0, pw, cBg, cZebra, cTrack);
-   g_nDisp = k;
-   for(int r = k; r < MAX_DISP; r++)
-      DelPrefix("r" + IntegerToString(r) + "_");
+   //--- scrollbar: up arrow, track with thumb, down arrow ------------
+   if(g_scrollOn)
+     {
+      int sbX    = right + sbGap;
+      int listH  = g_visible * rowH;
+      int trackY = listTop + sbW;
+      int trackH = MathMax(1, listH - 2 * sbW);
+      int thumbH = MathMax(8, trackH * g_visible / g_nItems);
+      g_thumbY   = trackY + (trackH - thumbH) * g_first / MathMax(1, g_nItems - g_visible);
+      MakeRect(PREFIX + "sb_tr", sbX, trackY, sbW, trackH, cTrack);
+      MakeRect(PREFIX + "sb_th", sbX + 2, g_thumbY, sbW - 4, thumbH, Mix(cBg, g_th.text, 0.35));
+      MakeButton(PREFIX + "sb_up", sbX, listTop, sbW, sbW, "\x25B2", cTrack, g_th.muted, cLine, "Scroll up");
+      MakeButton(PREFIX + "sb_dn", sbX, listTop + listH - sbW, sbW, sbW, "\x25BC", cTrack, g_th.muted, cLine, "Scroll down");
+     }
+   else
+      DelPrefix("sb_");
 
    //--- NO CLEAR MOVE -----------------------------------------------
    y += gap;
@@ -1000,11 +1143,15 @@ void DrawPanel()
    MakeLabel(PREFIX + "f_t", cx, ty, "NO CLEAR MOVE", g_th.muted, InpFontSize, FONT_BOLD, ANCHOR_LEFT_UPPER, flatTip);
    MakeLabel(PREFIX + "f_n", cx + CX(14.0), ty, StringFormat("%d pair%s", g_nFlat, (g_nFlat == 1) ? "" : "s"),
              g_th.muted, InpFontSize, FONT_MONO, ANCHOR_LEFT_UPPER, flatTip);
+   int fy = ty + (g_lh - g_lhs) / 2;
    if(g_nNone > 0)
-      MakeLabel(PREFIX + "f_w", right, ty + (g_lh - g_lhs) / 2, StringFormat("%d without data", g_nNone),
+      MakeLabel(PREFIX + "f_w", right, fy, StringFormat("%d without data", g_nNone),
                 g_th.warn, g_fsS, FONT_MONO, ANCHOR_RIGHT_UPPER, NoneTip());
+   else if(g_scrollOn)
+      MakeLabel(PREFIX + "f_w", right, fy, ScrollText(), g_th.muted, g_fsS, FONT_MONO, ANCHOR_RIGHT_UPPER,
+                ScrollTip());
    else
-      MakeLabel(PREFIX + "f_w", right, ty + (g_lh - g_lhs) / 2, "hover for the list",
+      MakeLabel(PREFIX + "f_w", right, fy, "hover for the list",
                 g_th.dim, g_fsS, FONT_MONO, ANCHOR_RIGHT_UPPER, flatTip);
    ChartRedraw();
   }
@@ -1020,27 +1167,116 @@ void SectionTitle(const string id, const int x, const int y, const int rowH,
              InpFontSize, FONT_MONO, ANCHOR_LEFT_UPPER, tip);
   }
 //+------------------------------------------------------------------+
-//| Rows of one section from display row k; returns the next display  |
-//| row and moves y below the section.                                |
+//| The list the panel shows under the column headers: the UPTRENDS   |
+//| title, its rows (or "none"), the DOWNTRENDS title, its rows (or   |
+//| "none"). Built after the sections, drawn by DrawPanel.            |
 //+------------------------------------------------------------------+
-int DrawSection(const int &rows[], const int n, int k, const int cx, int &y, const int rowH,
-                const int x0, const int pw, const color cBg, const color cZebra, const color cTrack)
+void AddItem(const int kind, const int row, const int rank)
   {
-   if(n == 0)
-     {
-      DrawNone(k, cx, y, rowH, x0, pw, cBg);
-      g_disp[k] = -1;
-      y += rowH;
-      return(k + 1);
-     }
-   for(int j = 0; j < n && k < MAX_DISP; j++)
-     {
-      DrawRow(k, j, rows[j], cx, y, rowH, x0, pw, (j % 2 == 1) ? cZebra : cBg, cTrack);
-      g_disp[k] = rows[j];
-      k++;
-      y += rowH;
-     }
-   return(k);
+   if(g_nItems >= MAX_DISP)
+      return;
+   g_itemKind[g_nItems] = kind;
+   g_itemRow[g_nItems]  = row;
+   g_itemRank[g_nItems] = rank;
+   g_nItems++;
+  }
+//+------------------------------------------------------------------+
+void BuildItems()
+  {
+   ArrayResize(g_itemKind, MAX_DISP);
+   ArrayResize(g_itemRow,  MAX_DISP);
+   ArrayResize(g_itemRank, MAX_DISP);
+   g_nItems = 0;
+   AddItem(ITEM_UPT, -1, 0);
+   if(g_nUp == 0)
+      AddItem(ITEM_NONE, -1, 0);
+   for(int j = 0; j < g_nUp; j++)
+      AddItem(ITEM_ROW, g_up[j], j);
+   AddItem(ITEM_DNT, -1, 0);
+   if(g_nDn == 0)
+      AddItem(ITEM_NONE, -1, 0);
+   for(int j = 0; j < g_nDn; j++)
+      AddItem(ITEM_ROW, g_dn[j], j);
+  }
+//+------------------------------------------------------------------+
+//| Scrolling (TrendPatternScanner's way): the wheel over the panel   |
+//| moves 3 items, the arrows 1, a click on the track a page.         |
+//+------------------------------------------------------------------+
+void ScrollBy(const int delta)
+  {
+   int maxFirst = MathMax(0, g_nItems - g_visible);
+   int f = MathMax(0, MathMin(maxFirst, g_first + delta));
+   if(f == g_first)
+      return;
+   g_first = f;
+   DrawPanel();
+  }
+//+------------------------------------------------------------------+
+bool InPanel(const int x, const int y)
+  {
+   return(x >= g_px1 && x <= g_px2 && y >= g_py1 && y <= g_py2);
+  }
+//+------------------------------------------------------------------+
+//| Pairs above / below the visible part of the list.                 |
+//+------------------------------------------------------------------+
+void HiddenRows(int &above, int &below)
+  {
+   above = 0;
+   below = 0;
+   for(int it = 0; it < g_nItems; it++)
+      if(g_itemKind[it] == ITEM_ROW)
+        {
+         if(it < g_first)
+            above++;
+         else if(it >= g_first + g_visible)
+            below++;
+        }
+  }
+//+------------------------------------------------------------------+
+string ScrollText()
+  {
+   int above, below;
+   HiddenRows(above, below);
+   return(StringFormat("\x25B2%d \x25BC%d \x00B7 scroll", above, below));
+  }
+//+------------------------------------------------------------------+
+string ScrollTip()
+  {
+   int above, below;
+   HiddenRows(above, below);
+   string s = StringFormat("More pairs than fit on the chart: %d above and %d below the visible rows. "
+                           "Mouse wheel over the panel, or the arrows, to scroll.", above, below);
+   string hid = "";
+   for(int it = 0; it < g_nItems; it++)
+      if(g_itemKind[it] == ITEM_ROW && (it < g_first || it >= g_first + g_visible))
+         hid += StringFormat("%s %s %+.2f", (hid == "") ? " Hidden:" : ",", g_rows[g_itemRow[it]].name,
+                             g_rows[g_itemRow[it]].m.value);
+   return(s + hid);
+  }
+//+------------------------------------------------------------------+
+//| Scrollbar arrow; every property set on every call, as MakeLabel.  |
+//+------------------------------------------------------------------+
+void MakeButton(const string name, const int x, const int y, const int w, const int h,
+                const string text, const color bg, const color fg, const color border, const string tip)
+  {
+   if(ObjectFind(0, name) < 0) ObjectCreate(0, name, OBJ_BUTTON, 0, 0, 0);
+   ObjectSetInteger(0, name, OBJPROP_CORNER, CORNER_LEFT_UPPER);
+   ObjectSetInteger(0, name, OBJPROP_XDISTANCE, x);
+   ObjectSetInteger(0, name, OBJPROP_YDISTANCE, y);
+   ObjectSetInteger(0, name, OBJPROP_XSIZE, MathMax(1, w));
+   ObjectSetInteger(0, name, OBJPROP_YSIZE, MathMax(1, h));
+   ObjectSetString(0, name, OBJPROP_TEXT, text);
+   ObjectSetString(0, name, OBJPROP_FONT, "Arial");
+   ObjectSetInteger(0, name, OBJPROP_FONTSIZE, MathMax(6, g_fsS - 1));
+   ObjectSetInteger(0, name, OBJPROP_COLOR, fg);
+   ObjectSetInteger(0, name, OBJPROP_BGCOLOR, bg);
+   ObjectSetInteger(0, name, OBJPROP_BORDER_COLOR, border);
+   ObjectSetInteger(0, name, OBJPROP_STATE, false);
+   ObjectSetString(0, name, OBJPROP_TOOLTIP, tip);
+   ObjectSetInteger(0, name, OBJPROP_SELECTABLE, false);
+   ObjectSetInteger(0, name, OBJPROP_HIDDEN, true);
+   ObjectSetInteger(0, name, OBJPROP_BACK, false);
+   ObjectSetInteger(0, name, OBJPROP_ZORDER, 10);
   }
 //+------------------------------------------------------------------+
 void Cell(const string name, const int x, const int y, const string text,

@@ -1,6 +1,6 @@
 # FxMomentumMatrix: design and maintenance notes
 
-Current version: **1.04** in both `FxMomentumMatrix_M30.mq5` and `FxMomentumMatrix_H1.mq5`. Object prefixes `FMM30_` and `FMMH1_`. The one-pair companion [FxMomentumPanel](#fxmomentumpanel-companion-panel) is 1.00 (prefix `FMP_`).
+Current version: **1.05** in both `FxMomentumMatrix_M30.mq5` and `FxMomentumMatrix_H1.mq5`. Object prefixes `FMM30_` and `FMMH1_`. The one-pair companion [FxMomentumPanel](#fxmomentumpanel-companion-panel) is 1.00 (prefix `FMP_`).
 
 These notes cover what the indicator shows, the two versions, the panel, every input, the code map, the test on Fusion's FX data that set the defaults, and how to test a change. Read them before changing it.
 
@@ -87,8 +87,8 @@ The column shows the furthest level today's extreme has reached in the row's dir
 ```
 FX MOMENTUM H1
 H1+H2 · LR14 · ATR14 · GMT+3 09:40               28/28
-UPTRENDS 4
  #  PAIR      VALUE                MOVE      ADX   STR  PIVOT
+UPTRENDS 4
  1  GBPJPY    +1.62 ██████████     ↑ RUN      31  +2.4  R2
  2  EURJPY    +1.21 ███████        ↑ EARLY    26  +1.1  R1
  3  USDJPY    +0.88 █████          ↑ PULL     24  -0.6  —
@@ -106,7 +106,14 @@ NO CLEAR MOVE 21 pairs                      hover for the list
   - The M30 version defines `FMM_BELOW` as `"FMMH1_"`. When its panel would overlap the H1 panel, it moves below it, or above it in a lower corner.
   - On each draw it reads the H1 panel's box from `FMMH1_bg`. Every second it checks whether that box changed (`OtherKey`) and redraws if so, so it follows the H1 panel as rows come and go.
   - The H1 panel never moves for the M30 one. With only one version on the chart, it sits in its corner.
-- **Height:** follows the number of rows. Display rows that are no longer needed are deleted on each draw (`r<k>_` objects from row k up to `MAX_DISP`).
+- **Height:** follows the number of rows, up to the chart's bottom edge (1.05).
+  - **The list:** under the column headers, built by `BuildItems`: the UPTRENDS title, its rows, the DOWNTRENDS title, its rows. The column headers sit above it (1.00–1.04: under the UPTRENDS title), so they stay put while it scrolls.
+  - **When it doesn't fit:** the panel stops `InpY` above the chart's bottom edge. The list then shows the items that fit (at least `MIN_VISIBLE`, 4), and a scrollbar appears on its right:
+    - the mouse wheel over the panel scrolls 3 items, the arrows 1, a click on the track a page;
+    - while the mouse is over a scrolling panel, the chart's own wheel and keyboard scrolling pause (TrendPatternScanner's way);
+    - the footer's right side shows `▲n ▼n · scroll` (pairs above / below), and its tooltip names the hidden pairs.
+  - **Why:** on Fusion's 2022–2026 data the H1 panel had 10 rows at the median, 17 at the 90th percentile and 25 at most. At 150% scaling a row is about 26 px, so the busiest hours ran past a 1080p chart (`research/fmm_test/fmm_rows.js`).
+  - **Slots:** items are drawn into display slots (`r<slot>_` objects, reused while scrolling). Unused slots are deleted on each draw, up to `MAX_DISP`.
 - **Bar:** grows from the left, since the section already gives the direction. Green / red ramp, full at `InpBarFull` (2.0).
 - **Colours:** IMM's (CSM's move-state colours).
 - **Click a pair** (any cell of its row): opens its chart on `InpOpenTF` (M5) with `InpOpenTemplate`.
@@ -333,7 +340,8 @@ H1    +1.40   H2    +0.85
 
 | Name | What |
 |---|---|
-| `FMM30_*` / `FMMH1_*` chart objects | the panel: `<prefix>r<row>_<cell>` per display row, `c_*` column headers, `su*` / `sd*` section titles, `f_*` footer, `h_*` header, `bg` background |
+| `FMM30_*` / `FMMH1_*` chart objects | the panel: `<prefix>r<slot>_<cell>` per display slot, `c_*` column headers, `su*` / `sd*` section titles, `sb_*` scrollbar, `f_*` footer, `h_*` header, `bg` background |
+| Chart properties | mouse-move and wheel events are switched on (restored on removal); chart scrolling pauses while the mouse is over a scrolling panel |
 | Market Watch | the resolved pairs are selected; nothing else is added |
 
 ## Code map
@@ -346,7 +354,8 @@ H1    +1.40   H2    +0.85
 | Sections | `SectionOf`, `SortByValue`, `BuildSections` |
 | Pivots | `Include/DailyPivotHit.mqh`: `PivotHit` (CSM's `PairPivotHit`, shared with FxMomentumPanel since 1.04); in the body: `PivotText`, `PivotColor`, `PivotTip` |
 | Output | `DebugLine`, `OpenChart`, `OpenTemplatePath`, `OpenTFName` |
-| Panel | `SetTheme`, `BuildTips`, `MeasureFont`, `CX`, `Mix`, `ScaleColor`, `MoveColor`, `MakeLabel`, `MakeRect`, `DelPrefix`, `DelCells`, `SymTip`, `ValueTip`, `FlatTip`, `NoneTip`, `DrawPanel`, `SectionTitle`, `DrawSection`, `DrawNone`, `DrawRow`, `Cell`; `OtherKey` with `FMM_BELOW` (M30 only) |
+| Panel | `SetTheme`, `BuildTips`, `MeasureFont`, `CX`, `Mix`, `ScaleColor`, `MoveColor`, `MakeLabel`, `MakeRect`, `DelPrefix`, `DelCells`, `SymTip`, `ValueTip`, `FlatTip`, `NoneTip`, `DrawPanel`, `SectionTitle`, `DrawNone`, `DrawRow`, `Cell`; `OtherKey` with `FMM_BELOW` (M30 only) |
+| List and scrolling (1.05) | `AddItem`, `BuildItems`, `ScrollBy`, `InPanel`, `HiddenRows`, `ScrollText`, `ScrollTip`, `MakeButton`; mouse events in `OnChartEvent` |
 | Math (shared with IMM) | `Include/IndexMomentumCore.mqh`: `IMC_Setup`, `IMC_CalcMomentum`, `IMC_CalcMove`, `IMC_MoveTip` … |
 | Helpers (shared with IMM) | `Include/IndexSessions.mqh`: `Trim`, `Upper`, `SuffixOk`, `UpdateServerOffset`, `GmtText` |
 | Test | `research/fmm_test/` (not in git): `PROTOCOL.md`, `check_data.js`, `replay.js`, `fmm_tune.js` (train → `chosen.json`), `fmm_check.js` (checks, breakdowns, follow-through, null test; run on Fusion and on FTMO), `out_*.txt` |
@@ -386,6 +395,13 @@ MT5 can't run from the repo. Compile with `deploy.ps1` (`0 errors, 0 warnings` i
 - [ ] A pair with a clear move over its last 14 primary bars sits in its section; a choppy one is in the footer's list.
 - [ ] RANGE rows are dimmed, and their MOVE tooltip shows ADX below the trending level.
 - [ ] Clicking a pair opens its M5 chart with `regular currency pair ltf fx (clean)` (FxMomentumPanel top-right, no PairStrengthSpread), or brings an open one to the front.
+- [ ] Make the chart short (or the font big) so the list doesn't fit:
+  - the panel stops above the chart's bottom edge and a scrollbar appears;
+  - the wheel over the panel scrolls the list and not the chart, and the chart scrolls again once the mouse leaves;
+  - the arrows and a click on the track scroll;
+  - the footer shows `▲n ▼n · scroll` and its tooltip names the hidden pairs;
+  - clicking a row still opens the pair shown in it;
+  - making the chart tall again removes the scrollbar.
 - [ ] Both versions on one chart: both top-left, the M30 panel just under the H1 panel. It follows within a second when the H1 panel gains or loses rows, and moves back up when the H1 version is removed.
 - [ ] PIVOT matches DailyPivots on the pair's chart: an UPTRENDS row's R level is the highest R line today's high has touched; a DOWNTRENDS row's S level the lowest S line today's low has touched. It matches CurrencyStrengthMatrix's PIVOT for the same pair and direction.
 - [ ] A timeframe change, a template load, a recompile and a terminal restart each leave one panel per version (the Ctrl+B count of `FMM30_` / `FMMH1_` objects stays the same).

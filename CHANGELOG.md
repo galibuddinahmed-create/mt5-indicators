@@ -6,6 +6,16 @@ Versions match `#property version` in each `.mq5`.
 
 `FxMomentumMatrix_M30.mq5` and `FxMomentumMatrix_H1.mq5` share their code in `Include/FxMomentumMatrix.mqh` and always carry the same version.
 
+### 1.05 (2026-10-22)
+- **The panel no longer runs off the bottom of the chart.** It now stops `InpY` above the chart's bottom edge.
+  - **Why:** on Fusion's 2022–2026 data the H1 panel had 10 rows at the median, 17 at the 90th percentile and up to 25. At 150% scaling that ran past a 1080p chart in the busiest hours, and the bottom rows couldn't be seen.
+  - **When the pairs don't fit,** the list scrolls, as in TrendPatternScanner:
+    - the mouse wheel over the panel scrolls 3 rows, the ▲ / ▼ arrows 1, a click on the track a page;
+    - the chart's own wheel scrolling pauses while the mouse is over the panel;
+    - the footer shows `▲n ▼n · scroll`, and its tooltip names the hidden pairs.
+  - When everything fits, nothing changes except the column-header move below.
+- **Column headers** now sit above the UPTRENDS title, so they stay put while the list scrolls. The small gap before DOWNTRENDS is gone; its divider line stays.
+
 ### 1.04 (2026-10-22)
 - **Click a pair** now opens it with the new template `regular currency pair ltf fx (clean)`: CSM's `regular currency pair ltf (clean)` with FxMomentumPanel in place of PairStrengthSpread, everything else unchanged. It's in `Templates/` and Fusion's `MQL5\Profiles\Templates`. CSM's OPEN button keeps the old template.
 - `PivotHit` moved, unchanged, into the new `Include/DailyPivotHit.mqh`, shared with FxMomentumPanel. No change on the panel.

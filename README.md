@@ -195,8 +195,8 @@ IndexMomentumMatrix for FX pairs: which pairs are trending up, which down, and w
 ```
 FX MOMENTUM H1
 H1+H2 · LR14 · ATR14 · GMT+3 09:40               28/28
-UPTRENDS 4
  #  PAIR      VALUE                MOVE      ADX   STR  PIVOT
+UPTRENDS 4
  1  GBPJPY    +1.62 ██████████     ↑ RUN      31  +2.4  R2
  2  EURJPY    +1.21 ███████        ↑ EARLY    26  +1.1  R1
 DOWNTRENDS 3
@@ -212,6 +212,7 @@ NO CLEAR MOVE 21 pairs                      hover for the list
 - **UPTRENDS / DOWNTRENDS:** pairs whose VALUE is at least + / at most − the gate, strongest first. VALUE, MOVE, ADX and STR mean the same as in [IndexMomentumMatrix](#indexmomentummatrix). RANGE rows (ADX below the trending level) are dimmed.
 - **PIVOT:** the furthest daily Fibonacci pivot the pair has reached today in its direction, as in CurrencyStrengthMatrix: R1 / R2 / R3 for uptrends (today's high), S1 / S2 / S3 for downtrends (today's low), `—` for not even R1 / S1 yet. The levels are DailyPivots'. Hover for the prices.
 - **NO CLEAR MOVE:** the number of pairs below the gate; hover for the list with their values.
+- **Long lists:** the panel never runs past the chart's bottom edge. When the pairs don't fit, the list scrolls with the mouse wheel over the panel (or the arrows on its right). The footer shows how many pairs are above and below.
 - **Click a pair** to open its M5 chart with `regular currency pair ltf fx (clean)` (only in the Fusion terminal): the usual pair template with **FxMomentumPanel** instead of PairStrengthSpread. A chart that's already open is just brought to the front.
 - **FxMomentumPanel** is the compact top-right panel for the chart's own pair, PairStrengthSpread's design with FxMomentumMatrix_H1's numbers:
 
