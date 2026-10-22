@@ -1,0 +1,1006 @@
+//+------------------------------------------------------------------+
+//|                                           FxMomentumMatrix.mqh    |
+//|   FX Momentum Matrix: IndexMomentumMatrix for FX pairs. Shared    |
+//|   body of FxMomentumMatrix_M30.mq5 and FxMomentumMatrix_H1.mq5,   |
+//|   which differ only in their input defaults, version name and     |
+//|   object prefix.                                                  |
+//|                                                                   |
+//|   Per pair: VALUE (momentum) and MOVE (move state) from           |
+//|   Include/IndexMomentumCore.mqh, the same math as IMM: each pair's|
+//|   own move, + up and - down, no z-score (CurrencyStrengthMatrix   |
+//|   is the currency-strength view). The panel splits the pairs:     |
+//|     UPTRENDS       VALUE >= +InpMinValue, strongest first         |
+//|     DOWNTRENDS     VALUE <= -InpMinValue, strongest down first    |
+//|     NO CLEAR MOVE  the rest, as a count; the tooltip lists them   |
+//|   Insight only: no signals, alerts or trades.                     |
+//|                                                                   |
+//|   The including file defines FMM_VERSION ("M30"), PREFIX          |
+//|   ("FMM30_"), ENUM_FMM_SCHEME, InpTFMode (IMM_TF_FIXED) and these |
+//|   inputs: InpSymbols, InpSymbolSuffix, the momentum and move-     |
+//|   state inputs IndexMomentumCore.mqh reads, InpCorner, InpX, InpY,|
+//|   InpFontSize, InpRowHeight, InpScheme, InpBarFull, InpOpenTF,    |
+//|   InpOpenTemplate, InpRefreshSec, InpDebugLog. It includes        |
+//|   IndexMomentumCore.mqh and IndexSessions.mqh (string helpers and |
+//|   the server's GMT offset) before this file; naming all three in  |
+//|   the .mq5 lets deploy.ps1 see that it uses them.                 |
+//|   Design notes: docs/FxMomentumMatrix.md.                         |
+//+------------------------------------------------------------------+
+#define MAX_ROWS      40
+#define MAX_DISP      42        // display rows: every pair plus a "none" row per empty section
+#define LOAD_TIMEOUT  60        // s; after this, show the rows that did load (IMM's)
+
+//--- sections
+#define SEC_UP    0
+#define SEC_DOWN  1
+#define SEC_FLAT  2             // |VALUE| below InpMinValue
+#define SEC_NONE  3             // not found at this broker, or no data yet
+
+//--- one pair
+struct FxRow
+  {
+   string    name;          // as typed in the pair list, upper case (shown on the panel)
+   string    forced;        // broker symbol forced with NAME=SYMBOL
+   string    sym;           // broker symbol in use
+   string    tried;         // names tried when it wasn't found
+   bool      ok;            // found at this broker
+   IMC_State m;             // momentum and move state (IndexMomentumCore.mqh)
+   datetime  dbgBar;        // last primary bar written to the debug log
+  };
+
+struct FmmTheme
+  {
+   color bg, text, muted, dim, pos, neg, neutral, warn, accent, early, run, pull, range;
+  };
+
+FxRow    g_rows[];
+int      g_n         = 0;
+int      g_up[];                // row indices of each section, in display order
+int      g_dn[];
+int      g_nUp       = 0;
+int      g_nDn       = 0;
+int      g_nFlat     = 0;
+int      g_nNone     = 0;
+int      g_disp[];              // display row -> row index, -1 = "none" placeholder
+int      g_nDisp     = 0;
+bool     g_loading   = true;
+int      g_found     = 0;       // pairs found at this broker
+int      g_ready     = 0;       // ... with momentum on every timeframe in use
+int      g_tick      = 0;
+datetime g_initTime  = 0;
+FmmTheme g_th;
+string   g_bkName[];            // broker symbols, for the name scan at start-up
+string   g_bkUpper[];
+string   g_tipValue, g_tipMove, g_tipAdx, g_tipStr, g_tipUp, g_tipDn;
+
+//+------------------------------------------------------------------+
+int OnInit()
+  {
+   // templates save chart objects: drop any stale panel copy that came
+   // with the template so the panel is rebuilt fresh and correctly layered
+   ObjectsDeleteAll(0, PREFIX);
+   ChartSetInteger(0, CHART_EVENT_OBJECT_DELETE, true);
+   IndicatorSetString(INDICATOR_SHORTNAME, "FxMomentumMatrix " + FMM_VERSION);
+
+   IMC_Setup();                                 // timeframes and periods (IndexMomentumCore.mqh)
+   g_initTime = TimeLocal();
+   g_loading  = true;
+   ArrayResize(g_disp, MAX_DISP);
+   SetTheme();
+   BuildTips();
+
+   g_now = TimeTradeServer();
+   UpdateServerOffset();
+   LoadBrokerSymbols();
+   ParseSymbols();
+   ArrayFree(g_bkName);
+   ArrayFree(g_bkUpper);
+   CreateHandles();
+   LogSetup();
+
+   EventSetTimer(1);
+   Recalc();
+   return(INIT_SUCCEEDED);
+  }
+//+------------------------------------------------------------------+
+void OnDeinit(const int reason)
+  {
+   EventKillTimer();
+   for(int i = 0; i < g_n; i++)
+     {
+      IMC_Release(g_rows[i].m);
+     }
+   ObjectsDeleteAll(0, PREFIX);
+   ChartRedraw();
+  }
+//+------------------------------------------------------------------+
+int OnCalculate(const int rates_total, const int prev_calculated,
+                const datetime &time[], const double &open[],
+                const double &high[], const double &low[],
+                const double &close[], const long &tick_volume[],
+                const long &volume[], const int &spread[])
+  {
+   return(rates_total);
+  }
+//+------------------------------------------------------------------+
+void OnTimer()
+  {
+   // every second while data loads, then every InpRefreshSec seconds
+   if(++g_tick >= MathMax(1, InpRefreshSec) || g_loading)
+      Recalc();
+  }
+//+------------------------------------------------------------------+
+//| Row objects are named <PREFIX>r<display row>_<cell>.              |
+//+------------------------------------------------------------------+
+void OnChartEvent(const int id, const long &lparam, const double &dparam,
+                  const string &sparam)
+  {
+   // a template swap can let the outgoing instance delete our panel
+   if(id == CHARTEVENT_OBJECT_DELETE && sparam == PREFIX + "bg")
+     {
+      DrawPanel();
+      return;
+     }
+   if(id == CHARTEVENT_CHART_CHANGE)
+     {
+      if(InpCorner != CORNER_LEFT_UPPER)
+         DrawPanel();             // keep it pinned to its corner
+      return;
+     }
+   if(id != CHARTEVENT_OBJECT_CLICK)
+      return;
+
+   string head = PREFIX + "r";
+   if(StringFind(sparam, head) != 0)
+      return;
+   int us = StringFind(sparam, "_", StringLen(head));
+   if(us <= StringLen(head))
+      return;
+   int k = (int)StringToInteger(StringSubstr(sparam, StringLen(head), us - StringLen(head)));
+   if(k < 0 || k >= g_nDisp)
+      return;
+   int i = g_disp[k];
+   if(i >= 0 && g_rows[i].ok)
+      OpenChart(g_rows[i].sym);
+  }
+//+------------------------------------------------------------------+
+//| Nothing is shown until every pair found has momentum on every     |
+//| timeframe in use, or LOAD_TIMEOUT has passed (as IMM and CSM).    |
+//+------------------------------------------------------------------+
+void Recalc()
+  {
+   g_tick = 0;
+   g_now  = TimeTradeServer();
+   UpdateServerOffset();
+
+   g_found = 0;
+   g_ready = 0;
+   for(int i = 0; i < g_n; i++)
+     {
+      if(!g_rows[i].ok)
+         continue;
+      g_found++;
+      IMC_CalcMomentum(g_rows[i].m, g_rows[i].sym);
+      IMC_CalcMove(g_rows[i].m, g_rows[i].sym);
+      if(g_rows[i].m.primOk && (!g_useMTF || g_rows[i].m.confOk))
+         g_ready++;
+     }
+   bool complete = (g_ready >= g_found);
+   bool timedOut = (TimeLocal() - g_initTime >= LOAD_TIMEOUT);
+   g_loading = (g_found > 0 && (g_ready == 0 || (!complete && !timedOut)));
+
+   if(InpDebugLog && !g_loading)
+      for(int i = 0; i < g_n; i++)
+        {
+         if(!g_rows[i].ok || !g_rows[i].m.primOk)
+            continue;
+         datetime t = iTime(g_rows[i].sym, g_tfPrim, 0);
+         if(t > 0 && t != g_rows[i].dbgBar)
+           {
+            g_rows[i].dbgBar = t;
+            DebugLine(g_rows[i]);
+           }
+        }
+
+   BuildSections();
+   DrawPanel();
+  }
+
+//+------------------------------------------------------------------+
+int SymDigits(const string sym)
+  {
+   return((int)SymbolInfoInteger(sym, SYMBOL_DIGITS));
+  }
+
+//+------------------------------------------------------------------+
+//| Symbols                                                           |
+//+------------------------------------------------------------------+
+void LoadBrokerSymbols()
+  {
+   int total = SymbolsTotal(false);
+   ArrayResize(g_bkName, total);
+   ArrayResize(g_bkUpper, total);
+   for(int i = 0; i < total; i++)
+     {
+      g_bkName[i]  = SymbolName(i, false);
+      g_bkUpper[i] = Upper(g_bkName[i]);
+     }
+  }
+//+------------------------------------------------------------------+
+//| Existence check only: never adds the name to Market Watch.        |
+//+------------------------------------------------------------------+
+bool TrySymbol(const string name, string &sym)
+  {
+   bool custom = false;
+   if(name == "" || !SymbolExist(name, custom))
+      return(false);
+   sym = name;
+   return(true);
+  }
+//+------------------------------------------------------------------+
+//| Broker symbol = base + some suffix (".a", "-ECN", "m" ...; IMM's  |
+//| SuffixOk rule), any case. Spot before futures, then the shortest  |
+//| suffix.                                                           |
+//+------------------------------------------------------------------+
+bool ScanSymbol(const string base, string &sym)
+  {
+   string ub = Upper(base);
+   int lb = StringLen(ub);
+   int best = -1, bestScore = 1000000;
+   int total = ArraySize(g_bkUpper);
+   for(int i = 0; i < total; i++)
+     {
+      if(StringFind(g_bkUpper[i], ub) != 0)
+         continue;
+      string rest = StringSubstr(g_bkUpper[i], lb);
+      if(!SuffixOk(rest))
+         continue;
+      int score = (rest == "") ? 0 : 1;
+      if(StringFind(Upper(SymbolInfoString(g_bkName[i], SYMBOL_PATH)), "FUT") >= 0)
+         score += 5;
+      score = score * 100 + StringLen(rest);
+      if(score < bestScore)
+        {
+         bestScore = score;
+         best = i;
+        }
+     }
+   if(best < 0)
+      return(false);
+   sym = g_bkName[best];
+   return(true);
+  }
+//+------------------------------------------------------------------+
+//| Find the broker's name for one pair: the forced name, else the    |
+//| name with the suffix input, bare, then with any suffix the broker |
+//| uses. Only the name found is selected in Market Watch.            |
+//+------------------------------------------------------------------+
+bool ResolveRow(FxRow &r)
+  {
+   string sfx = Trim(InpSymbolSuffix);
+   string sym = "";
+   if(r.forced != "")
+     {
+      r.tried = r.forced;
+      TrySymbol(r.forced, sym);
+     }
+   else
+     {
+      r.tried = r.name + ((sfx != "") ? ", " + r.name + sfx : "") + " and " + r.name + " with a broker suffix";
+      if(sfx == "" || !TrySymbol(r.name + sfx, sym))
+         if(!TrySymbol(r.name, sym))
+            ScanSymbol(r.name, sym);
+     }
+   if(sym == "")
+      return(false);
+   if(!SymbolSelect(sym, true))
+     {
+      PrintFormat("FMM %s: %s found as %s but it can't be added to Market Watch (error %d)",
+                  FMM_VERSION, r.name, sym, GetLastError());
+      return(false);
+     }
+   r.sym = sym;
+   return(true);
+  }
+//+------------------------------------------------------------------+
+void InitRow(FxRow &r)
+  {
+   r.name = ""; r.forced = ""; r.sym = ""; r.tried = "";
+   r.ok = false;
+   IMC_Reset(r.m);
+   r.dbgBar = 0;
+  }
+//+------------------------------------------------------------------+
+//| InpSymbols -> rows.                                               |
+//+------------------------------------------------------------------+
+void ParseSymbols()
+  {
+   string names[], forced[];
+   int n = 0;
+   string parts[];
+   int np = StringSplit(InpSymbols, ',', parts);
+   for(int k = 0; k < np; k++)
+     {
+      string t = Trim(parts[k]);
+      if(t == "")
+         continue;
+      string nm = t, fz = "";
+      int eq = StringFind(t, "=");
+      if(eq >= 0)
+        {
+         nm = Trim(StringSubstr(t, 0, eq));
+         fz = Trim(StringSubstr(t, eq + 1));
+        }
+      bool dup = false;
+      for(int j = 0; j < n && !dup; j++)
+         dup = (names[j] == Upper(nm));
+      if(nm == "" || dup)
+         continue;                               // empty or listed twice
+      ArrayResize(names, n + 1);
+      ArrayResize(forced, n + 1);
+      names[n]  = Upper(nm);
+      forced[n] = fz;
+      n++;
+     }
+   if(n > MAX_ROWS)
+     {
+      PrintFormat("FMM %s: %d pairs listed, only the first %d are used", FMM_VERSION, n, MAX_ROWS);
+      n = MAX_ROWS;
+     }
+
+   g_n = n;
+   ArrayResize(g_rows, n);
+   for(int i = 0; i < n; i++)
+     {
+      InitRow(g_rows[i]);
+      g_rows[i].name   = names[i];
+      g_rows[i].forced = forced[i];
+      g_rows[i].ok     = ResolveRow(g_rows[i]);
+     }
+  }
+//+------------------------------------------------------------------+
+//| Indicator handles per pair (IMC_CreateHandles).                   |
+//+------------------------------------------------------------------+
+void CreateHandles()
+  {
+   for(int i = 0; i < g_n; i++)
+     {
+      if(!g_rows[i].ok)
+         continue;
+      if(!IMC_CreateHandles(g_rows[i].m, g_rows[i].sym))
+         PrintFormat("FMM %s: indicator handles for %s could not all be created (error %d)",
+                     FMM_VERSION, g_rows[i].sym, GetLastError());
+     }
+  }
+//+------------------------------------------------------------------+
+//| One line for the settings, then only the pairs worth a mention:   |
+//| a different broker name, or not found.                            |
+//+------------------------------------------------------------------+
+void LogSetup()
+  {
+   PrintFormat("FMM %s: momentum on %s, %d-bar log return / ATR(%d), EMA(%d) over bars; move state on %s: "
+               "gate |VALUE| %.2f, ADX >= %.0f, EARLY <= %.1f / EXT > %.1f ATR from EMA%d. Server time %s",
+               FMM_VERSION, IMC_TFLabel(), g_roc, g_atrN, g_smooth, IMC_TFName(g_tfPrim),
+               InpMinValue, InpADXTrend, InpStretchEarly, InpStretchMax, InpExtEMA, GmtText());
+   int found = 0;
+   for(int i = 0; i < g_n; i++)
+     {
+      if(!g_rows[i].ok)
+        {
+         PrintFormat("FMM %s: %s not found at this broker (tried %s). Add %s=BROKERSYMBOL to the pair list.",
+                     FMM_VERSION, g_rows[i].name, g_rows[i].tried, g_rows[i].name);
+         continue;
+        }
+      found++;
+      if(g_rows[i].sym != g_rows[i].name)
+         PrintFormat("FMM %s: %s -> %s", FMM_VERSION, g_rows[i].name, g_rows[i].sym);
+     }
+   PrintFormat("FMM %s: %d of %d pairs found", FMM_VERSION, found, g_n);
+  }
+
+//+------------------------------------------------------------------+
+//| InpDebugLog: enough to check the unsmoothed value by hand:        |
+//| ln(close / close N bars ago) / ((ATR / close) * sqrt(N)).         |
+//+------------------------------------------------------------------+
+void DebugLine(const FxRow &r)
+  {
+   int dg = SymDigits(r.sym);
+   string conf = (g_useMTF && r.m.confOk) ? StringFormat(", %s %+.2f", IMC_TFName(g_tfConf), r.m.vConf) : "";
+   PrintFormat("FMM %s dbg %s (%s) %s: close %s, %d bars ago %s, ln return %+.3f%%, ATR(%d) %s = %.3f%% of price -> raw %+.2f | smoothed %s %+.2f%s -> VALUE %+.2f | ADX %.1f%s, +DI %.1f, -DI %.1f, EMA%d %s, stretch %+.2f ATR -> %s",
+               FMM_VERSION, r.name, r.sym, IMC_TFName(g_tfPrim),
+               DoubleToString(r.m.c0, dg), g_roc, DoubleToString(r.m.cN, dg),
+               (r.m.cN > 0.0 && r.m.c0 > 0.0) ? 100.0 * MathLog(r.m.c0 / r.m.cN) : 0.0,
+               g_atrN, DoubleToString(r.m.atr0, dg), (r.m.c0 > 0.0) ? 100.0 * r.m.atr0 / r.m.c0 : 0.0,
+               r.m.rawPrim, IMC_TFName(g_tfPrim), r.m.vPrim, conf, r.m.value,
+               r.m.adx, r.m.adxRising ? " rising" : "", r.m.pdi, r.m.ndi, InpExtEMA, DoubleToString(r.m.ema, dg),
+               r.m.stretch, (r.m.move == MV_FLAT) ? "flat" : IMC_MoveName(r.m.move));
+  }
+
+//+------------------------------------------------------------------+
+//| Sections: up (strongest first), down (strongest down first), and  |
+//| counts of the flat rows and the rows without data. The gate is    |
+//| IndexMomentumCore's MV_FLAT rule, so a row in a section always    |
+//| has an arrow and a state.                                         |
+//+------------------------------------------------------------------+
+int SectionOf(const int i)
+  {
+   if(!g_rows[i].ok || !g_rows[i].m.primOk)
+      return(SEC_NONE);
+   double v = g_rows[i].m.value;
+   if(MathAbs(v) < InpMinValue)
+      return(SEC_FLAT);
+   return((v >= 0.0) ? SEC_UP : SEC_DOWN);
+  }
+//+------------------------------------------------------------------+
+void SortByValue(int &arr[], const int n, const bool desc)
+  {
+   for(int a = 1; a < n; a++)
+     {
+      int key = arr[a];
+      int j = a - 1;
+      while(j >= 0 && (desc ? g_rows[key].m.value > g_rows[arr[j]].m.value
+                            : g_rows[key].m.value < g_rows[arr[j]].m.value))
+        {
+         arr[j + 1] = arr[j];
+         j--;
+        }
+      arr[j + 1] = key;
+     }
+  }
+//+------------------------------------------------------------------+
+void BuildSections()
+  {
+   ArrayResize(g_up, g_n);
+   ArrayResize(g_dn, g_n);
+   g_nUp = 0; g_nDn = 0; g_nFlat = 0; g_nNone = 0;
+   for(int i = 0; i < g_n; i++)
+     {
+      int s = SectionOf(i);
+      if(s == SEC_UP)
+        {
+         g_up[g_nUp] = i;
+         g_nUp++;
+        }
+      else if(s == SEC_DOWN)
+        {
+         g_dn[g_nDn] = i;
+         g_nDn++;
+        }
+      else if(s == SEC_FLAT)
+         g_nFlat++;
+      else
+         g_nNone++;
+     }
+   SortByValue(g_up, g_nUp, true);
+   SortByValue(g_dn, g_nDn, false);
+  }
+
+//+------------------------------------------------------------------+
+//| Open the pair's chart (bring an open one to the front).           |
+//| Same as IndexMomentumMatrix and CurrencyStrengthMatrix.           |
+//+------------------------------------------------------------------+
+void OpenChart(const string sym)
+  {
+   ENUM_TIMEFRAMES tf = (InpOpenTF == PERIOD_CURRENT) ? (ENUM_TIMEFRAMES)_Period : InpOpenTF;
+
+   for(long c = ChartFirst(); c >= 0; c = ChartNext(c))
+      if(c != ChartID() && ChartSymbol(c) == sym && ChartPeriod(c) == tf)
+        {
+         ChartSetInteger(c, CHART_BRING_TO_TOP, true);
+         return;
+        }
+
+   long c = ChartOpen(sym, tf);
+   if(c == 0)
+     {
+      PrintFormat("FMM %s: could not open %s chart (error %d)", FMM_VERSION, sym, GetLastError());
+      return;
+     }
+   // new charts only: an already open chart keeps whatever is drawn on it
+   string tpl = OpenTemplatePath();
+   if(tpl != "" && !ChartApplyTemplate(c, tpl))
+      PrintFormat("FMM %s: could not apply template %s to %s (error %d)", FMM_VERSION, tpl, sym, GetLastError());
+  }
+//+------------------------------------------------------------------+
+//| Template relative to the terminal's MQL5 folder, "" when none.    |
+//+------------------------------------------------------------------+
+string OpenTemplatePath()
+  {
+   string name = Trim(InpOpenTemplate);
+   if(name == "")
+      return("");
+   int n = StringLen(name);
+   if(n > 4 && StringCompare(StringSubstr(name, n - 4), ".tpl", false) == 0)
+      name = StringSubstr(name, 0, n - 4);
+   return("\\Profiles\\Templates\\" + name + ".tpl");
+  }
+//+------------------------------------------------------------------+
+string OpenTFName()
+  {
+   ENUM_TIMEFRAMES tf = (InpOpenTF == PERIOD_CURRENT) ? (ENUM_TIMEFRAMES)_Period : InpOpenTF;
+   return(IMC_TFName(tf));
+  }
+
+//+------------------------------------------------------------------+
+//| Panel                                                             |
+//+------------------------------------------------------------------+
+#define FONT_MONO "Consolas"
+#define FONT_BOLD "Consolas Bold"
+
+//--- columns, in characters of the main font from the left text edge
+//    (labels anchored left or right as noted); a row is 50 characters
+#define C_RANK    2.0      // right edge
+#define C_NAME    3.0      // left
+#define C_VALUE  16.0      // right
+#define C_TRACK0 17.5      // bar track, left edge
+#define C_TRACK1 31.0      // bar track, right edge
+#define C_ARROW  32.5      // left
+#define C_MOVE   34.0      // left
+#define C_ADX    43.0      // right
+#define C_STR    49.5      // right
+#define W_CHARS  50.0
+
+void SetTheme()
+  {
+   if(InpScheme == FMM_LIGHT)
+     {
+      g_th.bg      = C'250,250,252';
+      g_th.text    = C'28,32,42';
+      g_th.muted   = C'96,102,116';
+      g_th.dim     = C'168,172,184';
+      g_th.pos     = C'0,145,80';
+      g_th.neg     = C'205,45,45';
+      g_th.neutral = C'118,123,136';
+      g_th.warn    = C'205,120,0';
+      g_th.accent  = C'35,105,215';
+      g_th.early   = C'0,145,80';
+      g_th.run     = C'70,135,85';
+      g_th.pull    = C'0,135,165';
+      g_th.range   = C'118,123,136';
+     }
+   else
+     {
+      // move-state colours as in CurrencyStrengthMatrix and IMM
+      g_th.bg      = C'17,19,26';
+      g_th.text    = C'226,229,237';
+      g_th.muted   = C'128,134,152';
+      g_th.dim     = C'82,86,102';
+      g_th.pos     = C'38,208,124';
+      g_th.neg     = C'240,84,84';
+      g_th.neutral = C'150,155,168';
+      g_th.warn    = C'245,166,35';
+      g_th.accent  = C'86,156,255';
+      g_th.early   = C'38,208,124';
+      g_th.run     = C'130,190,140';
+      g_th.pull    = C'64,196,220';
+      g_th.range   = C'125,130,145';
+     }
+  }
+//+------------------------------------------------------------------+
+void BuildTips()
+  {
+   string tfs = g_useMTF
+                ? StringFormat("%.0f%% %s + %.0f%% %s", g_w * 100.0, IMC_TFName(g_tfPrim),
+                               (1.0 - g_w) * 100.0, IMC_TFName(g_tfConf))
+                : IMC_TFName(g_tfPrim);
+   g_tipValue = StringFormat("Momentum: %d-bar log return / (ATR(%d) / price x sqrt %d), EMA(%d) over bars, %s. "
+                             "+ = up, - = down: each pair's own move. IndexMomentumMatrix's math. Bar full at %.1f.",
+                             g_roc, g_atrN, g_roc, g_smooth, tfs, InpBarFull);
+   g_tipMove  = IMC_StateLegend();
+   g_tipAdx   = StringFormat("ADX(%d) on %s; trending at >= %.0f", InpADXPeriod, IMC_TFName(g_tfPrim), InpADXTrend);
+   g_tipStr   = StringFormat("Distance from EMA%d on %s in ATRs, in the move's direction", InpExtEMA, IMC_TFName(g_tfPrim));
+   g_tipUp    = StringFormat("Pairs with VALUE >= +%.2f, strongest first. Dimmed: RANGE (ADX < %.0f, no trend). "
+                             "Click a pair to open its %s chart.", InpMinValue, InpADXTrend, OpenTFName());
+   g_tipDn    = StringFormat("Pairs with VALUE <= -%.2f, strongest down first. Dimmed: RANGE (ADX < %.0f, no trend). "
+                             "Click a pair to open its %s chart.", InpMinValue, InpADXTrend, OpenTFName());
+  }
+//+------------------------------------------------------------------+
+//--- font metrics, measured each draw so the layout fits any font
+//    size and any Windows display scaling (as CurrencyStrengthMatrix)
+double g_cw  = 8.0;   // char advance, main font (px)
+int    g_lh  = 15;    // line height, main font (px)
+int    g_lhs = 12;    // line height, small font (px)
+int    g_fsS = 8;     // small font size (pt)
+
+void MeasureFont()
+  {
+   g_fsS = MathMax(7, InpFontSize - 2);
+   uint w = 0, h = 0;
+   TextSetFont(FONT_MONO, -InpFontSize * 10);
+   if(TextGetSize("0000000000", w, h) && w > 0)
+     {
+      g_cw = w / 10.0;
+      g_lh = (int)h;
+     }
+   else
+     {
+      double px = InpFontSize * TerminalInfoInteger(TERMINAL_SCREEN_DPI) / 72.0;
+      g_cw = px * 0.55;
+      g_lh = (int)MathRound(px * 1.25);
+     }
+   TextSetFont(FONT_MONO, -g_fsS * 10);
+   if(TextGetSize("0", w, h) && h > 0)
+      g_lhs = (int)h;
+   else
+      g_lhs = (int)MathRound(g_lh * 0.8);
+  }
+//+------------------------------------------------------------------+
+int CX(const double chars)
+  {
+   return((int)MathRound(chars * g_cw));
+  }
+//+------------------------------------------------------------------+
+color Mix(const color a, const color b, double t)
+  {
+   if(t < 0.0) t = 0.0;
+   if(t > 1.0) t = 1.0;
+   int ia = (int)a, ib = (int)b;
+   int r  = (int)MathRound(( ia       & 0xFF) + ((( ib       & 0xFF) - ( ia       & 0xFF)) * t));
+   int g  = (int)MathRound(((ia >> 8 ) & 0xFF) + ((((ib >> 8 ) & 0xFF) - ((ia >> 8 ) & 0xFF)) * t));
+   int bl = (int)MathRound(((ia >> 16) & 0xFF) + ((((ib >> 16) & 0xFF) - ((ia >> 16) & 0xFF)) * t));
+   return((color)(r | (g << 8) | (bl << 16)));
+  }
+//+------------------------------------------------------------------+
+//| Diverging ramp: neutral grey at 0 -> green (+) / red (-), full    |
+//| colour at |v| >= full. The ease curve keeps small values readable.|
+//+------------------------------------------------------------------+
+color ScaleColor(const double v, const double full)
+  {
+   double norm = (full > 0.0) ? v / full : 0.0;
+   if(norm > 1.0) norm = 1.0;
+   if(norm < -1.0) norm = -1.0;
+   double t = MathPow(MathAbs(norm), 0.7);
+   return(Mix(g_th.neutral, (norm >= 0.0) ? g_th.pos : g_th.neg, t));
+  }
+//+------------------------------------------------------------------+
+color MoveColor(const int mv)
+  {
+   switch(mv)
+     {
+      case MV_EARLY: return(g_th.early);
+      case MV_RUN:   return(g_th.run);
+      case MV_PULL:  return(g_th.pull);
+      case MV_EXT:   return(g_th.warn);
+      case MV_RANGE: return(g_th.range);
+     }
+   return(g_th.dim);
+  }
+//+------------------------------------------------------------------+
+//| Every property is set on every call, so objects left by another   |
+//| instance (template load) are re-styled, not trusted.              |
+//+------------------------------------------------------------------+
+void MakeLabel(const string name, const int x, const int y,
+               const string text, const color clr, const int fontSize,
+               const string font = FONT_MONO,
+               const ENUM_ANCHOR_POINT anchor = ANCHOR_LEFT_UPPER,
+               const string tip = "")
+  {
+   if(ObjectFind(0, name) < 0) ObjectCreate(0, name, OBJ_LABEL, 0, 0, 0);
+   ObjectSetInteger(0, name, OBJPROP_CORNER, CORNER_LEFT_UPPER);
+   ObjectSetInteger(0, name, OBJPROP_ANCHOR, anchor);
+   ObjectSetInteger(0, name, OBJPROP_XDISTANCE, x);
+   ObjectSetInteger(0, name, OBJPROP_YDISTANCE, y);
+   ObjectSetInteger(0, name, OBJPROP_COLOR, clr);
+   ObjectSetInteger(0, name, OBJPROP_FONTSIZE, fontSize);
+   ObjectSetString(0, name, OBJPROP_FONT, font);
+   ObjectSetString(0, name, OBJPROP_TEXT, text);
+   ObjectSetString(0, name, OBJPROP_TOOLTIP, (tip == "") ? "\n" : tip);
+   ObjectSetInteger(0, name, OBJPROP_SELECTABLE, false);
+   ObjectSetInteger(0, name, OBJPROP_HIDDEN, true);
+   ObjectSetInteger(0, name, OBJPROP_BACK, false);
+   ObjectSetInteger(0, name, OBJPROP_ZORDER, 10);   // win clicks over lines behind the panel
+  }
+//+------------------------------------------------------------------+
+void MakeRect(const string name, const int x, const int y,
+              const int w, const int h, const color bg,
+              const color border = clrNONE)
+  {
+   if(ObjectFind(0, name) < 0) ObjectCreate(0, name, OBJ_RECTANGLE_LABEL, 0, 0, 0);
+   ObjectSetInteger(0, name, OBJPROP_CORNER, CORNER_LEFT_UPPER);
+   ObjectSetInteger(0, name, OBJPROP_XDISTANCE, x);
+   ObjectSetInteger(0, name, OBJPROP_YDISTANCE, y);
+   ObjectSetInteger(0, name, OBJPROP_XSIZE, MathMax(1, w));
+   ObjectSetInteger(0, name, OBJPROP_YSIZE, MathMax(1, h));
+   ObjectSetInteger(0, name, OBJPROP_BGCOLOR, bg);
+   ObjectSetInteger(0, name, OBJPROP_BORDER_TYPE, BORDER_FLAT);
+   ObjectSetInteger(0, name, OBJPROP_COLOR, (border == clrNONE) ? bg : border);
+   ObjectSetString(0, name, OBJPROP_TOOLTIP, "\n");
+   ObjectSetInteger(0, name, OBJPROP_SELECTABLE, false);
+   ObjectSetInteger(0, name, OBJPROP_HIDDEN, true);
+   ObjectSetInteger(0, name, OBJPROP_BACK, false);
+   ObjectSetInteger(0, name, OBJPROP_ZORDER, 10);
+  }
+//+------------------------------------------------------------------+
+void DelPrefix(const string p)
+  {
+   ObjectsDeleteAll(0, PREFIX + p);
+  }
+//+------------------------------------------------------------------+
+void DelCells(const string p, const string &cells[])
+  {
+   for(int k = 0; k < ArraySize(cells); k++)
+      ObjectDelete(0, p + cells[k]);
+  }
+//+------------------------------------------------------------------+
+string SymTip(const int i)
+  {
+   return(StringFormat("%s = %s at this broker. Click to open its %s chart.",
+                       g_rows[i].name, g_rows[i].sym, OpenTFName()));
+  }
+//+------------------------------------------------------------------+
+string ValueTip(const int i)
+  {
+   if(g_useMTF && g_rows[i].m.confOk)
+      return(StringFormat("%s momentum %+.2f = %.2f x %s %+.2f + %.2f x %s %+.2f. %s",
+                          g_rows[i].name, g_rows[i].m.value, g_w, IMC_TFName(g_tfPrim), g_rows[i].m.vPrim,
+                          1.0 - g_w, IMC_TFName(g_tfConf), g_rows[i].m.vConf, g_tipValue));
+   return(StringFormat("%s momentum %+.2f on %s. %s", g_rows[i].name, g_rows[i].m.value,
+                       IMC_TFName(g_tfPrim), g_tipValue));
+  }
+//+------------------------------------------------------------------+
+//| Footer tooltips: the flat pairs, strongest up first, and the ones |
+//| without data.                                                     |
+//+------------------------------------------------------------------+
+string FlatTip()
+  {
+   int flat[];
+   int n = 0;
+   ArrayResize(flat, g_n);
+   for(int i = 0; i < g_n; i++)
+      if(SectionOf(i) == SEC_FLAT)
+        {
+         flat[n] = i;
+         n++;
+        }
+   SortByValue(flat, n, true);
+   string s = StringFormat("|VALUE| below %.2f: no clear move, so no direction or state.", InpMinValue);
+   for(int k = 0; k < n; k++)
+      s += StringFormat("%s %s %+.2f", (k == 0) ? "" : ",", g_rows[flat[k]].name, g_rows[flat[k]].m.value);
+   return(s);
+  }
+//+------------------------------------------------------------------+
+string NoneTip()
+  {
+   string gone = "", wait = "";
+   for(int i = 0; i < g_n; i++)
+     {
+      if(SectionOf(i) != SEC_NONE)
+         continue;
+      if(!g_rows[i].ok)
+         gone += ((gone == "") ? "" : ", ") + g_rows[i].name;
+      else
+         wait += ((wait == "") ? "" : ", ") + g_rows[i].name;
+     }
+   string s = "";
+   if(gone != "")
+      s += "Not at this broker: " + gone + ". Add NAME=BROKERSYMBOL to the pair list (the Experts log lists the names tried). ";
+   if(wait != "")
+      s += "No data yet: " + wait + ".";
+   return(s);
+  }
+//+------------------------------------------------------------------+
+//| Layout, top to bottom: header, UPTRENDS title, column headers,    |
+//| up rows, DOWNTRENDS title, down rows, NO CLEAR MOVE footer. An    |
+//| empty section shows a dim "none" row so both titles always show.  |
+//+------------------------------------------------------------------+
+void DrawPanel()
+  {
+   MeasureFont();
+   int pad   = MathMax(8, CX(1.3));
+   int vpad  = MathMax(5, g_lh / 2);
+   int gap   = MathMax(4, g_lh / 3);
+   int rowH  = (InpRowHeight > 0) ? InpRowHeight : g_lh + MathMax(3, g_lh / 4);
+   int colH  = g_lhs + 4;
+   int subY0 = vpad + g_lh + 1;                  // subtitle offset from the top
+   int hdrH  = subY0 + g_lhs + vpad;
+   int pw    = pad * 2 + CX(W_CHARS);
+   int bodyH = rowH + colH + MathMax(1, g_nUp) * rowH      // UPTRENDS
+             + gap + rowH + MathMax(1, g_nDn) * rowH       // DOWNTRENDS
+             + gap + rowH;                                 // NO CLEAR MOVE
+   int ph    = g_loading ? hdrH + gap + g_lh + pad : hdrH + gap + bodyH + pad / 2;
+
+   int x0 = InpX, y0 = InpY;
+   if(InpCorner == CORNER_RIGHT_UPPER || InpCorner == CORNER_RIGHT_LOWER)
+      x0 = (int)ChartGetInteger(0, CHART_WIDTH_IN_PIXELS) - pw - InpX;
+   if(InpCorner == CORNER_LEFT_LOWER || InpCorner == CORNER_RIGHT_LOWER)
+      y0 = (int)ChartGetInteger(0, CHART_HEIGHT_IN_PIXELS, 0) - ph - InpY;
+   if(x0 < 0) x0 = 0;
+   if(y0 < 0) y0 = 0;
+
+   color cBg     = g_th.bg;
+   color cHead   = Mix(cBg, g_th.text, 0.06);
+   color cZebra  = Mix(cBg, g_th.text, 0.03);
+   color cTrack  = Mix(cBg, g_th.text, 0.07);
+   color cLine   = Mix(cBg, g_th.text, 0.13);
+   color cBorder = Mix(cBg, g_th.text, 0.16);
+
+   // objects draw in creation order: if the background has to be
+   // (re)created, rebuild everything so text never ends up beneath it
+   if(ObjectFind(0, PREFIX + "bg") < 0)
+      ObjectsDeleteAll(0, PREFIX);
+   MakeRect(PREFIX + "bg", x0, y0, pw, ph, cBg, cBorder);
+
+   //--- header ------------------------------------------------------
+   int cx    = x0 + pad;
+   int right = cx + CX(W_CHARS);
+   MakeRect(PREFIX + "h_strip", x0 + 1, y0 + 1, pw - 2, hdrH - 1, cHead);
+   MakeRect(PREFIX + "h_acc",   x0 + 1, y0 + 1, 3,      hdrH - 1, g_th.accent);
+   MakeLabel(PREFIX + "h_title", cx, y0 + vpad, "FX MOMENTUM " + FMM_VERSION, g_th.text, InpFontSize, FONT_BOLD,
+             ANCHOR_LEFT_UPPER, "FxMomentumMatrix " + FMM_VERSION + ": where the momentum is, per FX pair. Insight only. "
+             "The move-state thresholds are IndexMomentumMatrix's (tested on indices) until the FX test sets them.");
+   MakeLabel(PREFIX + "h_sub", cx, y0 + subY0,
+             StringFormat("%s \x00B7 LR%d \x00B7 ATR%d \x00B7 %s %s", IMC_TFLabel(), g_roc, g_atrN,
+                          GmtText(), TimeToString(g_now, TIME_MINUTES)),
+             g_th.muted, g_fsS, FONT_MONO, ANCHOR_LEFT_UPPER,
+             StringFormat("Timeframes %s, %d-bar log return in ATR(%d) units. Server time and its offset from GMT.",
+                          IMC_TFLabel(), g_roc, g_atrN));
+   bool allReady = (g_found > 0 && g_ready == g_found);
+   MakeLabel(PREFIX + "h_cnt", right, y0 + subY0, StringFormat("%d/%d", g_ready, g_found),
+             allReady ? Mix(g_th.pos, g_th.muted, 0.35) : g_th.warn, g_fsS, FONT_MONO, ANCHOR_RIGHT_UPPER,
+             "Pairs with data / pairs found at this broker");
+
+   int y = y0 + hdrH + gap;
+
+   //--- loading -----------------------------------------------------
+   if(g_loading)
+     {
+      MakeLabel(PREFIX + "load", cx, y, StringFormat("loading data\x2026 %d/%d pairs", g_ready, g_found),
+                g_th.muted, InpFontSize);
+      DelPrefix("r");
+      DelPrefix("c_");
+      DelPrefix("s");
+      DelPrefix("f");
+      g_nDisp = 0;
+      ChartRedraw();
+      return;
+     }
+   ObjectDelete(0, PREFIX + "load");
+
+   //--- UPTRENDS ----------------------------------------------------
+   SectionTitle("su", cx, y, rowH, "UPTRENDS", g_nUp, g_th.pos, g_tipUp);
+   y += rowH;
+
+   // column headers (small font, aligned to the main-font grid)
+   color ch = g_th.dim;
+   int ty = y + 1;
+   MakeLabel(PREFIX + "c_n", cx + CX(C_RANK),   ty, "#",     ch, g_fsS, FONT_MONO, ANCHOR_RIGHT_UPPER,
+             "Rank within the section");
+   MakeLabel(PREFIX + "c_s", cx + CX(C_NAME),   ty, "PAIR",  ch, g_fsS, FONT_MONO, ANCHOR_LEFT_UPPER,
+             StringFormat("Click a pair to open its %s chart", OpenTFName()));
+   MakeLabel(PREFIX + "c_v", cx + CX(C_VALUE),  ty, "VALUE", ch, g_fsS, FONT_MONO, ANCHOR_RIGHT_UPPER, g_tipValue);
+   MakeLabel(PREFIX + "c_m", cx + CX(C_ARROW),  ty, "MOVE",  ch, g_fsS, FONT_MONO, ANCHOR_LEFT_UPPER,  g_tipMove);
+   MakeLabel(PREFIX + "c_x", cx + CX(C_ADX),    ty, "ADX",   ch, g_fsS, FONT_MONO, ANCHOR_RIGHT_UPPER, g_tipAdx);
+   MakeLabel(PREFIX + "c_r", cx + CX(C_STR),    ty, "STR",   ch, g_fsS, FONT_MONO, ANCHOR_RIGHT_UPPER, g_tipStr);
+   y += colH;
+
+   int k = 0;
+   k = DrawSection(g_up, g_nUp, k, cx, y, rowH, x0, pw, cBg, cZebra, cTrack);
+
+   //--- DOWNTRENDS --------------------------------------------------
+   y += gap;
+   MakeRect(PREFIX + "sd_ln", x0 + 1, y - gap / 2 - 1, pw - 2, 1, cLine);
+   SectionTitle("sd", cx, y, rowH, "DOWNTRENDS", g_nDn, g_th.neg, g_tipDn);
+   y += rowH;
+   k = DrawSection(g_dn, g_nDn, k, cx, y, rowH, x0, pw, cBg, cZebra, cTrack);
+   g_nDisp = k;
+   for(int r = k; r < MAX_DISP; r++)
+      DelPrefix("r" + IntegerToString(r) + "_");
+
+   //--- NO CLEAR MOVE -----------------------------------------------
+   y += gap;
+   MakeRect(PREFIX + "f_ln", x0 + 1, y - gap / 2 - 1, pw - 2, 1, cLine);
+   ty = y + (rowH - g_lh) / 2;
+   string flatTip = FlatTip();
+   MakeLabel(PREFIX + "f_t", cx, ty, "NO CLEAR MOVE", g_th.muted, InpFontSize, FONT_BOLD, ANCHOR_LEFT_UPPER, flatTip);
+   MakeLabel(PREFIX + "f_n", cx + CX(14.0), ty, StringFormat("%d pair%s", g_nFlat, (g_nFlat == 1) ? "" : "s"),
+             g_th.muted, InpFontSize, FONT_MONO, ANCHOR_LEFT_UPPER, flatTip);
+   if(g_nNone > 0)
+      MakeLabel(PREFIX + "f_w", right, ty + (g_lh - g_lhs) / 2, StringFormat("%d without data", g_nNone),
+                g_th.warn, g_fsS, FONT_MONO, ANCHOR_RIGHT_UPPER, NoneTip());
+   else
+      MakeLabel(PREFIX + "f_w", right, ty + (g_lh - g_lhs) / 2, "hover for the list",
+                g_th.dim, g_fsS, FONT_MONO, ANCHOR_RIGHT_UPPER, flatTip);
+   ChartRedraw();
+  }
+//+------------------------------------------------------------------+
+//| Section title: name in the section's colour, then its row count.  |
+//+------------------------------------------------------------------+
+void SectionTitle(const string id, const int x, const int y, const int rowH,
+                  const string text, const int n, const color clr, const string tip)
+  {
+   int ty = y + (rowH - g_lh) / 2;
+   MakeLabel(PREFIX + id, x, ty, text, clr, InpFontSize, FONT_BOLD, ANCHOR_LEFT_UPPER, tip);
+   MakeLabel(PREFIX + id + "_n", x + CX(StringLen(text) + 1.0), ty, IntegerToString(n), g_th.muted,
+             InpFontSize, FONT_MONO, ANCHOR_LEFT_UPPER, tip);
+  }
+//+------------------------------------------------------------------+
+//| Rows of one section from display row k; returns the next display  |
+//| row and moves y below the section.                                |
+//+------------------------------------------------------------------+
+int DrawSection(const int &rows[], const int n, int k, const int cx, int &y, const int rowH,
+                const int x0, const int pw, const color cBg, const color cZebra, const color cTrack)
+  {
+   if(n == 0)
+     {
+      DrawNone(k, cx, y, rowH, x0, pw, cBg);
+      g_disp[k] = -1;
+      y += rowH;
+      return(k + 1);
+     }
+   for(int j = 0; j < n && k < MAX_DISP; j++)
+     {
+      DrawRow(k, j, rows[j], cx, y, rowH, x0, pw, (j % 2 == 1) ? cZebra : cBg, cTrack);
+      g_disp[k] = rows[j];
+      k++;
+      y += rowH;
+     }
+   return(k);
+  }
+//+------------------------------------------------------------------+
+void Cell(const string name, const int x, const int y, const string text,
+          const color clr, const string tip,
+          const ENUM_ANCHOR_POINT anchor = ANCHOR_RIGHT_UPPER,
+          const string font = FONT_MONO)
+  {
+   MakeLabel(name, x, y, text, clr, InpFontSize, font, anchor, tip);
+  }
+//+------------------------------------------------------------------+
+void DrawNone(const int k, const int cx, const int ry, const int rowH,
+              const int x0, const int pw, const color rowBg)
+  {
+   string p = PREFIX + "r" + IntegerToString(k) + "_";
+   string gone[] = {"n", "v", "t", "b", "a", "m", "x", "r"};
+   DelCells(p, gone);
+   MakeRect(p + "z", x0 + 1, ry, pw - 2, rowH, rowBg);
+   Cell(p + "s", cx + CX(C_NAME), ry + (rowH - g_lh) / 2, "none", g_th.dim, "", ANCHOR_LEFT_UPPER);
+  }
+//+------------------------------------------------------------------+
+//| Cells: z background (click target), n rank, s name, v value,      |
+//| t track, b bar, a arrow, m move, x ADX, r stretch. The bar grows  |
+//| from the left: the section already says which way. RANGE rows    |
+//| (ADX below the trending level) are dimmed.                        |
+//+------------------------------------------------------------------+
+void DrawRow(const int k, const int j, const int i, const int cx, const int ry, const int rowH,
+             const int x0, const int pw, const color rowBg, const color cTrack)
+  {
+   string p      = PREFIX + "r" + IntegerToString(k) + "_";
+   int    ty     = ry + (rowH - g_lh) / 2;
+   int    barH   = MathMax(4, (g_lh * 11) / 20);
+   int    by     = ry + (rowH - barH) / 2;
+   int    trackX = cx + CX(C_TRACK0);
+   int    trackW = CX(C_TRACK1) - CX(C_TRACK0);
+
+   MakeRect(p + "z", x0 + 1, ry, pw - 2, rowH, rowBg);
+
+   int    mv  = g_rows[i].m.move;
+   bool   rdy = (mv != MV_WAIT);
+   bool   rng = (mv == MV_RANGE);
+   double v   = g_rows[i].m.value;
+   color  vc  = ScaleColor(v, InpBarFull);
+   if(rng)
+      vc = Mix(vc, g_th.bg, 0.45);
+   string mt  = IMC_MoveTip(g_rows[i].m, g_rows[i].name);
+
+   //--- rank, name, value and its bar
+   Cell(p + "n", cx + CX(C_RANK),  ty, IntegerToString(j + 1), g_th.muted, "");
+   Cell(p + "s", cx + CX(C_NAME),  ty, g_rows[i].name, rng ? g_th.muted : g_th.text, SymTip(i), ANCHOR_LEFT_UPPER);
+   Cell(p + "v", cx + CX(C_VALUE), ty, StringFormat("%+.2f", v), vc, ValueTip(i));
+   MakeRect(p + "t", trackX, by, trackW, barH, cTrack);
+   double frac = (InpBarFull > 0.0) ? MathAbs(v) / InpBarFull : 1.0;
+   if(frac > 1.0)
+      frac = 1.0;
+   int len = (int)MathRound(trackW * frac);
+   MakeRect(p + "b", trackX, by, MathMax(1, len), barH, vc);
+
+   //--- direction and move state
+   Cell(p + "a", cx + CX(C_ARROW), ty, (v >= 0.0) ? "\x2191" : "\x2193",
+        (rng || !rdy) ? g_th.dim : (v >= 0.0) ? g_th.pos : g_th.neg, mt, ANCHOR_LEFT_UPPER, FONT_BOLD);
+   Cell(p + "m", cx + CX(C_MOVE), ty, IMC_MoveName(mv), MoveColor(mv), mt, ANCHOR_LEFT_UPPER,
+        (rdy && !rng) ? FONT_BOLD : FONT_MONO);
+   Cell(p + "x", cx + CX(C_ADX), ty, rdy ? StringFormat("%.0f", g_rows[i].m.adx) : "--",
+        !rdy ? g_th.dim : (g_rows[i].m.adx >= InpADXTrend) ? g_th.text : g_th.muted, mt);
+   Cell(p + "r", cx + CX(C_STR), ty, rdy ? StringFormat("%+.1f", g_rows[i].m.stretch) : "--",
+        !rdy ? g_th.dim : (g_rows[i].m.stretch > InpStretchMax) ? g_th.warn
+                        : (g_rows[i].m.stretch < IMC_STRETCH_PULL) ? g_th.pull
+                        : rng ? g_th.muted : g_th.text, mt);
+  }
+//+------------------------------------------------------------------+

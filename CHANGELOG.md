@@ -2,6 +2,23 @@
 
 Versions match `#property version` in each `.mq5`.
 
+## FxMomentumMatrix (M30 and H1)
+
+`FxMomentumMatrix_M30.mq5` and `FxMomentumMatrix_H1.mq5` share their code in `Include/FxMomentumMatrix.mqh` and always carry the same version.
+
+### 1.00 (2026-10-22)
+- New: IndexMomentumMatrix for the 28 major FX pairs, in two versions for M15–M5 entries:
+  - **M30:** momentum on M30 + H2, move state on M30; panel top-left.
+  - **H1:** momentum on H1 + H4, move state on H1; panel top-right.
+  - Attach both to one chart to see both views.
+- **Panel:** UPTRENDS (VALUE ≥ +0.5, strongest first) above DOWNTRENDS (VALUE ≤ −0.5, strongest down first).
+  - **Columns:** rank, pair, VALUE with a bar, arrow + MOVE (EARLY / RUN / PULL / EXT / RANGE), ADX, STR. RANGE rows are dimmed.
+  - **Footer:** NO CLEAR MOVE with the number of flat pairs; its tooltip lists them.
+  - **Click a pair:** opens its M5 chart with `regular currency pair ltf (clean)`.
+- **Math:** IndexMomentumMatrix's, from `Include/IndexMomentumCore.mqh`, unchanged. Each pair is measured on its own move, without CSM's z-score.
+- **Thresholds are provisional:** gate 0.5, ADX 23, EARLY ≤ 3 ATR, EXT > 6 ATR, taken from IMM 2.03 (tested on indices). The FX test on exported Fusion and FTMO history will set them.
+- Object prefixes `FMM30_` and `FMMH1_`, so both versions can run on one chart.
+
 ## IndexMomentumMatrix
 
 ### 2.06 (2026-10-17)
@@ -116,6 +133,9 @@ Versions match `#property version` in each `.mq5`.
 
 ## IndexMomentumCore (include)
 
+### 1.01 (2026-10-22)
+- Header comment only: FxMomentumMatrix_M30 / _H1 use it too. No code change.
+
 ### 1.00 (2026-10-17)
 - Momentum and move-state engine taken out of IndexMomentumMatrix 2.03, unchanged, and shared with IndexMomentumPanel.
 
@@ -194,6 +214,15 @@ Versions match `#property version` in each `.mq5`.
 
 ### 1.10 (2026-10-11)
 - Writes symbol, path, class (forex / index / oil / other), price, 60-day average daily range, 00 spacing and lines per day for every broker symbol to `MQL5\Files\RoundNumberAudit.csv`. Read-only.
+
+## FxHistoryExport (script)
+
+### 1.00 (2026-10-22)
+- New: IndexHistoryExport for the 28 major FX pairs (M15 from 2020 by default), to test FxMomentumMatrix outside MT5.
+  - **Output:** `Common\Files\FMM_export\<server>\<PAIR>_M15.csv`, in IndexHistoryExport's format.
+  - **Manifest:** also gives each pair's digits and point and the server's GMT offset.
+- Broker names: the suffix input, the bare name, then any common suffix. Only the pairs found are added to Market Watch.
+- Warns before it starts if "Max bars in chart" is too small for the requested history.
 
 ## IndexHistoryExport (script)
 

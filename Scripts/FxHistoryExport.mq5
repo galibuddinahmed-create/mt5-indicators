@@ -1,0 +1,278 @@
+//+------------------------------------------------------------------+
+//|                                              FxHistoryExport.mq5  |
+//|   Loads the price history of the 28 major FX pairs from the       |
+//|   broker's server and writes it to CSV, for testing               |
+//|   FxMomentumMatrix's settings outside MT5 (research/fmm_test).    |
+//|                                                                   |
+//|   Output, in the terminals' shared Common\Files folder so every   |
+//|   broker's terminal writes to one place:                          |
+//|     FMM_export\<server>\<PAIR>_<TF>.csv                           |
+//|       t (server time, seconds since 1970), time, open, high, low, |
+//|       close, tick_volume, spread (IndexHistoryExport's format)    |
+//|     FMM_export\<server>\manifest.csv: one line per pair, with the |
+//|       broker symbol, digits, point and the server's GMT offset    |
+//|   <PAIR> is the plain name (EURUSD), whatever suffix the broker   |
+//|   uses, so the test scripts work on every broker. Broker names    |
+//|   are found as in IndexHistoryExport: the name with the suffix    |
+//|   input, the bare name, then the name with any broker suffix.     |
+//|   Read-only: no orders, no chart changes; only the pairs found    |
+//|   are added to Market Watch.                                      |
+//+------------------------------------------------------------------+
+#property copyright "Galib"
+#property version   "1.00"
+#property script_show_inputs
+
+input string          InpSymbols   = "EURUSD,GBPUSD,AUDUSD,NZDUSD,USDJPY,USDCAD,USDCHF,EURGBP,EURJPY,EURCHF,EURAUD,EURNZD,EURCAD,GBPJPY,GBPCHF,GBPAUD,GBPNZD,GBPCAD,AUDJPY,AUDNZD,AUDCAD,AUDCHF,NZDJPY,NZDCAD,NZDCHF,CADJPY,CADCHF,CHFJPY"; // Pairs (NAME=BROKERSYMBOL forces one)
+input string          InpSuffix    = "";             // Broker suffix, e.g. .a (common ones are found anyway)
+input ENUM_TIMEFRAMES InpTimeframe = PERIOD_M15;     // Timeframe
+input datetime        InpFrom      = D'2020.01.01';  // Export from (server time)
+input int             InpWaitSec   = 180;            // Max seconds to wait for each pair's history
+
+#include <IndexSessions.mqh>   // Trim, Upper, SuffixOk and the server's GMT offset, shared with IMM
+
+string g_bkName[];
+string g_bkUpper[];
+
+//+------------------------------------------------------------------+
+void OnStart()
+  {
+   ENUM_TIMEFRAMES tf = (InpTimeframe == PERIOD_CURRENT) ? (ENUM_TIMEFRAMES)_Period : InpTimeframe;
+   string tfName = StringSubstr(EnumToString(tf), 7);
+   string folder = "FMM_export\\" + SafeName(AccountInfoString(ACCOUNT_SERVER)) + "\\";
+   int    maxBars = TerminalInfoInteger(TERMINAL_MAXBARS);
+   UpdateServerOffset();
+   PrintFormat("FxHistoryExport: %s from %s to Common\\Files\\%s. Max bars in chart: %d. Server time %s%s",
+               tfName, TimeToString(InpFrom, TIME_DATE), folder, maxBars, GmtText(),
+               g_srvNyRule ? " (New York close)" : "");
+
+   // about 5 trading days a week: warn before a long run that would be cut short
+   long need = ((long)TimeCurrent() - (long)InpFrom) / PeriodSeconds(tf) * 5 / 7;
+   if(need > maxBars)
+      PrintFormat("FxHistoryExport: %s from %s needs about %d bars, more than 'Max bars in chart' (%d). "
+                  "For the full history set Tools > Options > Charts > Max bars in chart to Unlimited, "
+                  "restart MT5 and run the script again.",
+                  tfName, TimeToString(InpFrom, TIME_DATE), (int)need, maxBars);
+
+   int total = SymbolsTotal(false);
+   ArrayResize(g_bkName, total);
+   ArrayResize(g_bkUpper, total);
+   for(int i = 0; i < total; i++)
+     {
+      g_bkName[i]  = SymbolName(i, false);
+      g_bkUpper[i] = Upper(g_bkName[i]);
+     }
+
+   int mf = FileOpen(folder + "manifest.csv", FILE_WRITE | FILE_CSV | FILE_ANSI | FILE_COMMON, ',');
+   if(mf == INVALID_HANDLE)
+     {
+      PrintFormat("FxHistoryExport: cannot create %smanifest.csv (error %d)", folder, GetLastError());
+      return;
+     }
+   FileWrite(mf, "pair", "broker_symbol", "timeframe", "bars", "first", "last", "requested_from", "status",
+             "digits", "point", "server_gmt_offset_min", "ny_close_server");
+
+   bool capped = false;
+   int  found = 0, listed = 0;
+   string parts[];
+   int np = StringSplit(InpSymbols, ',', parts);
+   for(int k = 0; k < np && !IsStopped(); k++)
+     {
+      string t = Trim(parts[k]);
+      if(t == "")
+         continue;
+      string name = t, forced = "";
+      int eq = StringFind(t, "=");
+      if(eq >= 0)
+        {
+         name   = Trim(StringSubstr(t, 0, eq));
+         forced = Trim(StringSubstr(t, eq + 1));
+        }
+      string key = Upper(name);
+      listed++;
+      string sym = Resolve(name, forced);
+      if(sym == "")
+        {
+         PrintFormat("FxHistoryExport: %s not found at this broker. Add %s=BROKERSYMBOL to the list.", key, key);
+         FileWrite(mf, key, "", tfName, 0, "", "", TimeToString(InpFrom, TIME_DATE), "not found",
+                   "", "", g_srvOff / 60, g_srvNyRule ? 1 : 0);
+         continue;
+        }
+      found++;
+
+      string   status = LoadHistory(sym, tf, InpFrom, InpWaitSec);
+      datetime t0 = 0, t1 = 0;
+      int      n  = WriteBars(folder + key + "_" + tfName + ".csv", sym, tf, t0, t1);
+      string   f  = (n > 0) ? TimeToString(t0, TIME_DATE | TIME_MINUTES) : "";
+      string   l  = (n > 0) ? TimeToString(t1, TIME_DATE | TIME_MINUTES) : "";
+      if(n >= maxBars - 1)
+        {
+         status += ", capped at max bars";
+         capped = true;
+        }
+      int dg = (int)SymbolInfoInteger(sym, SYMBOL_DIGITS);
+      PrintFormat("FxHistoryExport: %-6s (%s) %d %s bars, %s -> %s, %s", key, sym, n, tfName, f, l, status);
+      FileWrite(mf, key, sym, tfName, n, f, l, TimeToString(InpFrom, TIME_DATE), status,
+                dg, DoubleToString(SymbolInfoDouble(sym, SYMBOL_POINT), dg), g_srvOff / 60, g_srvNyRule ? 1 : 0);
+     }
+   FileClose(mf);
+   if(capped)
+      Print("FxHistoryExport: some pairs hit 'Max bars in chart'. For more history set Tools > Options > Charts > "
+            "Max bars in chart to Unlimited, restart MT5 and run the script again.");
+   PrintFormat("FxHistoryExport: done, %d of %d pairs found. Files in %s\\%s", found, listed,
+               TerminalInfoString(TERMINAL_COMMONDATA_PATH) + "\\Files", folder);
+  }
+//+------------------------------------------------------------------+
+//| Ask the server for history back to `from`, then wait until the    |
+//| timeframe is built. Based on CheckLoadHistory in the MQL5 docs.   |
+//| Same as IndexHistoryExport's.                                     |
+//+------------------------------------------------------------------+
+string LoadHistory(const string sym, const ENUM_TIMEFRAMES tf, datetime from, const int waitSec)
+  {
+   uint     start  = GetTickCount();
+   uint     limit  = (uint)MathMax(10, waitSec) * 1000;
+   datetime server = 0;
+   while(server == 0 && !IsStopped() && GetTickCount() - start < limit)
+     {
+      server = (datetime)SeriesInfoInteger(sym, PERIOD_M1, SERIES_SERVER_FIRSTDATE);
+      if(server == 0)
+         Sleep(50);
+     }
+   string note = "";
+   if(server > from)
+     {
+      from = server;                                // the broker has nothing older
+      note = "server history starts " + TimeToString(server, TIME_DATE);
+     }
+
+   int      maxBars = TerminalInfoInteger(TERMINAL_MAXBARS);
+   datetime times[];
+   int      fails = 0;
+   while(!IsStopped() && GetTickCount() - start < limit)
+     {
+      if(!(bool)SeriesInfoInteger(sym, tf, SERIES_SYNCHRONIZED))
+        {
+         Sleep(50);
+         continue;
+        }
+      int bars = Bars(sym, tf);
+      datetime first = (datetime)SeriesInfoInteger(sym, tf, SERIES_FIRSTDATE);
+      if(bars > 0 && first > 0 && first <= from)
+         return(Joined("loaded", note));
+      if(bars >= maxBars)
+         return(Joined("loaded to max bars", note));
+      // copying the next older chunk makes the terminal download it
+      int got = CopyTime(sym, tf, bars, 1000, times);
+      if(got > 0)
+        {
+         fails = 0;
+         if(times[0] <= from)
+            return(Joined("loaded", note));
+        }
+      else if(++fails >= 200)
+         return(Joined("no older data", note));
+      else
+         Sleep(50);
+     }
+   return(Joined(IsStopped() ? "stopped" : "timed out, partial", note));
+  }
+//+------------------------------------------------------------------+
+int WriteBars(const string file, const string sym, const ENUM_TIMEFRAMES tf,
+              datetime &first, datetime &last)
+  {
+   MqlRates r[];
+   int n = CopyRates(sym, tf, InpFrom, TimeCurrent(), r);   // oldest first
+   if(n <= 0)
+     {
+      PrintFormat("FxHistoryExport: no %s bars for %s (error %d)", EnumToString(tf), sym, GetLastError());
+      return(0);
+     }
+   int fh = FileOpen(file, FILE_WRITE | FILE_CSV | FILE_ANSI | FILE_COMMON, ',');
+   if(fh == INVALID_HANDLE)
+     {
+      PrintFormat("FxHistoryExport: cannot create %s (error %d)", file, GetLastError());
+      return(0);
+     }
+   int dg = (int)SymbolInfoInteger(sym, SYMBOL_DIGITS);
+   FileWrite(fh, "t", "time", "open", "high", "low", "close", "tick_volume", "spread");
+   for(int i = 0; i < n; i++)
+      FileWrite(fh, (long)r[i].time, TimeToString(r[i].time, TIME_DATE | TIME_MINUTES),
+                DoubleToString(r[i].open, dg), DoubleToString(r[i].high, dg),
+                DoubleToString(r[i].low, dg), DoubleToString(r[i].close, dg),
+                (long)r[i].tick_volume, r[i].spread);
+   FileClose(fh);
+   first = r[0].time;
+   last  = r[n - 1].time;
+   return(n);
+  }
+//+------------------------------------------------------------------+
+//| Broker symbol for one pair: the forced name, else the name with   |
+//| the suffix input, the bare name, then the name with any broker    |
+//| suffix (".a", "-ECN", "m" ...). Only the name found is selected.  |
+//+------------------------------------------------------------------+
+string Resolve(const string name, const string forced)
+  {
+   string base = (forced != "") ? forced : name;
+   string sfx  = Trim(InpSuffix);
+   string sym  = "";
+   bool custom = false;
+   if(forced == "" && sfx != "" && SymbolExist(base + sfx, custom))
+      sym = base + sfx;
+   else if(SymbolExist(base, custom))
+      sym = base;
+   else if(forced == "")
+      sym = ScanSymbol(base);
+   if(sym != "" && !SymbolSelect(sym, true))
+     {
+      PrintFormat("FxHistoryExport: %s can't be added to Market Watch (error %d)", sym, GetLastError());
+      return("");
+     }
+   return(sym);
+  }
+//+------------------------------------------------------------------+
+//| Broker symbol = base + a suffix (IMM's SuffixOk rule), any case;  |
+//| spot before futures, then the shortest suffix.                    |
+//+------------------------------------------------------------------+
+string ScanSymbol(const string base)
+  {
+   string ub = Upper(base);
+   int lb = StringLen(ub), best = -1, bestScore = 1000000;
+   for(int i = 0; i < ArraySize(g_bkUpper); i++)
+     {
+      if(StringFind(g_bkUpper[i], ub) != 0)
+         continue;
+      string rest = StringSubstr(g_bkUpper[i], lb);
+      if(!SuffixOk(rest))
+         continue;
+      int score = (rest == "") ? 0 : 1;
+      if(StringFind(Upper(SymbolInfoString(g_bkName[i], SYMBOL_PATH)), "FUT") >= 0)
+         score += 5;
+      score = score * 100 + StringLen(rest);
+      if(score < bestScore)
+        {
+         bestScore = score;
+         best = i;
+        }
+     }
+   return((best >= 0) ? g_bkName[best] : "");
+  }
+//+------------------------------------------------------------------+
+string Joined(const string a, const string b)
+  {
+   return((b == "") ? a : a + ", " + b);
+  }
+//+------------------------------------------------------------------+
+//| Server name as a folder name: letters, digits, - and _ only.      |
+//+------------------------------------------------------------------+
+string SafeName(const string s)
+  {
+   string out = "";
+   for(int i = 0; i < StringLen(s); i++)
+     {
+      ushort ch = StringGetCharacter(s, i);
+      bool ok = (ch >= '0' && ch <= '9') || (ch >= 'A' && ch <= 'Z') || (ch >= 'a' && ch <= 'z') ||
+                ch == '-' || ch == '_';
+      out += ok ? ShortToString(ch) : "_";
+     }
+   return((out == "") ? "unknown" : out);
+  }
+//+------------------------------------------------------------------+

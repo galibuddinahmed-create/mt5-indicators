@@ -2,6 +2,8 @@
 //|                                          IndexMomentumCore.mqh    |
 //|   Shared momentum and move-state engine for IndexMomentumMatrix   |
 //|   and IndexMomentumPanel, so both always show identical numbers.  |
+//|   FxMomentumMatrix_M30 / _H1 use it too, with their own defaults: |
+//|   a change here changes all of them.                              |
 //|                                                                   |
 //|   Momentum (VALUE): a port of CurrencyStrengthCore.mqh per symbol |
 //|   (PairReturnSeries, StrengthOnTF), always ATR-normalized, no     |
