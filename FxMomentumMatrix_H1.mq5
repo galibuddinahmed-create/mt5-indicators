@@ -13,7 +13,7 @@
 //|   Object prefix FMMH1_. Design notes: docs/FxMomentumMatrix.md.   |
 //+------------------------------------------------------------------+
 #property copyright   "Galib"
-#property version     "1.02"
+#property version     "1.03"
 #property description "FX Momentum Matrix, H1 version: the 28 major pairs split into uptrends and downtrends, with momentum value and move state (EARLY / RUN / PULL / EXT / RANGE). IndexMomentumMatrix's math. Insight only."
 #property indicator_chart_window
 #property indicator_plots 0
@@ -55,7 +55,7 @@ input double InpStretchEarly = 3.0;         // <= ATR-stretch = early/room
 input double InpStretchMax   = 5.5;         // > ATR-stretch = extended
 
 input group "Display"
-input ENUM_BASE_CORNER InpCorner = CORNER_RIGHT_UPPER; // Panel corner (the M30 panel goes below this one)
+input ENUM_BASE_CORNER InpCorner = CORNER_LEFT_UPPER; // Panel corner (the M30 panel goes below this one)
 input int    InpX            = 10;          // Distance from the left / right edge (px)
 input int    InpY            = 22;          // Distance from the top / bottom edge (px)
 input int    InpFontSize     = 9;           // Font size

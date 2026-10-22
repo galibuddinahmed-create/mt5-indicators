@@ -1,6 +1,6 @@
 # FxMomentumMatrix: design and maintenance notes
 
-Current version: **1.02** in both `FxMomentumMatrix_M30.mq5` and `FxMomentumMatrix_H1.mq5`. Object prefixes `FMM30_` and `FMMH1_`.
+Current version: **1.03** in both `FxMomentumMatrix_M30.mq5` and `FxMomentumMatrix_H1.mq5`. Object prefixes `FMM30_` and `FMMH1_`.
 
 These notes cover what the indicator shows, the two versions, the panel, every input, the code map, the test on Fusion's FX data that set the defaults, and how to test a change. Read them before changing it.
 
@@ -29,7 +29,7 @@ It gives insight, not prediction. It has no signals, no alerts, and it never tra
 | Gate / ADX trending | 0.75 / 20 | 0.5 / 23 |
 | EARLY up to / EXT above | 3.0 / 6.0 ATR | 3.0 / 5.5 ATR |
 | Rows with a state, typically | about 1 in 5 pairs | about 1 in 3 pairs |
-| Panel corner | top-right; under the H1 panel when both are on the chart | top-right |
+| Panel corner | top-left; under the H1 panel when both are on the chart | top-left |
 | Prefix | `FMM30_` | `FMMH1_` |
 
 Both can run on one chart. The defaults came from the test below; 1.00's (M30 + H2 / H1 + H4, gate 0.5, ADX 23, EARLY 3, EXT 6) were IMM's.
@@ -102,7 +102,7 @@ NO CLEAR MOVE 21 pairs                      hover for the list
 
 - **Layout:** stacked, as Galib chose. The column headers appear once, under UPTRENDS. An empty section shows a dim `none` row, so both titles always show. Thin lines separate the sections.
 - **Width:** a row is 56 characters (`W_CHARS`; 50 before PIVOT), inside the ~70 that fit at 150% display scaling.
-- **Placement (1.02):** both versions default to the top-right corner.
+- **Placement (1.03):** both versions default to the top-left corner (1.02: top-right).
   - The M30 version defines `FMM_BELOW` as `"FMMH1_"`. When its panel would overlap the H1 panel, it moves below it, or above it in a lower corner.
   - On each draw it reads the H1 panel's box from `FMMH1_bg`. Every second it checks whether that box changed (`OtherKey`) and redraws if so, so it follows the H1 panel as rows come and go.
   - The H1 panel never moves for the M30 one. With only one version on the chart, it sits in its corner.
@@ -143,7 +143,7 @@ The input names are IMM's, because the core reads them. Only the defaults differ
 | | ADX period / trending at / slope bars | 14 / **20** / 3 | 14 / 23 / 3 | |
 | | EMA period (`InpExtEMA`) | 50 | 50 | |
 | | EARLY up to / EXT above (`InpStretchEarly` / `InpStretchMax`) | 3.0 / 6.0 | 3.0 / **5.5** | ATRs from EMA50 |
-| Display | Corner | top-right (under H1) | top-right | 1.00–1.01: M30 top-left |
+| Display | Corner | top-left (under H1) | top-left | 1.00–1.01: M30 top-left, H1 top-right; 1.02: both top-right |
 | | X, Y | 10, 22 | 10, 22 | |
 | | Font size / Row height | 9 / 0 (from font) | same | |
 | | Colours | Dark | Dark | Dark / Light |
@@ -327,7 +327,7 @@ Each `.mq5` names all three includes directly. `deploy.ps1` only recompiles a so
 | Stacked sections, flat pairs as a count | Galib's choice. It keeps every column at about 50 characters; side by side would have pushed ADX and STR into tooltips. |
 | Defaults from a pre-registered test (1.01) | Galib asked to avoid overfitting: three settings on a coarse grid, train on half the pairs to 2024, checks on the other pairs, 2025, a 2026 hold-out and shuffled prices. Tuned on Fusion; FTMO's export arrived later and was used once as the second-broker check (1.02). |
 | PIVOT column (1.02) | Galib asked for CSM's daily-pivot view on the trending pairs. CSM's function is copied as it is, so both panels show the same level for the same pair and day. |
-| Both panels top-right, M30 under H1 (1.02) | Galib wants the panel on the right side of the chart. Stacking keeps both on the right without either one hiding the other. Only M30 moves, so the two never chase each other. |
+| Both panels top-left, M30 under H1 (1.03; 1.02 put them top-right) | Galib wants the panel on the left side of the chart. Stacking keeps both there without either one hiding the other. Only M30 moves, so the two never chase each other. |
 | M30 without a confirmation timeframe, gate 0.75 (1.01) | On train, at the same share of legs found (68–69%), M30 alone at gate 0.75 had fewer wrong-way labels (2.9% against 4.9%) and a higher label right (75.9% against 73.0%) than M30 + H2 at gate 0.5. |
 | Keep the panel although the null test shows no trend structure | It still answers "which pairs have moved most, which way, and how stretched" at a glance, which is what Galib uses it for. The docs and the title tooltip say plainly that it doesn't predict. |
 
@@ -341,7 +341,7 @@ MT5 can't run from the repo. Compile with `deploy.ps1` (`0 errors, 0 warnings` i
 - [ ] A pair with a clear move over its last 14 primary bars sits in its section; a choppy one is in the footer's list.
 - [ ] RANGE rows are dimmed, and their MOVE tooltip shows ADX below the trending level.
 - [ ] Clicking a pair opens its M5 chart with `regular currency pair ltf (clean)`, or brings an open one to the front.
-- [ ] Both versions on one chart: both top-right, the M30 panel just under the H1 panel. It follows within a second when the H1 panel gains or loses rows, and moves back up when the H1 version is removed.
+- [ ] Both versions on one chart: both top-left, the M30 panel just under the H1 panel. It follows within a second when the H1 panel gains or loses rows, and moves back up when the H1 version is removed.
 - [ ] PIVOT matches DailyPivots on the pair's chart: an UPTRENDS row's R level is the highest R line today's high has touched; a DOWNTRENDS row's S level the lowest S line today's low has touched. It matches CurrencyStrengthMatrix's PIVOT for the same pair and direction.
 - [ ] A timeframe change, a template load, a recompile and a terminal restart each leave one panel per version (the Ctrl+B count of `FMM30_` / `FMMH1_` objects stays the same).
 - [ ] With "Debug log" on, check one line by hand: raw = ln return ÷ (ATR% × √14).

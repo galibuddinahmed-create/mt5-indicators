@@ -6,6 +6,9 @@ Versions match `#property version` in each `.mq5`.
 
 `FxMomentumMatrix_M30.mq5` and `FxMomentumMatrix_H1.mq5` share their code in `Include/FxMomentumMatrix.mqh` and always carry the same version.
 
+### 1.03 (2026-10-22)
+- **Both panels sit top-left** (1.02 put them top-right; Galib meant the left side). The M30 panel still goes under the H1 panel on a chart with both. Charts that already have the indicator keep their saved corner until the inputs are reset or it's added again.
+
 ### 1.02 (2026-10-22)
 - **New PIVOT column:** the furthest daily Fibonacci pivot each pair has reached today in its direction, ported from CurrencyStrengthMatrix's `PairPivotHit` with DailyPivots' levels.
   - R1 / R2 / R3 for UPTRENDS (today's high), S1 / S2 / S3 for DOWNTRENDS (today's low).
