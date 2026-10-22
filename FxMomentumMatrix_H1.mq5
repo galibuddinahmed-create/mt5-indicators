@@ -13,7 +13,7 @@
 //|   Object prefix FMMH1_. Design notes: docs/FxMomentumMatrix.md.   |
 //+------------------------------------------------------------------+
 #property copyright   "Galib"
-#property version     "1.03"
+#property version     "1.04"
 #property description "FX Momentum Matrix, H1 version: the 28 major pairs split into uptrends and downtrends, with momentum value and move state (EARLY / RUN / PULL / EXT / RANGE). IndexMomentumMatrix's math. Insight only."
 #property indicator_chart_window
 #property indicator_plots 0
@@ -63,7 +63,7 @@ input int    InpRowHeight    = 0;           // Row height in px (0 = from the fo
 input ENUM_FMM_SCHEME InpScheme = FMM_DARK; // Colours
 input double InpBarFull      = 2.0;         // Bar and colour full at this |VALUE|
 input ENUM_TIMEFRAMES InpOpenTF = PERIOD_M5; // Click a pair: chart timeframe
-input string InpOpenTemplate = "regular currency pair ltf (clean)"; // Click a pair: template for new charts ("" = none)
+input string InpOpenTemplate = "regular currency pair ltf fx (clean)"; // Click a pair: template for new charts ("" = none)
 input int    InpRefreshSec   = 5;           // Refresh every N seconds
 
 input group "Debug"
@@ -73,5 +73,6 @@ ENUM_IMM_TF_MODE InpTFMode = IMM_TF_FIXED;  // each version has fixed timeframes
 
 #include <IndexMomentumCore.mqh>   // momentum and move state, shared with IMM and IndexMomentumPanel
 #include <IndexSessions.mqh>       // Trim, Upper, SuffixOk, server GMT offset
+#include <DailyPivotHit.mqh>       // PIVOT, shared with FxMomentumPanel
 #include <FxMomentumMatrix.mqh>    // everything else, shared with FxMomentumMatrix_M30
 //+------------------------------------------------------------------+

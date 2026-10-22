@@ -1,6 +1,6 @@
 # FxMomentumMatrix: design and maintenance notes
 
-Current version: **1.03** in both `FxMomentumMatrix_M30.mq5` and `FxMomentumMatrix_H1.mq5`. Object prefixes `FMM30_` and `FMMH1_`.
+Current version: **1.04** in both `FxMomentumMatrix_M30.mq5` and `FxMomentumMatrix_H1.mq5`. Object prefixes `FMM30_` and `FMMH1_`. The one-pair companion [FxMomentumPanel](#fxmomentumpanel-companion-panel) is 1.00 (prefix `FMP_`).
 
 These notes cover what the indicator shows, the two versions, the panel, every input, the code map, the test on Fusion's FX data that set the defaults, and how to test a change. Read them before changing it.
 
@@ -109,7 +109,10 @@ NO CLEAR MOVE 21 pairs                      hover for the list
 - **Height:** follows the number of rows. Display rows that are no longer needed are deleted on each draw (`r<k>_` objects from row k up to `MAX_DISP`).
 - **Bar:** grows from the left, since the section already gives the direction. Green / red ramp, full at `InpBarFull` (2.0).
 - **Colours:** IMM's (CSM's move-state colours).
-- **Click a pair** (any cell of its row): opens its chart on `InpOpenTF` (M5) with `InpOpenTemplate`, `regular currency pair ltf (clean)` by default, the template CSM's OPEN button uses. An already open chart is only brought to the front. Only Fusion has the template; elsewhere the chart opens with MT5's default template and the Experts tab logs the error.
+- **Click a pair** (any cell of its row): opens its chart on `InpOpenTF` (M5) with `InpOpenTemplate`.
+  - **The default** (since 1.04) is `regular currency pair ltf fx (clean)`: CSM's template with [FxMomentumPanel](#fxmomentumpanel-companion-panel) in place of PairStrengthSpread. 1.00–1.03 used CSM's `regular currency pair ltf (clean)`.
+  - An already open chart is only brought to the front.
+  - Only Fusion has the template; elsewhere the chart opens with MT5's default template and the Experts tab logs the error.
 - **Tooltips:**
   - title: what the test showed;
   - VALUE: the blend of the timeframes;
@@ -148,7 +151,7 @@ The input names are IMM's, because the core reads them. Only the defaults differ
 | | Font size / Row height | 9 / 0 (from font) | same | |
 | | Colours | Dark | Dark | Dark / Light |
 | | Bar full at (`InpBarFull`) | 2.0 | 2.0 | |
-| | Click: timeframe / template | M5 / `regular currency pair ltf (clean)` | same | `.tpl` optional; "" = MT5's default |
+| | Click: timeframe / template | M5 / `regular currency pair ltf fx (clean)` | same | `.tpl` optional; "" = MT5's default; 1.00–1.03: `regular currency pair ltf (clean)` |
 | | Refresh every N seconds | 5 | 5 | |
 | Debug | Debug log (`InpDebugLog`) | off | off | one Experts line per pair per new primary bar, IMM's format with the version in front |
 
@@ -284,6 +287,48 @@ The move in the arrow's direction after a row turns EARLY or RUN. 95% ranges com
 - **For trading:** chasing a fresh EARLY / RUN on its own has no edge here. The panel is a filter for where to look; the entry has to come from the chart setup.
 - **Limits:** these are fixed-time returns, not trades with stops and targets.
 
+## FxMomentumPanel (companion panel)
+
+`FxMomentumPanel.mq5` (1.00) is a compact top-right panel for the chart's own pair. It is PairStrengthSpread's design, as IndexMomentumPanel is for IMM, with FxMomentumMatrix_H1's numbers. The matrix shows every pair; the panel shows the one you're looking at.
+
+```
+EURUSD          pivot R2
+H1    +1.40   H2    +0.85
+↑ RUN               +1.21
+```
+
+- **Title strip:** the chart's symbol, and on the right the furthest daily Fibonacci pivot hit today in VALUE's direction.
+  - `pivot R1`–`R3` when VALUE is up, `S1`–`S3` when down, `—` for none, `--` while D1 data loads.
+  - The same rule and colours as the matrix's PIVOT column (`PivotHit` from `Include/DailyPivotHit.mqh`).
+  - Its tooltip gives today's high or low, PP and the levels.
+  - Long broker names drop the word "pivot".
+- **Timeframes row** (PairStrengthSpread's base / quote row): momentum on H1 and H2. With blending off, ADX replaces the H2 value.
+- **Status chip:**
+  - left: the move state (`↑ EARLY` / `RUN` / `PULL` / `EXT`, `RANGE`, or `NO CLEAR MOVE` below the gate);
+  - right: the blended VALUE;
+  - its tooltip gives the reason, ADX, +DI / −DI, the stretch and the blend.
+- **Same numbers as FxMomentumMatrix_H1:**
+  - it uses `Include/IndexMomentumCore.mqh`;
+  - its momentum and move-state inputs have FxMomentumMatrix_H1's names and defaults (H1 + H2, gate 0.5, ADX 23, EARLY 3.0, EXT 5.5);
+  - timeframes are fixed, as in the matrix.
+
+  Keep the inputs equal to see the same numbers.
+- **Loading:** waits for both timeframes, or 60 s, as the matrix does.
+- **Refresh:** every "Recalc throttle" seconds (5).
+- **Template-safe:** IndexMomentumPanel's pattern.
+- **Prefix:** `FMP_`.
+- **Placement:** `InpMarginX` / `InpMarginY` 10 / 20 from the top-right, PairStrengthSpread's spot.
+
+### Template `regular currency pair ltf fx (clean)`
+
+`Templates/regular currency pair ltf fx (clean).tpl` (1.04):
+- **Source:** CSM's `regular currency pair ltf (clean)`, the same file as in Fusion's `MQL5\Profiles\Templates`.
+- **The only change:** the PairStrengthSpread `<indicator>` block is now an FxMomentumPanel block with its default inputs.
+- **Unchanged:** Bollinger Bands, MA200, CandleCountdown, DailyPivots, StochDivergence and every setting. Decoding both files and comparing them shows only that block.
+- **Format:** UTF-16 LE with BOM, CRLF, no saved objects.
+- **Installed:** in Fusion's `MQL5\Profiles\Templates` only. Copy it to another terminal to use it there.
+- **Remaking it:** after a change to the original template, copy it again and replace the PairStrengthSpread block the same way.
+
 ## Names it uses in the terminal
 
 | Name | What |
@@ -299,7 +344,7 @@ The move in the arrow's direction after a row turns EARLY or RUN. 95% ranges com
 | Lifecycle | `OnInit`, `OnDeinit`, `OnCalculate` (nothing to draw), `OnTimer`, `OnChartEvent` (bg deleted, corner, row click via `g_disp`), `Recalc` |
 | Symbols | `LoadBrokerSymbols`, `TrySymbol`, `ScanSymbol`, `ResolveRow`, `InitRow`, `ParseSymbols`, `CreateHandles`, `LogSetup` |
 | Sections | `SectionOf`, `SortByValue`, `BuildSections` |
-| Pivots | `PivotHit` (CSM's `PairPivotHit`), `PivotText`, `PivotColor`, `PivotTip` |
+| Pivots | `Include/DailyPivotHit.mqh`: `PivotHit` (CSM's `PairPivotHit`, shared with FxMomentumPanel since 1.04); in the body: `PivotText`, `PivotColor`, `PivotTip` |
 | Output | `DebugLine`, `OpenChart`, `OpenTemplatePath`, `OpenTFName` |
 | Panel | `SetTheme`, `BuildTips`, `MeasureFont`, `CX`, `Mix`, `ScaleColor`, `MoveColor`, `MakeLabel`, `MakeRect`, `DelPrefix`, `DelCells`, `SymTip`, `ValueTip`, `FlatTip`, `NoneTip`, `DrawPanel`, `SectionTitle`, `DrawSection`, `DrawNone`, `DrawRow`, `Cell`; `OtherKey` with `FMM_BELOW` (M30 only) |
 | Math (shared with IMM) | `Include/IndexMomentumCore.mqh`: `IMC_Setup`, `IMC_CalcMomentum`, `IMC_CalcMove`, `IMC_MoveTip` … |
@@ -340,7 +385,7 @@ MT5 can't run from the repo. Compile with `deploy.ps1` (`0 errors, 0 warnings` i
 - [ ] Typical share of pairs in the sections: about 1 in 5 for M30 and 1 in 3 for H1. If it is far off, the thresholds no longer match the test.
 - [ ] A pair with a clear move over its last 14 primary bars sits in its section; a choppy one is in the footer's list.
 - [ ] RANGE rows are dimmed, and their MOVE tooltip shows ADX below the trending level.
-- [ ] Clicking a pair opens its M5 chart with `regular currency pair ltf (clean)`, or brings an open one to the front.
+- [ ] Clicking a pair opens its M5 chart with `regular currency pair ltf fx (clean)` (FxMomentumPanel top-right, no PairStrengthSpread), or brings an open one to the front.
 - [ ] Both versions on one chart: both top-left, the M30 panel just under the H1 panel. It follows within a second when the H1 panel gains or loses rows, and moves back up when the H1 version is removed.
 - [ ] PIVOT matches DailyPivots on the pair's chart: an UPTRENDS row's R level is the highest R line today's high has touched; a DOWNTRENDS row's S level the lowest S line today's low has touched. It matches CurrencyStrengthMatrix's PIVOT for the same pair and direction.
 - [ ] A timeframe change, a template load, a recompile and a terminal restart each leave one panel per version (the Ctrl+B count of `FMM30_` / `FMMH1_` objects stays the same).

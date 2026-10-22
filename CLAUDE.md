@@ -24,7 +24,7 @@ Adding an existing indicator from Documents: copy its `.mq5` and `.ex5` here, ad
 ## Conventions
 
 - MetaEditor style: 3-space indent, braces on their own line indented 2, `//+---` separators between functions.
-- Each indicator uses its own object / global-variable prefix (`EOS_`, `TPS_`, `TSM4_`, `SDiv_`, `DPV_`, `CandleCD_`, `CSM_`, `PSS_`, `IMM_`, `IMP_`, `FMM30_`, `FMMH1_`; terminal global variables `RN2_STEP_<symbol>` from RoundNumberStep.mqh) so they can run on the same terminal side by side. Keep new ones unique. If the round-number rule changes, bump `RN_GV_PREFIX` so old saved spacings are ignored.
+- Each indicator uses its own object / global-variable prefix (`EOS_`, `TPS_`, `TSM4_`, `SDiv_`, `DPV_`, `CandleCD_`, `CSM_`, `PSS_`, `IMM_`, `IMP_`, `FMM30_`, `FMMH1_`, `FMP_`; terminal global variables `RN2_STEP_<symbol>` from RoundNumberStep.mqh) so they can run on the same terminal side by side. Keep new ones unique. If the round-number rule changes, bump `RN_GV_PREFIX` so old saved spacings are ignored.
 - Layout: indicators in the root, scripts in `Scripts/`, shared include files in `Include/`. `deploy.ps1` handles all three.
 - Compiling by hand: `MetaEditor64.exe /compile:"C:/...file.mq5" /log:"C:/...log"` needs a Windows path. A `/c/...` path makes it do nothing silently, and a reused log still shows the old "0 errors". A failed compile deletes the existing `.ex5`. Prefer `deploy.ps1`.
 - The display runs at 150% scaling. Keep panel rows short (TrendPatternScanner rows are about 70 characters); wide rows get cut off at the chart edge.
@@ -40,7 +40,9 @@ Adding an existing indicator from Documents: copy its `.mq5` and `.ex5` here, ad
   - **Structure:** IMM for the 28 FX pairs. The two `.mq5` files hold only each version's inputs; everything else is in `Include/FxMomentumMatrix.mqh`. Bump both versions together.
   - **Math:** `Include/IndexMomentumCore.mqh`, unchanged, so a math change there changes IMM, the index panel and both FX versions. The FX versions keep IMM's input names but have their own defaults.
   - **Includes:** each `.mq5` names all three includes directly, because `deploy.ps1` only recompiles a source whose own text names the changed include.
-  - **PIVOT:** `PivotHit` is a copy of CurrencyStrengthMatrix's `PairPivotHit` (DailyPivots' Fibonacci levels). If CSM's pivot rule changes, change it here too.
+  - **PIVOT:** `PivotHit` lives in `Include/DailyPivotHit.mqh`, shared with `FxMomentumPanel.mq5`. It is a copy of CurrencyStrengthMatrix's `PairPivotHit` (DailyPivots' Fibonacci levels). If CSM's pivot rule changes, change it there too.
+  - **FxMomentumPanel:** the one-pair top-right panel, prefix `FMP_`. Keep its momentum and move-state inputs equal to FxMomentumMatrix_H1's (names and defaults).
+  - **Template:** FMM opens charts with `Templates/regular currency pair ltf fx (clean).tpl`. That is CSM's `regular currency pair ltf (clean)` with only the PairStrengthSpread block swapped for FxMomentumPanel. It is UTF-16 LE with BOM and CRLF, and lives in Fusion only.
   - **Placement:** the M30 version defines `FMM_BELOW` to sit under the H1 panel. Keep the H1 version free of it, so only one panel moves.
   - **Defaults:** set by the test in `research/fmm_test/` (not in git) on `Scripts/FxHistoryExport.mq5` exports. Follow its `PROTOCOL.md` and don't re-tune on the hold-out data.
 - No way to run MT5 from here: compile cleanly, then ask the user to check behaviour on a chart.

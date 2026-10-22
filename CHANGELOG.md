@@ -6,6 +6,11 @@ Versions match `#property version` in each `.mq5`.
 
 `FxMomentumMatrix_M30.mq5` and `FxMomentumMatrix_H1.mq5` share their code in `Include/FxMomentumMatrix.mqh` and always carry the same version.
 
+### 1.04 (2026-10-22)
+- **Click a pair** now opens it with the new template `regular currency pair ltf fx (clean)`: CSM's `regular currency pair ltf (clean)` with FxMomentumPanel in place of PairStrengthSpread, everything else unchanged. It's in `Templates/` and Fusion's `MQL5\Profiles\Templates`. CSM's OPEN button keeps the old template.
+- `PivotHit` moved, unchanged, into the new `Include/DailyPivotHit.mqh`, shared with FxMomentumPanel. No change on the panel.
+- Charts that already have the indicator keep their saved template input until the inputs are reset or it's added again.
+
 ### 1.03 (2026-10-22)
 - **Both panels sit top-left** (1.02 put them top-right; Galib meant the left side). The M30 panel still goes under the H1 panel on a chart with both. Charts that already have the indicator keep their saved corner until the inputs are reset or it's added again.
 
@@ -54,6 +59,21 @@ Versions match `#property version` in each `.mq5`.
 - **Math:** IndexMomentumMatrix's, from `Include/IndexMomentumCore.mqh`, unchanged. Each pair is measured on its own move, without CSM's z-score.
 - **Thresholds are provisional:** gate 0.5, ADX 23, EARLY ≤ 3 ATR, EXT > 6 ATR, taken from IMM 2.03 (tested on indices). The FX test on exported Fusion and FTMO history will set them.
 - Object prefixes `FMM30_` and `FMMH1_`, so both versions can run on one chart.
+
+## FxMomentumPanel
+
+### 1.00 (2026-10-22)
+- New: PairStrengthSpread's top-right panel for the chart's own FX pair, with FxMomentumMatrix_H1's numbers. It is IndexMomentumPanel without the cash session.
+  - **Title strip:** the symbol, and the furthest daily Fibonacci pivot hit today in VALUE's direction (`pivot R2`, `pivot S1`, `pivot —`), with FMM's PIVOT colours and a tooltip with the prices.
+  - **Timeframes row:** momentum on H1 and H2.
+  - **Status chip:** the move state and the blended VALUE.
+- **Engine:** the same as FxMomentumMatrix (`Include/IndexMomentumCore.mqh`, `Include/DailyPivotHit.mqh`), with FxMomentumMatrix_H1's input names and defaults.
+- In the new template `regular currency pair ltf fx (clean)`, in PairStrengthSpread's place. Object prefix `FMP_`.
+
+## DailyPivotHit (include)
+
+### 1.00 (2026-10-22)
+- `PivotHit` taken out of FxMomentumMatrix 1.03, unchanged (CSM's `PairPivotHit`, DailyPivots' levels). Shared by FxMomentumMatrix and FxMomentumPanel.
 
 ## IndexMomentumMatrix
 
