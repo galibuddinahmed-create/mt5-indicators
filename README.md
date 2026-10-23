@@ -6,7 +6,7 @@ MetaTrader 5 indicators. Each `.mq5` is the source; the `.ex5` next to it is the
 |---|---|
 | `TrendPatternScanner.mq5` | Scans every Market Watch symbol on M5, M6, M10, M12, M15, M20, M30 and H1 for bullish / bearish engulfing and outside bars on the last closed candle, and lists only the ones that point the same way as the TSMomentum v4 trend (bull patterns in an uptrend, bear patterns in a downtrend). The TSM v4 trend engine is built in. |
 | `EngulfingOutsideScanner.mq5` | The original pattern scanner: engulfing and outside bars on H2 to W1, no trend filter. Guide: [docs/EngulfingOutsideScanner.md](docs/EngulfingOutsideScanner.md). |
-| `SmaEngulfScanner.mq5` | A grid of the 28 FX pairs × the timeframes you pick (M5 to M30 by default). Each cell shows the 20 SMA trend (its slope), a pullback to the SMA (`touch`), or a BUY / SELL: an engulfing candle (CandleSetups' rule) after price touched the SMA, in the trend direction, with StochDivergence's blue line below 20 (BUY) / above 80 (SELL). It alerts when one closes; by default only for pairs CurrencyStrengthMatrix or FxMomentumMatrix_H1 list that way. See [SmaEngulfScanner](#smaengulfscanner). |
+| `SmaEngulfScanner.mq5` | A grid of the 28 FX pairs × the timeframes you pick (M5 to M30 by default). Each cell shows a pullback to the 20 SMA (`touch`) or a BUY / SELL: an engulfing or outside bar (CandleSetups' rules) after price touched the SMA, in the daily bias' direction (DailyPivots: above / below today's PP), with StochDivergence's blue line below 20 (BUY) / above 80 (SELL). It alerts when one closes; by default only for pairs CurrencyStrengthMatrix or FxMomentumMatrix_H1 list that way. See [SmaEngulfScanner](#smaengulfscanner). |
 | `TSMomentum_v4.mq5` | Time Series Momentum for one chart: return-based trend t-stat with adaptive lookback, Baz et al. conviction signal, and a two-state trend (UPTREND / DOWNTREND or NO TREND) with a dashboard. |
 | `StochDivergence.mq5` | Stochastic (5,3,3) with regular and hidden divergence: arrows in the indicator window, trendlines on price and oscillator. Non-repainting and light enough to load from a template without lag. |
 | `DailyPivots.mq5` | Today's daily pivot points (Fibonacci by default, or standard) as full-width lines, a bullish / bearish bias label with yesterday's H / L / C, and round-number lines (00 and 50 levels) spaced to suit each symbol. Needs `Include/RoundNumberStep.mqh`. |
@@ -107,30 +107,33 @@ Full details (how scanning, the trend engine and alerts work, every input, desig
 
 ## SmaEngulfScanner
 
-Pullback entries on the 28 FX pairs. In an uptrend, price dips to the 20 SMA, StochDivergence's blue line goes below 20, then a bullish engulfing closes: BUY. In a downtrend it's the mirror case, with the blue line above 80: SELL. Attach it to any chart (the chart's symbol doesn't matter):
+Pullback entries on the 28 FX pairs, in the direction of the daily bias. Above today's pivot point (DailyPivots' BULLISH), price dips to the 20 SMA and StochDivergence's blue line goes below 20. Then a bullish engulfing or outside bar closes: BUY. Below the pivot point it's the mirror case, with the blue line above 80: SELL. Attach it to any chart (the chart's symbol doesn't matter):
 
 ```
 SMA20 ENGULF + STO 20/80  |  28 pairs x 7 TF  |  2 buy  1 sell
 Alerts: CSM or FMM list  |  CSM live  |  FMM live
 Scan 09:41:05  |  click a cell to open
-PAIR    C F  M5      M6      M10     M12     M15     M20     M30
-EURUSD  ▲ ▲  BUY     ▲       ▲ touch ▲       ▲       ▲       ▲
-GBPUSD  · ▼  ▼       SELL 2  ▼       ▼       ▼ touch ▼       ─
+PAIR    D C F  M5      M6      M10     M12     M15     M20     M30
+EURUSD  ▲ ▲ ▲  BUY     ·       ▲ touch ·       ·       ·       ·
+GBPUSD  ▼ · ▼  ·       SELL 2  ·       ·       ▼ touch ·       ·
 ```
 
-| In a cell | Means |
+| Column / cell | Means |
 |---|---|
-| `▲` / `▼` / `─` | the 20 SMA is higher / lower than 5 candles ago / flat (the trend) |
-| `▲ touch` | uptrend, price reached the SMA and the blue line went below 20, in the last 2 closed candles or on the current one: an engulfing now would count |
-| `BUY` / `SELL 2` | a bullish / bearish engulfing in the trend, closing on the trend side of the SMA, after price touched the SMA and the blue line went below 20 / above 80 on it or the 2 candles before; the number is candles closed since (none = the last closed candle) |
+| `D` | the daily bias now, as DailyPivots' label shows it: ▲ above today's PP (BUY side), ▼ below (SELL side) |
+| `·` | no setup on that timeframe |
+| `▲ touch` | BUY side, price reached the SMA and the blue line went below 20, in the last 2 closed candles or on the current one: an engulfing or outside bar now would count |
+| `BUY` / `SELL 2` | a bullish / bearish engulfing or outside bar on the BUY / SELL side of the PP. It closes on that side of the SMA, after price touched the SMA and the blue line went below 20 / above 80 on it or the 2 candles before. The number is candles closed since (none = the last closed candle). |
 | grey | not on the lists (below): no alert |
 
-- **The engulfing rule is CandleSetups'** (`EngulfRule = Original`, same inputs and defaults), except that an engulfing that is also an outside bar counts too (`EB_SkipIfOutside` off).
-- **The stochastic is StochDivergence's blue Sto Main line** (5, 3, 3), recomputed by the scanner, so StochDivergence doesn't have to be on any chart. Engulfings whose stochastic didn't reach 20 / 80 aren't shown. "Stochastic filter" inputs: off switch, %K / slowing, levels, and the number of candles.
+- **Direction:** the daily bias of the trigger candle's own day, its close against that day's PP. Your 37 trend continuation trades from 16–23 October all went that way. "BUY / SELL direction from" can switch back to the 20 SMA's slope (1.00–1.01) or require both.
+- **Triggers are CandleSetups'** engulfing and outside-bar rules (Original, same inputs and defaults). An engulfing that is also an outside bar counts too (`EB_SkipIfOutside` off); "Outside bars count as triggers too" turns outside bars off.
+- **The stochastic is StochDivergence's blue Sto Main line** (5, 3, 3), recomputed by the scanner, so StochDivergence doesn't have to be on any chart. Triggers whose stochastic didn't reach 20 / 80 aren't shown. "Stochastic filter" inputs: off switch, %K / slowing, levels, and the number of candles.
+- **Tested on your trades:** on Fusion's price history, 1.02 signals on the candle before the entry for 23 of the 37 trades, and within 2 candles for 26. Most of the rest missed the SMA by under a pip or the stochastic level by 1–2 points. Details and variants are in the docs.
 - **Lists (`C F`):** what CurrencyStrengthMatrix's POTENTIAL TRADES and FxMomentumMatrix_H1's UPTRENDS / DOWNTRENDS say about the pair now. By default a BUY alerts only when either list has the pair as a buy / uptrend, a SELL as a sell / downtrend. Keep both indicators open on the same terminal. "Alert only for pairs listed by" switches to all pairs, CSM only, FMM only, or both.
   - If the lists the mode needs aren't there (indicator not running or still loading), the header shows `off` and alerts pause, with one popup.
 - **Alerts:** one MT5 popup when a BUY / SELL candle closes, only while it's the latest closed candle. Push notification is optional. Reloading doesn't repeat an alert.
-- **Click a cell** to open that pair on that timeframe with `regular currency pair ltf fx (clean)` (Fusion only; its Bollinger Bands (20) middle line is the same 20 SMA). A chart that's already open is just brought to the front.
+- **Click a cell** to open that pair on that timeframe with `regular currency pair ltf fx (clean)` (Fusion only; its Bollinger Bands (20) middle line is the same 20 SMA, and its DailyPivots shows the same bias). A chart that's already open is just brought to the front.
 - **Timeframes:** every MT5 timeframe from M1 to W1 has an on/off input; M5 to M30 are on. Each extra timeframe makes the panel 8 characters wider.
 
 Every rule, input, the list mode's global variables, and a test checklist: [docs/SmaEngulfScanner.md](docs/SmaEngulfScanner.md).

@@ -1,17 +1,19 @@
 //+------------------------------------------------------------------+
 //|                                             SmaEngulfScanner.mq5 |
-//|  One panel for the 28 FX pairs: per pair and timeframe, the SMA  |
-//|  trend (its slope), whether price has pulled back to the SMA,    |
-//|  and whether an engulfing candle followed in the trend direction |
-//|  (BUY in an uptrend, SELL in a downtrend). Alerts when such an   |
-//|  engulfing closes.                                               |
+//|  One panel for the 28 FX pairs: per pair and timeframe, whether  |
+//|  price has pulled back to the SMA and whether an engulfing or    |
+//|  outside bar followed in the trade direction. Alerts when such a |
+//|  candle closes.                                                  |
 //|                                                                  |
+//|  Direction (1.02): the daily bias by default, DailyPivots' rule  |
+//|  (close above today's PP = BUY side, below = SELL side); the SMA |
+//|  slope (1.00-1.01's rule) or both are options.                   |
 //|  Stochastic filter (1.01): StochDivergence's blue Sto Main line  |
 //|  (5,3,3) below 20 for a BUY / above 80 for a SELL on the         |
 //|  engulfing candle or the 2 before it, recomputed here.           |
-//|  Engulfing rule: a port of CandleSetups 3.10 (separate repo,     |
-//|  galibuddinahmed-create/CandleSetups), same input names and      |
-//|  defaults except EB_SkipIfOutside (off here).                    |
+//|  Engulfing and outside-bar rules: a port of CandleSetups 3.10    |
+//|  (separate repo, galibuddinahmed-create/CandleSetups), same input|
+//|  names and defaults except EB_SkipIfOutside (off here).          |
 //|  List mode: alerts only for pairs that CurrencyStrengthMatrix's  |
 //|  POTENTIAL TRADES and / or FxMomentumMatrix_H1's UPTRENDS /      |
 //|  DOWNTRENDS list in that direction, read from the terminal       |
@@ -19,10 +21,10 @@
 //|  Design notes: docs/SmaEngulfScanner.md.                         |
 //+------------------------------------------------------------------+
 #property copyright   "Galib"
-#property version     "1.01"
-#property description "The 28 FX pairs on the timeframes you pick: SMA 20 trend, pullbacks to the SMA, and engulfing candles"
-#property description "after a pullback in the trend direction (CandleSetups' engulfing rule), with StochDivergence's blue"
-#property description "line below 20 (BUY) / above 80 (SELL). Alerts on a new one, optionally"
+#property version     "1.02"
+#property description "The 28 FX pairs on the timeframes you pick: pullbacks to the SMA 20, then an engulfing or outside bar"
+#property description "in the daily bias' direction (CandleSetups' rules), with StochDivergence's blue line below 20 (BUY) /"
+#property description "above 80 (SELL). Alerts on a new one, optionally"
 #property description "only for pairs CurrencyStrengthMatrix or FxMomentumMatrix_H1 list. Click a cell to open that chart."
 #property indicator_chart_window
 #property indicator_plots 0
@@ -34,6 +36,13 @@ enum ENUM_PAIR_SOURCE
    SRC_FMM    = 2,   // FxMomentumMatrix_H1's UPTRENDS / DOWNTRENDS
    SRC_EITHER = 3,   // Either list (CSM or FMM)
    SRC_BOTH   = 4    // Both lists (CSM and FMM)
+  };
+
+enum ENUM_DIR_RULE
+  {
+   DIR_BIAS = 0,     // Daily bias (DailyPivots: close above / below today's PP)
+   DIR_SMA  = 1,     // SMA slope (1.00-1.01)
+   DIR_BOTH = 2      // Both must agree
   };
 
 //--- CandleSetups 3.10's rules: same values and labels
@@ -80,11 +89,12 @@ input bool  InpH12 = false;                // Scan H12
 input bool  InpD1  = false;                // Scan D1
 input bool  InpW1  = false;                // Scan W1
 
-input group "SMA setup"
+input group "Setup"
+input ENUM_DIR_RULE InpDirRule = DIR_BIAS; // BUY / SELL direction from
 input int   InpMAPeriod       = 20;        // SMA period (on close)
-input int   InpSlopeBars      = 5;         // Trend: SMA higher / lower than N candles ago
-input int   InpTouchBars      = 3;         // Touch: the engulfing candle or the N-1 before it reached the SMA
-input bool  InpCloseTrendSide = true;      // Engulfing must close on the trend side of the SMA
+input int   InpSlopeBars      = 5;         // SMA slope rule: SMA higher / lower than N candles ago
+input int   InpTouchBars      = 3;         // Touch: the trigger candle or the N-1 before it reached the SMA
+input bool  InpCloseTrendSide = true;      // Trigger candle must close on the trade side of the SMA
 input int   InpShowBars       = 5;         // Keep BUY / SELL in the grid for N candles (1-10)
 
 input group "Stochastic filter (StochDivergence's blue Sto Main line)"
@@ -106,7 +116,8 @@ input double EB_TolerancePips    = 2.0;
 input bool   EB_MustBreak        = false;    // Close beyond previous bar's high/low
 input bool   EB_PrevOppColor     = false;    // Previous bar must be opposite color
 
-input group "Outside bars (used only with EB_SkipIfOutside)"
+input group "Outside bars (CandleSetups 3.10's rule)"
+input bool   InpOutsideTrigger   = true;     // Outside bars count as triggers too
 input EOutsideRule OutsideRule   = OB_RULE_TUNED;
 input double OB_CloseWithinXpct  = 40.0;
 input double OB_MinBodyPct       = 0.0;
@@ -153,18 +164,24 @@ input string InpTemplate    = "regular currency pair ltf fx (clean)"; // Templat
 #define MAX_PAIRS     40
 #define MAX_RETRIES   12
 #define MAX_SHOW      10
+#define D1_BARS       10           // daily bars copied for the pivot points
+
+//--- trigger patterns (bits)
+#define PAT_ENGULF    1
+#define PAT_OUTSIDE   2
 
 //--- cell states
 #define CELL_LOADING  0            // history not loaded yet
 #define CELL_NA       1            // pair not found at this broker
-#define CELL_TREND    2            // only the trend arrow
-#define CELL_TOUCH    3            // trend on, price at the SMA, no engulfing yet
-#define CELL_SIGNAL   4            // engulfing after a touch, in the trend
+#define CELL_TREND    2            // no setup: the direction only
+#define CELL_TOUCH    3            // direction on, price at the SMA, no trigger yet
+#define CELL_SIGNAL   4            // trigger after a touch, in the direction
 
 //--- grid columns, in characters from the panel's text edge
-#define COL_CSM       8
-#define COL_FMM       10
-#define COL_TF0       13
+#define COL_BIAS      8
+#define COL_CSM       10
+#define COL_FMM       12
+#define COL_TF0       15
 #define TF_PITCH      8
 #define CELL_CHARS    7
 
@@ -179,19 +196,23 @@ struct PairRow
    double            pip;       // CandleSetups' pip: 10 points on 3 / 5 digit symbols
    int               csm;       // CSM's list: +1 buy, -1 sell, 0 not listed
    int               fmm;       // FMM's list: +1 UPTRENDS, -1 DOWNTRENDS, 0 not listed
+   int               bias;      // daily bias now: +1 above today's PP, -1 below, 0 at it or unknown
+   double            pp;        // today's PP, 0 while daily bars load
   };
 
 struct Cell
   {
    int               state;     // CELL_*
-   int               trend;     // SMA slope on the last closed candle: +1 up, -1 down, 0 flat
+   int               trend;     // direction on the last closed candle (InpDirRule): +1 BUY side, -1 SELL side, 0 none
+   int               slope;     // SMA slope on the last closed candle: +1 up, -1 down, 0 flat
    double            sma;       // SMA on the last closed candle
    double            sto;       // stochastic main line on the last closed candle
    int               sigDir;    // CELL_SIGNAL: +1 BUY, -1 SELL
    int               sigAge;    // candles closed since the signal candle
    datetime          sigTime;   // signal candle's open time
-   bool              sigOutside;// the engulfing candle is also an outside bar
+   int               sigKind;   // PAT_ENGULF | PAT_OUTSIDE
    double            sigSto;    // the stochastic's low (BUY) / high (SELL) in the signal's window
+   double            sigPP;     // the signal day's PP
   };
 
 //--- state
@@ -286,13 +307,15 @@ int OnInit()
          int k = p * g_nTf + t;
          g_cells[k].state      = g_rows[p].ok ? CELL_LOADING : CELL_NA;
          g_cells[k].trend      = 0;
+         g_cells[k].slope      = 0;
          g_cells[k].sma        = 0.0;
          g_cells[k].sto        = 0.0;
          g_cells[k].sigDir     = 0;
          g_cells[k].sigAge     = 0;
          g_cells[k].sigTime    = 0;
-         g_cells[k].sigOutside = false;
+         g_cells[k].sigKind    = 0;
          g_cells[k].sigSto     = 0.0;
+         g_cells[k].sigPP      = 0.0;
         }
 
    // mouse events for wheel scrolling; chart scrolling is paused while over the panel
@@ -584,6 +607,8 @@ void InitRow(PairRow &r)
    r.pip = 0.0;
    r.csm = 0;
    r.fmm = 0;
+   r.bias = 0;
+   r.pp = 0.0;
   }
 
 //+------------------------------------------------------------------+
@@ -770,13 +795,35 @@ void Scan()
    ReadLists();
 
    int      need = BarsNeeded();
-   MqlRates r[];
+   MqlRates r[], d1[];
    ArraySetAsSeries(r, false);
+   ArraySetAsSeries(d1, false);
 
    for(int p = 0; p < g_nRows; p++)
      {
       if(!g_rows[p].ok)
          continue;
+
+      // daily bars for the pivot points; d1[nd-1] is today
+      int nd = CopyRates(g_rows[p].sym, PERIOD_D1, 0, D1_BARS, d1);
+      g_rows[p].pp   = 0.0;
+      g_rows[p].bias = 0;
+      if(nd >= 2)
+        {
+         g_rows[p].pp = DayPP(d1[nd - 2]);
+         double bid   = SymbolInfoDouble(g_rows[p].sym, SYMBOL_BID);
+         g_rows[p].bias = (bid > g_rows[p].pp) ? 1 : (bid < g_rows[p].pp ? -1 : 0);
+        }
+      else
+        {
+         nd = 0;
+         if(InpDirRule != DIR_SMA)
+           {
+            g_pending++;     // no daily bars yet: no direction, retried on the next timer
+            continue;
+           }
+        }
+
       for(int t = 0; t < g_nTf; t++)
         {
          // shift 0 (forming) back to the oldest bar the SMA needs; r[need-1] is the forming candle
@@ -787,7 +834,7 @@ void Scan()
            }
 
          int k = p * g_nTf + t;
-         EvalCell(g_rows[p], r, need, g_cells[k]);
+         EvalCell(g_rows[p], r, need, d1, nd, g_cells[k]);
          if(g_cells[k].state == CELL_SIGNAL && g_cells[k].sigAge == 0 && Allowed(p, g_cells[k].sigDir))
             CheckNew(p, t);
         }
@@ -819,11 +866,30 @@ int BarsNeeded()
   }
 
 //+------------------------------------------------------------------+
-//| One pair / timeframe. r[] is non-series: r[n-1] is the forming    |
-//| candle (shift 0), r[n-2] the last closed one (shift 1).           |
-//+------------------------------------------------------------------+
-void EvalCell(const PairRow &pr, const MqlRates &r[], const int n, Cell &c)
+// DailyPivots' PP from the day before: (H + L + C) / 3, not rounded
+double DayPP(const MqlRates &prevDay)
   {
+   return((prevDay.high + prevDay.low + prevDay.close) / 3.0);
+  }
+
+//+------------------------------------------------------------------+
+//| One pair / timeframe. r[] is non-series: r[n-1] is the forming    |
+//| candle (shift 0), r[n-2] the last closed one (shift 1). d1[] are  |
+//| the last nd daily bars, non-series (0 when they aren't loaded).   |
+//+------------------------------------------------------------------+
+void EvalCell(const PairRow &pr, const MqlRates &r[], const int n, const MqlRates &d1[], const int nd, Cell &c)
+  {
+   // each bar's PP: from the daily bar before the one it falls in; 0 = unknown
+   double pp[];
+   ArrayResize(pp, n);
+   int d = nd - 1;
+   for(int i = n - 1; i >= 0; i--)
+     {
+      while(d >= 0 && d1[d].time > r[i].time)
+         d--;
+      pp[i] = (d >= 1) ? DayPP(d1[d - 1]) : 0.0;
+     }
+
    double sma[];
    ArrayResize(sma, n);
    for(int i = 0; i < n; i++)
@@ -871,38 +937,41 @@ void EvalCell(const PairRow &pr, const MqlRates &r[], const int n, Cell &c)
      }
 
    int last = n - 2;
-   c.state      = CELL_TREND;
-   c.trend      = TrendAt(sma, last);
-   c.sma        = sma[last];
-   c.sto        = sto[last];
-   c.sigDir     = 0;
-   c.sigAge     = 0;
-   c.sigTime    = 0;
-   c.sigOutside = false;
-   c.sigSto     = 0.0;
+   c.state   = CELL_TREND;
+   c.trend   = DirAt(r, sma, pp, last);
+   c.slope   = TrendAt(sma, last);
+   c.sma     = sma[last];
+   c.sto     = sto[last];
+   c.sigDir  = 0;
+   c.sigAge  = 0;
+   c.sigTime = 0;
+   c.sigKind = 0;
+   c.sigSto  = 0.0;
+   c.sigPP   = 0.0;
 
    // newest signal among the last InpShowBars closed candles
    for(int s = 1; s <= InpShowBars; s++)
      {
       int    i = n - 1 - s;
-      bool   outside = false;
+      int    kind = 0;
       double stoX = 0.0;
-      int    dir = SignalAt(r, sma, sto, i, pr.pip, outside, stoX);
+      int    dir = SignalAt(r, sma, sto, pp, i, pr.pip, kind, stoX);
       if(dir != 0)
         {
-         c.state      = CELL_SIGNAL;
-         c.sigDir     = dir;
-         c.sigAge     = s - 1;
-         c.sigTime    = r[i].time;
-         c.sigOutside = outside;
-         c.sigSto     = stoX;
+         c.state   = CELL_SIGNAL;
+         c.sigDir  = dir;
+         c.sigAge  = s - 1;
+         c.sigTime = r[i].time;
+         c.sigKind = kind;
+         c.sigSto  = stoX;
+         c.sigPP   = pp[i];
          return;
         }
      }
 
-   // touch: everything but the engulfing is in place (SMA touched, the
-   // stochastic beyond its level), so an engulfing closing on the forming
-   // candle would count
+   // touch: everything but the trigger is in place (direction, SMA
+   // touched, the stochastic beyond its level), so a trigger closing on
+   // the forming candle would count
    double stoNow = 0.0;
    if(c.trend != 0 && StochReached(sto, n - 1, c.trend, stoNow))
       for(int s = 0; s < InpTouchBars; s++)
@@ -914,29 +983,54 @@ void EvalCell(const PairRow &pr, const MqlRates &r[], const int n, Cell &c)
   }
 
 //+------------------------------------------------------------------+
-//| BUY (+1) / SELL (-1) at bar i: the SMA trend, an engulfing in its |
-//| direction, (InpCloseTrendSide) a close on the trend side, the     |
-//| stochastic below / above its level and a touch of the SMA, each   |
-//| on bar i or the candles before it in its window.                  |
+//| BUY (+1) / SELL (-1) at bar i: the direction (InpDirRule), an     |
+//| engulfing or outside bar in it, (InpCloseTrendSide) a close on    |
+//| the trade side of the SMA, the stochastic below / above its level |
+//| and a touch of the SMA, each on bar i or the candles before it in |
+//| its window. kind = the trigger's PAT_* bits.                      |
 //+------------------------------------------------------------------+
-int SignalAt(const MqlRates &r[], const double &sma[], const double &sto[], const int i, const double pip,
-             bool &outside, double &stoX)
+int SignalAt(const MqlRates &r[], const double &sma[], const double &sto[], const double &pp[], const int i,
+             const double pip, int &kind, double &stoX)
   {
-   outside = false;
-   stoX    = 0.0;
-   int trend = TrendAt(sma, i);
-   if(trend == 0)
+   kind = 0;
+   stoX = 0.0;
+   int dir = DirAt(r, sma, pp, i);
+   if(dir == 0)
       return(0);
-   if(EngulfAt(r, i, pip, outside) != trend)
+   int bull = 0, bear = 0;
+   PatternsAt(r, i, pip, bull, bear);
+   kind = (dir > 0) ? bull : bear;
+   if(!InpOutsideTrigger)
+      kind &= PAT_ENGULF;
+   if(kind == 0)
       return(0);
-   if(InpCloseTrendSide && (trend > 0 ? r[i].close <= sma[i] : r[i].close >= sma[i]))
+   if(InpCloseTrendSide && (dir > 0 ? r[i].close <= sma[i] : r[i].close >= sma[i]))
       return(0);
-   if(!StochReached(sto, i, trend, stoX))
+   if(!StochReached(sto, i, dir, stoX))
       return(0);
    for(int j = i; j > i - InpTouchBars; j--)
-      if(Touched(r, sma, j, trend))
-         return(trend);
+      if(Touched(r, sma, j, dir))
+         return(dir);
    return(0);
+  }
+
+//+------------------------------------------------------------------+
+//| Direction at bar i by InpDirRule: the daily bias (bar i's close   |
+//| above / below its day's PP, DailyPivots' rule), the SMA slope, or |
+//| both agreeing. 0 = none (at the PP, flat SMA, no daily bars).     |
+//+------------------------------------------------------------------+
+int DirAt(const MqlRates &r[], const double &sma[], const double &pp[], const int i)
+  {
+   int bias = 0;
+   if(pp[i] > 0.0)
+      bias = (r[i].close > pp[i]) ? 1 : (r[i].close < pp[i] ? -1 : 0);
+   int slope = TrendAt(sma, i);
+   switch(InpDirRule)
+     {
+      case DIR_SMA:  return(slope);
+      case DIR_BOTH: return(bias == slope ? bias : 0);
+      default:       return(bias);
+     }
   }
 
 //+------------------------------------------------------------------+
@@ -974,7 +1068,8 @@ bool Touched(const MqlRates &r[], const double &sma[], const int j, const int di
   }
 
 //+------------------------------------------------------------------+
-//| Engulfing (ported from CandleSetups 3.10's Detect)                |
+//| Engulfing and outside bars (ported from CandleSetups 3.10's       |
+//| Detect)                                                           |
 //+------------------------------------------------------------------+
 double BodyPct(const MqlRates &b)
   {
@@ -1003,29 +1098,28 @@ bool CloseBot(const MqlRates &b, const double pct)
   }
 
 //+------------------------------------------------------------------+
-//| Bar i against bar i-1: +1 bullish engulfing, -1 bearish, 0 none.  |
-//| outside = the bar is also a higher high and lower low (for the    |
-//| tooltip and alert text only).                                     |
+//| Bar i against bar i-1: the bullish / bearish patterns it is, as   |
+//| PAT_ENGULF | PAT_OUTSIDE bits (CandleSetups' EB and OB arrows).   |
 //+------------------------------------------------------------------+
-int EngulfAt(const MqlRates &r[], const int i, const double pip, bool &outside)
+void PatternsAt(const MqlRates &r[], const int i, const double pip, int &bull, int &bear)
   {
-   outside = false;
+   bull = 0;
+   bear = 0;
    if(i < 1)
-      return(0);
+      return;
    double rng = r[i].high - r[i].low;
    if(rng <= 0.0)
-      return(0);
+      return;
    double bp   = BodyPct(r[i]);
    double bTop = MathMax(r[i].open, r[i].close),         bBot = MathMin(r[i].open, r[i].close);
    double pTop = MathMax(r[i - 1].open, r[i - 1].close), pBot = MathMin(r[i - 1].open, r[i - 1].close);
    bool   up   = r[i].close > r[i].open,                 dn   = r[i].close < r[i].open;
    bool   pUp  = r[i - 1].close > r[i - 1].open,         pDn  = r[i - 1].close < r[i - 1].open;
-   outside = (r[i].high > r[i - 1].high && r[i].low < r[i - 1].low);
 
-   //--- outside bar, only to skip engulfings on outside bars (EB_SkipIfOutside)
+   //--- outside bar
    // equal highs/lows count (the original marks these), but not an identical range
    bool oBull = false, oBear = false;
-   if(EB_SkipIfOutside && r[i].high >= r[i - 1].high && r[i].low <= r[i - 1].low
+   if(r[i].high >= r[i - 1].high && r[i].low <= r[i - 1].low
       && (r[i].high > r[i - 1].high || r[i].low < r[i - 1].low))
      {
       bool tuned = InBody(bp, OB_MinBodyPct, OB_MaxBodyPct);
@@ -1075,10 +1169,37 @@ int EngulfAt(const MqlRates &r[], const int i, const double pip, bool &outside)
       eBear = eBear && !oBear;
      }
    if(eBull)
-      return(1);
+      bull |= PAT_ENGULF;
    if(eBear)
-      return(-1);
-   return(0);
+      bear |= PAT_ENGULF;
+   if(oBull)
+      bull |= PAT_OUTSIDE;
+   if(oBear)
+      bear |= PAT_OUTSIDE;
+  }
+
+//+------------------------------------------------------------------+
+// "engulfing", "outside bar" or "engulfing + outside bar"
+string PatternText(const int kind)
+  {
+   if(kind == (PAT_ENGULF | PAT_OUTSIDE))
+      return("engulfing + outside bar");
+   return(kind == PAT_OUTSIDE ? "outside bar" : "engulfing");
+  }
+
+//+------------------------------------------------------------------+
+// how the direction was decided, for alerts and the log:
+// "below PP", "SMA falling" or "below PP, SMA falling"
+string DirText(const int dir)
+  {
+   string bias  = (dir > 0) ? "above PP" : "below PP";
+   string slope = (dir > 0) ? "SMA rising" : "SMA falling";
+   switch(InpDirRule)
+     {
+      case DIR_SMA:  return(slope);
+      case DIR_BOTH: return(bias + ", " + slope);
+      default:       return(bias);
+     }
   }
 
 //+------------------------------------------------------------------+
@@ -1110,10 +1231,10 @@ void CheckNew(const int p, const int t)
    int dir = g_cells[k].sigDir;
    int n   = ArraySize(g_newMsgs);
    ArrayResize(g_newMsgs, n + 1);
-   g_newMsgs[n] = StringFormat("%s %s %s | engulfing%s after SMA%d touch, SMA %s%s%s",
+   g_newMsgs[n] = StringFormat("%s %s %s | %s after SMA%d touch, %s%s%s",
                                TfName(tf), g_rows[p].name, dir > 0 ? "BUY" : "SELL",
-                               g_cells[k].sigOutside ? " + outside bar" : "",
-                               InpMAPeriod, dir > 0 ? "rising" : "falling", StochText(g_cells[k]), ListsAgree(p, dir));
+                               PatternText(g_cells[k].sigKind), InpMAPeriod, DirText(dir),
+                               StochText(g_cells[k]), ListsAgree(p, dir));
   }
 
 //+------------------------------------------------------------------+
@@ -1184,10 +1305,9 @@ void PrintSignals()
          if(g_cells[k].state != CELL_SIGNAL)
             continue;
          int    dir  = g_cells[k].sigDir;
-         string line = StringFormat("%-4s %-8s %-4s %s%s%s%s", TfName(g_tfs[t]), g_rows[p].name, dir > 0 ? "BUY" : "SELL",
-                                    CandleTime(g_cells[k].sigTime), StochText(g_cells[k]),
-                                    g_cells[k].sigOutside ? "  + outside bar" : "",
-                                    Allowed(p, dir) ? "" : "  (not on the lists)");
+         string line = StringFormat("%-4s %-8s %-4s %s  %s, %s%s%s", TfName(g_tfs[t]), g_rows[p].name, dir > 0 ? "BUY" : "SELL",
+                                    CandleTime(g_cells[k].sigTime), PatternText(g_cells[k].sigKind), DirText(dir),
+                                    StochText(g_cells[k]), Allowed(p, dir) ? "" : "  (not on the lists)");
          int n = ArraySize(lines);
          ArrayResize(lines, n + 1);
          lines[n] = line;
@@ -1257,7 +1377,7 @@ void DrawPanel()
       info = "Scan " + TimeToString(g_lastScan, TIME_MINUTES | TIME_SECONDS)
              + (g_pending > 0 ? StringFormat("  |  loading: %d", g_pending) : "")
              + "  |  click a cell to open";
-   string legend = StringFormat("BUY/SELL n: n candles ago  |  touch: at the SMA%d  |  C F: lists", InpMAPeriod);
+   string legend = StringFormat("BUY/SELL n: n candles ago | touch: at SMA%d | D: bias  C F: lists", InpMAPeriod);
    string foot   = scroll ? StringFormat("Rows %d-%d of %d  |  mouse wheel or arrows to scroll", first + 1, first + visible, total) : "";
    bool   listsWarn = (UsesCsm() && !g_csmLive) || (UsesFmm() && !g_fmmLive);
 
@@ -1284,11 +1404,13 @@ void DrawPanel()
 
    int x = InpX + pad;
    int y = InpY + pad;
-   CreateLabel(PREFIX + "hdr", x, y, title, InpHeaderColor, InpStochFilter
-               ? StringFormat("STO: StochDivergence's blue Sto Main line (%d,%d) below %.0f for a BUY / above %.0f for a SELL "
-                              "on the engulfing candle or the %d before it.", InpStochK, InpStochSlowing,
-                              InpStochLow, InpStochHigh, InpStochBars - 1)
-               : "");
+   string hdrTip = "Direction: " + DirRuleText() + ". Trigger: CandleSetups' engulfing"
+                   + (InpOutsideTrigger ? " or outside bar." : ".");
+   if(InpStochFilter)
+      hdrTip += StringFormat(" STO: StochDivergence's blue Sto Main line (%d,%d) below %.0f for a BUY / above %.0f for a SELL "
+                             "on the trigger candle or the %d before it.", InpStochK, InpStochSlowing,
+                             InpStochLow, InpStochHigh, InpStochBars - 1);
+   CreateLabel(PREFIX + "hdr", x, y, title, InpHeaderColor, hdrTip);
    y += g_lineH;
    CreateLabel(PREFIX + "lists", x, y, lists, listsWarn ? InpTouchColor : InpInfoColor, ListsTip());
    y += g_lineH;
@@ -1297,6 +1419,8 @@ void DrawPanel()
 
    // column headers
    CreateLabel(PREFIX + "h_pair", x, y, "PAIR", InpInfoColor, "Click a timeframe cell to open that chart");
+   CreateLabel(PREFIX + "h_d", x + CX(COL_BIAS), y, "D", InpInfoColor,
+               "Daily bias now, DailyPivots' rule: price above (\x25B2) / below (\x25BC) today's PP");
    CreateLabel(PREFIX + "h_c", x + CX(COL_CSM), y, "C", InpInfoColor, "CurrencyStrengthMatrix's POTENTIAL TRADES");
    CreateLabel(PREFIX + "h_f", x + CX(COL_FMM), y, "F", InpInfoColor, "FxMomentumMatrix_H1's UPTRENDS / DOWNTRENDS");
    for(int t = 0; t < g_nTf; t++)
@@ -1316,6 +1440,7 @@ void DrawPanel()
       bool anyAllowed = Allowed(p, 1) || Allowed(p, -1);
       color nameClr = (g_rows[p].ok && anyAllowed) ? InpPairColor : InpDimColor;
       CreateLabel(slot + "n", x, y, StringFormat("%-7s", g_rows[p].name), nameClr, PairTip(p));
+      CreateLabel(slot + "d", x + CX(COL_BIAS), y, BiasMark(g_rows[p]), BiasColor(g_rows[p]), BiasTip(g_rows[p]));
       CreateLabel(slot + "c", x + CX(COL_CSM), y, ListMark(g_csmLive, g_rows[p].csm),
                   ListColor(g_csmLive, g_rows[p].csm), ListTip("CurrencyStrengthMatrix's POTENTIAL TRADES", g_csmLive, g_rows[p].csm, "buy", "sell"));
       CreateLabel(slot + "f", x + CX(COL_FMM), y, ListMark(g_fmmLive, g_rows[p].fmm),
@@ -1329,12 +1454,18 @@ void DrawPanel()
       y += g_lineH;
      }
 
-   string legendTip = "BUY / SELL: engulfing in the SMA's direction after price touched the SMA";
+   string legendTip = "BUY / SELL: ";
+   legendTip += InpOutsideTrigger ? "engulfing or outside bar" : "engulfing";
+   legendTip += " in the direction (" + DirRuleText() + ") after price touched the SMA";
    if(InpStochFilter)
       legendTip += " and the stochastic's blue line went below / above its level";
    legendTip += " (n = candles closed since). "
-                "touch: everything but the engulfing is in place, an engulfing on this candle would count. "
-                "\x25B2 / \x25BC / \x2500: SMA rising / falling / flat. Grey: not on the lists (no alert).";
+                "touch: everything but the trigger is in place, a trigger on this candle would count. ";
+   if(InpDirRule == DIR_BIAS)
+      legendTip += "\x00B7: no setup. ";
+   else
+      legendTip += "\x25B2 / \x25BC / \x2500: direction up / down / none. ";
+   legendTip += "D: daily bias. C / F: CurrencyStrengthMatrix's / FxMomentumMatrix_H1's list. Grey: not on the lists (no alert).";
    CreateLabel(PREFIX + "legend", x, y, legend, InpInfoColor, legendTip);
    y += g_lineH;
    if(scroll)
@@ -1524,6 +1655,54 @@ void SetTimer(const int seconds)
   }
 
 //+------------------------------------------------------------------+
+string DirRuleText()
+  {
+   switch(InpDirRule)
+     {
+      case DIR_SMA:  return(StringFormat("SMA%d slope over %d candles", InpMAPeriod, InpSlopeBars));
+      case DIR_BOTH: return(StringFormat("daily bias and SMA%d slope agreeing", InpMAPeriod));
+      default:       return("daily bias, close above / below today's PP");
+     }
+  }
+
+//+------------------------------------------------------------------+
+// the D column: today's bias from the bid, as DailyPivots shows it
+string BiasMark(const PairRow &r)
+  {
+   if(!r.ok || r.pp <= 0.0)
+      return("?");
+   if(r.bias > 0)
+      return("\x25B2");
+   if(r.bias < 0)
+      return("\x25BC");
+   return("\x2500");
+  }
+
+//+------------------------------------------------------------------+
+color BiasColor(const PairRow &r)
+  {
+   if(!r.ok || r.pp <= 0.0)
+      return(InpDimColor);
+   if(r.bias > 0)
+      return(InpBuyOldColor);
+   if(r.bias < 0)
+      return(InpSellOldColor);
+   return(InpDimColor);
+  }
+
+//+------------------------------------------------------------------+
+string BiasTip(const PairRow &r)
+  {
+   if(!r.ok)
+      return("Daily bias: pair not found");
+   if(r.pp <= 0.0)
+      return("Daily bias: daily bars loading");
+   return(StringFormat("Daily bias: %s (%s PP %s), DailyPivots' rule",
+                       r.bias > 0 ? "BULLISH" : (r.bias < 0 ? "BEARISH" : "NEUTRAL"),
+                       r.bias > 0 ? "above" : (r.bias < 0 ? "below" : "at"), DoubleToString(r.pp, r.digits)));
+  }
+
+//+------------------------------------------------------------------+
 // "Alerts: CSM or FMM list  |  CSM live  |  FMM not running"
 string ListsLine()
   {
@@ -1603,6 +1782,9 @@ string CellText(const Cell &c)
       case CELL_SIGNAL:  return((c.sigDir > 0 ? "BUY" : "SELL") + (c.sigAge > 0 ? " " + IntegerToString(c.sigAge) : ""));
       case CELL_TOUCH:   return(c.trend > 0 ? "\x25B2 touch" : "\x25BC touch");
      }
+   // with the daily bias the direction is the same on every timeframe: it's in the D column
+   if(InpDirRule == DIR_BIAS)
+      return("\x00B7");
    if(c.trend > 0)
       return("\x25B2");
    if(c.trend < 0)
@@ -1628,7 +1810,7 @@ color CellColor(const int p, const Cell &c)
       case CELL_TOUCH:
          return(Allowed(p, c.trend) ? InpTouchColor : InpDimColor);
      }
-   if(c.trend == 0 || !Allowed(p, c.trend))
+   if(InpDirRule == DIR_BIAS || c.trend == 0 || !Allowed(p, c.trend))
       return(InpDimColor);
    return(c.trend > 0 ? InpUpColor : InpDownColor);
   }
@@ -1644,7 +1826,7 @@ string CellTip(const int p, const int t)
    if(g_cells[k].state == CELL_LOADING)
       return(pre + "history loading");
 
-   string slope = (g_cells[k].trend > 0) ? "rising" : (g_cells[k].trend < 0 ? "falling" : "flat");
+   string slope = (g_cells[k].slope > 0) ? "rising" : (g_cells[k].slope < 0 ? "falling" : "flat");
    string now   = sma + slope + " (" + DoubleToString(g_cells[k].sma, g_rows[p].digits) + ")"
                   + StringFormat(", stoch %.0f", g_cells[k].sto);
    string click = ". Click to open.";
@@ -1652,8 +1834,10 @@ string CellTip(const int p, const int t)
      {
       int    dir = g_cells[k].sigDir;
       int    age = g_cells[k].sigAge;
-      string s   = pre + (dir > 0 ? "bullish" : "bearish") + " engulfing" + (g_cells[k].sigOutside ? " + outside bar" : "")
-                   + " on " + CandleTime(g_cells[k].sigTime) + " after a " + sma + "touch";
+      string s   = pre + (dir > 0 ? "bullish " : "bearish ") + PatternText(g_cells[k].sigKind)
+                   + " on " + CandleTime(g_cells[k].sigTime) + " after a " + sma + "touch, " + DirText(dir);
+      if(InpDirRule != DIR_SMA && g_cells[k].sigPP > 0.0)
+         s += " " + DoubleToString(g_cells[k].sigPP, g_rows[p].digits);
       if(InpStochFilter)
          s += StringFormat(", stoch %s %.0f (%.0f)", dir > 0 ? "down to" : "up to", g_cells[k].sigSto,
                            dir > 0 ? InpStochLow : InpStochHigh);
@@ -1668,8 +1852,10 @@ string CellTip(const int p, const int t)
              + (InpStochFilter ? StringFormat(" and the stoch went %s %.0f", g_cells[k].trend > 0 ? "below" : "above",
                                               g_cells[k].trend > 0 ? InpStochLow : InpStochHigh) : "")
              + ": a " + (g_cells[k].trend > 0 ? "bullish" : "bearish")
-             + " engulfing closing on this candle would signal" + click);
-   return(pre + now + click);
+             + (InpOutsideTrigger ? " engulfing or outside bar" : " engulfing") + " closing on this candle would signal" + click);
+   if(g_cells[k].trend == 0)
+      return(pre + "no direction (" + DirRuleText() + "). Now " + now + click);
+   return(pre + "direction " + (g_cells[k].trend > 0 ? "BUY" : "SELL") + ", no setup. Now " + now + click);
   }
 
 //+------------------------------------------------------------------+

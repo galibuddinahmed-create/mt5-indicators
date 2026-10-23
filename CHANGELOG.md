@@ -4,6 +4,21 @@ Versions match `#property version` in each `.mq5`.
 
 ## SmaEngulfScanner
 
+### 1.02 (2026-10-23)
+- **Direction from the daily bias** (Galib's choice after reviewing his 37 Ledger "trend continuation" trades from 16–23 Oct, all of which followed it):
+  - a BUY needs the trigger candle to close above its day's PP, DailyPivots' rule ((H + L + C) / 3 of the day before); a SELL needs a close below it.
+  - The 20 SMA's slope (1.00–1.01's trend) is now optional. New input "BUY / SELL direction from": Daily bias (default) / SMA slope / Both.
+- **Outside bars are triggers too:** CandleSetups' Original outside-bar rule, in the trade's direction. New input "Outside bars count as triggers too" (on). `EngulfAt` became `PatternsAt`, which returns engulfing and outside-bar bits.
+- **Panel:**
+  - a new `D` column shows today's bias from the bid, as DailyPivots shows it, with the PP in the tooltip;
+  - with the daily bias, cells with no setup show `·` instead of the SMA slope arrows;
+  - rows are 70 characters with 7 timeframes.
+- **Alerts and the log** name the trigger (`engulfing`, `outside bar`, `engulfing + outside bar`) and the direction (`above PP` / `below PP`, or the SMA slope).
+- **Tested on Galib's trades** (Fusion's MT5 cache files, `research/ses_test/`, not in git):
+  - 1.02 signals on the candle before the entry for 23 of 37 trades and within 2 candles for 26; 1.01 managed 22 and 25.
+  - Most misses were near-misses (the SMA missed by under a pip, the stochastic 1–2 points short of 80 / 20). Tolerances that would catch more are in the docs, not in the defaults.
+- Inputs: the "SMA setup" group is now "Setup"; input variable names are unchanged.
+
 ### 1.01 (2026-10-23)
 - **Stochastic filter** (Galib's request): a BUY now also needs StochDivergence's blue line (Sto Main, 5,3,3) below 20 on the engulfing candle or one of the 2 before it. A SELL needs it above 80.
   - The line is recomputed with StochDivergence's formula (`EvalCell`, `StochReached`), so StochDivergence doesn't need to be on a chart.

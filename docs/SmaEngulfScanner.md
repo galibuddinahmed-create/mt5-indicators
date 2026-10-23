@@ -2,31 +2,33 @@
 
 Everything needed to change this indicator safely: what it does, how each part works, why it works that way, and what to test. User-facing basics are in the [README](../README.md#smaengulfscanner). Version history is in [CHANGELOG.md](../CHANGELOG.md).
 
-Current version: **1.01** (`#property version` in `SmaEngulfScanner.mq5`). Object prefix `SES_`.
+Current version: **1.02** (`#property version` in `SmaEngulfScanner.mq5`). Object prefix `SES_`.
 
 ## Purpose
 
-Galib trades pullbacks in a trend. In an uptrend, price dips to the 20 SMA, StochDivergence's blue line goes below 20, then a bullish engulfing forms. In a downtrend it's the mirror case, with the blue line above 80. The scanner watches for that on the 28 FX pairs:
+Galib trades pullbacks in the direction of the bigger picture. On the BUY side of the daily bias (price above today's pivot point), price pulls back to the 20 SMA and StochDivergence's blue line goes below 20. Then a bullish engulfing or outside bar closes. The SELL side is the mirror case, with the blue line above 80. The scanner watches for that on the 28 FX pairs:
 
-- **Panel:** a grid of every pair × every timeframe turned on. Each cell shows the SMA trend, a pullback to the SMA, or a BUY / SELL.
+- **Panel:** a grid of every pair × every timeframe turned on. Each cell shows a pullback that's ready (`touch`) or a BUY / SELL. Each row also shows the daily bias and the CSM / FMM lists.
 - **Alert:** an MT5 popup when a BUY / SELL candle closes (push optional).
 - **List mode:** alerts only for pairs that CurrencyStrengthMatrix (CSM) or FxMomentumMatrix_H1 (FMM) list in the alert's direction. Galib keeps both open next to the scanner.
 
-Decisions Galib made when it was built (2026-10-23):
+Decisions Galib made (2026-10-23):
 
 | Decision | Choice |
 |---|---|
-| Trend | the 20 SMA's slope: higher than 5 candles ago = uptrend, lower = downtrend |
-| Touch | the engulfing candle, the candle it engulfs, or the one before that reached the SMA (the last 3 candles) |
+| Direction (1.02) | the daily bias, DailyPivots' rule: close above today's PP = BUY side, below = SELL side. The SMA slope (1.00–1.01's trend) is an option. |
+| Touch | the trigger candle, the candle before it, or the one before that reached the SMA (the last 3 candles) |
 | Panel | grid of all 28 pairs × the timeframes turned on |
 | Default timeframes | every MT5 timeframe from M5 to M30: M5, M6, M10, M12, M15, M20, M30 |
-| Engulfing rule | CandleSetups' code (GitHub `galibuddinahmed-create/CandleSetups`, 3.10) with its defaults |
+| Trigger | CandleSetups' engulfing rule (GitHub `galibuddinahmed-create/CandleSetups`, 3.10) with its defaults; since 1.02 also its outside-bar rule |
 | Engulfing that is also an outside bar | alerts too: `EB_SkipIfOutside` is off (CandleSetups' default is on) |
 | List mode default | either list: CSM has the pair as a buy / sell, or FMM under UPTRENDS / DOWNTRENDS, in the alert's direction |
-| Stochastic filter (1.01) | StochDivergence's blue line (Sto Main, 5,3,3) below 20 for a BUY, above 80 for a SELL, on the engulfing candle or one of the 2 before it |
-| Engulfings that fail only the stochastic (1.01) | hidden: the cell shows the trend or touch as if there were none |
+| Stochastic filter (1.01) | StochDivergence's blue line (Sto Main, 5,3,3) below 20 for a BUY, above 80 for a SELL, on the trigger candle or one of the 2 before it |
+| Triggers that fail only the stochastic (1.01) | hidden: the cell shows the touch / nothing as if there were none |
 
-The FX template `regular currency pair ltf fx (clean)` has Bollinger Bands (20, 2). Their middle line is the 20 SMA on close, the line this scanner uses.
+**Why the daily bias (1.02):** Galib's 37 "trend continuation" trades from 16 to 23 October (Ledger, one screenshot each) all went with DailyPivots' daily bias and with CSM's POTENTIAL BUY / SELL (FxMomentumPanel's arrow on 23 Oct). On a deep pullback the 20 SMA can flatten or turn with it, and the slope rule rejected one trade he took (NZDCAD M12, 19 Oct). See [Tested on Galib's trades](#tested-on-galibs-trades-102).
+
+The FX template `regular currency pair ltf fx (clean)` has Bollinger Bands (20, 2) and DailyPivots. The Bollinger middle line is the 20 SMA on close, the line this scanner uses, and DailyPivots' corner label shows the same daily bias as the `D` column.
 
 ## How a scan works
 
@@ -36,9 +38,10 @@ OnTimer ─> Scan() ─> DrawPanel() ─> set next timer
              │
              ├─ ReadLists()                            CSM_L_* / FMMH1_L_* global variables
              ├─ for each pair found
+             │    ├─ CopyRates(D1, 10 bars)            today's PP and bias (D column)
              │    └─ for each timeframe turned on
              │         ├─ CopyRates(shift 0 .. BarsNeeded-1)
-             │         ├─ EvalCell()                   SMA, trend, newest signal, touch
+             │         ├─ EvalCell()                   PP, SMA, stochastic, direction, newest signal, touch
              │         └─ CheckNew()                   signal on the last closed candle, allowed by the lists
              ├─ CheckPause()                           popup when list mode has no list left
              ├─ SendAlerts()                           popup per signal, one combined push
@@ -67,31 +70,47 @@ OnTimer ─> Scan() ─> DrawPanel() ─> set next timer
 - **Count:** `BarsNeeded()` is the larger of two counts, 30 with the defaults:
   - SMA: `InpShowBars + max(InpSlopeBars, InpTouchBars − 1) + InpMAPeriod`. The oldest signal candle checked needs the SMA `InpSlopeBars` and `InpTouchBars − 1` candles further back, and each SMA needs `InpMAPeriod` closes.
   - Stochastic: `InpShowBars + InpStochBars + InpStochK + InpStochSlowing − 2`, which is 14.
-- **Not all bars yet:** the cell keeps its last state (`··` at first) and counts as pending.
+- **Daily bars:** the last 10 (`D1_BARS`) per pair per scan, for the pivot points.
+- **Not all bars yet:** the cell keeps its last state (`··` at first) and counts as pending. Without daily bars, the whole pair is pending, unless the direction comes from the SMA slope alone.
 
-### Rules (`EvalCell`, `SignalAt`, `TrendAt`, `Touched`)
+### Rules (`EvalCell`, `SignalAt`, `DirAt`, `TrendAt`, `Touched`)
 
 For a closed candle `i`:
 
 | Part | Rule |
 |---|---|
 | SMA | the plain average of the last `InpMAPeriod` closes (20), as MT5's Moving Average (Simple, Close) and the Bollinger middle line. No `iMA` handles. |
-| Trend | UP when `sma[i] > sma[i − InpSlopeBars]`, DOWN when lower, none when equal |
-| Engulfing | CandleSetups' rule, below (`EngulfAt`) |
-| Touch | uptrend: `low ≤ SMA` on candle `i` or one of the `InpTouchBars − 1` candles before it. Downtrend: `high ≥ SMA`. A wick through the SMA counts. |
+| Direction (1.02) | `InpDirRule`, below (`DirAt`). Default: the daily bias of candle `i`. |
+| Trigger | CandleSetups' engulfing or outside bar in the direction (`PatternsAt`, below) |
+| Touch | BUY side: `low ≤ SMA` on candle `i` or one of the `InpTouchBars − 1` candles before it. SELL side: `high ≥ SMA`. A wick through the SMA counts. |
 | Close side | with `InpCloseTrendSide` (on): a BUY closes above the SMA, a SELL below |
 | Stochastic (1.01) | with `InpStochFilter` (on): the blue line below `InpStochLow` (20) for a BUY / above `InpStochHigh` (80) for a SELL on candle `i` or one of the `InpStochBars − 1` (2) before it (`StochReached`, below) |
-| Signal | BUY = uptrend + bullish engulfing + close side + stochastic + touch; SELL = the mirror |
+| Signal | BUY = BUY side + bullish trigger + close side + stochastic + touch; SELL = the mirror |
 
 What each cell shows (`EvalCell`), the first match wins:
 
 | State | Text | When |
 |---|---|---|
-| `CELL_SIGNAL` | `BUY` / `SELL`, with `n` from the second candle on (`BUY 3`) | the newest signal among the last `InpShowBars` (5) closed candles; `n` = candles closed since. An engulfing that fails any rule, the stochastic included, isn't a signal and isn't shown. |
-| `CELL_TOUCH` | `▲ touch` / `▼ touch` | everything but the engulfing is in place. The trend is on (last closed candle). Price is at the SMA on the forming candle or within the last `InpTouchBars − 1` closed candles. The stochastic is beyond its level on the forming candle or within the last `InpStochBars − 1` closed ones. An engulfing closing now would count. The forming candle is used only for this display, never for a signal. |
-| `CELL_TREND` | `▲` / `▼` / `─` | SMA rising / falling / flat on the last closed candle |
+| `CELL_SIGNAL` | `BUY` / `SELL`, with `n` from the second candle on (`BUY 3`) | the newest signal among the last `InpShowBars` (5) closed candles; `n` = candles closed since. A trigger that fails any rule, the stochastic included, isn't a signal and isn't shown. |
+| `CELL_TOUCH` | `▲ touch` / `▼ touch` | everything but the trigger is in place. The direction is on (last closed candle). Price is at the SMA on the forming candle or within the last `InpTouchBars − 1` closed candles. The stochastic is beyond its level on the forming candle or within the last `InpStochBars − 1` closed ones. A trigger closing now would count. The forming candle is used only for this display, never for a signal. |
+| `CELL_TREND` | `·` with the daily bias; `▲` / `▼` / `─` with the SMA slope or both | no setup. With the daily bias the direction is the same on every timeframe, so it's in the `D` column instead. |
 | `CELL_LOADING` | `··` | no history yet |
 | `CELL_NA` | `n/a` | pair not at this broker |
+
+### Direction (`DirAt`, `DayPP`, `InpDirRule`, 1.02)
+
+| `InpDirRule` | BUY side (+1) when | SELL side (−1) when |
+|---|---|---|
+| **Daily bias** (default) | candle `i` closed above its day's PP | below it |
+| SMA slope | `sma[i] > sma[i − InpSlopeBars]` (1.00–1.01's trend) | lower |
+| Both | both say BUY | both say SELL |
+
+Equal values (close at the PP, flat SMA) give no direction.
+
+- **The PP is DailyPivots':** `(H + L + C) / 3` of the day before, not rounded (`DayPP`). DailyPivots' bias label compares the chart's last close with the same number. Standard and Fibonacci pivots share the PP, so DailyPivots' pivot type doesn't matter.
+- **Which day:** each candle uses the PP of its own day. `EvalCell` walks the 10 daily bars, so a candle from yesterday uses yesterday's PP. A candle older than the daily bars copied has no PP and no direction.
+- **`D` column:** today's bias from the current bid against today's PP, as DailyPivots shows it now (`PairRow.bias`, `.pp`; `BiasMark`, `BiasColor`, `BiasTip`). `?` while daily bars load.
+- **The slope** is still computed for every cell (`Cell.slope`) and shown in the tooltip.
 
 ### Stochastic filter (`EvalCell`, `StochReached`, 1.01)
 
@@ -107,20 +126,27 @@ Each value needs only `InpStochK + InpStochSlowing − 1` (7) bars, so a short c
 - **Shown:** the alert and the log give the qualifying low / high (`stoch 86`). The cell tooltip gives it with the level, plus the line's value on the last closed candle.
 - **Matching the chart:** use StochDivergence with the same %K and slowing. If the chart's StochDivergence uses other settings, set `InpStochK` / `InpStochSlowing` to them.
 
-### Engulfing: CandleSetups' rule (`EngulfAt`, `BodyPct`, `InBody`, `CloseTop`, `CloseBot`)
+### Triggers: CandleSetups' rules (`PatternsAt`, `BodyPct`, `InBody`, `CloseTop`, `CloseBot`)
 
-A port of `Detect()` in CandleSetups 3.10 (separate repo, `CandleSetups.mq5`): the engulfing part, and the outside-bar part only for `EB_SkipIfOutside`. The input names, the enum values and labels, and the defaults are CandleSetups'. The one exception is `EB_SkipIfOutside`, which is off here.
+A port of `Detect()` in CandleSetups 3.10 (separate repo, `CandleSetups.mq5`): its engulfing and outside-bar parts. `PatternsAt` returns the bullish and bearish patterns of a candle as bits (`PAT_ENGULF`, `PAT_OUTSIDE`). The input names, the enum values and labels, and the defaults are CandleSetups'. The one exception is `EB_SkipIfOutside`, which is off here.
 
-| `EngulfRule` | Bullish rule (bearish is the mirror) |
+| `EngulfRule` | Bullish engulfing (bearish is the mirror) |
 |---|---|
 | **Original** (default) | body ≥ `EB_SizeRatioPct` % (100) of the previous body, body top ≥ previous body top − tol and body bottom ≤ previous body bottom + tol (tol = `EB_TolerancePips`, 2 pips), body % of range within `EB_MinBodyPct`…`EB_MaxBodyPct`, close in the top `EB_CloseWithinXpct` % (40) of the range. Options: `EB_MustBreak` (close above the previous high), `EB_PrevOppColor` (previous candle bearish). |
 | Close beyond previous open | previous candle bearish, this one bullish, close > previous open (= TrendPatternScanner's default) |
 | Strict | previous bearish, open ≤ previous close, close ≥ previous open, not identical (= TrendPatternScanner's strict) |
 | Either | Close OR Original |
 
+| `OutsideRule` | Bullish outside bar (bearish is the mirror); the candle's high ≥ the previous high and low ≤ the previous low, not an identical range |
+|---|---|
+| **Original** (default) | body % of range within `OB_MinBodyPct`…`OB_MaxBodyPct`, close in the top `OB_CloseWithinXpct` % (40) of the range. The candle's colour doesn't matter. |
+| Scanner | a bullish candle |
+| Either | Scanner OR Original |
+
+- **Outside bars as triggers (1.02):** `InpOutsideTrigger` (on). Off = engulfings only, as in 1.00–1.01.
+- **Text:** the tooltip, alert and log say `engulfing`, `outside bar` or `engulfing + outside bar` (`PatternText`).
 - **Pip:** worked out per symbol, `SYMBOL_POINT` × 10 on 3- and 5-digit symbols, else one point. This is CandleSetups' rule, which uses the chart's `_Digits`.
-- **`EB_SkipIfOutside`:** when on, a candle that also passes CandleSetups' outside-bar rule (`OutsideRule`, `OB_*` inputs, Original by default) isn't an engulfing. That matches where CandleSetups draws a yellow EB arrow and not a white OB arrow.
-- **Outside bar note:** the tooltip and alert say "+ outside bar" when the engulfing candle also has a higher high and a lower low. This is information only.
+- **`EB_SkipIfOutside`:** when on, a candle that also passes the outside-bar rule isn't an engulfing. That matches where CandleSetups draws a yellow EB arrow and not a white OB arrow. With outside bars as triggers the candle still signals, as an outside bar.
 - **Not ported:** pin bars, the other patterns, levels, combos, `*_MustFollow`, the session hours, the bar-height filters and the follow-colour filters. At CandleSetups' defaults those filters pass everything.
 
 ### List mode (`ReadLists`, `Allowed`, `ListsUsable`, `CheckPause`)
@@ -148,7 +174,7 @@ CSM (2.92+) and FMM (1.07+) publish their lists as temporary terminal global var
   | Both | both do |
 
 - **When lists are missing:** the header's lists line shows `CSM live/off`, `FMM live/off`, and `PAUSED` when the mode has no usable list (Either: neither live). From 60 s after loading (`PAUSE_GRACE`), one popup says alerts are paused, and another says when they resume.
-- **Grid:** signals, touches and trend arrows that the mode wouldn't alert on are grey. A pair with neither direction allowed has a grey name. The `C` / `F` columns show `▲` / `▼` / `·`, or `?` when that list isn't live.
+- **Grid:** signals and touches that the mode wouldn't alert on are grey. A pair with neither direction allowed has a grey name. The `C` / `F` columns show `▲` / `▼` / `·`, or `?` when that list isn't live.
 
 ## Alerts (`CheckNew`, `IsFresh`, `SendAlerts`)
 
@@ -162,11 +188,13 @@ A signal alerts only when **all** of these hold:
 
 Output:
 
-- **Popup** (`InpAlerts`, on): `SMA engulf: M15 EURUSD BUY | engulfing after SMA20 touch, SMA rising, stoch 14 | CSM buy, FMM up`.
+- **Popup** (`InpAlerts`, on): `SMA engulf: M15 EURUSD BUY | engulfing after SMA20 touch, above PP, stoch 14 | CSM buy, FMM up`.
+  - The trigger is `engulfing`, `outside bar` or `engulfing + outside bar`.
+  - The direction reads `above PP` / `below PP` (daily bias), `SMA rising` / `SMA falling` (slope), or both (`DirText`).
   - `stoch 14` is the blue line's low (BUY) / high (SELL) in the window; it's left out with the filter off.
   - The last part names the lists that have the pair this way; it's left out in "All pairs" mode.
 - **Push** (`InpPush`, off): one combined message per scan, cut to 255 characters.
-- **Experts log** (`InpPrintToLog`, on): every BUY / SELL in the grid, with `(not on the lists)` where the mode wouldn't alert, printed when that list changes.
+- **Experts log** (`InpPrintToLog`, on): every BUY / SELL in the grid with its trigger, direction and stochastic, and `(not on the lists)` where the mode wouldn't alert. It's printed when that list changes.
 
 ## Panel
 
@@ -174,28 +202,28 @@ Output:
 SMA20 ENGULF + STO 20/80  |  28 pairs x 7 TF  |  2 buy  1 sell
 Alerts: CSM or FMM list  |  CSM live  |  FMM live
 Scan 09:41:05  |  click a cell to open
-PAIR    C F  M5      M6      M10     M12     M15     M20     M30
-EURUSD  ▲ ▲  BUY     ▲       ▲ touch ▲       ▲       ▲       ▲
-GBPUSD  · ▼  ▼       SELL 2  ▼       ▼       ▼ touch ▼       ─
-USDJPY  · ·  ▲       ▲       ─       ▲       ▲       ▲       ▲
+PAIR    D C F  M5      M6      M10     M12     M15     M20     M30
+EURUSD  ▲ ▲ ▲  BUY     ·       ▲ touch ·       ·       ·       ·
+GBPUSD  ▼ · ▼  ·       SELL 2  ·       ·       ▼ touch ·       ·
+USDJPY  ▲ · ·  ·       ·       ·       ·       ·       ·       ·
 ...
-BUY/SELL n: n candles ago  |  touch: at the SMA20  |  C F: lists
+BUY/SELL n: n candles ago | touch: at SMA20 | D: bias  C F: lists
 ```
 
 | Part | Detail |
 |---|---|
-| Header | SMA period, `+ STO 20/80` while the stochastic filter is on (tooltip: its settings), pairs × timeframes, the BUY / SELL count the lists allow |
+| Header | SMA period, `+ STO 20/80` while the stochastic filter is on, pairs × timeframes, the BUY / SELL count the lists allow. Tooltip: the direction rule, the triggers and the stochastic settings. |
 | Lists line | the mode and each list's state (amber when a list the mode needs isn't live); tooltip explains |
 | Info | last scan (local time), history still loading, "click a cell to open" |
-| Columns | PAIR (8), C (2), F (3), one 8-character column per timeframe: 68 characters with 7 timeframes |
-| Colours | BUY lime on the last closed candle, sea green after; SELL tomato, then salmon; touch amber; trend arrows dim green / red; grey = not allowed by the lists, flat, loading |
-| Tooltips | pair: broker symbol (or the names tried); C / F: what the list says; cell: the state, the SMA and its value, the signal candle's time, whether it's on the lists |
-| Click | a timeframe cell opens that pair / timeframe; the pair name (or C / F) opens the first timeframe. A new chart gets `InpTemplate` (`regular currency pair ltf fx (clean)`, Fusion only); an open chart is brought to the front. TrendPatternScanner's `OpenChart` / `TemplatePath`. |
+| Columns | PAIR (8), D (2), C (2), F (3), one 8-character column per timeframe: 70 characters with 7 timeframes |
+| Colours | BUY lime on the last closed candle, sea green after; SELL tomato, then salmon; touch amber; D / C / F green ▲, red ▼; grey = not allowed by the lists, no setup, loading. With the SMA slope rule, the arrows in the cells are dim green / red. |
+| Tooltips | pair: broker symbol (or the names tried); D: BULLISH / BEARISH and today's PP; C / F: what the list says; cell: the state, the trigger, its day's PP, the SMA and its slope, the stochastic, the signal candle's time, whether it's on the lists |
+| Click | a timeframe cell opens that pair / timeframe; the pair name (or D / C / F) opens the first timeframe. A new chart gets `InpTemplate` (`regular currency pair ltf fx (clean)`, Fusion only); an open chart is brought to the front. TrendPatternScanner's `OpenChart` / `TemplatePath`. |
 | Fit and scroll | the panel stops `InpY` above the chart's bottom edge (FxMomentumMatrix 1.05's rule). Rows that don't fit scroll: wheel 3 rows, arrows 1, track a page; chart scrolling pauses while the mouse is over the panel. Redrawn on `CHARTEVENT_CHART_CHANGE`. |
 
 **Width:** Galib's display runs at 150% scaling. Rows past about 70 characters are cut off at the chart edge. Each timeframe adds 8 characters, so with more than 7 turned on, the panel needs a wide chart or a smaller font.
 
-**How it draws:** objects are created once and updated in place (`EnsureObject`); objects not used in the current layout are deleted at the end of `DrawPanel`. Each row slot is `SES_r<slot>_<part>`: `n` pair, `c` / `f` the list marks, `t<k>` timeframe k. Scrolling only changes their text, colour and tooltip. Character positions come from Consolas' measured width (`MeasureFont`, `CX`), as in FxMomentumMatrix.
+**How it draws:** objects are created once and updated in place (`EnsureObject`); objects not used in the current layout are deleted at the end of `DrawPanel`. Each row slot is `SES_r<slot>_<part>`: `n` pair, `d` bias, `c` / `f` the list marks, `t<k>` timeframe k. Scrolling only changes their text, colour and tooltip. Character positions come from Consolas' measured width (`MeasureFont`, `CX`), as in FxMomentumMatrix.
 
 ## Inputs
 
@@ -205,25 +233,29 @@ BUY/SELL n: n candles ago  |  touch: at the SMA20  |  C F: lists
 | | Broker suffix | "" | tried first; common suffixes are found anyway |
 | | Alert only for pairs listed by | Either list | All pairs / CSM / FMM / Either / Both |
 | Timeframes | Scan M1 … W1 | M5, M6, M10, M12, M15, M20, M30 on | at least one needed |
-| SMA setup | SMA period | 20 | minimum 2 |
-| | Trend: SMA higher / lower than N candles ago | 5 | |
-| | Touch: the engulfing candle or the N−1 before it | 3 | 1 = the engulfing candle only |
-| | Engulfing must close on the trend side of the SMA | on | |
+| Setup | BUY / SELL direction from (1.02) | Daily bias | Daily bias / SMA slope / Both |
+| | SMA period | 20 | minimum 2 |
+| | SMA slope rule: SMA higher / lower than N candles ago | 5 | only with SMA slope or Both |
+| | Touch: the trigger candle or the N−1 before it | 3 | 1 = the trigger candle only |
+| | Trigger candle must close on the trade side of the SMA | on | |
 | | Keep BUY / SELL in the grid for N candles | 5 | 1–10 |
 | Stochastic filter (1.01) | BUY only after the line was below the low level, SELL above the high level | on | |
 | | %K period / Slowing | 5 / 3 | StochDivergence's `KPeriod` / `Slowing` |
 | | SELL: the line above / BUY: the line below | 80 / 20 | 0 ≤ low < high ≤ 100 |
-| | ... on the engulfing candle or the N−1 before it | 3 | |
+| | ... on the trigger candle or the N−1 before it | 3 | |
 | Engulfing (CandleSetups) | `EngulfRule` | Original | |
 | | `EB_SkipIfOutside` | off | CandleSetups: on |
 | | `EB_CloseWithinXpct`, `EB_MinBodyPct`, `EB_MaxBodyPct`, `EB_SizeRatioPct`, `EB_TolerancePips`, `EB_MustBreak`, `EB_PrevOppColor` | 40, 0, 100, 100, 2, off, off | CandleSetups' |
-| Outside bars | `OutsideRule`, `OB_CloseWithinXpct`, `OB_MinBodyPct`, `OB_MaxBodyPct` | Original, 40, 0, 100 | only with `EB_SkipIfOutside` |
+| Outside bars (CandleSetups) | Outside bars count as triggers too (1.02) | on | |
+| | `OutsideRule`, `OB_CloseWithinXpct`, `OB_MinBodyPct`, `OB_MaxBodyPct` | Original, 40, 0, 100 | CandleSetups' |
 | Scanning & alerts | Rescan every N seconds | 5 | minimum 2 |
 | | Popup alert / Push notification | on / off | |
 | | Print the signals to the Experts log | on | |
 | Panel | X / Y offset, font size | 10 / 25 / 9 | |
 | | Colours | | background, border, header, info, pair, BUY / older BUY, SELL / older SELL, touch, up / down arrows, dim, scrollbar |
 | | Template for charts opened from the panel | `regular currency pair ltf fx (clean)` | "" = none; Fusion only, other terminals open with MT5's default |
+
+1.02 renamed the "SMA setup" group to "Setup" and reworded some labels; the input variables kept their names.
 
 ## Names it uses in the terminal
 
@@ -245,43 +277,81 @@ These don't collide with any other indicator in this repo, so all can run on one
 | Interaction | `OnChartEvent` (mouse move / wheel, chart change, scroll buttons, track, cell click), `OpenChart`, `TemplatePath` |
 | Pairs | `LoadBrokerSymbols`, `TrySymbol`, `ScanSymbol`, `ResolveRow`, `InitRow`, `ParseSymbols` (from `Include/FxMomentumMatrix.mqh`); `Trim`, `Upper`, `SuffixOk` from `Include/IndexSessions.mqh` |
 | Lists | `ReadLists`, `ListLive`, `ListValue`, `UsesCsm`, `UsesFmm`, `Allowed`, `ListsUsable`, `ModeText`, `MissingText`, `CheckPause` |
-| Scanning | `Scan`, `BarsNeeded`, `EvalCell` (SMA and stochastic per bar), `SignalAt`, `StochReached`, `TrendAt`, `Touched` |
-| Engulfing (CandleSetups port) | `BodyPct`, `InBody`, `CloseTop`, `CloseBot`, `EngulfAt` |
+| Scanning | `Scan` (daily bars, today's bias), `BarsNeeded`, `DayPP`, `EvalCell` (PP, SMA and stochastic per bar), `SignalAt`, `DirAt`, `StochReached`, `TrendAt`, `Touched` |
+| Triggers (CandleSetups port) | `BodyPct`, `InBody`, `CloseTop`, `CloseBot`, `PatternsAt`, `PatternText`, `DirText` |
 | Alerts | `CheckNew`, `IsFresh`, `StochText`, `ListsAgree`, `SendAlerts`, `PrintSignals` |
 | Panel | `DrawPanel`, `MeasureFont`, `CX`, `EnsureObject`, `IsUsed`, `CreateRect`, `CreateButton`, `CreateLabel` |
-| Helpers | `AddTf`, `ScrollBy`, `InPanel`, `ScrollGv`, `SetTimer`, `ListsLine`, `ListsTip`, `ListMark`, `ListColor`, `ListTip`, `PairTip`, `CellText`, `CellColor`, `CellTip`, `CandleTime`, `TfName` |
+| Helpers | `AddTf`, `ScrollBy`, `InPanel`, `ScrollGv`, `SetTimer`, `DirRuleText`, `BiasMark`, `BiasColor`, `BiasTip`, `ListsLine`, `ListsTip`, `ListMark`, `ListColor`, `ListTip`, `PairTip`, `CellText`, `CellColor`, `CellTip`, `CandleTime`, `TfName` |
 
 Data:
-- `PairRow`: one pair: names, broker symbol, digits, pip, CSM / FMM list values.
-- `Cell`: one pair × timeframe: state, trend, SMA, stochastic, and the signal's direction, age, time, outside flag and stochastic extreme. Stored row-major in `g_cells`.
+- `PairRow`: one pair: names, broker symbol, digits, pip, CSM / FMM list values, today's PP and bias.
+- `Cell`: one pair × timeframe: state, direction, SMA slope, SMA, stochastic, and the signal's direction, age, time, trigger bits, stochastic extreme and PP. Stored row-major in `g_cells`.
 
 ## Keeping it in sync
 
-- **CandleSetups** (separate repo `galibuddinahmed-create/CandleSetups`): `EngulfAt` and its helpers are a port of the engulfing and outside-bar parts of its `Detect()`. If its engulfing rule or defaults change, port the change here. Keep the input names, so settings read the same in both.
+- **CandleSetups** (separate repo `galibuddinahmed-create/CandleSetups`): `PatternsAt` and its helpers are a port of the engulfing and outside-bar parts of its `Detect()`. If those rules or their defaults change, port the change here. Keep the input names, so settings read the same in both.
+- **DailyPivots:** the daily bias is its rule, close against `(H + L + C) / 3` of the day before (`DayPP`). If DailyPivots' PP or bias rule changes, change `DayPP` / `DirAt` / the `D` column too.
 - **StochDivergence:** the stochastic in `EvalCell` is its Sto Main formula (MT5's Stochastic, Low/High). If StochDivergence's formula changes, port it here. If its default %K / slowing change, change `InpStochK` / `InpStochSlowing` too.
 - **CurrencyStrengthMatrix and FxMomentumMatrix_H1:** the scanner reads the global variables their `PublishList` writes. Keep the names (`CSM_L_`, `FMMH1_L_`, `<PAIR>`, `TIME`), the values (+1 / −1 / 0) and the heartbeat. If FMM's prefix changes, change `GV_FMM` here.
 - **TrendPatternScanner:** the alert rules (`CheckNew`, `IsFresh`, start-up silence), `OpenChart` / `TemplatePath` and the scrollbar come from there. A fix to one usually belongs in both.
 - **FxMomentumMatrix:** the pair lookup is a copy of its `Include/FxMomentumMatrix.mqh` functions.
+- **The replay test** (`research/ses_test/`, not in git) repeats the rules in JavaScript. After a rule change, change it there too and rerun it ([below](#tested-on-galibs-trades-102)).
+
+## Tested on Galib's trades (1.02)
+
+`research/ses_test/` (not in git) replays the rules in Node on Fusion's MT5 cache files (`bases\FusionMarkets-Demo\history\<pair>\cache\<TF>.hc`, read-only; reader `research/imm_test/hc_read.js`).
+
+- `ses_replay.js`: per trade, the rules at the candle that closed just before the entry, and what failed.
+- `ses_variants.js`: rule variants against the trades, and the signals per day they would give.
+
+**Trades:** Galib's 37 Ledger trades tagged "trend continuation", 16–23 October 2026, Fusion 501045 ("mistake trades" left out). Entry times are UTC; Fusion's server is UTC+3 in October, checked against the screenshots' candle countdowns. The CSM / FMM lists can't be replayed, so the trade check assumes they allowed each trade. Every screenshot shows CSM / FMM agreeing.
+
+| Rules | Signal on the candle before the entry | ... or one of the 2 before that | Signals per day, 28 pairs × M5–M30, 1–23 Oct, lists ignored |
+|---|---|---|---|
+| 1.01 (SMA slope, engulfings only) | 22 / 37 | 25 / 37 | 289 |
+| **1.02** (daily bias, outside bars too) | **23 / 37** | **26 / 37** | **276** |
+| 1.02 + touch within 0.15 ATR of the SMA | 26 / 37 | 29 / 37 | 294 |
+| 1.02 + stochastic 78 / 22 | 27 / 37 | 30 / 37 | 337 |
+| 1.02 + stochastic 75 / 25 | 27 / 37 | 30 / 37 | 428 |
+| 1.02 + stochastic window 5 | 24 / 37 | 27 / 37 | 488 |
+| 1.02 + touch 0.15 ATR + stochastic 78 / 22 | 30 / 37 | 33 / 37 | 358 |
+
+At the entry candle:
+- **Direction:** the daily bias agreed with all 37 trades, the SMA slope with 36.
+- **Trigger:** 32 had an engulfing (CandleSetups' Original rule). The 8 outside bars were all engulfings too, so outside bars added no trade here.
+- **Other rules:** 36 closed on the trade side of the SMA, 28 had the stochastic beyond 80 / 20 within 3 candles, and 32 had touched the SMA within 3 candles.
+
+The 11 trades 1.02 misses (one is in both of the first two groups):
+- **Stochastic just short (6):** 77.9–79.8 for SELLs, 20.8 / 21.7 for BUYs, and one at 74.5.
+- **SMA just missed (4):** price came within 0.1–0.7 pips of it, 0.02–0.13 ATR.
+- **No trigger (2):** no engulfing or outside bar on the entry candle (one of these also missed the SMA).
+
+The tolerances in the table aren't defaults: they were picked by looking at these trades, and they add alerts. Signals per day is an upper bound: list mode alerts only on pairs CSM or FMM list in the signal's direction. FMM alone lists about 1 pair in 3 ([its docs](FxMomentumMatrix.md)); the lists' history can't be replayed, so the real rate wasn't measured.
 
 ## Known behaviour and pitfalls
 
 - **Weekends:** nothing alerts; the last candles aren't fresh.
 - **Non-standard timeframes:** M6, M10, M12 and M20 are built by the terminal from M1. The first load after a restart can take a few retries (the info line shows "loading").
+- **Daily bias near the PP:** when price sits on today's PP, the direction can change from one candle to the next, and the `D` column with it. The signal uses its own candle's close.
+- **New day:** at the server's midnight the PP changes. Signal candles from yesterday keep yesterday's PP.
 - **One CSM and one FMM per terminal:** a second instance writes the same global variables, and removing either deletes them until the other writes again (within 5 s). CSM in "Chart timeframe" mode publishes the list for its chart's timeframe.
 - **Lists change during the day:** a pair can leave a list right after its signal closed; it alerted if it was on the list at the scan that saw the signal.
 - **FMM's RANGE rows count** as listed: they're in UPTRENDS / DOWNTRENDS, only dimmed.
 - **Touch on the forming candle:** `touch` can appear and disappear within a candle; signals use closed candles only.
 - **Panel width:** with more than 7 timeframes on, rows pass 70 characters and may be cut off at 150% scaling.
 - **Old CSM / FMM:** before CSM 2.92 / FMM 1.07 they published nothing, so the lists show `off`. Remove and re-add them, or restart the terminal, if a chart still runs the old build.
+- **Saved inputs:** a chart that had 1.00–1.01 keeps its saved inputs; the new ones (direction rule, outside bars) take their defaults. Remove and re-add the indicator to see every input in its new place.
 
 ## Design decisions
 
 | Decision | Why |
 |---|---|
-| New indicator, not a mode of TrendPatternScanner | Different symbols (a fixed 28-pair list, not Market Watch), a different trend (SMA slope, not TSM), the SMA touch, and a grid instead of a hit list. Separate prefixes let both run together. |
+| New indicator, not a mode of TrendPatternScanner | Different symbols (a fixed 28-pair list, not Market Watch), a different trend (here the daily bias, not TSM), the SMA touch, and a grid instead of a hit list. Separate prefixes let both run together. |
 | SMA computed from `CopyRates`, no `iMA` | 28 pairs × 7+ timeframes would be 196+ handles to wait on; 30 closes per cell is cheap and matches MT5's SMA exactly. |
-| Trend = SMA slope (Galib's choice) | It's what Galib sees on the chart (the Bollinger middle line), with nothing extra to load. |
+| Direction from the daily bias (1.02, Galib's choice after the Ledger review) | All 37 trend continuation trades followed it; the SMA slope turned against one of them on a deep pullback. The slope stays as an option (1.00–1.01's rule, Galib's first choice). |
+| Bias of each candle's own day, from its close | A signal is judged at its candle, as Galib would have seen DailyPivots' label then, not by today's price. |
 | CandleSetups' engulfing rule (Galib's request) | So the scanner agrees with the arrows Galib knows. Ported, not `iCustom`: CandleSetups draws bitmaps and has no buffers to read, and 196 hidden copies would be heavy. |
+| Outside bars as triggers (1.02, Galib's choice) | Galib tags his triggers "engulfing / outside bar pattern". CandleSetups' Original outside-bar rule, so it matches its white OB arrows. |
 | `EB_SkipIfOutside` off (Galib's choice) | An engulfing that also takes out the previous high and low is still a pullback entry; CandleSetups only hides it to avoid two arrows on one candle. |
 | Lists via global variables written by CSM and FMM | Galib keeps both open. Recomputing their lists here would need their inputs copied and kept equal; reading their panels' text would break with any layout change. A heartbeat shows when one isn't running. |
 | Either list by default (Galib's choice) | More alerts than requiring both. "Both" is one input away. |
@@ -289,8 +359,8 @@ Data:
 | Grid of every pair (Galib's choice) | Shows where pullbacks are building (`touch`) before a signal, not only finished signals. |
 | Stochastic filter (1.01, Galib's request) | Only pullbacks that pushed StochDivergence's blue line to overbought (SELL) / oversold (BUY). Recomputed, not `iCustom`: 196 hidden StochDivergence copies would each draw lines and alert, and the formula needs only 7 bars. |
 | Stochastic window = the touch window, 3 candles (Galib's choice) | Ties the stochastic extreme to the same pullback as the SMA touch. |
-| Engulfings failing the stochastic are hidden (Galib's choice) | The grid then shows only full setups. Grey stays for "on no list". |
-| `touch` needs the stochastic too (1.01) | `touch` means "an engulfing now would signal". Without the stochastic it would light up on pullbacks that can't signal. |
+| Triggers failing the stochastic are hidden (Galib's choice) | The grid then shows only full setups. Grey stays for "on no list". |
+| `touch` needs the direction and the stochastic too (1.01) | `touch` means "a trigger now would signal". Without them it would light up on pullbacks that can't signal. |
 
 ## Testing a change
 
@@ -299,10 +369,12 @@ There is no way to run MT5 from a script, so test on a chart after deploying.
 1. `deploy.ps1` ends with `0 errors, 0 warnings` in every terminal.
 2. With CurrencyStrengthMatrix and FxMomentumMatrix_H1 open, add the scanner to any chart. Within seconds the grid shows 28 pairs × 7 timeframes, `··` clears, and the lists line shows `CSM live | FMM live`.
 3. The `C` column matches CSM's POTENTIAL TRADES (▲ for BUY rows, ▼ for SELL rows); the `F` column matches FMM's UPTRENDS / DOWNTRENDS. F3 (Global Variables) shows `CSM_L_*` and `FMMH1_L_*`, with `_TIME` updating.
-4. Click a cell: the chart opens on that timeframe with Bollinger Bands (20). The middle line's slope over the last 5 candles matches ▲ / ▼; candles marked `touch` / `BUY n` reached it as described. Add CandleSetups (default inputs) to that chart: each BUY / SELL candle carries its yellow EB arrow, or a white OB arrow when it's also an outside bar.
-5. On the same chart, with StochDivergence (5,3,3) on it: for each BUY, the blue line was below 20 on the engulfing candle or one of the 2 before it; for each SELL, above 80. The cell tooltip's `stoch` value is the Data Window's Sto Main on one of those 3 candles (the lowest for a BUY, the highest for a SELL), rounded. Turn the stochastic filter off: more BUY / SELL appear, and the header loses `+ STO 20/80`.
-6. Remove FMM: the lists line shows `FMM off`, the `F` column shows `?`, and CSM-listed pairs still alert. Remove CSM too: `PAUSED`, everything grey, and one popup (after the first minute). Add one back: one "resumed" popup.
-7. When an allowed BUY / SELL candle closes, one popup appears within the rescan interval. Reloading the indicator doesn't repeat it. At the weekend nothing alerts.
-8. Set "Alert only for pairs listed by" to All pairs: nothing is grey for list reasons, and the lists line says the lists are ignored.
-9. Make the chart short: a scrollbar appears; the wheel, the arrows and the track scroll; the chart doesn't scroll while the mouse is over the panel; a click still opens the pair shown.
-10. The Experts log prints the BUY / SELL list when it changes, with `(not on the lists)` where the mode wouldn't alert.
+4. Click a cell: the chart opens on that timeframe with Bollinger Bands (20) and DailyPivots. The `D` column matches DailyPivots' "Daily bias" label, and its tooltip's PP matches the PP line. Candles marked `touch` / `BUY n` reached the middle line as described, on the BUY side of the PP (SELL: below). Add CandleSetups (default inputs): each BUY / SELL candle carries its yellow EB or white OB arrow.
+5. On the same chart, with StochDivergence (5,3,3) on it: for each BUY, the blue line was below 20 on the trigger candle or one of the 2 before it; for each SELL, above 80. The cell tooltip's `stoch` value is the Data Window's Sto Main on one of those 3 candles (the lowest for a BUY, the highest for a SELL), rounded. Turn the stochastic filter off: more BUY / SELL appear, and the header loses `+ STO 20/80`.
+6. Set "BUY / SELL direction from" to SMA slope: the cells show ▲ / ▼ / ─ again (1.01's behaviour). Turn "Outside bars count as triggers" off: only engulfings signal.
+7. Remove FMM: the lists line shows `FMM off`, the `F` column shows `?`, and CSM-listed pairs still alert. Remove CSM too: `PAUSED`, everything grey, and one popup (after the first minute). Add one back: one "resumed" popup.
+8. When an allowed BUY / SELL candle closes, one popup appears within the rescan interval. Reloading the indicator doesn't repeat it. At the weekend nothing alerts.
+9. Set "Alert only for pairs listed by" to All pairs: nothing is grey for list reasons, and the lists line says the lists are ignored.
+10. Make the chart short: a scrollbar appears; the wheel, the arrows and the track scroll; the chart doesn't scroll while the mouse is over the panel; a click still opens the pair shown.
+11. The Experts log prints the BUY / SELL list when it changes, with `(not on the lists)` where the mode wouldn't alert.
+12. After a rule change, update and rerun `research/ses_test/ses_replay.js` and `ses_variants.js` and compare with the table above.
