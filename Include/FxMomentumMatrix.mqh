@@ -16,6 +16,9 @@
 //|   Include/DailyPivotHit.mqh (CSM's PairPivotHit, DailyPivots'     |
 //|   levels), shared with FxMomentumPanel.                           |
 //|   Insight only: no signals, alerts or trades.                     |
+//|   Since 1.07 the sections are published as terminal global        |
+//|   variables <PREFIX>L_<PAIR> (+1 UPTRENDS, -1 DOWNTRENDS, 0 not   |
+//|   listed) and <PREFIX>L_TIME, read by SmaEngulfScanner.           |
 //|                                                                   |
 //|   The including file defines FMM_VERSION ("H1"), PREFIX           |
 //|   ("FMMH1_"), ENUM_FMM_SCHEME, InpTFMode (IMM_TF_FIXED) and these |
@@ -149,6 +152,7 @@ void OnDeinit(const int reason)
    ChartSetInteger(0, CHART_KEYBOARD_CONTROL, g_origKeyboard);
    ChartSetInteger(0, CHART_EVENT_MOUSE_MOVE, g_origMouseMove);
    ChartSetInteger(0, CHART_EVENT_MOUSE_WHEEL, g_origWheel);
+   GlobalVariablesDeleteAll(PREFIX + "L_");
    ObjectsDeleteAll(0, PREFIX);
    ChartRedraw();
   }
@@ -278,7 +282,32 @@ void Recalc()
         }
 
    BuildSections();
+   PublishList();
    DrawPanel();
+  }
+//+------------------------------------------------------------------+
+//| The sections for other indicators (SmaEngulfScanner): a temporary |
+//| global variable per pair, <PREFIX>L_<PAIR> = +1 under UPTRENDS,   |
+//| -1 under DOWNTRENDS (RANGE rows included), 0 otherwise, then      |
+//| <PREFIX>L_TIME = local time. Not updated while loading, so the    |
+//| heartbeat goes stale.                                             |
+//+------------------------------------------------------------------+
+void PublishList()
+  {
+   if(g_loading)
+      return;
+   for(int i = 0; i < g_n; i++)
+     {
+      int s = SectionOf(i);
+      string gv = PREFIX + "L_" + g_rows[i].name;
+      if(!GlobalVariableCheck(gv))
+         GlobalVariableTemp(gv);
+      GlobalVariableSet(gv, (s == SEC_UP) ? 1.0 : ((s == SEC_DOWN) ? -1.0 : 0.0));
+     }
+   string hb = PREFIX + "L_TIME";
+   if(!GlobalVariableCheck(hb))
+      GlobalVariableTemp(hb);
+   GlobalVariableSet(hb, (double)TimeLocal());
   }
 
 //+------------------------------------------------------------------+

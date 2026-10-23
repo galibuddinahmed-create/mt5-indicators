@@ -1,6 +1,6 @@
 # FxMomentumMatrix: design and maintenance notes
 
-Current version: **1.06**, `FxMomentumMatrix_H1.mq5`, object prefix `FMMH1_`. The one-pair companion [FxMomentumPanel](#fxmomentumpanel-companion-panel) is 1.00 (prefix `FMP_`).
+Current version: **1.07**, `FxMomentumMatrix_H1.mq5`, object prefix `FMMH1_`. The one-pair companion [FxMomentumPanel](#fxmomentumpanel-companion-panel) is 1.00 (prefix `FMP_`).
 
 1.00–1.05 also had an M30 version (`FxMomentumMatrix_M30.mq5`, prefix `FMM30_`). It was removed in 1.06 because Galib uses only H1. Its test results stay below for the record.
 
@@ -13,7 +13,7 @@ These notes cover what the indicator shows, its settings, the panel, every input
 - shows whether each move is fresh, running, pulling back or stretched;
 - shows how far it has gone today in daily Fib pivots, as CurrencyStrengthMatrix's PIVOT column does.
 
-It gives insight, not prediction. It has no signals, no alerts, and it never trades.
+It gives insight, not prediction. It has no signals, no alerts, and it never trades. Since 1.07 it publishes its UPTRENDS / DOWNTRENDS lists for [SmaEngulfScanner](SmaEngulfScanner.md), which can alert only on pairs listed in the alert's direction ([Published list](#published-list-publishlist-107)).
 
 **What the FX test showed** (Fusion, 28 pairs, Oct 2022 – Oct 2026, checked on FTMO; [details](#tested-on-fusions-fx-data-2022-2026)):
 - **Not overfitted:** the settings behave the same on pairs, years, sessions, currencies and a second broker's data they weren't chosen on.
@@ -64,6 +64,20 @@ The math is IMM's, from `Include/IndexMomentumCore.mqh`, unchanged. IMM's docs c
 
 - **Same gate as MOVE:** the section gate is IMM's `—` rule, so every row in a section has an arrow and a state. The exception is `WAIT`, while its ADX / EMA data loads.
 - **RANGE rows** stay in their section by VALUE, dimmed: the pair is moving, but ADX says it isn't trending.
+
+### Published list (`PublishList`, 1.07)
+
+After every `Recalc`, the sections are written to temporary terminal global variables. Other indicators can read them; SmaEngulfScanner's list mode does.
+
+| Global variable | Value |
+|---|---|
+| `FMMH1_L_<PAIR>`, e.g. `FMMH1_L_EURUSD` | +1 under UPTRENDS, −1 under DOWNTRENDS (RANGE rows included), 0 otherwise. `<PAIR>` is the name in the pair list, not the broker symbol. |
+| `FMMH1_L_TIME` | heartbeat: the PC's local time of the last update |
+
+- **While loading,** nothing is written, so the heartbeat goes stale. Readers treat a heartbeat older than 30 s as "no list".
+- **Removing the indicator** deletes the variables (`OnDeinit`). They are temporary, so a terminal restart clears them too.
+- **Run one FxMomentumMatrix_H1 per terminal.** A second one writes the same names.
+- **Keep the names and values as they are.** SmaEngulfScanner reads them.
 
 ### PIVOT (`PivotHit`, 1.02)
 
@@ -345,6 +359,7 @@ H1    +1.40   H2    +0.85
 | Name | What |
 |---|---|
 | `FMMH1_*` chart objects | the panel: `<prefix>r<slot>_<cell>` per display slot, `c_*` column headers, `su*` / `sd*` section titles, `sb_*` scrollbar, `f_*` footer, `h_*` header, `bg` background |
+| `FMMH1_L_<PAIR>`, `FMMH1_L_TIME` global variables (1.07) | the published sections, temporary; deleted when the indicator is removed ([Published list](#published-list-publishlist-107)) |
 | Chart properties | mouse-move and wheel events are switched on (restored on removal); chart scrolling pauses while the mouse is over a scrolling panel |
 | Market Watch | the resolved pairs are selected; nothing else is added |
 
@@ -355,7 +370,7 @@ H1    +1.40   H2    +0.85
 | Inputs, version name (`FMM_VERSION`), prefix (`PREFIX`), enums | `FxMomentumMatrix_H1.mq5` |
 | Lifecycle | `OnInit`, `OnDeinit`, `OnCalculate` (nothing to draw), `OnTimer`, `OnChartEvent` (bg deleted, corner, row click via `g_disp`), `Recalc` |
 | Symbols | `LoadBrokerSymbols`, `TrySymbol`, `ScanSymbol`, `ResolveRow`, `InitRow`, `ParseSymbols`, `CreateHandles`, `LogSetup` |
-| Sections | `SectionOf`, `SortByValue`, `BuildSections` |
+| Sections | `SectionOf`, `SortByValue`, `BuildSections`, `PublishList` (1.07) |
 | Pivots | `Include/DailyPivotHit.mqh`: `PivotHit` (CSM's `PairPivotHit`, shared with FxMomentumPanel since 1.04); in the body: `PivotText`, `PivotColor`, `PivotTip` |
 | Output | `DebugLine`, `OpenChart`, `OpenTemplatePath`, `OpenTFName` |
 | Panel | `SetTheme`, `BuildTips`, `MeasureFont`, `CX`, `Mix`, `ScaleColor`, `MoveColor`, `MakeLabel`, `MakeRect`, `DelPrefix`, `DelCells`, `SymTip`, `ValueTip`, `FlatTip`, `NoneTip`, `DrawPanel`, `SectionTitle`, `DrawNone`, `DrawRow`, `Cell` |
@@ -387,6 +402,7 @@ Each `.mq5` names all three includes directly. `deploy.ps1` only recompiles a so
 | PIVOT column (1.02) | Galib asked for CSM's daily-pivot view on the trending pairs. CSM's function is copied as it is, so both panels show the same level for the same pair and day. |
 | Panel top-left (1.03; 1.02 put it top-right) | Galib wants the panel on the left side of the chart. |
 | M30 version removed (1.06) | Galib uses only H1. Its files and its stacking code (`FMM_BELOW`) went with it. |
+| Publish the sections as global variables (1.07) | Galib wants SmaEngulfScanner to alert only on pairs that FMM (or CSM) lists. FMM itself still doesn't alert. Global variables need no chart lookup or panel-text parsing, and the heartbeat tells the reader when FMM isn't running. |
 | M30 without a confirmation timeframe, gate 0.75 (1.01; removed in 1.06) | On train, at the same share of legs found (68–69%), M30 alone at gate 0.75 had fewer wrong-way labels (2.9% against 4.9%) and a higher label right (75.9% against 73.0%) than M30 + H2 at gate 0.5. |
 | Keep the panel although the null test shows no trend structure | It still answers "which pairs have moved most, which way, and how stretched" at a glance, which is what Galib uses it for. The docs and the title tooltip say plainly that it doesn't predict. |
 
@@ -409,5 +425,6 @@ MT5 can't run from the repo. Compile with `deploy.ps1` (`0 errors, 0 warnings` i
   - making the chart tall again removes the scrollbar.
 - [ ] PIVOT matches DailyPivots on the pair's chart: an UPTRENDS row's R level is the highest R line today's high has touched; a DOWNTRENDS row's S level the lowest S line today's low has touched. It matches CurrencyStrengthMatrix's PIVOT for the same pair and direction.
 - [ ] A timeframe change, a template load, a recompile and a terminal restart each leave one panel (the Ctrl+B count of `FMMH1_` objects stays the same).
+- [ ] F3 (Global Variables) lists `FMMH1_L_<PAIR>` for every pair: +1 for UPTRENDS rows, −1 for DOWNTRENDS rows, 0 for the rest. `FMMH1_L_TIME` updates every few seconds. Removing the indicator removes them.
 - [ ] With "Debug log" on, check one line by hand: raw = ln return ÷ (ATR% × √14).
 - [ ] After a change to the math or the defaults, rerun `node fmm_tune.js` and `node fmm_check.js` on the export folder and compare with the tables above.

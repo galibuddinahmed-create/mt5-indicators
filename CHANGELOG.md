@@ -2,9 +2,34 @@
 
 Versions match `#property version` in each `.mq5`.
 
+## SmaEngulfScanner
+
+### 1.00 (2026-10-23)
+- **New indicator** for pullback entries on the 28 FX pairs (Galib's request): a grid of pair × timeframe. Each cell shows one of:
+  - the 20 SMA trend (its slope);
+  - `touch`: price at the SMA, in the trend;
+  - BUY / SELL: an engulfing in the trend after price touched the SMA.
+- **Rules,** all chosen by Galib:
+  - **Trend:** the SMA is higher / lower than 5 candles ago.
+  - **Touch:** the engulfing candle or one of the 2 before reached the SMA.
+  - **Close:** the engulfing closes on the trend side of the SMA.
+- **Timeframes:** M5, M6, M10, M12, M15, M20 and M30 are on by default. Every timeframe from M1 to W1 has an input.
+- **Engulfing:** CandleSetups 3.10's rule (separate repo), ported with its input names and defaults. The exception is `EB_SkipIfOutside`, which is off: an engulfing that is also an outside bar counts.
+- **List mode** (default: either list): a BUY / SELL alerts only when CurrencyStrengthMatrix's POTENTIAL TRADES or FxMomentumMatrix_H1's UPTRENDS / DOWNTRENDS has the pair that way. The lists are read from global variables the two publish (CSM 2.92, FMM 1.07). When no list is available, alerts pause with one popup.
+- **Alerts:** TrendPatternScanner's rules (fresh candle only, no repeats after a reload), popup on, push off.
+- **Panel:** click a cell to open that chart with `regular currency pair ltf fx (clean)`. The panel fits the chart's height and scrolls.
+- Details: [docs/SmaEngulfScanner.md](docs/SmaEngulfScanner.md).
+
 ## FxMomentumMatrix (M30 and H1)
 
 `FxMomentumMatrix_H1.mq5`, with its code in `Include/FxMomentumMatrix.mqh`. 1.00–1.05 also had `FxMomentumMatrix_M30.mq5`, which shared that include and the version number.
+
+### 1.07 (2026-10-23)
+- **Publishes its sections for SmaEngulfScanner:**
+  - temporary global variables `FMMH1_L_<PAIR>`: +1 under UPTRENDS, −1 under DOWNTRENDS (RANGE rows included), 0 otherwise;
+  - a heartbeat `FMMH1_L_TIME`, written after every recalc once loading is done (`PublishList`).
+  - Removing the indicator deletes them.
+- Nothing on the panel changes, and FMM itself still has no alerts.
 
 ### 1.06 (2026-10-22)
 - **The M30 version is removed** (Galib uses only H1).
@@ -213,6 +238,13 @@ Versions match `#property version` in each `.mq5`.
 - Momentum and move-state engine taken out of IndexMomentumMatrix 2.03, unchanged, and shared with IndexMomentumPanel.
 
 ## CurrencyStrengthMatrix
+
+### 2.92 (2026-10-23)
+- **Publishes POTENTIAL TRADES for SmaEngulfScanner:**
+  - temporary global variables `CSM_L_<PAIR>`: +1 listed as BUY, −1 as SELL, 0 not listed, from the list as shown (`InpScanCount` applies);
+  - a heartbeat `CSM_L_TIME`, written after every recalc once the strengths have loaded and while the list is turned on (`PublishList`).
+  - Removing the indicator deletes them.
+- Nothing on the panel changes.
 
 ### 2.91 (2026-10-21)
 - Fix: MARKET showed `CLOSED` on a weekday with the market open (Galib's screenshot, Fusion, indicator loaded at 08:03 and still CLOSED at 21:14 UAE). 2.90 took each pair's newest bar time from `SeriesInfoInteger(SERIES_LASTBAR_DATE)` and only re-read the M15 bars when that time changed. Nothing else on the chart reads those M15 series, so the terminal stopped updating them, the time froze, and an hour later every pair looked stale.

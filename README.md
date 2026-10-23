@@ -6,15 +6,16 @@ MetaTrader 5 indicators. Each `.mq5` is the source; the `.ex5` next to it is the
 |---|---|
 | `TrendPatternScanner.mq5` | Scans every Market Watch symbol on M5, M6, M10, M12, M15, M20, M30 and H1 for bullish / bearish engulfing and outside bars on the last closed candle, and lists only the ones that point the same way as the TSMomentum v4 trend (bull patterns in an uptrend, bear patterns in a downtrend). The TSM v4 trend engine is built in. |
 | `EngulfingOutsideScanner.mq5` | The original pattern scanner: engulfing and outside bars on H2 to W1, no trend filter. Guide: [docs/EngulfingOutsideScanner.md](docs/EngulfingOutsideScanner.md). |
+| `SmaEngulfScanner.mq5` | A grid of the 28 FX pairs × the timeframes you pick (M5 to M30 by default). Each cell shows the 20 SMA trend (its slope), a pullback to the SMA (`touch`), or a BUY / SELL: an engulfing candle (CandleSetups' rule) after price touched the SMA, in the trend direction. It alerts when one closes; by default only for pairs CurrencyStrengthMatrix or FxMomentumMatrix_H1 list that way. See [SmaEngulfScanner](#smaengulfscanner). |
 | `TSMomentum_v4.mq5` | Time Series Momentum for one chart: return-based trend t-stat with adaptive lookback, Baz et al. conviction signal, and a two-state trend (UPTREND / DOWNTREND or NO TREND) with a dashboard. |
 | `StochDivergence.mq5` | Stochastic (5,3,3) with regular and hidden divergence: arrows in the indicator window, trendlines on price and oscillator. Non-repainting and light enough to load from a template without lag. |
 | `DailyPivots.mq5` | Today's daily pivot points (Fibonacci by default, or standard) as full-width lines, a bullish / bearish bias label with yesterday's H / L / C, and round-number lines (00 and 50 levels) spaced to suit each symbol. Needs `Include/RoundNumberStep.mqh`. |
 | `CandleCountdown.mq5` | Time left until the current candle closes, next to the candle (at the bid) and/or in a chart corner. Counts every second even without ticks, turns orange-red in the last 30 seconds, optional sound. |
-| `CurrencyStrengthMatrix.mq5` | Ranks the 8 major currencies by strength (ATR-normalized log-return across all 28 pairs, z-scored, H1 + H4 blend or the chart's timeframe) with bars, a MARKET line (QUIET / NORMAL / ACTIVE: the 28 pairs' last-hour M15 candle size as a % of their usual over the past week, rollover hour left out), plus a POTENTIAL TRADES column: every pair whose strong currency is above 0, weak currency below 0 and gap at least the minimum, with the furthest daily Fibonacci pivot hit today in the trade direction (R1-R3 for buys, S1-S3 for sells, DailyPivots' levels), ADX, stretch and an OPEN button per row (new charts get the template `regular currency pair ltf (clean)`, Fusion only, set by an input). Needs `Include/CurrencyStrengthCore.mqh`. |
+| `CurrencyStrengthMatrix.mq5` | Ranks the 8 major currencies by strength (ATR-normalized log-return across all 28 pairs, z-scored, H1 + H4 blend or the chart's timeframe) with bars, a MARKET line (QUIET / NORMAL / ACTIVE: the 28 pairs' last-hour M15 candle size as a % of their usual over the past week, rollover hour left out), plus a POTENTIAL TRADES column: every pair whose strong currency is above 0, weak currency below 0 and gap at least the minimum, with the furthest daily Fibonacci pivot hit today in the trade direction (R1-R3 for buys, S1-S3 for sells, DailyPivots' levels), ADX, stretch and an OPEN button per row (new charts get the template `regular currency pair ltf (clean)`, Fusion only, set by an input). It publishes the POTENTIAL TRADES list for SmaEngulfScanner. Needs `Include/CurrencyStrengthCore.mqh`. |
 | `PairStrengthSpread.mq5` | Compact top-right panel for the chart's own pair: base and quote strength, and a status line with their gap and whether they're in opposite phases (POTENTIAL BUY / SELL, GAP < min, BOTH STRONG / WEAK). Same numbers as CurrencyStrengthMatrix. Needs `Include/CurrencyStrengthCore.mqh`. |
 | `IndexMomentumMatrix.mq5` | CurrencyStrengthMatrix for equity indices: per index a momentum value (14-bar return in ATR units, M15 + H1) and a move state (EARLY / RUN / PULL / EXT / RANGE), strongest up to strongest down, around the clock, with a dot while the cash session is open. See [IndexMomentumMatrix](#indexmomentummatrix). |
 | `IndexMomentumPanel.mq5` | Compact top-right panel for the chart's own index, PairStrengthSpread's design for IndexMomentumMatrix: momentum on M15 and H1, a status chip with the move state (↑ EARLY / RUN / PULL / EXT, RANGE, NO CLEAR MOVE) and the blended value, and the time to the index's cash close (amber in the last 30 minutes). Same numbers as IndexMomentumMatrix. Needs `Include/IndexMomentumCore.mqh` and `Include/IndexSessions.mqh`. |
-| `FxMomentumMatrix_H1.mq5` | IndexMomentumMatrix for the 28 major FX pairs on H1 + H2, with thresholds tested on Fusion's and FTMO's FX data. Pairs moving up go under UPTRENDS and pairs moving down under DOWNTRENDS. Each shows its momentum value, move state and the furthest daily Fib pivot hit today (CurrencyStrengthMatrix's PIVOT), and a footer counts the pairs with no clear move. The panel sits top-left and scrolls when the pairs don't fit. Clicking a pair opens it with `regular currency pair ltf fx (clean)`. Need `Include/FxMomentumMatrix.mqh`, `Include/IndexMomentumCore.mqh`, `Include/IndexSessions.mqh` and `Include/DailyPivotHit.mqh`. See [FxMomentumMatrix](#fxmomentummatrix). |
+| `FxMomentumMatrix_H1.mq5` | IndexMomentumMatrix for the 28 major FX pairs on H1 + H2, with thresholds tested on Fusion's and FTMO's FX data. Pairs moving up go under UPTRENDS and pairs moving down under DOWNTRENDS. Each shows its momentum value, move state and the furthest daily Fib pivot hit today (CurrencyStrengthMatrix's PIVOT), and a footer counts the pairs with no clear move. The panel sits top-left and scrolls when the pairs don't fit. Clicking a pair opens it with `regular currency pair ltf fx (clean)`. It publishes its UPTRENDS / DOWNTRENDS for SmaEngulfScanner. Need `Include/FxMomentumMatrix.mqh`, `Include/IndexMomentumCore.mqh`, `Include/IndexSessions.mqh` and `Include/DailyPivotHit.mqh`. See [FxMomentumMatrix](#fxmomentummatrix). |
 | `FxMomentumPanel.mq5` | Compact top-right panel for the chart's own FX pair, PairStrengthSpread's design for FxMomentumMatrix_H1. It shows today's furthest daily pivot hit (R1–R3 / S1–S3), momentum on H1 and H2, and a status chip with the move state (↑ EARLY / RUN / PULL / EXT, RANGE, NO CLEAR MOVE) and the blended value. Same numbers as FxMomentumMatrix_H1. It's in `regular currency pair ltf fx (clean)`. Needs `Include/IndexMomentumCore.mqh` and `Include/DailyPivotHit.mqh`. |
 | `Scripts/RoundNumberAudit.mq5` | Script: writes the round-number spacing DailyPivots would use for every broker symbol to `MQL5\Files\RoundNumberAudit.csv`. |
 | `Scripts/OpenAllCharts.mq5` | Script: opens one chart per Market Watch symbol on a chosen timeframe (H4 by default) with a template on each, optionally closing every other chart first. See [OpenAllCharts](#openallcharts). |
@@ -102,6 +103,35 @@ A pattern is listed when the TSM trend on that symbol / timeframe is on (UPTREND
 To check a row against TSM: click it, add `TSMomentum_v4` with default inputs to the chart that opens, and its headline (UPTREND / DOWNTREND / NO TREND) should match the Trend column.
 
 Full details (how scanning, the trend engine and alerts work, every input, design decisions, known issues, test checklist): [docs/TrendPatternScanner.md](docs/TrendPatternScanner.md).
+
+## SmaEngulfScanner
+
+Pullback entries on the 28 FX pairs. In an uptrend, price dips to the 20 SMA, then a bullish engulfing closes: BUY. In a downtrend it's the mirror case: SELL. Attach it to any chart (the chart's symbol doesn't matter):
+
+```
+SMA20 ENGULF  |  28 pairs x 7 TF  |  2 buy  1 sell
+Alerts: CSM or FMM list  |  CSM live  |  FMM live
+Scan 09:41:05  |  click a cell to open
+PAIR    C F  M5      M6      M10     M12     M15     M20     M30
+EURUSD  ▲ ▲  BUY     ▲       ▲ touch ▲       ▲       ▲       ▲
+GBPUSD  · ▼  ▼       SELL 2  ▼       ▼       ▼ touch ▼       ─
+```
+
+| In a cell | Means |
+|---|---|
+| `▲` / `▼` / `─` | the 20 SMA is higher / lower than 5 candles ago / flat (the trend) |
+| `▲ touch` | uptrend, and price reached the SMA in the last 2 closed candles or on the current one: an engulfing now would count |
+| `BUY` / `SELL 2` | a bullish / bearish engulfing in the trend, after a touch of the SMA on it or the 2 candles before, closing on the trend side of the SMA; the number is candles closed since (none = the last closed candle) |
+| grey | not on the lists (below): no alert |
+
+- **The engulfing rule is CandleSetups'** (`EngulfRule = Original`, same inputs and defaults), except that an engulfing that is also an outside bar counts too (`EB_SkipIfOutside` off).
+- **Lists (`C F`):** what CurrencyStrengthMatrix's POTENTIAL TRADES and FxMomentumMatrix_H1's UPTRENDS / DOWNTRENDS say about the pair now. By default a BUY alerts only when either list has the pair as a buy / uptrend, a SELL as a sell / downtrend. Keep both indicators open on the same terminal. "Alert only for pairs listed by" switches to all pairs, CSM only, FMM only, or both.
+  - If the lists the mode needs aren't there (indicator not running or still loading), the header shows `off` and alerts pause, with one popup.
+- **Alerts:** one MT5 popup when a BUY / SELL candle closes, only while it's the latest closed candle. Push notification is optional. Reloading doesn't repeat an alert.
+- **Click a cell** to open that pair on that timeframe with `regular currency pair ltf fx (clean)` (Fusion only; its Bollinger Bands (20) middle line is the same 20 SMA). A chart that's already open is just brought to the front.
+- **Timeframes:** every MT5 timeframe from M1 to W1 has an on/off input; M5 to M30 are on. Each extra timeframe makes the panel 8 characters wider.
+
+Every rule, input, the list mode's global variables, and a test checklist: [docs/SmaEngulfScanner.md](docs/SmaEngulfScanner.md).
 
 ## TSMomentum_v4
 

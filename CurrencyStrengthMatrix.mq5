@@ -9,11 +9,14 @@
 //|            with gap >= InpMinSpread: the furthest daily pivot     |
 //|            hit today in the trade direction (DailyPivots math),   |
 //|            ADX and ATR-stretch; the move state is in the tooltip  |
+//|   v2.92  publishes POTENTIAL TRADES as terminal global variables |
+//|            CSM_L_<PAIR> (+1 buy, -1 sell, 0 not listed) and the  |
+//|            heartbeat CSM_L_TIME, read by SmaEngulfScanner.        |
 //|   Strength engine: Include\CurrencyStrengthCore.mqh (shared with |
 //|   PairStrengthSpread so both show the same numbers).             |
 //+------------------------------------------------------------------+
 #property copyright "Galib"
-#property version   "2.91"
+#property version   "2.92"
 #property indicator_chart_window
 #property indicator_plots 0
 
@@ -74,6 +77,7 @@ int     g_adxP[PAIR_COUNT];
 int     g_emaP[PAIR_COUNT];
 
 string  g_prefix = "CSM_";
+#define CSM_LIST_GV "CSM_L_"   // published POTENTIAL TRADES: CSM_L_<PAIR>, CSM_L_TIME
 
 //--- scanner output
 struct ScanRes
@@ -150,6 +154,7 @@ void OnDeinit(const int reason)
       if(g_adxP[p] != INVALID_HANDLE) IndicatorRelease(g_adxP[p]);
       if(g_emaP[p] != INVALID_HANDLE) IndicatorRelease(g_emaP[p]);
      }
+   GlobalVariablesDeleteAll(CSM_LIST_GV);
    ObjectsDeleteAll(0, g_prefix);
    ChartRedraw();
   }
@@ -175,8 +180,31 @@ void Recalc()
    g_tick = 0;
    CalculateStrength();
    ComputeScanner();
+   PublishList();
    ComputeActivity();
    DrawPanel();
+  }
+//+------------------------------------------------------------------+
+//| POTENTIAL TRADES for other indicators (SmaEngulfScanner): a       |
+//| temporary global variable per pair, CSM_L_<PAIR> = +1 listed as   |
+//| BUY, -1 as SELL, 0 not listed, then CSM_L_TIME = local time. Not  |
+//| updated while the strengths load, so the heartbeat goes stale.    |
+//+------------------------------------------------------------------+
+void PublishList()
+  {
+   if(!InpShowScanner || g_csLoading) return;
+   for(int p = 0; p < PAIR_COUNT; p++)
+     {
+      int v = 0;
+      for(int i = 0; i < g_scanN; i++)
+         if(g_scan[i].pidx == p) { v = g_scan[i].dir; break; }
+      string gv = CSM_LIST_GV + g_pairs[p];
+      if(!GlobalVariableCheck(gv)) GlobalVariableTemp(gv);
+      GlobalVariableSet(gv, v);
+     }
+   string hb = CSM_LIST_GV + "TIME";
+   if(!GlobalVariableCheck(hb)) GlobalVariableTemp(hb);
+   GlobalVariableSet(hb, (double)TimeLocal());
   }
 //+------------------------------------------------------------------+
 //| OPEN buttons are named CSM_sr<row>_o                              |
