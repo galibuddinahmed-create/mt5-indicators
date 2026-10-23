@@ -2,7 +2,9 @@
 
 Everything needed to change this indicator safely: what it does, how each part works, why it works that way, and what to test. User-facing basics are in the [README](../README.md#smaengulfscanner). Version history is in [CHANGELOG.md](../CHANGELOG.md).
 
-Current version: **1.05** (`#property version` in `SmaEngulfScanner.mq5`). Object prefix `SES_`.
+Current version: **1.06** (`#property version` in `SmaEngulfScanner.mq5`). Object prefix `SES_`.
+
+> **1.06 adds a close rule not yet written into the sections below:** the trigger must close at or beyond the 78.6% fib level of its own range (input `InpCloseFib`, `ClosePct` in `SignalAt`). See CHANGELOG 1.06 for the rule and its replay results.
 
 ## Purpose
 

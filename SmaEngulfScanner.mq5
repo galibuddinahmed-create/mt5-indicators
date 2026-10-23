@@ -11,6 +11,8 @@
 //|  Stochastic filter (1.01): StochDivergence's blue Sto Main line  |
 //|  (5,3,3) below 20 for a BUY / above 80 for a SELL on the         |
 //|  engulfing candle or the 2 before it, recomputed here.           |
+//|  Close rule (1.06): the trigger closes at or beyond the 78.6%    |
+//|  fib level of its own range (low -> high for a BUY).             |
 //|  Engulfing and outside-bar rules: a port of CandleSetups 3.10    |
 //|  (separate repo, galibuddinahmed-create/CandleSetups), same input|
 //|  names and defaults except EB_SkipIfOutside (off here).          |
@@ -23,7 +25,7 @@
 //|  Design notes: docs/SmaEngulfScanner.md.                         |
 //+------------------------------------------------------------------+
 #property copyright   "Galib"
-#property version     "1.05"
+#property version     "1.06"
 #property description "The 28 FX pairs on the timeframes you pick: pullbacks to the SMA 20, then an engulfing or outside bar"
 #property description "in the daily bias' direction (CandleSetups' rules), with StochDivergence's blue line below 20 (BUY) /"
 #property description "above 80 (SELL). Alerts on a new one, optionally"
@@ -98,6 +100,7 @@ input int   InpSlopeBars      = 5;         // SMA slope rule: SMA higher / lower
 input int   InpTouchBars      = 3;         // Touch: the trigger candle or the N-1 before it reached the SMA
 input double InpTouchTolAtr   = 0.15;      // Touch counts within this many ATR(14) of the SMA (0 = must reach it)
 input bool  InpCloseTrendSide = true;      // Trigger candle must close on the trade side of the SMA
+input double InpCloseFib      = 78.6;      // Trigger must close at or beyond this fib % of its own range (0 = off)
 input int   InpShowBars       = 5;         // Keep BUY / SELL in the grid for N candles (1-10)
 
 input group "Stochastic filter (StochDivergence's blue Sto Main line)"
@@ -226,6 +229,7 @@ struct Cell
    int               sigKind;   // PAT_ENGULF | PAT_OUTSIDE
    double            sigSto;    // the stochastic's low (BUY) / high (SELL) in the signal's window
    double            sigPP;     // the signal day's PP
+   double            sigClose;  // where the trigger closed in its range, % from its low (BUY) / high (SELL)
   };
 
 //--- state
@@ -295,10 +299,11 @@ int OnInit()
       Print("SmaEngulfScanner: turn on at least one timeframe.");
       return(INIT_PARAMETERS_INCORRECT);
      }
-   if(InpMAPeriod < 2 || InpSlopeBars < 1 || InpTouchBars < 1 || InpTouchTolAtr < 0.0 || InpShowBars < 1 || InpShowBars > MAX_SHOW)
+   if(InpMAPeriod < 2 || InpSlopeBars < 1 || InpTouchBars < 1 || InpTouchTolAtr < 0.0 || InpShowBars < 1 || InpShowBars > MAX_SHOW
+      || InpCloseFib < 0.0 || InpCloseFib > 100.0)
      {
       PrintFormat("SmaEngulfScanner: SMA period >= 2, slope and touch candles >= 1, touch tolerance >= 0, "
-                  "and BUY / SELL kept for 1 to %d candles.", MAX_SHOW);
+                  "close fib level 0 to 100, and BUY / SELL kept for 1 to %d candles.", MAX_SHOW);
       return(INIT_PARAMETERS_INCORRECT);
      }
    if(InpStochK < 1 || InpStochSlowing < 1 || InpStochBars < 1
@@ -333,6 +338,7 @@ int OnInit()
          g_cells[k].sigKind    = 0;
          g_cells[k].sigSto     = 0.0;
          g_cells[k].sigPP      = 0.0;
+         g_cells[k].sigClose   = 0.0;
         }
 
    // mouse events for wheel scrolling; chart scrolling is paused while over the panel
@@ -1037,6 +1043,7 @@ void EvalCell(const PairRow &pr, const MqlRates &r[], const int n, const MqlRate
    c.sigKind = 0;
    c.sigSto  = 0.0;
    c.sigPP   = 0.0;
+   c.sigClose = 0.0;
 
    // newest signal among the last InpShowBars closed candles
    for(int s = 1; s <= InpShowBars; s++)
@@ -1054,6 +1061,7 @@ void EvalCell(const PairRow &pr, const MqlRates &r[], const int n, const MqlRate
          c.sigKind = kind;
          c.sigSto  = stoX;
          c.sigPP   = pp[i];
+         c.sigClose = ClosePct(r[i], dir);
          return;
         }
      }
@@ -1095,6 +1103,8 @@ int SignalAt(const MqlRates &r[], const double &sma[], const double &sto[], cons
    if(kind == 0)
       return(0);
    if(InpCloseTrendSide && (dir > 0 ? r[i].close <= sma[i] : r[i].close >= sma[i]))
+      return(0);
+   if(InpCloseFib > 0.0 && ClosePct(r[i], dir) < InpCloseFib - 1e-9)
       return(0);
    if(!StochReached(sto, i, dir, stoX))
       return(0);
@@ -1156,6 +1166,18 @@ bool Touched(const MqlRates &r[], const double &sma[], const double &atr[], cons
   {
    double tol = InpTouchTolAtr * atr[j];
    return(dir > 0 ? r[j].low <= sma[j] + tol : r[j].high >= sma[j] - tol);
+  }
+
+//+------------------------------------------------------------------+
+// where a candle closed in its own range, in %: a fib drawn from its low
+// to its high for a BUY (dir +1), from its high to its low for a SELL.
+// 100 = closed at the high (BUY) / low (SELL); 0 for a candle with no range
+double ClosePct(const MqlRates &b, const int dir)
+  {
+   double rng = b.high - b.low;
+   if(rng <= 0.0)
+      return(0.0);
+   return(dir > 0 ? (b.close - b.low) / rng * 100.0 : (b.high - b.close) / rng * 100.0);
   }
 
 //+------------------------------------------------------------------+
@@ -1489,9 +1511,10 @@ void PrintSignals()
          if(g_cells[k].state != CELL_SIGNAL)
             continue;
          int    dir  = g_cells[k].sigDir;
-         string line = StringFormat("%-4s %-8s %-4s %s  %s, %s%s%s", TfName(g_tfs[t]), g_rows[p].name, dir > 0 ? "BUY" : "SELL",
-                                    CandleTime(g_cells[k].sigTime), PatternText(g_cells[k].sigKind), DirText(dir),
-                                    StochText(g_cells[k]), Allowed(p, dir) ? "" : "  (not on the lists)");
+         string line = StringFormat("%-4s %-8s %-4s %s  %s, close %.0f%%, %s%s%s", TfName(g_tfs[t]), g_rows[p].name,
+                                    dir > 0 ? "BUY" : "SELL", CandleTime(g_cells[k].sigTime), PatternText(g_cells[k].sigKind),
+                                    g_cells[k].sigClose, DirText(dir), StochText(g_cells[k]),
+                                    Allowed(p, dir) ? "" : "  (not on the lists)");
          int n = ArraySize(lines);
          ArrayResize(lines, n + 1);
          lines[n] = line;
@@ -1595,7 +1618,9 @@ void DrawPanel()
    int x = InpX + pad;
    int y = InpY + pad;
    string hdrTip = "Direction: " + DirRuleText() + ". Trigger: CandleSetups' engulfing"
-                   + (InpOutsideTrigger ? " or outside bar." : ".") + " Touch: the SMA" + TolText() + ".";
+                   + (InpOutsideTrigger ? " or outside bar" : "")
+                   + (InpCloseFib > 0.0 ? StringFormat(", closing at or beyond the %.1f%% fib level of its own range.", InpCloseFib) : ".")
+                   + " Touch: the SMA" + TolText() + ".";
    if(InpStochFilter)
       hdrTip += StringFormat(" STO: StochDivergence's blue Sto Main line (%d,%d) below %.0f for a BUY / above %.0f for a SELL "
                              "on the trigger candle or the %d before it.", InpStochK, InpStochSlowing,
@@ -2040,6 +2065,7 @@ string CellTip(const int p, const int t)
       if(InpStochFilter)
          s += StringFormat(", stoch %s %.0f (%.0f)", dir > 0 ? "down to" : "up to", g_cells[k].sigSto,
                            dir > 0 ? InpStochLow : InpStochHigh);
+      s += StringFormat(", closed at %.0f%% of its range", g_cells[k].sigClose);
       s += ", " + (age == 0 ? "the last closed candle" : IntegerToString(age) + " candle" + (age == 1 ? "" : "s") + " ago")
            + ". Now " + now + ".";
       if(InpPairSource != SRC_ALL)

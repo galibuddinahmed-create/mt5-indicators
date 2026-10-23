@@ -4,6 +4,15 @@ Versions match `#property version` in each `.mq5`.
 
 ## SmaEngulfScanner
 
+### 1.06 (2026-10-23)
+- **Close rule** (Galib's rule): the trigger must close at or beyond the 78.6% fib level of its own range. For a BUY that's measured from its low to its high (close ≥ low + 0.786 × range); for a SELL from its high to its low. New input "Trigger must close at or beyond this fib % of its own range" (78.6; 0 = off).
+- Tooltips and the log show where the trigger closed (`closed at 91% of its range`).
+- **Replay on the 37 trades:**
+  - signals on the entry candle for 24 (1.05: 26) and within 2 candles for 27 (1.05: 29);
+  - the two dropped trades closed at 72% (EURUSD M15) and 77% (USDCAD M30) of their range;
+  - signals per day fall by about 22% (367 → 285, 28 pairs × M5–M30, lists ignored, 12–23 Oct; MT5 had trimmed the M5 / M6 caches to that).
+- The design doc's sections haven't been updated for this rule yet; this entry describes it.
+
 ### 1.05 (2026-10-23)
 - **A click opens the template of the list the setup is on** (Galib's request; CSM and FMM use different templates):
   - CSM's `regular currency pair ltf (clean)` when CSM lists the pair in the cell's direction, also when FMM does too (Galib's choice);
