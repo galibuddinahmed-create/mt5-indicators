@@ -4,6 +4,13 @@ Versions match `#property version` in each `.mq5`.
 
 ## SmaEngulfScanner
 
+### 1.03 (2026-10-23)
+- **Touch tolerance** (Galib's choice): price within 0.15 ATR(14) of the 20 SMA now counts as a touch. New input "Touch counts within this many ATR(14) of the SMA" (0 = must reach it). On Galib's trades, 4 of 37 had turned 0.1–0.7 pips before the middle band.
+- **The stochastic stays strict** at 80 / 20 (Galib's choice), although 6 of the trades missed it by 0.2–5.5 points.
+- **Outside bars are off by default** (Galib's choice): on his trades they added no trade and about 11 signals a day. "Outside bars count as triggers too" turns them back on.
+- **Replay on the 37 trades:** signals on the candle before the entry for 26 (1.02: 23) and within 2 candles for 29 (1.02: 26). The upper bound of signals per day across 28 pairs × M5–M30 is 283 (1.02: 276).
+- **Charts that already run 1.02** keep outside bars on (saved input); remove and re-add the indicator to get the new defaults.
+
 ### 1.02 (2026-10-23)
 - **Direction from the daily bias** (Galib's choice after reviewing his 37 Ledger "trend continuation" trades from 16–23 Oct, all of which followed it):
   - a BUY needs the trigger candle to close above its day's PP, DailyPivots' rule ((H + L + C) / 3 of the day before); a SELL needs a close below it.

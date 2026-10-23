@@ -21,7 +21,7 @@
 //|  Design notes: docs/SmaEngulfScanner.md.                         |
 //+------------------------------------------------------------------+
 #property copyright   "Galib"
-#property version     "1.02"
+#property version     "1.03"
 #property description "The 28 FX pairs on the timeframes you pick: pullbacks to the SMA 20, then an engulfing or outside bar"
 #property description "in the daily bias' direction (CandleSetups' rules), with StochDivergence's blue line below 20 (BUY) /"
 #property description "above 80 (SELL). Alerts on a new one, optionally"
@@ -94,6 +94,7 @@ input ENUM_DIR_RULE InpDirRule = DIR_BIAS; // BUY / SELL direction from
 input int   InpMAPeriod       = 20;        // SMA period (on close)
 input int   InpSlopeBars      = 5;         // SMA slope rule: SMA higher / lower than N candles ago
 input int   InpTouchBars      = 3;         // Touch: the trigger candle or the N-1 before it reached the SMA
+input double InpTouchTolAtr   = 0.15;      // Touch counts within this many ATR(14) of the SMA (0 = must reach it)
 input bool  InpCloseTrendSide = true;      // Trigger candle must close on the trade side of the SMA
 input int   InpShowBars       = 5;         // Keep BUY / SELL in the grid for N candles (1-10)
 
@@ -117,7 +118,7 @@ input bool   EB_MustBreak        = false;    // Close beyond previous bar's high
 input bool   EB_PrevOppColor     = false;    // Previous bar must be opposite color
 
 input group "Outside bars (CandleSetups 3.10's rule)"
-input bool   InpOutsideTrigger   = true;     // Outside bars count as triggers too
+input bool   InpOutsideTrigger   = false;    // Outside bars count as triggers too
 input EOutsideRule OutsideRule   = OB_RULE_TUNED;
 input double OB_CloseWithinXpct  = 40.0;
 input double OB_MinBodyPct       = 0.0;
@@ -165,6 +166,7 @@ input string InpTemplate    = "regular currency pair ltf fx (clean)"; // Templat
 #define MAX_RETRIES   12
 #define MAX_SHOW      10
 #define D1_BARS       10           // daily bars copied for the pivot points
+#define TOUCH_ATR     14           // ATR period for the touch tolerance
 
 //--- trigger patterns (bits)
 #define PAT_ENGULF    1
@@ -278,10 +280,10 @@ int OnInit()
       Print("SmaEngulfScanner: turn on at least one timeframe.");
       return(INIT_PARAMETERS_INCORRECT);
      }
-   if(InpMAPeriod < 2 || InpSlopeBars < 1 || InpTouchBars < 1 || InpShowBars < 1 || InpShowBars > MAX_SHOW)
+   if(InpMAPeriod < 2 || InpSlopeBars < 1 || InpTouchBars < 1 || InpTouchTolAtr < 0.0 || InpShowBars < 1 || InpShowBars > MAX_SHOW)
      {
-      PrintFormat("SmaEngulfScanner: SMA period >= 2, slope and touch candles >= 1, and BUY / SELL kept for 1 to %d candles.",
-                  MAX_SHOW);
+      PrintFormat("SmaEngulfScanner: SMA period >= 2, slope and touch candles >= 1, touch tolerance >= 0, "
+                  "and BUY / SELL kept for 1 to %d candles.", MAX_SHOW);
       return(INIT_PARAMETERS_INCORRECT);
      }
    if(InpStochK < 1 || InpStochSlowing < 1 || InpStochBars < 1
@@ -856,13 +858,14 @@ void Scan()
 //| (shift InpShowBars) needs the SMA InpSlopeBars and InpTouchBars-1 |
 //| candles further back, and each SMA needs InpMAPeriod closes; the  |
 //| stochastic InpStochBars-1 candles back, InpStochK + InpStochSlowing|
-//| - 1 bars each.                                                    |
+//| - 1 bars each; the touch tolerance's ATR TOUCH_ATR + 1 bars each.  |
 //+------------------------------------------------------------------+
 int BarsNeeded()
   {
    int sma = InpShowBars + MathMax(InpSlopeBars, InpTouchBars - 1) + InpMAPeriod;
    int sto = InpShowBars + InpStochBars + InpStochK + InpStochSlowing - 2;
-   return(MathMax(sma, sto));
+   int atr = InpShowBars + InpTouchBars + TOUCH_ATR;
+   return(MathMax(sma, MathMax(sto, atr)));
   }
 
 //+------------------------------------------------------------------+
@@ -936,6 +939,21 @@ void EvalCell(const PairRow &pr, const MqlRates &r[], const int n, const MqlRate
       sto[i] = (sumHigh == 0.0) ? 100.0 : 100.0 * sumLow / sumHigh;
      }
 
+   // ATR(TOUCH_ATR) for the touch tolerance: the average true range of the
+   // last TOUCH_ATR bars, as MT5's ATR; 0 where there aren't enough bars yet
+   double atr[];
+   ArrayResize(atr, n);
+   for(int i = 0; i < n; i++)
+     {
+      atr[i] = 0.0;
+      if(i < TOUCH_ATR)
+         continue;
+      double sum = 0.0;
+      for(int k = i - TOUCH_ATR + 1; k <= i; k++)
+         sum += MathMax(r[k].high, r[k - 1].close) - MathMin(r[k].low, r[k - 1].close);
+      atr[i] = sum / TOUCH_ATR;
+     }
+
    int last = n - 2;
    c.state   = CELL_TREND;
    c.trend   = DirAt(r, sma, pp, last);
@@ -955,7 +973,7 @@ void EvalCell(const PairRow &pr, const MqlRates &r[], const int n, const MqlRate
       int    i = n - 1 - s;
       int    kind = 0;
       double stoX = 0.0;
-      int    dir = SignalAt(r, sma, sto, pp, i, pr.pip, kind, stoX);
+      int    dir = SignalAt(r, sma, sto, pp, atr, i, pr.pip, kind, stoX);
       if(dir != 0)
         {
          c.state   = CELL_SIGNAL;
@@ -975,7 +993,7 @@ void EvalCell(const PairRow &pr, const MqlRates &r[], const int n, const MqlRate
    double stoNow = 0.0;
    if(c.trend != 0 && StochReached(sto, n - 1, c.trend, stoNow))
       for(int s = 0; s < InpTouchBars; s++)
-         if(Touched(r, sma, n - 1 - s, c.trend))
+         if(Touched(r, sma, atr, n - 1 - s, c.trend))
            {
             c.state = CELL_TOUCH;
             break;
@@ -986,11 +1004,12 @@ void EvalCell(const PairRow &pr, const MqlRates &r[], const int n, const MqlRate
 //| BUY (+1) / SELL (-1) at bar i: the direction (InpDirRule), an     |
 //| engulfing or outside bar in it, (InpCloseTrendSide) a close on    |
 //| the trade side of the SMA, the stochastic below / above its level |
-//| and a touch of the SMA, each on bar i or the candles before it in |
-//| its window. kind = the trigger's PAT_* bits.                      |
+//| and a touch of the SMA (within the tolerance), each on bar i or   |
+//| the candles before it in its window. kind = the trigger's PAT_*   |
+//| bits.                                                             |
 //+------------------------------------------------------------------+
-int SignalAt(const MqlRates &r[], const double &sma[], const double &sto[], const double &pp[], const int i,
-             const double pip, int &kind, double &stoX)
+int SignalAt(const MqlRates &r[], const double &sma[], const double &sto[], const double &pp[], const double &atr[],
+             const int i, const double pip, int &kind, double &stoX)
   {
    kind = 0;
    stoX = 0.0;
@@ -1009,7 +1028,7 @@ int SignalAt(const MqlRates &r[], const double &sma[], const double &sto[], cons
    if(!StochReached(sto, i, dir, stoX))
       return(0);
    for(int j = i; j > i - InpTouchBars; j--)
-      if(Touched(r, sma, j, dir))
+      if(Touched(r, sma, atr, j, dir))
          return(dir);
    return(0);
   }
@@ -1060,11 +1079,12 @@ int TrendAt(const double &sma[], const int i)
   }
 
 //+------------------------------------------------------------------+
-// price reached the SMA from the trend side: the low (uptrend) or high
-// (downtrend) at or through it
-bool Touched(const MqlRates &r[], const double &sma[], const int j, const int dir)
+// price reached the SMA from the trade side: the low (BUY) or high (SELL)
+// at or through it, or within InpTouchTolAtr x ATR(14) of it
+bool Touched(const MqlRates &r[], const double &sma[], const double &atr[], const int j, const int dir)
   {
-   return(dir > 0 ? r[j].low <= sma[j] : r[j].high >= sma[j]);
+   double tol = InpTouchTolAtr * atr[j];
+   return(dir > 0 ? r[j].low <= sma[j] + tol : r[j].high >= sma[j] - tol);
   }
 
 //+------------------------------------------------------------------+
@@ -1405,7 +1425,7 @@ void DrawPanel()
    int x = InpX + pad;
    int y = InpY + pad;
    string hdrTip = "Direction: " + DirRuleText() + ". Trigger: CandleSetups' engulfing"
-                   + (InpOutsideTrigger ? " or outside bar." : ".");
+                   + (InpOutsideTrigger ? " or outside bar." : ".") + " Touch: the SMA" + TolText() + ".";
    if(InpStochFilter)
       hdrTip += StringFormat(" STO: StochDivergence's blue Sto Main line (%d,%d) below %.0f for a BUY / above %.0f for a SELL "
                              "on the trigger candle or the %d before it.", InpStochK, InpStochSlowing,
@@ -1655,6 +1675,15 @@ void SetTimer(const int seconds)
   }
 
 //+------------------------------------------------------------------+
+// " (within 0.15 ATR)", or "" when the SMA must be reached
+string TolText()
+  {
+   if(InpTouchTolAtr <= 0.0)
+      return("");
+   return(StringFormat(" (within %.2f ATR)", InpTouchTolAtr));
+  }
+
+//+------------------------------------------------------------------+
 string DirRuleText()
   {
    switch(InpDirRule)
@@ -1835,7 +1864,7 @@ string CellTip(const int p, const int t)
       int    dir = g_cells[k].sigDir;
       int    age = g_cells[k].sigAge;
       string s   = pre + (dir > 0 ? "bullish " : "bearish ") + PatternText(g_cells[k].sigKind)
-                   + " on " + CandleTime(g_cells[k].sigTime) + " after a " + sma + "touch, " + DirText(dir);
+                   + " on " + CandleTime(g_cells[k].sigTime) + " after a " + sma + "touch" + TolText() + ", " + DirText(dir);
       if(InpDirRule != DIR_SMA && g_cells[k].sigPP > 0.0)
          s += " " + DoubleToString(g_cells[k].sigPP, g_rows[p].digits);
       if(InpStochFilter)
@@ -1848,7 +1877,7 @@ string CellTip(const int p, const int t)
       return(s + click);
      }
    if(g_cells[k].state == CELL_TOUCH)
-      return(pre + now + ", price reached the SMA"
+      return(pre + now + ", price reached the SMA" + TolText()
              + (InpStochFilter ? StringFormat(" and the stoch went %s %.0f", g_cells[k].trend > 0 ? "below" : "above",
                                               g_cells[k].trend > 0 ? InpStochLow : InpStochHigh) : "")
              + ": a " + (g_cells[k].trend > 0 ? "bullish" : "bearish")
