@@ -2,7 +2,7 @@
 
 Everything needed to change this indicator safely: what it does, how each part works, why it works that way, and what to test. User-facing basics are in the [README](../README.md#smaengulfscanner). Version history is in [CHANGELOG.md](../CHANGELOG.md).
 
-Current version: **1.04** (`#property version` in `SmaEngulfScanner.mq5`). Object prefix `SES_`.
+Current version: **1.05** (`#property version` in `SmaEngulfScanner.mq5`). Object prefix `SES_`.
 
 ## Purpose
 
@@ -245,8 +245,25 @@ BUY/SELL n: n candles ago | touch: at SMA20 | D: bias  C F: lists
 | Columns | PAIR (8), D (2), C (2), F (3), one 8-character column per timeframe: 70 characters with 7 timeframes |
 | Colours | BUY lime on the last closed candle, sea green after; SELL tomato, then salmon; touch amber; D / C / F green ▲, red ▼; grey = not allowed by the lists, no setup, loading. With the SMA slope rule, the arrows in the cells are dim green / red. |
 | Tooltips | pair: broker symbol (or the names tried); D: BULLISH / BEARISH and today's PP; C / F: what the list says; cell: the state, the trigger, its day's PP, the SMA and its slope, the stochastic, the signal candle's time, whether it's on the lists |
-| Click | a timeframe cell opens that pair / timeframe; the pair name (or D / C / F) opens the first timeframe. A new chart gets `InpTemplate` (`regular currency pair ltf fx (clean)`, Fusion only); an open chart is brought to the front. TrendPatternScanner's `OpenChart` / `TemplatePath`. |
+| Click | a timeframe cell opens that pair / timeframe; the pair name (or D / C / F) opens the first timeframe. A chart that's already open is brought to the front, untouched. A new chart gets the template of the list the setup is on ([below](#which-template-a-new-chart-gets-templatefor-105)). TrendPatternScanner's `OpenChart` / `TemplatePath`. |
 | Fit and scroll | the panel stops `InpY` above the chart's bottom edge (FxMomentumMatrix 1.05's rule). Rows that don't fit scroll: wheel 3 rows, arrows 1, track a page; chart scrolling pauses while the mouse is over the panel. Redrawn on `CHARTEVENT_CHART_CHANGE`. |
+
+### Which template a new chart gets (`TemplateFor`, 1.05)
+
+CSM and FMM open charts with different templates, and the scanner follows the list the setup is on (Galib's request):
+
+| The cell's direction is on | Template | Default (Fusion only) |
+|---|---|---|
+| CSM's list (whether or not FMM's is too) | `InpTemplateCsm` | `regular currency pair ltf (clean)`: CSM's OPEN-button template, with PairStrengthSpread |
+| only FMM's list | `InpTemplateFmm` | `regular currency pair ltf fx (clean)`: FMM's template, with FxMomentumPanel |
+| neither list, or "All pairs" mode | `InpTemplate` | `regular currency pair ltf fx (clean)` ("" = MT5's default chart) |
+
+- **The cell's direction** is the signal's for a BUY / SELL; otherwise the cell's direction (the trigger candle's bias or the SMA slope, as `InpDirRule` says); otherwise today's bias.
+- **Which lists count:** only those the alert mode uses ("FMM only" never picks CSM's template). A list that isn't live counts as not listing the pair.
+- **Galib's choices:** CSM's template when both lists have the pair; FMM's otherwise.
+- **The tooltip** of every cell names the template a click will use (`ClickText`).
+- **Templates are read** from `MQL5\Profiles\Templates` of the terminal. In a terminal without the template, the chart opens with MT5's default and the Experts tab logs "could not apply template".
+- **No scanner in the templates:** they must not contain the scanner itself, or each chart opened from the panel would start another one. Neither does.
 
 **Width:** Galib's display runs at 150% scaling. Rows past about 70 characters are cut off at the chart edge. Each timeframe adds 8 characters, so with more than 7 turned on, the panel needs a wide chart or a smaller font.
 
@@ -281,7 +298,9 @@ BUY/SELL n: n candles ago | touch: at SMA20 | D: bias  C F: lists
 | | Print the signals to the Experts log | on | |
 | Panel | X / Y offset, font size | 10 / 25 / 9 | |
 | | Colours | | background, border, header, info, pair, BUY / older BUY, SELL / older SELL, touch, up / down arrows, dim, scrollbar |
-| | Template for charts opened from the panel | `regular currency pair ltf fx (clean)` | "" = none; Fusion only, other terminals open with MT5's default |
+| | Click: template when CSM lists the pair that way (also when FMM does) (1.05) | `regular currency pair ltf (clean)` | CSM's template |
+| | Click: template when only FMM lists it (1.05) | `regular currency pair ltf fx (clean)` | FMM's template |
+| | Click: template when no list has it (`InpTemplate`) | `regular currency pair ltf fx (clean)` | "" = none. Before 1.05 the only template input. All three are Fusion only; other terminals open with MT5's default |
 
 1.02 renamed the "SMA setup" group to "Setup" and reworded some labels; the input variables kept their names.
 
@@ -302,7 +321,7 @@ These don't collide with any other indicator in this repo, so all can run on one
 | Section in `SmaEngulfScanner.mq5` | Functions |
 |---|---|
 | Lifecycle | `OnInit`, `OnDeinit`, `OnCalculate` (does nothing), `OnTimer` |
-| Interaction | `OnChartEvent` (mouse move / wheel, chart change, scroll buttons, track, cell click), `OpenChart`, `TemplatePath` |
+| Interaction | `OnChartEvent` (mouse move / wheel, chart change, scroll buttons, track, cell click), `TemplateFor`, `ClickText`, `OpenChart`, `TemplatePath` |
 | Pairs | `LoadBrokerSymbols`, `TrySymbol`, `ScanSymbol`, `ResolveRow`, `InitRow`, `ParseSymbols` (from `Include/FxMomentumMatrix.mqh`); `Trim`, `Upper`, `SuffixOk` from `Include/IndexSessions.mqh` |
 | Lists | `ReadLists`, `ListLive`, `ListValue`, `UsesCsm`, `UsesFmm`, `Allowed`, `ListsUsable`, `ModeText`, `MissingText`, `CheckPause` |
 | Scanning | `Scan` (daily bars, today's bias), `BarsNeeded`, `DayPP`, `EvalCell` (PP, SMA, stochastic and ATR per bar), `SignalAt`, `DirAt`, `StochReached`, `TrendAt`, `Touched` (with the tolerance) |
@@ -405,7 +424,7 @@ There is no way to run MT5 from a script, so test on a chart after deploying.
 1. `deploy.ps1` ends with `0 errors, 0 warnings` in every terminal.
 2. With CurrencyStrengthMatrix and FxMomentumMatrix_H1 open, add the scanner to any chart. Within seconds the grid shows 28 pairs × 7 timeframes, `··` clears, and the lists line shows `CSM live | FMM live`.
 3. The `C` column matches CSM's POTENTIAL TRADES (▲ for BUY rows, ▼ for SELL rows); the `F` column matches FMM's UPTRENDS / DOWNTRENDS. F3 (Global Variables) shows `CSM_L_*` and `FMMH1_L_*`, with `_TIME` updating.
-4. Click a cell: the chart opens on that timeframe with Bollinger Bands (20) and DailyPivots. The `D` column matches DailyPivots' "Daily bias" label, and its tooltip's PP matches the PP line. Candles marked `touch` / `BUY n` reached the middle line as described, on the BUY side of the PP (SELL: below). Add CandleSetups (default inputs): each BUY / SELL candle carries its yellow EB or white OB arrow.
+4. Hover a cell: the tooltip names the template. Click a cell whose `C` mark agrees with its direction: the chart opens with CSM's template (PairStrengthSpread top-right). Click one where only `F` agrees: FMM's template (FxMomentumPanel). Either way it opens on that timeframe with Bollinger Bands (20) and DailyPivots. The `D` column matches DailyPivots' "Daily bias" label, and its tooltip's PP matches the PP line. Candles marked `touch` / `BUY n` reached the middle line as described, on the BUY side of the PP (SELL: below). Add CandleSetups (default inputs): each BUY / SELL candle carries its yellow EB or white OB arrow.
 5. On the same chart, with StochDivergence (5,3,3) on it: for each BUY, the blue line was below 20 on the trigger candle or one of the 2 before it; for each SELL, above 80. The cell tooltip's `stoch` value is the Data Window's Sto Main on one of those 3 candles (the lowest for a BUY, the highest for a SELL), rounded. Turn the stochastic filter off: more BUY / SELL appear, and the header loses `+ STO 20/80`.
 6. Set "BUY / SELL direction from" to SMA slope: the cells show ▲ / ▼ / ─ again (1.01's behaviour). Turn "Outside bars count as triggers" on: outside bars signal too, named in the tooltip and alert. Set the touch tolerance to 0: only candles that reach the middle line count.
 7. Remove FMM: the lists line shows `FMM off`, the `F` column shows `?`, and CSM-listed pairs still alert. Remove CSM too: `PAUSED`, everything grey, and one popup (after the first minute). Add one back: one "resumed" popup.

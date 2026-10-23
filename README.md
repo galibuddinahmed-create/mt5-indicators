@@ -139,7 +139,10 @@ GBPUSD  ▼ · ▼  ·       SELL 2  ·       ·       ▼ touch ·       ·
   - **Info line:** `push on` when it works. If it isn't set up, it shows `PUSH NOT SET UP` and one popup says how to fix it.
   - **Limits:** MT5 allows 10 pushes a minute, so busy moments share pushes. The PC and terminal must be running.
   - "Push to your phone" turns it off.
-- **Click a cell** to open that pair on that timeframe with `regular currency pair ltf fx (clean)` (Fusion only; its Bollinger Bands (20) middle line is the same 20 SMA, and its DailyPivots shows the same bias). A chart that's already open is just brought to the front.
+- **Click a cell** to open that pair on that timeframe with the template of the list the setup is on. Both templates have Bollinger Bands (20), whose middle line is the same 20 SMA, and DailyPivots, which shows the same bias. A chart that's already open is just brought to the front. The tooltip names the template.
+  - **CSM's template** `regular currency pair ltf (clean)` when CSM lists the pair that way (also when FMM does);
+  - **FMM's template** `regular currency pair ltf fx (clean)` when only FMM does, and when neither does;
+  - one input for each (Fusion only).
 - **Timeframes:** every MT5 timeframe from M1 to W1 has an on/off input; M5 to M30 are on. Each extra timeframe makes the panel 8 characters wider.
 
 Every rule, input, the list mode's global variables, and a test checklist: [docs/SmaEngulfScanner.md](docs/SmaEngulfScanner.md).

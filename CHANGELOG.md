@@ -4,6 +4,15 @@ Versions match `#property version` in each `.mq5`.
 
 ## SmaEngulfScanner
 
+### 1.05 (2026-10-23)
+- **A click opens the template of the list the setup is on** (Galib's request; CSM and FMM use different templates):
+  - CSM's `regular currency pair ltf (clean)` when CSM lists the pair in the cell's direction, also when FMM does too (Galib's choice);
+  - FMM's `regular currency pair ltf fx (clean)` when only FMM does;
+  - `InpTemplate` (also FMM's, Galib's choice) when neither does, or in "All pairs" mode.
+- **Direction and lists used:** the signal's, else the cell's direction, else today's bias. Only the lists the alert mode uses count.
+- **New inputs** `InpTemplateCsm` / `InpTemplateFmm`. Cell tooltips name the template a click will use.
+- **Fix:** the BUY / SELL tooltip ended with a doubled full stop.
+
 ### 1.04 (2026-10-23)
 - **Phone notifications** (Galib's request): every BUY / SELL alert also goes to the MT5 app on his phone through the MetaQuotes ID set in the terminal (Tools > Options > Notifications). "Push to your phone" is now on by default.
   - **One short line per signal:** `EURUSD M15 BUY (above PP, sto 14, CSM+FMM)`. The "alerts paused / resumed" notices go out too.

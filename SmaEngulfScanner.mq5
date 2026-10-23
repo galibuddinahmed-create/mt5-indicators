@@ -23,7 +23,7 @@
 //|  Design notes: docs/SmaEngulfScanner.md.                         |
 //+------------------------------------------------------------------+
 #property copyright   "Galib"
-#property version     "1.04"
+#property version     "1.05"
 #property description "The 28 FX pairs on the timeframes you pick: pullbacks to the SMA 20, then an engulfing or outside bar"
 #property description "in the daily bias' direction (CandleSetups' rules), with StochDivergence's blue line below 20 (BUY) /"
 #property description "above 80 (SELL). Alerts on a new one, optionally"
@@ -151,7 +151,9 @@ input color InpDownColor    = C'170,85,85';  // Downtrend arrow
 input color InpDimColor     = C'105,105,120'; // No trend, not on the lists, loading
 input color InpTrackColor   = C'40,42,55'; // Scrollbar track
 input color InpThumbColor   = C'110,110,140'; // Scrollbar thumb
-input string InpTemplate    = "regular currency pair ltf fx (clean)"; // Template for charts opened from the panel ("" = none)
+input string InpTemplateCsm = "regular currency pair ltf (clean)";    // Click: template when CSM lists the pair that way (also when FMM does)
+input string InpTemplateFmm = "regular currency pair ltf fx (clean)"; // Click: template when only FMM lists it
+input string InpTemplate    = "regular currency pair ltf fx (clean)"; // Click: template when no list has it ("" = none)
 
 #include <IndexSessions.mqh>       // Trim, Upper, SuffixOk (broker names, as FxMomentumMatrix)
 
@@ -473,12 +475,61 @@ void OnChartEvent(const int id, const long &lparam, const double &dparam, const 
       t = (int)StringToInteger(StringSubstr(part, 1));
    if(t < 0 || t >= g_nTf)
       t = 0;
-   OpenChart(g_rows[p].sym, g_tfs[t]);
+   string source = "";
+   OpenChart(g_rows[p].sym, g_tfs[t], TemplateFor(p, t, source));
   }
 
 //+------------------------------------------------------------------+
-// open the symbol/TF in its own chart window; reuse one if it's already open
-void OpenChart(const string sym, const ENUM_TIMEFRAMES tf)
+//| The template for a chart opened from pair p, timeframe t: the     |
+//| template of the list the setup is on. CSM's when CSM lists the    |
+//| pair in the cell's direction (also when FMM does), FMM's when     |
+//| only FMM does, InpTemplate otherwise and in "All pairs" mode.     |
+//| Only the lists the mode uses count. The direction is the signal's,|
+//| else the cell's direction, else today's bias. source = "CSM",     |
+//| "FMM" or "".                                                      |
+//+------------------------------------------------------------------+
+string TemplateFor(const int p, const int t, string &source)
+  {
+   source = "";
+   if(InpPairSource == SRC_ALL)
+      return(InpTemplate);
+   int k   = p * g_nTf + t;
+   int dir = g_rows[p].bias;
+   if(g_cells[k].state == CELL_SIGNAL)
+      dir = g_cells[k].sigDir;
+   else if(g_cells[k].trend != 0)
+      dir = g_cells[k].trend;
+   if(dir == 0)
+      return(InpTemplate);
+   if(UsesCsm() && g_csmLive && g_rows[p].csm == dir)
+     {
+      source = "CSM";
+      return(InpTemplateCsm);
+     }
+   if(UsesFmm() && g_fmmLive && g_rows[p].fmm == dir)
+     {
+      source = "FMM";
+      return(InpTemplateFmm);
+     }
+   return(InpTemplate);
+  }
+
+//+------------------------------------------------------------------+
+// "Click to open with CSM's template (regular currency pair ltf (clean))."
+string ClickText(const int p, const int t)
+  {
+   string source = "";
+   string name = Trim(TemplateFor(p, t, source));
+   string whose = (source == "") ? "the default template" : source + "'s template";
+   if(name == "")
+      return("Click to open (no template).");
+   return("Click to open with " + whose + " (" + name + ").");
+  }
+
+//+------------------------------------------------------------------+
+// open the symbol/TF in its own chart window with template tplName;
+// reuse one if it's already open
+void OpenChart(const string sym, const ENUM_TIMEFRAMES tf, const string tplName)
   {
    for(long id = ChartFirst(); id >= 0; id = ChartNext(id))
      {
@@ -497,17 +548,17 @@ void OpenChart(const string sym, const ENUM_TIMEFRAMES tf)
      }
 
    // new charts only: an already open chart keeps whatever is drawn on it
-   string tpl = TemplatePath();
+   string tpl = TemplatePath(tplName);
    if(tpl != "" && !ChartApplyTemplate(chart, tpl))
       PrintFormat("SmaEngulfScanner: could not apply template %s to %s %s (error %d)", tpl, sym, TfName(tf), GetLastError());
   }
 
 //+------------------------------------------------------------------+
-// template for charts opened from the panel, relative to the terminal's
-// MQL5 folder (where MT5 keeps Profiles\Templates); "" when none is set
-string TemplatePath()
+// a template name as a path relative to the terminal's MQL5 folder
+// (where MT5 keeps Profiles\Templates); "" when the name is empty
+string TemplatePath(const string tplName)
   {
-   string name = Trim(InpTemplate);
+   string name = Trim(tplName);
    if(name == "")
       return("");
    int n = StringLen(name);
@@ -1977,7 +2028,7 @@ string CellTip(const int p, const int t)
    string slope = (g_cells[k].slope > 0) ? "rising" : (g_cells[k].slope < 0 ? "falling" : "flat");
    string now   = sma + slope + " (" + DoubleToString(g_cells[k].sma, g_rows[p].digits) + ")"
                   + StringFormat(", stoch %.0f", g_cells[k].sto);
-   string click = ". Click to open.";
+   string click = ". " + ClickText(p, t);
    if(g_cells[k].state == CELL_SIGNAL)
      {
       int    dir = g_cells[k].sigDir;
@@ -1993,7 +2044,7 @@ string CellTip(const int p, const int t)
            + ". Now " + now + ".";
       if(InpPairSource != SRC_ALL)
          s += Allowed(p, dir) ? " On the " + ModeText() + "." : " Not on the " + ModeText() + ": no alert.";
-      return(s + click);
+      return(s + " " + ClickText(p, t));
      }
    if(g_cells[k].state == CELL_TOUCH)
       return(pre + now + ", price reached the SMA" + TolText()
