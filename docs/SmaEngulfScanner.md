@@ -2,14 +2,14 @@
 
 Everything needed to change this indicator safely: what it does, how each part works, why it works that way, and what to test. User-facing basics are in the [README](../README.md#smaengulfscanner). Version history is in [CHANGELOG.md](../CHANGELOG.md).
 
-Current version: **1.03** (`#property version` in `SmaEngulfScanner.mq5`). Object prefix `SES_`.
+Current version: **1.04** (`#property version` in `SmaEngulfScanner.mq5`). Object prefix `SES_`.
 
 ## Purpose
 
 Galib trades pullbacks in the direction of the bigger picture. On the BUY side of the daily bias (price above today's pivot point), price pulls back to the 20 SMA (or within a hair of it) and StochDivergence's blue line goes below 20. Then a bullish engulfing closes. The SELL side is the mirror case, with the blue line above 80. The scanner watches for that on the 28 FX pairs:
 
 - **Panel:** a grid of every pair × every timeframe turned on. Each cell shows a pullback that's ready (`touch`) or a BUY / SELL. Each row also shows the daily bias and the CSM / FMM lists.
-- **Alert:** an MT5 popup when a BUY / SELL candle closes (push optional).
+- **Alert:** an MT5 popup when a BUY / SELL candle closes, and (since 1.04, on by default) a push to the MT5 app on Galib's phone.
 - **List mode:** alerts only for pairs that CurrencyStrengthMatrix (CSM) or FxMomentumMatrix_H1 (FMM) list in the alert's direction. Galib keeps both open next to the scanner.
 
 Decisions Galib made (2026-10-23):
@@ -205,15 +205,30 @@ Output:
   - The direction reads `above PP` / `below PP` (daily bias), `SMA rising` / `SMA falling` (slope), or both (`DirText`).
   - `stoch 14` is the blue line's low (BUY) / high (SELL) in the window; it's left out with the filter off.
   - The last part names the lists that have the pair this way; it's left out in "All pairs" mode.
-- **Push** (`InpPush`, off): one combined message per scan, cut to 255 characters.
+- **Push to the phone** (`InpPush`, on since 1.04): see [below](#phone-notifications-sendpushes-104).
 - **Experts log** (`InpPrintToLog`, on): every BUY / SELL in the grid with its trigger, direction and stochastic, and `(not on the lists)` where the mode wouldn't alert. It's printed when that list changes.
+
+### Phone notifications (`SendPushes`, 1.04)
+
+MT5's `SendNotification` sends a push to the MT5 app of the MetaQuotes ID entered in the terminal: **Tools > Options > Notifications**, "Enable Push notifications" ticked, the ID from the phone app's settings, **Test** to check. The indicator can't set this itself; only the terminal the scanner runs in needs it. On this PC, Fusion has it (checked 2026-10-23); the other four terminals don't.
+
+- **What goes out:** one short line per new BUY / SELL, e.g. `EURUSD M15 BUY (above PP, sto 14, CSM+FMM)`, under the same rules as the popup ([Alerts](#alerts-checknew-isfresh-sendalerts)). The "alerts paused / resumed" notices go out too.
+- **Queue and limits:** MT5 allows at most 10 pushes a minute and 255 characters each. Lines queue up (`QueuePush`); every scan sends one push at most, at least 6 s (`PUSH_GAP`) after the last. Each push carries as many queued lines as fit, prefixed `SMA engulf:`.
+  - If MT5 answers "too frequent" (`ERR_NOTIFICATION_TOO_FREQUENT`), the same lines go out next time.
+  - Any other error is printed to the Experts log and those lines are dropped.
+- **Not set up:** every scan checks `TERMINAL_NOTIFICATIONS_ENABLED` and `TERMINAL_MQID` (`PushState`). If either is missing:
+  - one popup says what's wrong and how to fix it (`PushProblem`, `PushHowTo`);
+  - the info line shows `PUSH NOT SET UP` in amber, with the fix in its tooltip;
+  - the queue is emptied, so no backlog arrives once it's fixed.
+- **Working:** the info line shows `push on`.
+- **Off:** `InpPush` off, and nothing about push is shown.
 
 ## Panel
 
 ```
 SMA20 ENGULF + STO 20/80  |  28 pairs x 7 TF  |  2 buy  1 sell
 Alerts: CSM or FMM list  |  CSM live  |  FMM live
-Scan 09:41:05  |  click a cell to open
+Scan 09:41:05  |  push on  |  click a cell to open
 PAIR    D C F  M5      M6      M10     M12     M15     M20     M30
 EURUSD  ▲ ▲ ▲  BUY     ·       ▲ touch ·       ·       ·       ·
 GBPUSD  ▼ · ▼  ·       SELL 2  ·       ·       ▼ touch ·       ·
@@ -226,7 +241,7 @@ BUY/SELL n: n candles ago | touch: at SMA20 | D: bias  C F: lists
 |---|---|
 | Header | SMA period, `+ STO 20/80` while the stochastic filter is on, pairs × timeframes, the BUY / SELL count the lists allow. Tooltip: the direction rule, the triggers and the stochastic settings. |
 | Lists line | the mode and each list's state (amber when a list the mode needs isn't live); tooltip explains |
-| Info | last scan (local time), history still loading, "click a cell to open" |
+| Info | last scan (local time), history still loading, `push on` / `PUSH NOT SET UP` (amber; tooltip: the fix), "click a cell to open" |
 | Columns | PAIR (8), D (2), C (2), F (3), one 8-character column per timeframe: 70 characters with 7 timeframes |
 | Colours | BUY lime on the last closed candle, sea green after; SELL tomato, then salmon; touch amber; D / C / F green ▲, red ▼; grey = not allowed by the lists, no setup, loading. With the SMA slope rule, the arrows in the cells are dim green / red. |
 | Tooltips | pair: broker symbol (or the names tried); D: BULLISH / BEARISH and today's PP; C / F: what the list says; cell: the state, the trigger, its day's PP, the SMA and its slope, the stochastic, the signal candle's time, whether it's on the lists |
@@ -262,7 +277,7 @@ BUY/SELL n: n candles ago | touch: at SMA20 | D: bias  C F: lists
 | Outside bars (CandleSetups) | Outside bars count as triggers too (1.02) | off | on in 1.02, off since 1.03 |
 | | `OutsideRule`, `OB_CloseWithinXpct`, `OB_MinBodyPct`, `OB_MaxBodyPct` | Original, 40, 0, 100 | CandleSetups' |
 | Scanning & alerts | Rescan every N seconds | 5 | minimum 2 |
-| | Popup alert / Push notification | on / off | |
+| | Popup alert / Push to your phone | on / on | push on by default since 1.04; needs MT5's notification settings |
 | | Print the signals to the Experts log | on | |
 | Panel | X / Y offset, font size | 10 / 25 / 9 | |
 | | Colours | | background, border, header, info, pair, BUY / older BUY, SELL / older SELL, touch, up / down arrows, dim, scrollbar |
@@ -292,7 +307,8 @@ These don't collide with any other indicator in this repo, so all can run on one
 | Lists | `ReadLists`, `ListLive`, `ListValue`, `UsesCsm`, `UsesFmm`, `Allowed`, `ListsUsable`, `ModeText`, `MissingText`, `CheckPause` |
 | Scanning | `Scan` (daily bars, today's bias), `BarsNeeded`, `DayPP`, `EvalCell` (PP, SMA, stochastic and ATR per bar), `SignalAt`, `DirAt`, `StochReached`, `TrendAt`, `Touched` (with the tolerance) |
 | Triggers (CandleSetups port) | `BodyPct`, `InBody`, `CloseTop`, `CloseBot`, `PatternsAt`, `PatternText`, `DirText`, `TolText` |
-| Alerts | `CheckNew`, `IsFresh`, `StochText`, `ListsAgree`, `SendAlerts`, `PrintSignals` |
+| Alerts | `CheckNew`, `IsFresh`, `StochText`, `ListsAgree`, `ListsShort`, `SendAlerts`, `PrintSignals` |
+| Phone (1.04) | `QueuePush`, `PushState`, `PushProblem`, `PushHowTo`, `SendPushes` |
 | Panel | `DrawPanel`, `MeasureFont`, `CX`, `EnsureObject`, `IsUsed`, `CreateRect`, `CreateButton`, `CreateLabel` |
 | Helpers | `AddTf`, `ScrollBy`, `InPanel`, `ScrollGv`, `SetTimer`, `DirRuleText`, `BiasMark`, `BiasColor`, `BiasTip`, `ListsLine`, `ListsTip`, `ListMark`, `ListColor`, `ListTip`, `PairTip`, `CellText`, `CellColor`, `CellTip`, `CandleTime`, `TfName` |
 
@@ -356,7 +372,9 @@ The tolerance was picked by looking at these same trades, so these numbers flatt
 - **Touch on the forming candle:** `touch` can appear and disappear within a candle; signals use closed candles only.
 - **Panel width:** with more than 7 timeframes on, rows pass 70 characters and may be cut off at 150% scaling.
 - **Old CSM / FMM:** before CSM 2.92 / FMM 1.07 they published nothing, so the lists show `off`. Remove and re-add them, or restart the terminal, if a chart still runs the old build.
-- **Saved inputs:** a chart keeps the inputs saved by an earlier version; only new inputs take their defaults. A chart that had 1.02 keeps outside bars **on**. Remove and re-add the indicator (or reset the inputs) to get 1.03's defaults.
+- **Saved inputs:** a chart keeps the inputs saved by an earlier version; only new inputs take their defaults. A chart that had 1.02 keeps outside bars **on**, and one that had 1.00–1.03 keeps push **off**. Remove and re-add the indicator (or reset the inputs) to get 1.04's defaults.
+- **Pushes need the PC and the terminal running:** they come from the terminal, not from a server. With the scanner in two terminals, both push.
+- **Busy minutes:** at the turn of an hour many timeframes close together, so several signals can wait a few pushes. A push can arrive up to a minute after the popup.
 
 ## Design decisions
 
@@ -368,6 +386,7 @@ The tolerance was picked by looking at these same trades, so these numbers flatt
 | Bias of each candle's own day, from its close | A signal is judged at its candle, as Galib would have seen DailyPivots' label then, not by today's price. |
 | CandleSetups' engulfing rule (Galib's request) | So the scanner agrees with the arrows Galib knows. Ported, not `iCustom`: CandleSetups draws bitmaps and has no buffers to read, and 196 hidden copies would be heavy. |
 | Outside bars as triggers: on in 1.02, off since 1.03 (Galib's choices) | Galib tags his triggers "engulfing / outside bar pattern", so 1.02 added CandleSetups' Original outside-bar rule. The replay showed they added no trade, so Galib turned them off. |
+| Push on by default, queued (1.04, Galib's request) | Galib wants the alerts on his phone through the MT5 app. Queuing to MT5's 10-a-minute limit and packing lines into 255 characters means no signal is cut off. Before 1.04 a scan's signals went in one push, cut at 255 characters. |
 | Touch tolerance 0.15 ATR, strict stochastic (1.03, Galib's choice) | Price often turned a fraction of a pip before the middle band; Galib reads that as a touch. He wants the stochastic to really reach 80 / 20. ATR scales the tolerance across pairs and timeframes. |
 | `EB_SkipIfOutside` off (Galib's choice) | An engulfing that also takes out the previous high and low is still a pullback entry; CandleSetups only hides it to avoid two arrows on one candle. |
 | Lists via global variables written by CSM and FMM | Galib keeps both open. Recomputing their lists here would need their inputs copied and kept equal; reading their panels' text would break with any layout change. A heartbeat shows when one isn't running. |
@@ -390,7 +409,8 @@ There is no way to run MT5 from a script, so test on a chart after deploying.
 5. On the same chart, with StochDivergence (5,3,3) on it: for each BUY, the blue line was below 20 on the trigger candle or one of the 2 before it; for each SELL, above 80. The cell tooltip's `stoch` value is the Data Window's Sto Main on one of those 3 candles (the lowest for a BUY, the highest for a SELL), rounded. Turn the stochastic filter off: more BUY / SELL appear, and the header loses `+ STO 20/80`.
 6. Set "BUY / SELL direction from" to SMA slope: the cells show ▲ / ▼ / ─ again (1.01's behaviour). Turn "Outside bars count as triggers" on: outside bars signal too, named in the tooltip and alert. Set the touch tolerance to 0: only candles that reach the middle line count.
 7. Remove FMM: the lists line shows `FMM off`, the `F` column shows `?`, and CSM-listed pairs still alert. Remove CSM too: `PAUSED`, everything grey, and one popup (after the first minute). Add one back: one "resumed" popup.
-8. When an allowed BUY / SELL candle closes, one popup appears within the rescan interval. Reloading the indicator doesn't repeat it. At the weekend nothing alerts.
+8. When an allowed BUY / SELL candle closes, one popup appears within the rescan interval, and a push reaches the phone's MT5 app (Messages) within about a minute. Reloading the indicator doesn't repeat either. At the weekend nothing alerts.
+   - In a terminal without notifications set up: one popup explains the fix, and the info line shows `PUSH NOT SET UP`. After setting it up (Tools > Options > Notifications, Test), the info line shows `push on` within a scan.
 9. Set "Alert only for pairs listed by" to All pairs: nothing is grey for list reasons, and the lists line says the lists are ignored.
 10. Make the chart short: a scrollbar appears; the wheel, the arrows and the track scroll; the chart doesn't scroll while the mouse is over the panel; a click still opens the pair shown.
 11. The Experts log prints the BUY / SELL list when it changes, with `(not on the lists)` where the mode wouldn't alert.

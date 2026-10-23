@@ -18,10 +18,12 @@
 //|  POTENTIAL TRADES and / or FxMomentumMatrix_H1's UPTRENDS /      |
 //|  DOWNTRENDS list in that direction, read from the terminal       |
 //|  global variables they publish (CSM_L_*, FMMH1_L_*).             |
+//|  Phone (1.04): pushes to the MT5 app through the MetaQuotes ID   |
+//|  set in Tools > Options > Notifications, queued to MT5's limit.  |
 //|  Design notes: docs/SmaEngulfScanner.md.                         |
 //+------------------------------------------------------------------+
 #property copyright   "Galib"
-#property version     "1.03"
+#property version     "1.04"
 #property description "The 28 FX pairs on the timeframes you pick: pullbacks to the SMA 20, then an engulfing or outside bar"
 #property description "in the daily bias' direction (CandleSetups' rules), with StochDivergence's blue line below 20 (BUY) /"
 #property description "above 80 (SELL). Alerts on a new one, optionally"
@@ -127,7 +129,7 @@ input double OB_MaxBodyPct       = 100.0;
 input group "Scanning & alerts"
 input int   InpRescanSeconds   = 5;        // Rescan every N seconds
 input bool  InpAlerts          = true;     // Popup alert on a new BUY / SELL
-input bool  InpPush            = false;    // Push notification on a new BUY / SELL
+input bool  InpPush            = true;     // Push to your phone (MT5 app; MetaQuotes ID in Tools > Options > Notifications)
 input bool  InpPrintToLog      = true;     // Print the signals to the Experts log when they change
 
 input group "Panel"
@@ -167,6 +169,13 @@ input string InpTemplate    = "regular currency pair ltf fx (clean)"; // Templat
 #define MAX_SHOW      10
 #define D1_BARS       10           // daily bars copied for the pivot points
 #define TOUCH_ATR     14           // ATR period for the touch tolerance
+#define PUSH_GAP      6            // s between pushes: MT5 allows at most 10 a minute
+#define PUSH_MAX      255          // MT5's longest push message
+
+//--- can MT5 send pushes (PushState)
+#define PUSH_OK       0
+#define PUSH_OFF      1            // "Enable Push notifications" is off in MT5's options
+#define PUSH_NO_ID    2            // no MetaQuotes ID entered in MT5's options
 
 //--- trigger patterns (bits)
 #define PAT_ENGULF    1
@@ -234,6 +243,10 @@ bool            g_fmmLive      = false;
 bool            g_pauseShown   = false;
 string          g_lastLog      = "";
 string          g_newMsgs[];
+string          g_pushQueue[];           // phone messages waiting to be sent, oldest first
+datetime        g_lastPush     = 0;      // local time of the last push attempt
+int             g_pushState    = PUSH_OK; // PUSH_*, checked every scan while push is on
+bool            g_pushWarned   = false;  // the "not set up" popup has been shown
 string          g_bkName[];              // broker symbols, for the name scan at start-up
 string          g_bkUpper[];
 
@@ -768,22 +781,28 @@ string MissingText()
   }
 
 //+------------------------------------------------------------------+
-// one popup when list mode has no usable list left, one when it's back
+// one popup (and push) when list mode has no usable list left, one when it's back
 void CheckPause()
   {
-   if(InpPairSource == SRC_ALL || !InpAlerts)
+   if(InpPairSource == SRC_ALL || (!InpAlerts && !InpPush))
       return;
    bool usable = ListsUsable();
    if(!usable && !g_pauseShown && TimeLocal() - g_initTime >= PAUSE_GRACE)
      {
       g_pauseShown = true;
-      Alert("SMA engulf: alerts paused, no list from ", MissingText(),
-            " (not running, still loading, or its list is turned off)");
+      if(InpAlerts)
+         Alert("SMA engulf: alerts paused, no list from ", MissingText(),
+               " (not running, still loading, or its list is turned off)");
+      if(InpPush)
+         QueuePush("alerts paused, no list from " + MissingText());
      }
    else if(usable && g_pauseShown)
      {
       g_pauseShown = false;
-      Alert("SMA engulf: alerts resumed (", ModeText(), ")");
+      if(InpAlerts)
+         Alert("SMA engulf: alerts resumed (", ModeText(), ")");
+      if(InpPush)
+         QueuePush("alerts resumed (" + ModeText() + ")");
      }
   }
 
@@ -849,6 +868,7 @@ void Scan()
 
    CheckPause();
    SendAlerts();
+   SendPushes();
    if(InpPrintToLog)
       PrintSignals();
   }
@@ -1255,6 +1275,25 @@ void CheckNew(const int p, const int t)
                                TfName(tf), g_rows[p].name, dir > 0 ? "BUY" : "SELL",
                                PatternText(g_cells[k].sigKind), InpMAPeriod, DirText(dir),
                                StochText(g_cells[k]), ListsAgree(p, dir));
+
+   // the phone gets a shorter line, so several fit in one push
+   if(InpPush)
+      QueuePush(StringFormat("%s %s %s (%s%s%s)", g_rows[p].name, TfName(tf), dir > 0 ? "BUY" : "SELL",
+                             DirText(dir), InpStochFilter ? StringFormat(", sto %.0f", g_cells[k].sigSto) : "",
+                             ListsShort(p, dir)));
+  }
+
+//+------------------------------------------------------------------+
+// ", CSM+FMM": the lists that have the pair this way, for the phone
+string ListsShort(const int p, const int dir)
+  {
+   if(InpPairSource == SRC_ALL)
+      return("");
+   bool c = g_csmLive && g_rows[p].csm == dir;
+   bool f = g_fmmLive && g_rows[p].fmm == dir;
+   if(c && f)
+      return(", CSM+FMM");
+   return(c ? ", CSM" : (f ? ", FMM" : ""));
   }
 
 //+------------------------------------------------------------------+
@@ -1299,17 +1338,91 @@ void SendAlerts()
    if(InpAlerts)
       for(int i = 0; i < n; i++)
          Alert("SMA engulf: ", g_newMsgs[i]);
+  }
 
-   if(InpPush)
+//+------------------------------------------------------------------+
+//| Phone notifications (MT5's SendNotification to the MetaQuotes ID  |
+//| set in Tools > Options > Notifications). Messages queue up and go |
+//| out as fast as MT5 allows (10 a minute, PUSH_GAP apart), as many  |
+//| per push as fit in PUSH_MAX characters.                           |
+//+------------------------------------------------------------------+
+void QueuePush(const string msg)
+  {
+   int n = ArraySize(g_pushQueue);
+   ArrayResize(g_pushQueue, n + 1);
+   g_pushQueue[n] = msg;
+  }
+
+//+------------------------------------------------------------------+
+int PushState()
+  {
+   if(!(bool)TerminalInfoInteger(TERMINAL_NOTIFICATIONS_ENABLED))
+      return(PUSH_OFF);
+   if(!(bool)TerminalInfoInteger(TERMINAL_MQID))
+      return(PUSH_NO_ID);
+   return(PUSH_OK);
+  }
+
+//+------------------------------------------------------------------+
+string PushProblem()
+  {
+   return(g_pushState == PUSH_OFF ? "push notifications are turned off in MT5" : "no MetaQuotes ID is entered in MT5");
+  }
+
+//+------------------------------------------------------------------+
+string PushHowTo()
+  {
+   return("In MT5: Tools > Options > Notifications: tick \"Enable Push notifications\", "
+          "enter the MetaQuotes ID shown in the MT5 app on your phone, press Test, then OK.");
+  }
+
+//+------------------------------------------------------------------+
+// once per scan: check MT5 can push (one popup if not), then send the queue
+void SendPushes()
+  {
+   if(!InpPush)
+      return;
+
+   g_pushState = PushState();
+   if(g_pushState != PUSH_OK)
      {
-      // one combined push (MT5 limits push rate; max 255 chars)
-      string msg = "SMA engulf: ";
-      for(int i = 0; i < n; i++)
-         msg += (i > 0 ? ", " : "") + g_newMsgs[i];
-      if(StringLen(msg) > 255)
-         msg = StringSubstr(msg, 0, 252) + "...";
-      SendNotification(msg);
+      if(!g_pushWarned)
+        {
+         g_pushWarned = true;
+         Alert("SMA engulf: phone notifications are on, but ", PushProblem(), ". ", PushHowTo());
+        }
+      ArrayResize(g_pushQueue, 0);         // nothing can go out: don't send a backlog later
+      return;
      }
+   g_pushWarned = false;
+
+   int n = ArraySize(g_pushQueue);
+   if(n == 0 || TimeLocal() - g_lastPush < PUSH_GAP)
+      return;
+
+   // as many queued lines as fit in one push
+   string msg  = "SMA engulf: " + g_pushQueue[0];
+   int    used = 1;
+   while(used < n && StringLen(msg) + 2 + StringLen(g_pushQueue[used]) <= PUSH_MAX)
+     {
+      msg += "; " + g_pushQueue[used];
+      used++;
+     }
+   if(StringLen(msg) > PUSH_MAX)
+      msg = StringSubstr(msg, 0, PUSH_MAX - 3) + "...";
+
+   g_lastPush = TimeLocal();
+   ResetLastError();
+   if(SendNotification(msg))
+     {
+      ArrayRemove(g_pushQueue, 0, used);
+      return;
+     }
+   int err = GetLastError();
+   if(err == ERR_NOTIFICATION_TOO_FREQUENT)
+      return;                              // MT5's rate limit: the same lines go out next time
+   PrintFormat("SmaEngulfScanner: push not sent (error %d): %s", err, msg);
+   ArrayRemove(g_pushQueue, 0, used);
   }
 
 //+------------------------------------------------------------------+
@@ -1396,7 +1509,13 @@ void DrawPanel()
    else
       info = "Scan " + TimeToString(g_lastScan, TIME_MINUTES | TIME_SECONDS)
              + (g_pending > 0 ? StringFormat("  |  loading: %d", g_pending) : "")
+             + (!InpPush ? "" : (g_pushState == PUSH_OK ? "  |  push on" : "  |  PUSH NOT SET UP"))
              + "  |  click a cell to open";
+   bool pushWarn = InpPush && g_pushState != PUSH_OK;
+   string infoTip = !InpPush ? "Phone notifications are off (input \"Push to your phone\")."
+                    : (pushWarn ? "Phone notifications can't be sent: " + PushProblem() + ". " + PushHowTo()
+                       : "BUY / SELL alerts also go to the MT5 app on your phone (MetaQuotes ID in Tools > Options > Notifications). "
+                         "At most 10 pushes a minute; several signals share one push.");
    string legend = StringFormat("BUY/SELL n: n candles ago | touch: at SMA%d | D: bias  C F: lists", InpMAPeriod);
    string foot   = scroll ? StringFormat("Rows %d-%d of %d  |  mouse wheel or arrows to scroll", first + 1, first + visible, total) : "";
    bool   listsWarn = (UsesCsm() && !g_csmLive) || (UsesFmm() && !g_fmmLive);
@@ -1434,7 +1553,7 @@ void DrawPanel()
    y += g_lineH;
    CreateLabel(PREFIX + "lists", x, y, lists, listsWarn ? InpTouchColor : InpInfoColor, ListsTip());
    y += g_lineH;
-   CreateLabel(PREFIX + "info", x, y, info, InpInfoColor, "");
+   CreateLabel(PREFIX + "info", x, y, info, pushWarn ? InpTouchColor : InpInfoColor, infoTip);
    y += g_lineH;
 
    // column headers

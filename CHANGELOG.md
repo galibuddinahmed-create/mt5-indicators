@@ -4,6 +4,13 @@ Versions match `#property version` in each `.mq5`.
 
 ## SmaEngulfScanner
 
+### 1.04 (2026-10-23)
+- **Phone notifications** (Galib's request): every BUY / SELL alert also goes to the MT5 app on his phone through the MetaQuotes ID set in the terminal (Tools > Options > Notifications). "Push to your phone" is now on by default.
+  - **One short line per signal:** `EURUSD M15 BUY (above PP, sto 14, CSM+FMM)`. The "alerts paused / resumed" notices go out too.
+  - **Queued to MT5's limits** (10 pushes a minute, 255 characters), packing several lines per push. Nothing is cut off; a "too frequent" answer is retried. Before, a scan's signals went in one push, cut at 255 characters.
+  - **If MT5 isn't set up** (notifications off, or no MetaQuotes ID): one popup with the fix, and `PUSH NOT SET UP` in amber on the info line. Otherwise the info line shows `push on`.
+- **Saved inputs:** charts that already run the scanner keep push off; remove and re-add it, or turn "Push to your phone" on.
+
 ### 1.03 (2026-10-23)
 - **Touch tolerance** (Galib's choice): price within 0.15 ATR(14) of the 20 SMA now counts as a touch. New input "Touch counts within this many ATR(14) of the SMA" (0 = must reach it). On Galib's trades, 4 of 37 had turned 0.1–0.7 pips before the middle band.
 - **The stochastic stays strict** at 80 / 20 (Galib's choice), although 6 of the trades missed it by 0.2–5.5 points.

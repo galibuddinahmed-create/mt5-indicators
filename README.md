@@ -133,7 +133,12 @@ GBPUSD  ▼ · ▼  ·       SELL 2  ·       ·       ▼ touch ·       ·
 - **Tested on your trades:** on Fusion's price history, 1.03 signals on the candle before the entry for 26 of the 37 trades, and within 2 candles for 29. Of the rest, 6 had the stochastic just short of 80 / 20 and 2 had no engulfing. Details and variants are in the docs.
 - **Lists (`C F`):** what CurrencyStrengthMatrix's POTENTIAL TRADES and FxMomentumMatrix_H1's UPTRENDS / DOWNTRENDS say about the pair now. By default a BUY alerts only when either list has the pair as a buy / uptrend, a SELL as a sell / downtrend. Keep both indicators open on the same terminal. "Alert only for pairs listed by" switches to all pairs, CSM only, FMM only, or both.
   - If the lists the mode needs aren't there (indicator not running or still loading), the header shows `off` and alerts pause, with one popup.
-- **Alerts:** one MT5 popup when a BUY / SELL candle closes, only while it's the latest closed candle. Push notification is optional. Reloading doesn't repeat an alert.
+- **Alerts:** one MT5 popup when a BUY / SELL candle closes, only while it's the latest closed candle. Reloading doesn't repeat an alert.
+- **On your phone:** each alert also goes to the MT5 app as a push, e.g. `SMA engulf: EURUSD M15 BUY (above PP, sto 14, CSM+FMM)`.
+  - **Setup:** in the terminal that runs the scanner, Tools > Options > Notifications: tick "Enable Push notifications", enter the MetaQuotes ID shown in the MT5 app on your phone, press Test. Fusion already has this.
+  - **Info line:** `push on` when it works. If it isn't set up, it shows `PUSH NOT SET UP` and one popup says how to fix it.
+  - **Limits:** MT5 allows 10 pushes a minute, so busy moments share pushes. The PC and terminal must be running.
+  - "Push to your phone" turns it off.
 - **Click a cell** to open that pair on that timeframe with `regular currency pair ltf fx (clean)` (Fusion only; its Bollinger Bands (20) middle line is the same 20 SMA, and its DailyPivots shows the same bias). A chart that's already open is just brought to the front.
 - **Timeframes:** every MT5 timeframe from M1 to W1 has an on/off input; M5 to M30 are on. Each extra timeframe makes the panel 8 characters wider.
 
