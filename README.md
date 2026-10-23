@@ -21,7 +21,8 @@ MetaTrader 5 indicators. Each `.mq5` is the source; the `.ex5` next to it is the
 | `Scripts/OpenAllCharts.mq5` | Script: opens one chart per Market Watch symbol on a chosen timeframe (H4 by default) with a template on each, optionally closing every other chart first. See [OpenAllCharts](#openallcharts). |
 | `Scripts/IndexHistoryExport.mq5` | Script: loads the IndexMomentumMatrix indices' history from the broker (M15 from 2022 by default) and writes it to CSV for testing IMM outside MT5. See [IndexHistoryExport](#indexhistoryexport). |
 | `Scripts/FxHistoryExport.mq5` | Script: the same for the 28 major FX pairs (M15 from 2020 by default), for testing FxMomentumMatrix outside MT5. See [FxHistoryExport](#fxhistoryexport). |
-| `Include/RoundNumberStep.mqh` | Shared round-number spacing rule used by the two above. |
+| `Scripts/SpreadAudit.mq5` | Script: measures the usual spread of every broker symbol (median of the last 28 days' M1 bars) and writes it to `MQL5\Files\SpreadAudit-<server>.csv`, in points, as a % of the daily range and in basis points, so spreads compare across pairs, indices and metals. See [SpreadAudit](#spreadaudit). |
+| `Include/RoundNumberStep.mqh` | Shared round-number spacing rule used by DailyPivots and RoundNumberAudit. |
 | `Include/CurrencyStrengthCore.mqh` | Shared currency-strength engine used by CurrencyStrengthMatrix and PairStrengthSpread, so both always show the same values. |
 | `Include/IndexMomentumCore.mqh` | Shared momentum and move-state engine used by IndexMomentumMatrix and IndexMomentumPanel, so both always show the same values. FxMomentumMatrix uses it too, with its own defaults. |
 | `Include/FxMomentumMatrix.mqh` | Everything in FxMomentumMatrix_H1 except the inputs: symbols, sections, panel. |
@@ -306,6 +307,28 @@ IndexHistoryExport for the 28 major FX pairs: saves their price history as CSV s
   - `manifest.csv`: per pair, the broker symbol, bars, first and last bar, status, digits, point, and the server's GMT offset.
 - The Experts tab warns at the start if "Max bars in chart" is too small, and per pair if it hit the cap.
 - Read-only: no orders and no chart changes. Only the pairs it finds are added to Market Watch.
+
+## SpreadAudit
+
+Measures what each symbol at a broker usually costs to trade in spread, so you can compare the 28 FX pairs with exotics, metals, indices, energies and the rest.
+
+1. Drag **SpreadAudit** (Navigator > Scripts) onto any chart and press **OK**.
+2. Wait for "wrote ... symbols" in the Experts tab. Symbols whose M1 history isn't on this PC yet take a few seconds each to download.
+
+| Input | Default | |
+|---|---|---|
+| All broker symbols | on | off = Market Watch only |
+| Days of M1 history | 28 | |
+| Max seconds per symbol | 30 | how long to wait for the server's history |
+
+- **Output:** `MQL5\Files\SpreadAudit-<server>.csv`, one row per symbol:
+  - `spread_med_pts`, `spread_mean_pts`, `spread_p90_pts`: median, mean and 90th percentile of the M1 bars' spreads, in points. The median skips the rollover and news spikes; the mean and 90th percentile show them.
+  - `spread_now_pts`: the spread when the script ran.
+  - `range_med`: the median daily high - low over the same days (server days with 60+ M1 bars).
+  - `spread_pct_range`: the median spread as a % of that range, the fairest way to compare symbols with different prices and volatility.
+  - `spread_bps`: the median spread in basis points of price.
+- MT5 keeps one spread per bar, not every quote, so variable spreads (FX) read low: at FTMO, EURUSD's median is 0 points with a mean of 1.5. Fixed spreads (most CFDs) read true. Compare on the mean as well (`spread_mean_pts` × `point` ÷ `range_med`). Commission isn't included.
+- Read-only: no orders and no chart changes. Symbols it adds to Market Watch are removed again; the Experts tab lists any that wouldn't go.
 
 ## OpenAllCharts
 

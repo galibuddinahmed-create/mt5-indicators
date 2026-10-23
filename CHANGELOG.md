@@ -320,6 +320,11 @@ Versions match `#property version` in each `.mq5`.
 ### 1.10 (2026-10-11)
 - Writes symbol, path, class (forex / index / oil / other), price, 60-day average daily range, 00 spacing and lines per day for every broker symbol to `MQL5\Files\RoundNumberAudit.csv`. Read-only.
 
+## SpreadAudit (script)
+
+### 1.00 (2026-10-22)
+- New: writes every broker symbol's usual spread to `MQL5\Files\SpreadAudit-<server>.csv`: median, mean and 90th percentile of the last 28 days' M1 bar spreads, in points, as a % of the median daily range and in basis points. Read-only; symbols it adds to Market Watch are removed again.
+
 ## FxHistoryExport (script)
 
 ### 1.00 (2026-10-22)
