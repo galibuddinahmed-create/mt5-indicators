@@ -6,7 +6,7 @@ MetaTrader 5 indicators. Each `.mq5` is the source; the `.ex5` next to it is the
 |---|---|
 | `TrendPatternScanner.mq5` | Scans every Market Watch symbol on M5, M6, M10, M12, M15, M20, M30 and H1 for bullish / bearish engulfing and outside bars on the last closed candle, and lists only the ones that point the same way as the TSMomentum v4 trend (bull patterns in an uptrend, bear patterns in a downtrend). The TSM v4 trend engine is built in. |
 | `EngulfingOutsideScanner.mq5` | The original pattern scanner: engulfing and outside bars on H2 to W1, no trend filter. Guide: [docs/EngulfingOutsideScanner.md](docs/EngulfingOutsideScanner.md). |
-| `SmaEngulfScanner.mq5` | A grid of the 28 FX pairs × the timeframes you pick (M5 to M30 by default). Each cell shows the 20 SMA trend (its slope), a pullback to the SMA (`touch`), or a BUY / SELL: an engulfing candle (CandleSetups' rule) after price touched the SMA, in the trend direction. It alerts when one closes; by default only for pairs CurrencyStrengthMatrix or FxMomentumMatrix_H1 list that way. See [SmaEngulfScanner](#smaengulfscanner). |
+| `SmaEngulfScanner.mq5` | A grid of the 28 FX pairs × the timeframes you pick (M5 to M30 by default). Each cell shows the 20 SMA trend (its slope), a pullback to the SMA (`touch`), or a BUY / SELL: an engulfing candle (CandleSetups' rule) after price touched the SMA, in the trend direction, with StochDivergence's blue line below 20 (BUY) / above 80 (SELL). It alerts when one closes; by default only for pairs CurrencyStrengthMatrix or FxMomentumMatrix_H1 list that way. See [SmaEngulfScanner](#smaengulfscanner). |
 | `TSMomentum_v4.mq5` | Time Series Momentum for one chart: return-based trend t-stat with adaptive lookback, Baz et al. conviction signal, and a two-state trend (UPTREND / DOWNTREND or NO TREND) with a dashboard. |
 | `StochDivergence.mq5` | Stochastic (5,3,3) with regular and hidden divergence: arrows in the indicator window, trendlines on price and oscillator. Non-repainting and light enough to load from a template without lag. |
 | `DailyPivots.mq5` | Today's daily pivot points (Fibonacci by default, or standard) as full-width lines, a bullish / bearish bias label with yesterday's H / L / C, and round-number lines (00 and 50 levels) spaced to suit each symbol. Needs `Include/RoundNumberStep.mqh`. |
@@ -107,10 +107,10 @@ Full details (how scanning, the trend engine and alerts work, every input, desig
 
 ## SmaEngulfScanner
 
-Pullback entries on the 28 FX pairs. In an uptrend, price dips to the 20 SMA, then a bullish engulfing closes: BUY. In a downtrend it's the mirror case: SELL. Attach it to any chart (the chart's symbol doesn't matter):
+Pullback entries on the 28 FX pairs. In an uptrend, price dips to the 20 SMA, StochDivergence's blue line goes below 20, then a bullish engulfing closes: BUY. In a downtrend it's the mirror case, with the blue line above 80: SELL. Attach it to any chart (the chart's symbol doesn't matter):
 
 ```
-SMA20 ENGULF  |  28 pairs x 7 TF  |  2 buy  1 sell
+SMA20 ENGULF + STO 20/80  |  28 pairs x 7 TF  |  2 buy  1 sell
 Alerts: CSM or FMM list  |  CSM live  |  FMM live
 Scan 09:41:05  |  click a cell to open
 PAIR    C F  M5      M6      M10     M12     M15     M20     M30
@@ -121,11 +121,12 @@ GBPUSD  · ▼  ▼       SELL 2  ▼       ▼       ▼ touch ▼       ─
 | In a cell | Means |
 |---|---|
 | `▲` / `▼` / `─` | the 20 SMA is higher / lower than 5 candles ago / flat (the trend) |
-| `▲ touch` | uptrend, and price reached the SMA in the last 2 closed candles or on the current one: an engulfing now would count |
-| `BUY` / `SELL 2` | a bullish / bearish engulfing in the trend, after a touch of the SMA on it or the 2 candles before, closing on the trend side of the SMA; the number is candles closed since (none = the last closed candle) |
+| `▲ touch` | uptrend, price reached the SMA and the blue line went below 20, in the last 2 closed candles or on the current one: an engulfing now would count |
+| `BUY` / `SELL 2` | a bullish / bearish engulfing in the trend, closing on the trend side of the SMA, after price touched the SMA and the blue line went below 20 / above 80 on it or the 2 candles before; the number is candles closed since (none = the last closed candle) |
 | grey | not on the lists (below): no alert |
 
 - **The engulfing rule is CandleSetups'** (`EngulfRule = Original`, same inputs and defaults), except that an engulfing that is also an outside bar counts too (`EB_SkipIfOutside` off).
+- **The stochastic is StochDivergence's blue Sto Main line** (5, 3, 3), recomputed by the scanner, so StochDivergence doesn't have to be on any chart. Engulfings whose stochastic didn't reach 20 / 80 aren't shown. "Stochastic filter" inputs: off switch, %K / slowing, levels, and the number of candles.
 - **Lists (`C F`):** what CurrencyStrengthMatrix's POTENTIAL TRADES and FxMomentumMatrix_H1's UPTRENDS / DOWNTRENDS say about the pair now. By default a BUY alerts only when either list has the pair as a buy / uptrend, a SELL as a sell / downtrend. Keep both indicators open on the same terminal. "Alert only for pairs listed by" switches to all pairs, CSM only, FMM only, or both.
   - If the lists the mode needs aren't there (indicator not running or still loading), the header shows `off` and alerts pause, with one popup.
 - **Alerts:** one MT5 popup when a BUY / SELL candle closes, only while it's the latest closed candle. Push notification is optional. Reloading doesn't repeat an alert.

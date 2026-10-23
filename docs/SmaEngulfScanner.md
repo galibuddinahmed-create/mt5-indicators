@@ -2,11 +2,11 @@
 
 Everything needed to change this indicator safely: what it does, how each part works, why it works that way, and what to test. User-facing basics are in the [README](../README.md#smaengulfscanner). Version history is in [CHANGELOG.md](../CHANGELOG.md).
 
-Current version: **1.00** (`#property version` in `SmaEngulfScanner.mq5`). Object prefix `SES_`.
+Current version: **1.01** (`#property version` in `SmaEngulfScanner.mq5`). Object prefix `SES_`.
 
 ## Purpose
 
-Galib trades pullbacks in a trend. In an uptrend, price dips to the 20 SMA, then a bullish engulfing forms; in a downtrend it's the mirror case. The scanner watches for that on the 28 FX pairs:
+Galib trades pullbacks in a trend. In an uptrend, price dips to the 20 SMA, StochDivergence's blue line goes below 20, then a bullish engulfing forms. In a downtrend it's the mirror case, with the blue line above 80. The scanner watches for that on the 28 FX pairs:
 
 - **Panel:** a grid of every pair × every timeframe turned on. Each cell shows the SMA trend, a pullback to the SMA, or a BUY / SELL.
 - **Alert:** an MT5 popup when a BUY / SELL candle closes (push optional).
@@ -23,6 +23,8 @@ Decisions Galib made when it was built (2026-10-23):
 | Engulfing rule | CandleSetups' code (GitHub `galibuddinahmed-create/CandleSetups`, 3.10) with its defaults |
 | Engulfing that is also an outside bar | alerts too: `EB_SkipIfOutside` is off (CandleSetups' default is on) |
 | List mode default | either list: CSM has the pair as a buy / sell, or FMM under UPTRENDS / DOWNTRENDS, in the alert's direction |
+| Stochastic filter (1.01) | StochDivergence's blue line (Sto Main, 5,3,3) below 20 for a BUY, above 80 for a SELL, on the engulfing candle or one of the 2 before it |
+| Engulfings that fail only the stochastic (1.01) | hidden: the cell shows the trend or touch as if there were none |
 
 The FX template `regular currency pair ltf fx (clean)` has Bollinger Bands (20, 2). Their middle line is the 20 SMA on close, the line this scanner uses.
 
@@ -62,7 +64,9 @@ OnTimer ─> Scan() ─> DrawPanel() ─> set next timer
 
 `CopyRates(sym, tf, 0, BarsNeeded())` returns a non-series array: the forming candle is last, the last closed candle is next to last.
 
-- **Count:** `BarsNeeded()` = `InpShowBars + max(InpSlopeBars, InpTouchBars − 1) + InpMAPeriod`, which is 30 with the defaults. The oldest signal candle checked needs the SMA `InpSlopeBars` and `InpTouchBars − 1` candles further back, and each SMA needs `InpMAPeriod` closes.
+- **Count:** `BarsNeeded()` is the larger of two counts, 30 with the defaults:
+  - SMA: `InpShowBars + max(InpSlopeBars, InpTouchBars − 1) + InpMAPeriod`. The oldest signal candle checked needs the SMA `InpSlopeBars` and `InpTouchBars − 1` candles further back, and each SMA needs `InpMAPeriod` closes.
+  - Stochastic: `InpShowBars + InpStochBars + InpStochK + InpStochSlowing − 2`, which is 14.
 - **Not all bars yet:** the cell keeps its last state (`··` at first) and counts as pending.
 
 ### Rules (`EvalCell`, `SignalAt`, `TrendAt`, `Touched`)
@@ -76,17 +80,32 @@ For a closed candle `i`:
 | Engulfing | CandleSetups' rule, below (`EngulfAt`) |
 | Touch | uptrend: `low ≤ SMA` on candle `i` or one of the `InpTouchBars − 1` candles before it. Downtrend: `high ≥ SMA`. A wick through the SMA counts. |
 | Close side | with `InpCloseTrendSide` (on): a BUY closes above the SMA, a SELL below |
-| Signal | BUY = uptrend + bullish engulfing + touch + close side; SELL = the mirror |
+| Stochastic (1.01) | with `InpStochFilter` (on): the blue line below `InpStochLow` (20) for a BUY / above `InpStochHigh` (80) for a SELL on candle `i` or one of the `InpStochBars − 1` (2) before it (`StochReached`, below) |
+| Signal | BUY = uptrend + bullish engulfing + close side + stochastic + touch; SELL = the mirror |
 
 What each cell shows (`EvalCell`), the first match wins:
 
 | State | Text | When |
 |---|---|---|
-| `CELL_SIGNAL` | `BUY` / `SELL`, with `n` from the second candle on (`BUY 3`) | the newest signal among the last `InpShowBars` (5) closed candles; `n` = candles closed since |
-| `CELL_TOUCH` | `▲ touch` / `▼ touch` | trend on (last closed candle) and price at the SMA on the forming candle or within the last `InpTouchBars − 1` closed candles: an engulfing closing now would count. The forming candle is used only for this display, never for a signal. |
+| `CELL_SIGNAL` | `BUY` / `SELL`, with `n` from the second candle on (`BUY 3`) | the newest signal among the last `InpShowBars` (5) closed candles; `n` = candles closed since. An engulfing that fails any rule, the stochastic included, isn't a signal and isn't shown. |
+| `CELL_TOUCH` | `▲ touch` / `▼ touch` | everything but the engulfing is in place. The trend is on (last closed candle). Price is at the SMA on the forming candle or within the last `InpTouchBars − 1` closed candles. The stochastic is beyond its level on the forming candle or within the last `InpStochBars − 1` closed ones. An engulfing closing now would count. The forming candle is used only for this display, never for a signal. |
 | `CELL_TREND` | `▲` / `▼` / `─` | SMA rising / falling / flat on the last closed candle |
 | `CELL_LOADING` | `··` | no history yet |
 | `CELL_NA` | `n/a` | pair not at this broker |
+
+### Stochastic filter (`EvalCell`, `StochReached`, 1.01)
+
+The line is StochDivergence's **Sto Main**, the blue (CornflowerBlue) line in Galib's templates, with its default settings (5, 3, 3). It's recomputed in `EvalCell` with StochDivergence's formula, the same as MT5's built-in Stochastic on Low/High:
+
+- `HH` / `LL` = highest high / lowest low of the last `InpStochK` (5) bars;
+- main = 100 × Σ(close − LL) / Σ(HH − LL) over the last `InpStochSlowing` (3) bars, 100 when the range is 0.
+
+Each value needs only `InpStochK + InpStochSlowing − 1` (7) bars, so a short copy gives exactly the chart's value. %D (the red dotted signal line) isn't used.
+
+- **`StochReached(sto, i, dir)`:** for a BUY, the lowest value on candle `i` and the `InpStochBars − 1` before it must be below `InpStochLow`. For a SELL, the highest must be above `InpStochHigh`. Strictly below / above: exactly 20 or 80 doesn't count.
+- **Off:** with `InpStochFilter` off, it always passes and the alert leaves out the stochastic.
+- **Shown:** the alert and the log give the qualifying low / high (`stoch 86`). The cell tooltip gives it with the level, plus the line's value on the last closed candle.
+- **Matching the chart:** use StochDivergence with the same %K and slowing. If the chart's StochDivergence uses other settings, set `InpStochK` / `InpStochSlowing` to them.
 
 ### Engulfing: CandleSetups' rule (`EngulfAt`, `BodyPct`, `InBody`, `CloseTop`, `CloseBot`)
 
@@ -143,14 +162,16 @@ A signal alerts only when **all** of these hold:
 
 Output:
 
-- **Popup** (`InpAlerts`, on): `SMA engulf: M15 EURUSD BUY | engulfing after SMA20 touch, SMA rising | CSM buy, FMM up`. The last part names the lists that have the pair this way, and is left out in "All pairs" mode.
+- **Popup** (`InpAlerts`, on): `SMA engulf: M15 EURUSD BUY | engulfing after SMA20 touch, SMA rising, stoch 14 | CSM buy, FMM up`.
+  - `stoch 14` is the blue line's low (BUY) / high (SELL) in the window; it's left out with the filter off.
+  - The last part names the lists that have the pair this way; it's left out in "All pairs" mode.
 - **Push** (`InpPush`, off): one combined message per scan, cut to 255 characters.
 - **Experts log** (`InpPrintToLog`, on): every BUY / SELL in the grid, with `(not on the lists)` where the mode wouldn't alert, printed when that list changes.
 
 ## Panel
 
 ```
-SMA20 ENGULF  |  28 pairs x 7 TF  |  2 buy  1 sell
+SMA20 ENGULF + STO 20/80  |  28 pairs x 7 TF  |  2 buy  1 sell
 Alerts: CSM or FMM list  |  CSM live  |  FMM live
 Scan 09:41:05  |  click a cell to open
 PAIR    C F  M5      M6      M10     M12     M15     M20     M30
@@ -163,7 +184,7 @@ BUY/SELL n: n candles ago  |  touch: at the SMA20  |  C F: lists
 
 | Part | Detail |
 |---|---|
-| Header | SMA period, pairs × timeframes, the BUY / SELL count the lists allow |
+| Header | SMA period, `+ STO 20/80` while the stochastic filter is on (tooltip: its settings), pairs × timeframes, the BUY / SELL count the lists allow |
 | Lists line | the mode and each list's state (amber when a list the mode needs isn't live); tooltip explains |
 | Info | last scan (local time), history still loading, "click a cell to open" |
 | Columns | PAIR (8), C (2), F (3), one 8-character column per timeframe: 68 characters with 7 timeframes |
@@ -189,6 +210,10 @@ BUY/SELL n: n candles ago  |  touch: at the SMA20  |  C F: lists
 | | Touch: the engulfing candle or the N−1 before it | 3 | 1 = the engulfing candle only |
 | | Engulfing must close on the trend side of the SMA | on | |
 | | Keep BUY / SELL in the grid for N candles | 5 | 1–10 |
+| Stochastic filter (1.01) | BUY only after the line was below the low level, SELL above the high level | on | |
+| | %K period / Slowing | 5 / 3 | StochDivergence's `KPeriod` / `Slowing` |
+| | SELL: the line above / BUY: the line below | 80 / 20 | 0 ≤ low < high ≤ 100 |
+| | ... on the engulfing candle or the N−1 before it | 3 | |
 | Engulfing (CandleSetups) | `EngulfRule` | Original | |
 | | `EB_SkipIfOutside` | off | CandleSetups: on |
 | | `EB_CloseWithinXpct`, `EB_MinBodyPct`, `EB_MaxBodyPct`, `EB_SizeRatioPct`, `EB_TolerancePips`, `EB_MustBreak`, `EB_PrevOppColor` | 40, 0, 100, 100, 2, off, off | CandleSetups' |
@@ -220,17 +245,20 @@ These don't collide with any other indicator in this repo, so all can run on one
 | Interaction | `OnChartEvent` (mouse move / wheel, chart change, scroll buttons, track, cell click), `OpenChart`, `TemplatePath` |
 | Pairs | `LoadBrokerSymbols`, `TrySymbol`, `ScanSymbol`, `ResolveRow`, `InitRow`, `ParseSymbols` (from `Include/FxMomentumMatrix.mqh`); `Trim`, `Upper`, `SuffixOk` from `Include/IndexSessions.mqh` |
 | Lists | `ReadLists`, `ListLive`, `ListValue`, `UsesCsm`, `UsesFmm`, `Allowed`, `ListsUsable`, `ModeText`, `MissingText`, `CheckPause` |
-| Scanning | `Scan`, `BarsNeeded`, `EvalCell`, `SignalAt`, `TrendAt`, `Touched` |
+| Scanning | `Scan`, `BarsNeeded`, `EvalCell` (SMA and stochastic per bar), `SignalAt`, `StochReached`, `TrendAt`, `Touched` |
 | Engulfing (CandleSetups port) | `BodyPct`, `InBody`, `CloseTop`, `CloseBot`, `EngulfAt` |
-| Alerts | `CheckNew`, `IsFresh`, `ListsAgree`, `SendAlerts`, `PrintSignals` |
+| Alerts | `CheckNew`, `IsFresh`, `StochText`, `ListsAgree`, `SendAlerts`, `PrintSignals` |
 | Panel | `DrawPanel`, `MeasureFont`, `CX`, `EnsureObject`, `IsUsed`, `CreateRect`, `CreateButton`, `CreateLabel` |
 | Helpers | `AddTf`, `ScrollBy`, `InPanel`, `ScrollGv`, `SetTimer`, `ListsLine`, `ListsTip`, `ListMark`, `ListColor`, `ListTip`, `PairTip`, `CellText`, `CellColor`, `CellTip`, `CandleTime`, `TfName` |
 
-Data: `PairRow` (one pair: names, broker symbol, digits, pip, CSM / FMM list values), `Cell` (one pair × timeframe: state, trend, SMA, signal direction, age, time, outside), stored row-major in `g_cells`.
+Data:
+- `PairRow`: one pair: names, broker symbol, digits, pip, CSM / FMM list values.
+- `Cell`: one pair × timeframe: state, trend, SMA, stochastic, and the signal's direction, age, time, outside flag and stochastic extreme. Stored row-major in `g_cells`.
 
 ## Keeping it in sync
 
 - **CandleSetups** (separate repo `galibuddinahmed-create/CandleSetups`): `EngulfAt` and its helpers are a port of the engulfing and outside-bar parts of its `Detect()`. If its engulfing rule or defaults change, port the change here. Keep the input names, so settings read the same in both.
+- **StochDivergence:** the stochastic in `EvalCell` is its Sto Main formula (MT5's Stochastic, Low/High). If StochDivergence's formula changes, port it here. If its default %K / slowing change, change `InpStochK` / `InpStochSlowing` too.
 - **CurrencyStrengthMatrix and FxMomentumMatrix_H1:** the scanner reads the global variables their `PublishList` writes. Keep the names (`CSM_L_`, `FMMH1_L_`, `<PAIR>`, `TIME`), the values (+1 / −1 / 0) and the heartbeat. If FMM's prefix changes, change `GV_FMM` here.
 - **TrendPatternScanner:** the alert rules (`CheckNew`, `IsFresh`, start-up silence), `OpenChart` / `TemplatePath` and the scrollbar come from there. A fix to one usually belongs in both.
 - **FxMomentumMatrix:** the pair lookup is a copy of its `Include/FxMomentumMatrix.mqh` functions.
@@ -259,6 +287,10 @@ Data: `PairRow` (one pair: names, broker symbol, digits, pip, CSM / FMM list val
 | Either list by default (Galib's choice) | More alerts than requiring both. "Both" is one input away. |
 | Alerts pause when no list is usable | In list mode an alert means "on the list"; alerting on everything because a list went missing would break that. The header and one popup say so. |
 | Grid of every pair (Galib's choice) | Shows where pullbacks are building (`touch`) before a signal, not only finished signals. |
+| Stochastic filter (1.01, Galib's request) | Only pullbacks that pushed StochDivergence's blue line to overbought (SELL) / oversold (BUY). Recomputed, not `iCustom`: 196 hidden StochDivergence copies would each draw lines and alert, and the formula needs only 7 bars. |
+| Stochastic window = the touch window, 3 candles (Galib's choice) | Ties the stochastic extreme to the same pullback as the SMA touch. |
+| Engulfings failing the stochastic are hidden (Galib's choice) | The grid then shows only full setups. Grey stays for "on no list". |
+| `touch` needs the stochastic too (1.01) | `touch` means "an engulfing now would signal". Without the stochastic it would light up on pullbacks that can't signal. |
 
 ## Testing a change
 
@@ -268,8 +300,9 @@ There is no way to run MT5 from a script, so test on a chart after deploying.
 2. With CurrencyStrengthMatrix and FxMomentumMatrix_H1 open, add the scanner to any chart. Within seconds the grid shows 28 pairs × 7 timeframes, `··` clears, and the lists line shows `CSM live | FMM live`.
 3. The `C` column matches CSM's POTENTIAL TRADES (▲ for BUY rows, ▼ for SELL rows); the `F` column matches FMM's UPTRENDS / DOWNTRENDS. F3 (Global Variables) shows `CSM_L_*` and `FMMH1_L_*`, with `_TIME` updating.
 4. Click a cell: the chart opens on that timeframe with Bollinger Bands (20). The middle line's slope over the last 5 candles matches ▲ / ▼; candles marked `touch` / `BUY n` reached it as described. Add CandleSetups (default inputs) to that chart: each BUY / SELL candle carries its yellow EB arrow, or a white OB arrow when it's also an outside bar.
-5. Remove FMM: the lists line shows `FMM off`, the `F` column shows `?`, and CSM-listed pairs still alert. Remove CSM too: `PAUSED`, everything grey, and one popup (after the first minute). Add one back: one "resumed" popup.
-6. When an allowed BUY / SELL candle closes, one popup appears within the rescan interval. Reloading the indicator doesn't repeat it. At the weekend nothing alerts.
-7. Set "Alert only for pairs listed by" to All pairs: nothing is grey for list reasons, and the lists line says the lists are ignored.
-8. Make the chart short: a scrollbar appears; the wheel, the arrows and the track scroll; the chart doesn't scroll while the mouse is over the panel; a click still opens the pair shown.
-9. The Experts log prints the BUY / SELL list when it changes, with `(not on the lists)` where the mode wouldn't alert.
+5. On the same chart, with StochDivergence (5,3,3) on it: for each BUY, the blue line was below 20 on the engulfing candle or one of the 2 before it; for each SELL, above 80. The cell tooltip's `stoch` value is the Data Window's Sto Main on one of those 3 candles (the lowest for a BUY, the highest for a SELL), rounded. Turn the stochastic filter off: more BUY / SELL appear, and the header loses `+ STO 20/80`.
+6. Remove FMM: the lists line shows `FMM off`, the `F` column shows `?`, and CSM-listed pairs still alert. Remove CSM too: `PAUSED`, everything grey, and one popup (after the first minute). Add one back: one "resumed" popup.
+7. When an allowed BUY / SELL candle closes, one popup appears within the rescan interval. Reloading the indicator doesn't repeat it. At the weekend nothing alerts.
+8. Set "Alert only for pairs listed by" to All pairs: nothing is grey for list reasons, and the lists line says the lists are ignored.
+9. Make the chart short: a scrollbar appears; the wheel, the arrows and the track scroll; the chart doesn't scroll while the mouse is over the panel; a click still opens the pair shown.
+10. The Experts log prints the BUY / SELL list when it changes, with `(not on the lists)` where the mode wouldn't alert.

@@ -4,6 +4,14 @@ Versions match `#property version` in each `.mq5`.
 
 ## SmaEngulfScanner
 
+### 1.01 (2026-10-23)
+- **Stochastic filter** (Galib's request): a BUY now also needs StochDivergence's blue line (Sto Main, 5,3,3) below 20 on the engulfing candle or one of the 2 before it. A SELL needs it above 80.
+  - The line is recomputed with StochDivergence's formula (`EvalCell`, `StochReached`), so StochDivergence doesn't need to be on a chart.
+  - Engulfings that fail only this rule aren't shown (Galib's choice).
+- `touch` now also needs the stochastic beyond its level, so it still means "an engulfing now would signal".
+- New inputs (group "Stochastic filter"): on / off, %K 5, slowing 3, levels 80 / 20, candles 3.
+- **Display:** the header shows `+ STO 20/80`. Alerts and the log add the line's low / high (`stoch 14`), and cell tooltips add its value.
+
 ### 1.00 (2026-10-23)
 - **New indicator** for pullback entries on the 28 FX pairs (Galib's request): a grid of pair × timeframe. Each cell shows one of:
   - the 20 SMA trend (its slope);
