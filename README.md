@@ -128,10 +128,12 @@ GBPUSD  ▼ · ▼  ·       SELL 2  ·       ·       ▼ touch ·       ·
 
 - **Direction:** the daily bias of the trigger candle's own day, its close against that day's PP. Your 37 trend continuation trades from 16–23 October all went that way. "BUY / SELL direction from" can switch back to the 20 SMA's slope (1.00–1.01) or require both.
 - **The trigger is CandleSetups' engulfing** (Original, same inputs and defaults). An engulfing that is also an outside bar counts too (`EB_SkipIfOutside` off). Outside bars on their own are off by default; "Outside bars count as triggers too" turns them on.
+- **3- and 4-candle engulfing:** a candle, then 1 or 2 indecision candles, then an engulfing of the first candle counts too. Indecision candles are CandleSetups' pin bars or hanging men, either way. Pin bars here only need their tip beyond the last 5 candles (CandleSetups wants 10 pips more). Tooltips say "engulfing after 2 indecision candles".
+- **Bollinger rule:** a trigger that touches the middle band and the upper or lower band is invalid.
 - **Close rule:** the engulfing must close at or beyond the 78.6% Fibonacci level of its own range. For a BUY that's measured from its low to its high; for a SELL, from its high to its low. Its tooltip shows where it closed ("closed at 91% of its range"). The level is an input (0 = off).
 - **Touch tolerance:** price within 0.15 ATR(14) of the SMA counts as a touch. Your trades often turned a fraction of a pip before the middle band. Set it to 0 to require a real touch.
 - **The stochastic is StochDivergence's blue Sto Main line** (5, 3, 3), recomputed by the scanner, so StochDivergence doesn't have to be on any chart. It's strict: triggers whose stochastic didn't get past 20 / 80 aren't shown. "Stochastic filter" inputs: off switch, %K / slowing, levels, and the number of candles.
-- **Tested on your trades:** on Fusion's price history, 1.06 signals on the candle before the entry for 24 of the 37 trades, and within 2 candles for 27. Of the rest:
+- **Tested on your trades:** on Fusion's price history, 1.07 signals on the candle before the entry for 24 of the 37 trades, and within 2 candles for 27. 1.07's two new rules didn't change which trades are caught; the Bollinger rule cut about 12% of signals. Of the rest:
   - 6 had the stochastic just short of 80 / 20;
   - 2 closed below the 78.6% level (at 72% and 77%);
   - 2 had no engulfing.

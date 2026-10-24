@@ -4,6 +4,17 @@ Versions match `#property version` in each `.mq5`.
 
 ## SmaEngulfScanner
 
+### 1.07 (2026-10-24)
+- **3- and 4-candle engulfing** (Galib's definition): for a SELL, a bullish candle, then 1 or 2 indecision candles, then a bearish candle that engulfs the bullish one; mirror for a BUY.
+  - **Indecision candles:** CandleSetups' pin bars and hanging men (ported from its `Detect()` with its input names), either way.
+  - **Pin bars:** need their tip just beyond the last 5 candles (`PB_ClearPips` 0; CandleSetups: 10).
+  - **Engulfing:** CandleSetups' rule, measured against the first candle (`TriggerAt`, `EngulfOf`, `IndecisionAt`).
+  - **Inputs:** `InpMaxMiddle` (2) and CandleSetups' `PB_*` / `HM_*` settings.
+- **Bollinger rule** (Galib's rule): a trigger that touches the middle band and the upper or lower band (20, 2, as MT5's Bollinger Bands) is invalid (`BandInvalid`). Inputs `InpBandRule`, `InpBandDev`.
+- **Windows:** with a 3- / 4-candle pattern, the SMA touch and the stochastic may be anywhere from the engulfed candle to the trigger.
+- **Clarified, unchanged:** a SELL's trigger closes below the 20 SMA and a BUY's above it (`InpCloseTrendSide`, on since 1.00).
+- **Replay on the 37 trades:** still 24 on the entry candle and 27 within 2 candles. The Bollinger rule rejected none of them and cut signals by about 12% (285 → 254 a day, 13–23 Oct). The 3- / 4-candle engulfing added about 2 signals a day and none of the trades.
+
 ### 1.06 (2026-10-23)
 - **Close rule** (Galib's rule): the trigger must close at or beyond the 78.6% fib level of its own range. For a BUY that's measured from its low to its high (close ≥ low + 0.786 × range); for a SELL from its high to its low. New input "Trigger must close at or beyond this fib % of its own range" (78.6; 0 = off).
 - Tooltips and the log show where the trigger closed (`closed at 91% of its range`).

@@ -11,6 +11,9 @@
 //|  Stochastic filter (1.01): StochDivergence's blue Sto Main line  |
 //|  (5,3,3) below 20 for a BUY / above 80 for a SELL on the         |
 //|  engulfing candle or the 2 before it, recomputed here.           |
+//|  1.07: an engulfing may come 1-2 pin bars / hanging men after    |
+//|  the candle it engulfs (CandleSetups' PB / HM rules), and a      |
+//|  trigger touching the middle and an outer Bollinger band is out. |
 //|  Close rule (1.06): the trigger closes at or beyond the 78.6%    |
 //|  fib level of its own range (low -> high for a BUY).             |
 //|  Engulfing and outside-bar rules: a port of CandleSetups 3.10    |
@@ -25,7 +28,7 @@
 //|  Design notes: docs/SmaEngulfScanner.md.                         |
 //+------------------------------------------------------------------+
 #property copyright   "Galib"
-#property version     "1.06"
+#property version     "1.07"
 #property description "The 28 FX pairs on the timeframes you pick: pullbacks to the SMA 20, then an engulfing or outside bar"
 #property description "in the daily bias' direction (CandleSetups' rules), with StochDivergence's blue line below 20 (BUY) /"
 #property description "above 80 (SELL). Alerts on a new one, optionally"
@@ -129,6 +132,22 @@ input double OB_CloseWithinXpct  = 40.0;
 input double OB_MinBodyPct       = 0.0;
 input double OB_MaxBodyPct       = 100.0;
 
+input group "Engulfing after indecision candles (CandleSetups' pin bars and hanging men)"
+input int    InpMaxMiddle        = 2;        // Up to this many pin bars / hanging men between the engulfed candle and the engulfing (0-2)
+input double PB_CloseWithinXpct  = 50.0;
+input double PB_MinOuterWickPct  = 50.0;
+input int    PB_ClearBars        = 5;        // Nose must clear this many prior bars
+input int    PB_ClearPips        = 0;        // ...by at least this many pips (CandleSetups: 10)
+input bool   PB_CheckColor       = false;    // Body color must match direction
+input double HM_CloseWithinXpct  = 50.0;
+input double HM_MinInnerWickPct  = 50.0;
+input int    HM_MinTrendBars     = 5;
+input double HM_TolerancePips    = 2.0;
+
+input group "Bollinger rule"
+input bool   InpBandRule         = true;     // Invalid if the trigger touches the middle band and an outer band
+input double InpBandDev          = 2.0;      // Bollinger deviation (period = the SMA period)
+
 input group "Scanning & alerts"
 input int   InpRescanSeconds   = 5;        // Rescan every N seconds
 input bool  InpAlerts          = true;     // Popup alert on a new BUY / SELL
@@ -230,6 +249,7 @@ struct Cell
    double            sigSto;    // the stochastic's low (BUY) / high (SELL) in the signal's window
    double            sigPP;     // the signal day's PP
    double            sigClose;  // where the trigger closed in its range, % from its low (BUY) / high (SELL)
+   int               sigMid;    // indecision candles between the engulfed candle and the engulfing (0-2)
   };
 
 //--- state
@@ -300,10 +320,12 @@ int OnInit()
       return(INIT_PARAMETERS_INCORRECT);
      }
    if(InpMAPeriod < 2 || InpSlopeBars < 1 || InpTouchBars < 1 || InpTouchTolAtr < 0.0 || InpShowBars < 1 || InpShowBars > MAX_SHOW
-      || InpCloseFib < 0.0 || InpCloseFib > 100.0)
+      || InpCloseFib < 0.0 || InpCloseFib > 100.0 || InpMaxMiddle < 0 || InpMaxMiddle > 2 || PB_ClearBars < 0
+      || HM_MinTrendBars < 1 || InpBandDev <= 0.0)
      {
       PrintFormat("SmaEngulfScanner: SMA period >= 2, slope and touch candles >= 1, touch tolerance >= 0, "
-                  "close fib level 0 to 100, and BUY / SELL kept for 1 to %d candles.", MAX_SHOW);
+                  "close fib level 0 to 100, indecision candles 0 to 2, PB_ClearBars >= 0, HM_MinTrendBars >= 1, "
+                  "Bollinger deviation > 0, and BUY / SELL kept for 1 to %d candles.", MAX_SHOW);
       return(INIT_PARAMETERS_INCORRECT);
      }
    if(InpStochK < 1 || InpStochSlowing < 1 || InpStochBars < 1
@@ -339,6 +361,7 @@ int OnInit()
          g_cells[k].sigSto     = 0.0;
          g_cells[k].sigPP      = 0.0;
          g_cells[k].sigClose   = 0.0;
+         g_cells[k].sigMid     = 0;
         }
 
    // mouse events for wheel scrolling; chart scrolling is paused while over the panel
@@ -936,13 +959,19 @@ void Scan()
 //| candles further back, and each SMA needs InpMAPeriod closes; the  |
 //| stochastic InpStochBars-1 candles back, InpStochK + InpStochSlowing|
 //| - 1 bars each; the touch tolerance's ATR TOUCH_ATR + 1 bars each.  |
+//| The touch and stochastic windows stretch to the longest pattern   |
+//| (InpMaxMiddle + 2 candles), and its oldest indecision candle looks |
+//| back PB_ClearBars / HM_MinTrendBars candles.                      |
 //+------------------------------------------------------------------+
 int BarsNeeded()
   {
-   int sma = InpShowBars + MathMax(InpSlopeBars, InpTouchBars - 1) + InpMAPeriod;
-   int sto = InpShowBars + InpStochBars + InpStochK + InpStochSlowing - 2;
-   int atr = InpShowBars + InpTouchBars + TOUCH_ATR;
-   return(MathMax(sma, MathMax(sto, atr)));
+   int pat   = InpMaxMiddle + 2;
+   int touch = MathMax(InpTouchBars, pat);
+   int sma   = InpShowBars + MathMax(InpSlopeBars, touch - 1) + InpMAPeriod;
+   int sto   = InpShowBars + MathMax(InpStochBars, pat) + InpStochK + InpStochSlowing - 2;
+   int atr   = InpShowBars + touch + TOUCH_ATR;
+   int ind   = InpShowBars + InpMaxMiddle + MathMax(PB_ClearBars, HM_MinTrendBars) + 2;
+   return(MathMax(MathMax(sma, sto), MathMax(atr, ind)));
   }
 
 //+------------------------------------------------------------------+
@@ -1044,14 +1073,15 @@ void EvalCell(const PairRow &pr, const MqlRates &r[], const int n, const MqlRate
    c.sigSto  = 0.0;
    c.sigPP   = 0.0;
    c.sigClose = 0.0;
+   c.sigMid  = 0;
 
    // newest signal among the last InpShowBars closed candles
    for(int s = 1; s <= InpShowBars; s++)
      {
       int    i = n - 1 - s;
-      int    kind = 0;
+      int    kind = 0, mid = 0;
       double stoX = 0.0;
-      int    dir = SignalAt(r, sma, sto, pp, atr, i, pr.pip, kind, stoX);
+      int    dir = SignalAt(r, sma, sto, pp, atr, i, pr.pip, kind, mid, stoX);
       if(dir != 0)
         {
          c.state   = CELL_SIGNAL;
@@ -1062,6 +1092,7 @@ void EvalCell(const PairRow &pr, const MqlRates &r[], const int n, const MqlRate
          c.sigSto  = stoX;
          c.sigPP   = pp[i];
          c.sigClose = ClosePct(r[i], dir);
+         c.sigMid  = mid;
          return;
         }
      }
@@ -1070,7 +1101,7 @@ void EvalCell(const PairRow &pr, const MqlRates &r[], const int n, const MqlRate
    // touched, the stochastic beyond its level), so a trigger closing on
    // the forming candle would count
    double stoNow = 0.0;
-   if(c.trend != 0 && StochReached(sto, n - 1, c.trend, stoNow))
+   if(c.trend != 0 && StochReached(sto, n - 1, c.trend, InpStochBars, stoNow))
       for(int s = 0; s < InpTouchBars; s++)
          if(Touched(r, sma, atr, n - 1 - s, c.trend))
            {
@@ -1080,38 +1111,100 @@ void EvalCell(const PairRow &pr, const MqlRates &r[], const int n, const MqlRate
   }
 
 //+------------------------------------------------------------------+
-//| BUY (+1) / SELL (-1) at bar i: the direction (InpDirRule), an     |
-//| engulfing or outside bar in it, (InpCloseTrendSide) a close on    |
-//| the trade side of the SMA, the stochastic below / above its level |
-//| and a touch of the SMA (within the tolerance), each on bar i or   |
-//| the candles before it in its window. kind = the trigger's PAT_*   |
-//| bits.                                                             |
+//| BUY (+1) / SELL (-1) at bar i: the direction (InpDirRule), a      |
+//| trigger in it (TriggerAt), (InpCloseTrendSide) a close on the     |
+//| trade side of the SMA, a close at or beyond InpCloseFib % of its  |
+//| range, not touching the middle and an outer Bollinger band, the   |
+//| stochastic below / above its level and a touch of the SMA (within |
+//| the tolerance). The last two may be on bar i or the candles before|
+//| it: their window, stretched to cover the whole pattern. kind = the|
+//| trigger's PAT_* bits, mid = indecision candles in it.             |
 //+------------------------------------------------------------------+
 int SignalAt(const MqlRates &r[], const double &sma[], const double &sto[], const double &pp[], const double &atr[],
-             const int i, const double pip, int &kind, double &stoX)
+             const int i, const double pip, int &kind, int &mid, double &stoX)
   {
    kind = 0;
+   mid  = 0;
    stoX = 0.0;
    int dir = DirAt(r, sma, pp, i);
    if(dir == 0)
       return(0);
-   int bull = 0, bear = 0;
-   PatternsAt(r, i, pip, bull, bear);
-   kind = (dir > 0) ? bull : bear;
-   if(!InpOutsideTrigger)
-      kind &= PAT_ENGULF;
+   kind = TriggerAt(r, i, dir, pip, mid);
    if(kind == 0)
       return(0);
    if(InpCloseTrendSide && (dir > 0 ? r[i].close <= sma[i] : r[i].close >= sma[i]))
       return(0);
    if(InpCloseFib > 0.0 && ClosePct(r[i], dir) < InpCloseFib - 1e-9)
       return(0);
-   if(!StochReached(sto, i, dir, stoX))
+   if(BandInvalid(r, sma, i))
       return(0);
-   for(int j = i; j > i - InpTouchBars; j--)
+   int pat = mid + 2;                        // candles in the pattern, engulfed candle to trigger
+   if(!StochReached(sto, i, dir, MathMax(InpStochBars, pat), stoX))
+      return(0);
+   for(int j = i; j > i - MathMax(InpTouchBars, pat); j--)
       if(Touched(r, sma, atr, j, dir))
          return(dir);
    return(0);
+  }
+
+//+------------------------------------------------------------------+
+//| The trigger at bar i in direction dir, as PAT_* bits (0 = none):  |
+//|  - CandleSetups' engulfing of bar i-1 (or its outside bar, with   |
+//|    InpOutsideTrigger), mid = 0;                                   |
+//|  - else an engulfing of the opposite-colour candle 1 or 2         |
+//|    (InpMaxMiddle) candles further back, when every candle in      |
+//|    between is a pin bar or hanging man (IndecisionAt), mid = their|
+//|    count (Galib's 3- and 4-candle engulfing).                     |
+//+------------------------------------------------------------------+
+int TriggerAt(const MqlRates &r[], const int i, const int dir, const double pip, int &mid)
+  {
+   mid = 0;
+   int bull = 0, bear = 0;
+   PatternsAt(r, i, pip, bull, bear);
+   int kind = (dir > 0) ? bull : bear;
+   if(!InpOutsideTrigger)
+      kind &= PAT_ENGULF;
+   if(kind != 0)
+      return(kind);
+
+   for(int m = 1; m <= InpMaxMiddle; m++)
+     {
+      int b = i - m - 1;                     // the engulfed candle
+      if(b < 1)
+         break;
+      if(!(dir > 0 ? r[b].close < r[b].open : r[b].close > r[b].open))
+         continue;                           // must be the opposite colour
+      bool ok = true;
+      for(int j = i - m; j < i && ok; j++)
+         ok = IndecisionAt(r, j, pip);
+      if(!ok)
+         continue;
+      bool eBull = false, eBear = false;
+      EngulfOf(r[i], r[b], pip, eBull, eBear);
+      if(dir > 0 ? eBull : eBear)
+        {
+         mid = m;
+         return(PAT_ENGULF);
+        }
+     }
+   return(0);
+  }
+
+//+------------------------------------------------------------------+
+//| Bollinger rule: the trigger candle touches the middle band and    |
+//| the upper or lower band (bands: SMA +/- InpBandDev standard       |
+//| deviations of the last InpMAPeriod closes, as MT5's Bollinger).   |
+//+------------------------------------------------------------------+
+bool BandInvalid(const MqlRates &r[], const double &sma[], const int i)
+  {
+   if(!InpBandRule)
+      return(false);
+   double sum = 0.0;
+   for(int k = i - InpMAPeriod + 1; k <= i; k++)
+      sum += (r[k].close - sma[i]) * (r[k].close - sma[i]);
+   double dev = InpBandDev * MathSqrt(sum / InpMAPeriod);
+   bool   mid = r[i].low <= sma[i] && r[i].high >= sma[i];
+   return(mid && (r[i].high >= sma[i] + dev || r[i].low <= sma[i] - dev));
   }
 
 //+------------------------------------------------------------------+
@@ -1135,12 +1228,12 @@ int DirAt(const MqlRates &r[], const double &sma[], const double &pp[], const in
 
 //+------------------------------------------------------------------+
 // the stochastic went below InpStochLow (BUY, dir +1) / above InpStochHigh
-// (SELL) on bar i or the InpStochBars-1 before it; extreme = its lowest /
-// highest value there. Always true with the filter off.
-bool StochReached(const double &sto[], const int i, const int dir, double &extreme)
+// (SELL) on bar i or the bars-1 before it; extreme = its lowest / highest
+// value there. Always true with the filter off.
+bool StochReached(const double &sto[], const int i, const int dir, const int bars, double &extreme)
   {
    extreme = sto[i];
-   for(int j = i; j > i - InpStochBars; j--)
+   for(int j = i; j > i - bars; j--)
       extreme = (dir > 0) ? MathMin(extreme, sto[j]) : MathMax(extreme, sto[j]);
    if(!InpStochFilter)
       return(true);
@@ -1224,10 +1317,7 @@ void PatternsAt(const MqlRates &r[], const int i, const double pip, int &bull, i
    if(rng <= 0.0)
       return;
    double bp   = BodyPct(r[i]);
-   double bTop = MathMax(r[i].open, r[i].close),         bBot = MathMin(r[i].open, r[i].close);
-   double pTop = MathMax(r[i - 1].open, r[i - 1].close), pBot = MathMin(r[i - 1].open, r[i - 1].close);
    bool   up   = r[i].close > r[i].open,                 dn   = r[i].close < r[i].open;
-   bool   pUp  = r[i - 1].close > r[i - 1].open,         pDn  = r[i - 1].close < r[i - 1].open;
 
    //--- outside bar
    // equal highs/lows count (the original marks these), but not an identical range
@@ -1243,38 +1333,8 @@ void PatternsAt(const MqlRates &r[], const int i, const double pip, int &bull, i
      }
 
    //--- engulfing bodies
-   // scanner "Close" rule: opposite-colour previous candle, close beyond its open
-   // (the open may gap inside its body)
-   bool closeBull = up && pDn && r[i].close > r[i - 1].open;
-   bool closeBear = dn && pUp && r[i].close < r[i - 1].open;
-
-   // scanner "Strict" rule: body engulfs previous body
-   bool bodyBull = up && pDn && r[i].open <= r[i - 1].close && r[i].close >= r[i - 1].open
-                   && (r[i].open < r[i - 1].close || r[i].close > r[i - 1].open);
-   bool bodyBear = dn && pUp && r[i].open >= r[i - 1].close && r[i].close <= r[i - 1].open
-                   && (r[i].open > r[i - 1].close || r[i].close < r[i - 1].open);
-
-   // tuned rule (CandleSetups' "Original"): driven by the EB_ settings
-   bool   tunedBull = false, tunedBear = false;
-   double tol = EB_TolerancePips * pip;
-   double bs  = bTop - bBot, ps = pTop - pBot;
-   if(InBody(bp, EB_MinBodyPct, EB_MaxBodyPct) && bs > 0.0 && bTop >= pTop - tol && bBot <= pBot + tol
-      && bs >= ps * EB_SizeRatioPct / 100.0)
-     {
-      tunedBull = up && CloseTop(r[i], EB_CloseWithinXpct) && (!EB_MustBreak || r[i].close > r[i - 1].high)
-                  && (!EB_PrevOppColor || pDn);
-      tunedBear = dn && CloseBot(r[i], EB_CloseWithinXpct) && (!EB_MustBreak || r[i].close < r[i - 1].low)
-                  && (!EB_PrevOppColor || pUp);
-     }
-
    bool eBull = false, eBear = false;
-   switch(EngulfRule)
-     {
-      case EB_RULE_CLOSE: eBull = closeBull; eBear = closeBear; break;
-      case EB_RULE_BODY:  eBull = bodyBull;  eBear = bodyBear;  break;
-      case EB_RULE_TUNED: eBull = tunedBull; eBear = tunedBear; break;
-      default:            eBull = closeBull || tunedBull; eBear = closeBear || tunedBear; break;
-     }
+   EngulfOf(r[i], r[i - 1], pip, eBull, eBear);
    // CandleSetups never doubles an outside bar up with an engulf arrow
    if(EB_SkipIfOutside)
      {
@@ -1292,12 +1352,121 @@ void PatternsAt(const MqlRates &r[], const int i, const double pip, int &bull, i
   }
 
 //+------------------------------------------------------------------+
+//| Candle b engulfs candle q by EngulfRule (CandleSetups' engulfing  |
+//| rules, with q in the place of its previous bar): eBull / eBear.   |
+//+------------------------------------------------------------------+
+void EngulfOf(const MqlRates &b, const MqlRates &q, const double pip, bool &eBull, bool &eBear)
+  {
+   eBull = false;
+   eBear = false;
+   if(b.high - b.low <= 0.0)
+      return;
+   double bp   = BodyPct(b);
+   double bTop = MathMax(b.open, b.close), bBot = MathMin(b.open, b.close);
+   double pTop = MathMax(q.open, q.close), pBot = MathMin(q.open, q.close);
+   bool   up   = b.close > b.open,         dn   = b.close < b.open;
+   bool   pUp  = q.close > q.open,         pDn  = q.close < q.open;
+
+   // scanner "Close" rule: opposite-colour previous candle, close beyond its open
+   // (the open may gap inside its body)
+   bool closeBull = up && pDn && b.close > q.open;
+   bool closeBear = dn && pUp && b.close < q.open;
+
+   // scanner "Strict" rule: body engulfs previous body
+   bool bodyBull = up && pDn && b.open <= q.close && b.close >= q.open
+                   && (b.open < q.close || b.close > q.open);
+   bool bodyBear = dn && pUp && b.open >= q.close && b.close <= q.open
+                   && (b.open > q.close || b.close < q.open);
+
+   // tuned rule (CandleSetups' "Original"): driven by the EB_ settings
+   bool   tunedBull = false, tunedBear = false;
+   double tol = EB_TolerancePips * pip;
+   double bs  = bTop - bBot, ps = pTop - pBot;
+   if(InBody(bp, EB_MinBodyPct, EB_MaxBodyPct) && bs > 0.0 && bTop >= pTop - tol && bBot <= pBot + tol
+      && bs >= ps * EB_SizeRatioPct / 100.0)
+     {
+      tunedBull = up && CloseTop(b, EB_CloseWithinXpct) && (!EB_MustBreak || b.close > q.high)
+                  && (!EB_PrevOppColor || pDn);
+      tunedBear = dn && CloseBot(b, EB_CloseWithinXpct) && (!EB_MustBreak || b.close < q.low)
+                  && (!EB_PrevOppColor || pUp);
+     }
+
+   switch(EngulfRule)
+     {
+      case EB_RULE_CLOSE: eBull = closeBull; eBear = closeBear; break;
+      case EB_RULE_BODY:  eBull = bodyBull;  eBear = bodyBear;  break;
+      case EB_RULE_TUNED: eBull = tunedBull; eBear = tunedBear; break;
+      default:            eBull = closeBull || tunedBull; eBear = closeBear || tunedBear; break;
+     }
+  }
+
+//+------------------------------------------------------------------+
+//| Bar j is a pin bar or a hanging man, either way: CandleSetups'    |
+//| PB and HM rules (Detect), with its input names. Galib's           |
+//| "indecision / rejection" candles between the engulfed candle and  |
+//| the engulfing.                                                    |
+//+------------------------------------------------------------------+
+bool IndecisionAt(const MqlRates &r[], const int j, const double pip)
+  {
+   double rng = r[j].high - r[j].low;
+   if(rng <= 0.0 || j <= MathMax(PB_ClearBars, HM_MinTrendBars))
+      return(false);
+   double bTop = MathMax(r[j].open, r[j].close), bBot = MathMin(r[j].open, r[j].close);
+   bool   up   = r[j].close > r[j].open,         dn   = r[j].close < r[j].open;
+
+   //--- pin bars: a long OUTER wick that clears the PB_ClearBars before it
+   double lo = DBL_MAX, hi = -DBL_MAX;
+   for(int k = 1; k <= PB_ClearBars; k++)
+     {
+      lo = MathMin(lo, r[j - k].low);
+      hi = MathMax(hi, r[j - k].high);
+     }
+   double clear = PB_ClearPips * pip;
+   if((bBot - r[j].low) >= PB_MinOuterWickPct / 100.0 * rng && CloseTop(r[j], PB_CloseWithinXpct)
+      && r[j].low <= lo - clear && (!PB_CheckColor || !dn))
+      return(true);
+   if((r[j].high - bTop) >= PB_MinOuterWickPct / 100.0 * rng && CloseBot(r[j], PB_CloseWithinXpct)
+      && r[j].high >= hi + clear && (!PB_CheckColor || !up))
+      return(true);
+
+   //--- hanging men: a long INNER wick at the end of a run
+   int    n   = HM_MinTrendBars;
+   double tol = HM_TolerancePips * pip;
+   lo = DBL_MAX;
+   hi = -DBL_MAX;
+   for(int k = 1; k <= n; k++)
+     {
+      lo = MathMin(lo, r[j - k].low);
+      hi = MathMax(hi, r[j - k].high);
+     }
+   // bottom of a down-run, long upper wick, close near the low
+   if((r[j].high - bTop) >= HM_MinInnerWickPct / 100.0 * rng && CloseBot(r[j], HM_CloseWithinXpct)
+      && r[j].low <= lo + tol && r[j - 1].close < r[j - n].close)
+      return(true);
+   // top of an up-run, long lower wick, close near the high
+   if((bBot - r[j].low) >= HM_MinInnerWickPct / 100.0 * rng && CloseTop(r[j], HM_CloseWithinXpct)
+      && r[j].high >= hi - tol && r[j - 1].close > r[j - n].close)
+      return(true);
+   return(false);
+  }
+
+//+------------------------------------------------------------------+
 // "engulfing", "outside bar" or "engulfing + outside bar"
 string PatternText(const int kind)
   {
    if(kind == (PAT_ENGULF | PAT_OUTSIDE))
       return("engulfing + outside bar");
    return(kind == PAT_OUTSIDE ? "outside bar" : "engulfing");
+  }
+
+//+------------------------------------------------------------------+
+// PatternText, plus the indecision candles of a 3- / 4-candle engulfing:
+// "engulfing after 2 indecision candles"
+string TriggerText(const int kind, const int mid)
+  {
+   if(mid <= 0)
+      return(PatternText(kind));
+   return(StringFormat("engulfing after %d indecision candle%s", mid, mid == 1 ? "" : "s"));
   }
 
 //+------------------------------------------------------------------+
@@ -1346,7 +1515,7 @@ void CheckNew(const int p, const int t)
    ArrayResize(g_newMsgs, n + 1);
    g_newMsgs[n] = StringFormat("%s %s %s | %s after SMA%d touch, %s%s%s",
                                TfName(tf), g_rows[p].name, dir > 0 ? "BUY" : "SELL",
-                               PatternText(g_cells[k].sigKind), InpMAPeriod, DirText(dir),
+                               TriggerText(g_cells[k].sigKind, g_cells[k].sigMid), InpMAPeriod, DirText(dir),
                                StochText(g_cells[k]), ListsAgree(p, dir));
 
    // the phone gets a shorter line, so several fit in one push
@@ -1512,7 +1681,7 @@ void PrintSignals()
             continue;
          int    dir  = g_cells[k].sigDir;
          string line = StringFormat("%-4s %-8s %-4s %s  %s, close %.0f%%, %s%s%s", TfName(g_tfs[t]), g_rows[p].name,
-                                    dir > 0 ? "BUY" : "SELL", CandleTime(g_cells[k].sigTime), PatternText(g_cells[k].sigKind),
+                                    dir > 0 ? "BUY" : "SELL", CandleTime(g_cells[k].sigTime), TriggerText(g_cells[k].sigKind, g_cells[k].sigMid),
                                     g_cells[k].sigClose, DirText(dir), StochText(g_cells[k]),
                                     Allowed(p, dir) ? "" : "  (not on the lists)");
          int n = ArraySize(lines);
@@ -1620,6 +1789,8 @@ void DrawPanel()
    string hdrTip = "Direction: " + DirRuleText() + ". Trigger: CandleSetups' engulfing"
                    + (InpOutsideTrigger ? " or outside bar" : "")
                    + (InpCloseFib > 0.0 ? StringFormat(", closing at or beyond the %.1f%% fib level of its own range.", InpCloseFib) : ".")
+                   + (InpMaxMiddle > 0 ? StringFormat(" The engulfed candle may be up to %d pin bars / hanging men back.", InpMaxMiddle) : "")
+                   + (InpBandRule ? " Not if the trigger touches the middle and an outer Bollinger band." : "")
                    + " Touch: the SMA" + TolText() + ".";
    if(InpStochFilter)
       hdrTip += StringFormat(" STO: StochDivergence's blue Sto Main line (%d,%d) below %.0f for a BUY / above %.0f for a SELL "
@@ -2058,7 +2229,7 @@ string CellTip(const int p, const int t)
      {
       int    dir = g_cells[k].sigDir;
       int    age = g_cells[k].sigAge;
-      string s   = pre + (dir > 0 ? "bullish " : "bearish ") + PatternText(g_cells[k].sigKind)
+      string s   = pre + (dir > 0 ? "bullish " : "bearish ") + TriggerText(g_cells[k].sigKind, g_cells[k].sigMid)
                    + " on " + CandleTime(g_cells[k].sigTime) + " after a " + sma + "touch" + TolText() + ", " + DirText(dir);
       if(InpDirRule != DIR_SMA && g_cells[k].sigPP > 0.0)
          s += " " + DoubleToString(g_cells[k].sigPP, g_rows[p].digits);
