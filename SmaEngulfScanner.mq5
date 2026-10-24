@@ -23,6 +23,8 @@
 //|  POTENTIAL TRADES and / or FxMomentumMatrix_H1's UPTRENDS /      |
 //|  DOWNTRENDS list in that direction, read from the terminal       |
 //|  global variables they publish (CSM_L_*, FMMH1_L_*).             |
+//|  Pivot stop (1.09): no signal once the day's high reached its    |
+//|  Fibonacci R3 or its low its S3 (DailyPivots' levels).           |
 //|  Alert window (1.08): popups and pushes only from the Tokyo open |
 //|  (09:00 Tokyo) to the London close (16:00 London), DST followed.  |
 //|  Phone (1.04): pushes to the MT5 app through the MetaQuotes ID   |
@@ -30,7 +32,7 @@
 //|  Design notes: docs/SmaEngulfScanner.md.                         |
 //+------------------------------------------------------------------+
 #property copyright   "Galib"
-#property version     "1.08"
+#property version     "1.09"
 #property description "The 28 FX pairs on the timeframes you pick: pullbacks to the SMA 20, then an engulfing or outside bar"
 #property description "in the daily bias' direction (CandleSetups' rules), with StochDivergence's blue line below 20 (BUY) /"
 #property description "above 80 (SELL). Alerts on a new one, optionally"
@@ -150,6 +152,9 @@ input group "Bollinger rule"
 input bool   InpBandRule         = true;     // Invalid if the trigger touches the middle band and an outer band
 input double InpBandDev          = 2.0;      // Bollinger deviation (period = the SMA period)
 
+input group "Daily pivots"
+input bool   InpPivotStop        = true;     // No signals once the day's high reached R3 or its low S3 (DailyPivots' Fibonacci)
+
 input group "Scanning & alerts"
 input int   InpRescanSeconds   = 5;        // Rescan every N seconds
 input bool  InpAlerts          = true;     // Popup alert on a new BUY / SELL
@@ -238,6 +243,8 @@ struct PairRow
    int               fmm;       // FMM's list: +1 UPTRENDS, -1 DOWNTRENDS, 0 not listed
    int               bias;      // daily bias now: +1 above today's PP, -1 below, 0 at it or unknown
    double            pp;        // today's PP, 0 while daily bars load
+   double            r3, s3;    // today's Fibonacci R3 / S3 (DailyPivots), rounded to the digits
+   bool              extHit;    // today's high has reached R3 or its low S3
   };
 
 struct Cell
@@ -718,6 +725,9 @@ void InitRow(PairRow &r)
    r.fmm = 0;
    r.bias = 0;
    r.pp = 0.0;
+   r.r3 = 0.0;
+   r.s3 = 0.0;
+   r.extHit = false;
   }
 
 //+------------------------------------------------------------------+
@@ -992,13 +1002,16 @@ void Scan()
 
       // daily bars for the pivot points; d1[nd-1] is today
       int nd = CopyRates(g_rows[p].sym, PERIOD_D1, 0, D1_BARS, d1);
-      g_rows[p].pp   = 0.0;
-      g_rows[p].bias = 0;
+      g_rows[p].pp     = 0.0;
+      g_rows[p].bias   = 0;
+      g_rows[p].extHit = false;
       if(nd >= 2)
         {
          g_rows[p].pp = DayPP(d1[nd - 2]);
          double bid   = SymbolInfoDouble(g_rows[p].sym, SYMBOL_BID);
          g_rows[p].bias = (bid > g_rows[p].pp) ? 1 : (bid < g_rows[p].pp ? -1 : 0);
+         DayR3S3(d1[nd - 2], g_rows[p].digits, g_rows[p].r3, g_rows[p].s3);
+         g_rows[p].extHit = d1[nd - 1].high >= g_rows[p].r3 || d1[nd - 1].low <= g_rows[p].s3;
         }
       else
         {
@@ -1020,7 +1033,7 @@ void Scan()
            }
 
          int k = p * g_nTf + t;
-         EvalCell(g_rows[p], r, need, d1, nd, g_cells[k]);
+         EvalCell(g_rows[p], g_tfs[t], r, need, d1, nd, g_cells[k]);
          if(g_cells[k].state == CELL_SIGNAL && g_cells[k].sigAge == 0 && Allowed(p, g_cells[k].sigDir))
             CheckNew(p, t);
         }
@@ -1067,11 +1080,52 @@ double DayPP(const MqlRates &prevDay)
   }
 
 //+------------------------------------------------------------------+
+// DailyPivots' Fibonacci R3 / S3 from the day before: PP +/- 1.000 x its
+// range, rounded like DailyPivots' price labels (DailyPivotHit.mqh's rule),
+// so a high that touches the shown line counts
+void DayR3S3(const MqlRates &prevDay, const int digits, double &r3, double &s3)
+  {
+   double pp  = DayPP(prevDay);
+   double rng = prevDay.high - prevDay.low;
+   r3 = NormalizeDouble(pp + rng, digits);
+   s3 = NormalizeDouble(pp - rng, digits);
+  }
+
+//+------------------------------------------------------------------+
+//| The day of the candle opening at barTime had reached its R3 or S3 |
+//| by the candle's close: its high from the day's open to that       |
+//| candle at or above R3, or its low at or below S3. Quick no when   |
+//| the whole day so far hasn't, else read the timeframe's bars of    |
+//| that day. false when the day's bars aren't there.                 |
+//+------------------------------------------------------------------+
+bool PivotExtremeHit(const PairRow &pr, const ENUM_TIMEFRAMES tf, const datetime barTime,
+                     const MqlRates &d1[], const int nd)
+  {
+   int d = nd - 1;
+   while(d >= 0 && d1[d].time > barTime)
+      d--;
+   if(d < 1)
+      return(false);
+   double r3, s3;
+   DayR3S3(d1[d - 1], pr.digits, r3, s3);
+   if(d1[d].high < r3 && d1[d].low > s3)
+      return(false);                         // not even by now
+
+   double hi[], lo[];
+   int nh = CopyHigh(pr.sym, tf, d1[d].time, barTime, hi);
+   int nl = CopyLow(pr.sym, tf, d1[d].time, barTime, lo);
+   if(nh <= 0 || nl <= 0)
+      return(false);
+   return(hi[ArrayMaximum(hi, 0, nh)] >= r3 || lo[ArrayMinimum(lo, 0, nl)] <= s3);
+  }
+
+//+------------------------------------------------------------------+
 //| One pair / timeframe. r[] is non-series: r[n-1] is the forming    |
 //| candle (shift 0), r[n-2] the last closed one (shift 1). d1[] are  |
 //| the last nd daily bars, non-series (0 when they aren't loaded).   |
 //+------------------------------------------------------------------+
-void EvalCell(const PairRow &pr, const MqlRates &r[], const int n, const MqlRates &d1[], const int nd, Cell &c)
+void EvalCell(const PairRow &pr, const ENUM_TIMEFRAMES tf, const MqlRates &r[], const int n, const MqlRates &d1[],
+              const int nd, Cell &c)
   {
    // each bar's PP: from the daily bar before the one it falls in; 0 = unknown
    double pp[];
@@ -1167,6 +1221,8 @@ void EvalCell(const PairRow &pr, const MqlRates &r[], const int n, const MqlRate
       int    kind = 0, mid = 0;
       double stoX = 0.0;
       int    dir = SignalAt(r, sma, sto, pp, atr, i, pr.pip, kind, mid, stoX);
+      if(dir != 0 && InpPivotStop && PivotExtremeHit(pr, tf, r[i].time, d1, nd))
+         dir = 0;                            // the day had already reached R3 / S3 by this candle
       if(dir != 0)
         {
          c.state   = CELL_SIGNAL;
@@ -1186,7 +1242,7 @@ void EvalCell(const PairRow &pr, const MqlRates &r[], const int n, const MqlRate
    // touched, the stochastic beyond its level), so a trigger closing on
    // the forming candle would count
    double stoNow = 0.0;
-   if(c.trend != 0 && StochReached(sto, n - 1, c.trend, InpStochBars, stoNow))
+   if(c.trend != 0 && !(InpPivotStop && pr.extHit) && StochReached(sto, n - 1, c.trend, InpStochBars, stoNow))
       for(int s = 0; s < InpTouchBars; s++)
          if(Touched(r, sma, atr, n - 1 - s, c.trend))
            {
@@ -2169,8 +2225,8 @@ string BiasMark(const PairRow &r)
 //+------------------------------------------------------------------+
 color BiasColor(const PairRow &r)
   {
-   if(!r.ok || r.pp <= 0.0)
-      return(InpDimColor);
+   if(!r.ok || r.pp <= 0.0 || (InpPivotStop && r.extHit))
+      return(InpDimColor);                   // grey too once R3 / S3 was hit: no new signals today
    if(r.bias > 0)
       return(InpBuyOldColor);
    if(r.bias < 0)
@@ -2185,9 +2241,13 @@ string BiasTip(const PairRow &r)
       return("Daily bias: pair not found");
    if(r.pp <= 0.0)
       return("Daily bias: daily bars loading");
-   return(StringFormat("Daily bias: %s (%s PP %s), DailyPivots' rule",
-                       r.bias > 0 ? "BULLISH" : (r.bias < 0 ? "BEARISH" : "NEUTRAL"),
-                       r.bias > 0 ? "above" : (r.bias < 0 ? "below" : "at"), DoubleToString(r.pp, r.digits)));
+   string s = StringFormat("Daily bias: %s (%s PP %s), DailyPivots' rule. R3 %s, S3 %s",
+                           r.bias > 0 ? "BULLISH" : (r.bias < 0 ? "BEARISH" : "NEUTRAL"),
+                           r.bias > 0 ? "above" : (r.bias < 0 ? "below" : "at"), DoubleToString(r.pp, r.digits),
+                           DoubleToString(r.r3, r.digits), DoubleToString(r.s3, r.digits));
+   if(InpPivotStop && r.extHit)
+      s += ": hit today, so no new signals on this pair until tomorrow";
+   return(s + ".");
   }
 
 //+------------------------------------------------------------------+
@@ -2344,6 +2404,8 @@ string CellTip(const int p, const int t)
              + (InpOutsideTrigger ? " engulfing or outside bar" : " engulfing") + " closing on this candle would signal" + click);
    if(g_cells[k].trend == 0)
       return(pre + "no direction (" + DirRuleText() + "). Now " + now + click);
+   if(InpPivotStop && g_rows[p].extHit)
+      return(pre + "R3 / S3 already hit today: no new signals until tomorrow. Now " + now + click);
    return(pre + "direction " + (g_cells[k].trend > 0 ? "BUY" : "SELL") + ", no setup. Now " + now + click);
   }
 

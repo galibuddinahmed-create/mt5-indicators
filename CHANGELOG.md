@@ -4,6 +4,16 @@ Versions match `#property version` in each `.mq5`.
 
 ## SmaEngulfScanner
 
+### 1.09 (2026-10-24)
+- **Pivot stop** (Galib's rule: patterns shouldn't fire once the day has hit R3 or S3): with `InpPivotStop` (on, new "Daily pivots" group), a trigger is no signal if its day's high had reached R3 or its low S3 by the trigger's close. Either level stops both directions until the next (server) day.
+  - **Levels:** DailyPivots' Fibonacci R3 / S3, PP ± 1.000 × the day before's range, rounded to the digits as DailyPivotHit.mqh (`DayR3S3`).
+  - **Per trigger:** `PivotExtremeHit` reads the timeframe's highs / lows from the day's open to the trigger, so signals from before the hit stay.
+  - **Panel:** once today reached one, the `D` mark is grey, `touch` doesn't show, and the tooltips give R3 / S3 and say no new signals until tomorrow.
+- **Replay (13–23 Oct):**
+  - R3 or S3 was reached on 38% of pair-days (86 of 224, 13–22 Oct).
+  - Signals fall from 224 to 183 a day with the lists ignored; "Either list" from 113 to 78; "Both" from 69 to 43; inside the alert window from 68 to 49.
+  - Galib's 37 trades: unchanged at 24 on the entry candle, 27 within 2; none came after its day reached R3 / S3.
+
 ### 1.08 (2026-10-24)
 - **Alert window** (Galib's request: he stops looking for trades from the London close to the next Asian open):
   - popups and pushes only go out from the Tokyo open (`InpTokyoOpen`, 09:00 Tokyo time) to the London close (`InpLondonClose`, 16:00 London time); `InpAlertWindow` turns it off.
