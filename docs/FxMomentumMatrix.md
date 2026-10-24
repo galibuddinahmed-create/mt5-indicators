@@ -1,8 +1,8 @@
 # FxMomentumMatrix: design and maintenance notes
 
-Current version: **1.08**, two versions with one body and one version number:
+Current version: **1.09**, two versions with one body and one version number:
 - `FxMomentumMatrix_H1.mq5`, object prefix `FMMH1_`;
-- `FxMomentumMatrix_HTF.mq5` (since 1.08), the same matrix on H12 + D1 candles, prefix `FMMHTF_`.
+- `FxMomentumMatrix_HTF.mq5` (since 1.08), the same matrix on H12 candles, prefix `FMMHTF_`. 1.08 blended in D1; since 1.09 that's an option.
 
 The one-pair companion [FxMomentumPanel](#fxmomentumpanel-companion-panel) is 1.00 (prefix `FMP_`), with the H1 version's numbers.
 
@@ -12,7 +12,7 @@ These notes cover what the indicator shows, its settings, the panel, every input
 
 ## Purpose
 
-[IndexMomentumMatrix](IndexMomentumMatrix.md) (IMM) for the 28 major FX pairs. Galib picks pairs on H1 momentum and takes entries on M15 to M5. The HTF version (1.08, Galib's request) shows the same view on H12 + D1 candles, for the higher-timeframe picture. The panel:
+[IndexMomentumMatrix](IndexMomentumMatrix.md) (IMM) for the 28 major FX pairs. Galib picks pairs on H1 momentum and takes entries on M15 to M5. The HTF version (1.08, Galib's request) shows the same view on H12 candles (D1 blend optional), for the higher-timeframe picture. The panel:
 - splits the pairs into the ones moving up and the ones moving down;
 - shows whether each move is fresh, running, pulling back or stretched;
 - shows how far it has gone today in daily Fib pivots, as CurrencyStrengthMatrix's PIVOT column does.
@@ -26,21 +26,21 @@ It gives insight, not prediction. It has no signals, no alerts, and it never tra
 - **Doesn't predict:** after a row turns EARLY / RUN, price moved slightly *against* the arrow over the next 1–2 h (47% the arrow's way). The edge has to come from the setup on the entry chart.
 
 **The HTF version's test** (Fusion, Feb 2023 – Oct 2026, checked on FTMO; [details](#tested-the-htf-version-2023-2026)):
-- **Fewer, later labels:** about 3 of the 28 pairs are in a section at a time. A trend leg gets its first label a median 15 days after it starts, with 37% of it still ahead.
+- **Fewer, later labels:** about 4 of the 28 pairs are in a section at a time. A trend leg gets its first label a median 11 days after it starts, with 45% of it still ahead. (1.08's H12 + D1: about 3 pairs, 15 days, 37%.)
 - **Less steady:** at this scale there are only 150–200 legs a year. 2025 and 2026 came out 8–11 points lower than 2023–2024 on legs found or label right, for every setting tried.
-- **Held on unseen history:** on 2020 – October 2022 (H12 export, [details](#unseen-history-2020--october-2022-h12-export)) both the default and H12 alone pass, within 5 points of train. 2020 alone was about as low as 2025–2026, so years swing by about 5 points on their own.
-- **Same caveats as H1:** shuffled prices score as well. In the 1–2 days after a new EARLY / RUN, price moved slightly against the arrow in 2023–2026 (46–48% the arrow's way) and not at all in 2020–2022.
+- **Held on unseen history:** on 2020 – October 2022 (H12 export, [details](#unseen-history-2020--october-2022-h12-export)) both H12 alone and H12 + D1 pass, within 5 points of train. 2020 alone was about as low as 2025–2026, so years swing by about 5 points on their own.
+- **Same caveats as H1:** shuffled prices score as well. In the 1–2 days after a new EARLY / RUN, price didn't follow through: slightly against the arrow in 2023–2026 (47–48% the arrow's way, every range including 0), flat in 2020–2022.
 
 ## Settings
 
-| | FxMomentumMatrix_H1 | FxMomentumMatrix_HTF (1.08) |
+| | FxMomentumMatrix_H1 | FxMomentumMatrix_HTF (1.09) |
 |---|---|---|
-| VALUE | 65% H1 + 35% H2 | 65% H12 + 35% D1 |
-| 14 bars | 14 h on H1, 28 h on H2 | 7 trading days on H12, 14 on D1 |
+| VALUE | 65% H1 + 35% H2 | H12 alone (blend off; on = 65% H12 + 35% D1, 1.08's default) |
+| 14 bars | 14 h on H1, 28 h on H2 | 7 trading days on H12 |
 | MOVE, ADX, STR | on H1 | on H12 |
-| Gate / ADX trending | 0.5 / 23 | 0.75 / 20 |
-| EARLY up to / EXT above | 3.0 / 5.5 ATR | 3.0 / 5.5 ATR |
-| Rows with a state, typically | about 1 in 3 pairs | about 3 of 28 pairs |
+| Gate / ADX trending | 0.5 / 23 | 0.75 / 23 (1.08: 0.75 / 20) |
+| EARLY up to / EXT above | 3.0 / 5.5 ATR | 3.0 / 5.0 ATR (1.08: 3.0 / 5.5) |
+| Rows with a state, typically | about 1 in 3 pairs | about 4 of 28 pairs |
 | Panel corner | top-left | top-left |
 | Prefix | `FMMH1_` | `FMMHTF_` |
 
@@ -110,7 +110,7 @@ The column shows the furthest level today's extreme has reached in the row's dir
 - **Tooltip:** today's high or low, PP and the three levels in price.
 - **Direction:** from the sign of VALUE, so a pair that moves between sections switches between R and S levels.
 - **D1 data:** `CreateHandles` touches each pair's D1 series so the terminal starts loading it.
-- **HTF version:** the same daily pivots. It answers how far today has gone in the HTF move's direction, which is what matters for an intraday entry; a weekly pivot would fit H12 + D1 better but would need a new function.
+- **HTF version:** the same daily pivots. It answers how far today has gone in the HTF move's direction, which is what matters for an intraday entry; a weekly pivot would fit the HTF timeframes better but would need a new function.
 
 ## Panel
 
@@ -130,7 +130,7 @@ DOWNTRENDS 3
 NO CLEAR MOVE 21 pairs                      hover for the list
 ```
 
-- **HTF version:** the same panel, titled `FX MOMENTUM HTF`, with `H12+D1` in the subtitle.
+- **HTF version:** the same panel, titled `FX MOMENTUM HTF`, with `H12` in the subtitle (`H12+D1` with the blend on).
 - **Layout:** stacked, as Galib chose. The column headers appear once, under UPTRENDS. An empty section shows a dim `none` row, so both titles always show. Thin lines separate the sections.
 - **Width:** a row is 56 characters (`W_CHARS`; 50 before PIVOT), inside the ~70 that fit at 150% display scaling.
 - **Placement:** top-left (since 1.03; 1.02: top-right).
@@ -192,7 +192,9 @@ The input names are IMM's, because the core reads them. The defaults are FMM's o
 | Debug | Debug log (`InpDebugLog`) | off | one Experts line per pair per new primary bar, IMM's format with the version in front |
 
 - **Bold:** changed in 1.01 by the FX test.
-- **HTF version:** the same inputs. Its defaults differ only in primary timeframe **H12**, confirmation **D1**, gate **0.75** and ADX trending **20** (set by [its test](#tested-the-htf-version-2023-2026)), and in the move-state group's title. Turning the blend off gives H12 alone, the test's own pick.
+- **HTF version:** the same inputs. Its defaults differ in primary timeframe **H12**, blend **off** (confirmation **D1** when on), gate **0.75** and EXT above **5.0** (set by [its test](#tested-the-htf-version-2023-2026)), and in the move-state group's title. ADX trending is 23, as in the H1 version.
+  - **1.08's defaults** were blend on, ADX 20 and EXT 5.5. Charts that already have 1.08 keep those until the inputs are reset or the indicator is added again.
+  - **For 1.08's numbers,** turn the blend on, set ADX trending to 20 and EXT to 5.5.
 - `InpTFMode` isn't an input: it's a global fixed at `IMM_TF_FIXED`, because the indicator is defined by its timeframes.
 - **Old charts:** charts that already have 1.00 keep its saved values until the inputs are reset or the indicator is added again.
 
@@ -328,15 +330,17 @@ The move in the arrow's direction after a row turns EARLY or RUN. 95% ranges com
 
 ## Tested: the HTF version (2023-2026)
 
-Run on 24 Oct 2026 with `research/fmm_test/fmm_htf.js` (not in git), on the same Fusion and FTMO exports. `PROTOCOL.md` Amendments 3–5 were each written before the run they cover. Output: `out_htf.txt`, `out_htf_grid.txt`, `out_htf_d1.txt`, `out_htf_d1_ftmo.txt`.
+Run on 24 Oct 2026 with `research/fmm_test/fmm_htf.js` (not in git), on the same Fusion and FTMO exports. `PROTOCOL.md` Amendments 3–5 and 7 were each written before the run they cover. Output: `out_htf.txt`, `out_htf_grid.txt`, `out_htf_d1.txt`, `out_htf_d1_ftmo.txt`, `out_htf_h12_ftmo.txt`.
 
 ### What was planned, and what happened
 
 - **Plan (Amendment 3):** carry the H1 version's gate 0.5 / ADX 23 over unchanged and check them. VALUE and the stretch are in ATR units, and at this scale there are about 12× fewer legs, too few for a 36-setting grid. The grid runs only if the carried settings fail the selection rule's limits on train.
 - **They failed by a hair:** wrong-way 5.1% against the 5% limit (train, 195 legs). So the fallback grid ran (Amendment 4): confirmation none / D1 / W1 × gate 0.25–1.0 × ADX 20 / 23 / 25, on the train readings where W1 is ready (from April 2023, 171 legs).
-- **The grid's pick** was H12 alone, gate 0.75, ADX 23. Galib asked for H12 + D1, so the default keeps D1. The same rule over the grid's D1 settings picks gate 0.75 / ADX 20 (Amendment 5). Turning the blend off gives the grid's pick, near enough: ADX 20 against 23 changes no train metric by more than 0.6 points.
+- **The grid's pick** was H12 alone, gate 0.75, ADX 23.
+- **1.08 kept D1** because Galib asked for H12 + D1. The same rule over the grid's D1 settings picked gate 0.75 / ADX 20 (Amendment 5).
+- **1.09 uses the grid's pick** (Galib's choice, Amendment 7), after both settings passed on [unseen 2020–2022 data](#unseen-history-2020--october-2022-h12-export). The D1 blend is one input away.
 - **Seen early:** the first run printed the checks along with step 1, so the carried settings' 2025 and 2026 results were seen before the grid ran. The selection after that is mechanical and uses train only, but the 2026 hold-out isn't untouched for this version.
-- **EARLY / EXT:** the protocol's rule on train (median stretch 3.22, 95th percentile 5.08 ATR) gives 3.0 / 5.5, the H1 version's values.
+- **EARLY / EXT:** the protocol's rule on train, for each setting. H12 alone: median stretch 2.86, 95th percentile 4.96 ATR, so 3.0 / 5.0. H12 + D1: 3.22 / 5.08, so 3.0 / 5.5.
 
 ### Replay and legs
 
@@ -350,16 +354,29 @@ Run on 24 Oct 2026 with `research/fmm_test/fmm_htf.js` (not in git), on the same
 |---|---|---|---|---|---|---|
 | H12 + D1, gate 0.5, ADX 23 (H1's, carried over) | 96% | 10.3 d | 50% | 5.4% | 77.3% | 36% |
 | H12 + D1, gate 0.5, ADX 25 | 95% | 10.5 d | 50% | 5.3% | 77.3% | 35% |
-| **H12 + D1, gate 0.75, ADX 20 (1.08)** | **88%** | **13.8 d** | **41%** | **2.4%** | **81.9%** | **18%** |
+| H12 + D1, gate 0.75, ADX 20 (1.08) | 88% | 13.8 d | 41% | 2.4% | 81.9% | 18% |
 | H12 + D1, gate 1.0, ADX 20 | 60% | 16.9 d | 29% | 0.8% | 84.1% | 6% |
 | H12 alone, gate 0.5, ADX 23 | 98% | 8.2 d | 59% | 5.6% | 75.7% | 38% |
-| H12 alone, gate 0.75, ADX 23 (the grid's pick) | 95% | 10.3 d | 48% | 2.5% | 79.7% | 21% |
+| **H12 alone, gate 0.75, ADX 23 (the grid's pick; 1.09)** | **95%** | **10.3 d** | **48%** | **2.5%** | **79.7%** | **21%** |
 | H12 + W1, gate 0.5, ADX 23 | 90% | 10.1 d | 49% | 4.0% | 76.9% | 27% |
 
-- **Gate 0.5 breaks the wrong-way limit** with D1 at every ADX level (5.3–5.6%). At gate 0.75 all three ADX levels find 88.3%; ADX 20 has the highest label right, by 0.1 point. ADX hardly matters at this gate.
+- **Gate 0.5 breaks the wrong-way limit** with or without D1 (5.3–5.6%). At gate 0.75 ADX hardly matters: with D1 all three levels find 88.3%.
 - **D1 against H12 alone,** both at gate 0.75: the blend labels about 3.5 days later and finds 88% of the legs against 95%, with a label right 2 points higher.
 
-### Checks (H12 + D1, gate 0.75, ADX 20)
+### Checks
+
+**H12 alone, gate 0.75, ADX 23 (default since 1.09)**
+
+| | Found | Wait | Left | Wrong-way | Label right (random arrow) | Legs |
+|---|---|---|---|---|---|---|
+| train | 95% | 10.1 d | 48% | 2.3% | 78.4% (39%) | 195 |
+| pair hold-out | 93% | 10.8 d | 45% | 2.6% | 78.0% (38%) | 208 |
+| validate 2025 | 91% | 10.2 d | 38% | 2.4% | 73.8% (34%) | 170 |
+| hold-out 2026 | 91% | 10.8 d | 44% | 3.4% | 67.6% (36%) | 144 |
+| all data, Fusion | 93% | 10.6 d | 45% | 2.5% | 75.1% (37%) | 759 |
+| all data, FTMO | 92% | 10.6 d | 45% | 2.5% | 75.1% (37%) | 769 |
+
+**H12 + D1, gate 0.75, ADX 20 (1.08's default)**
 
 | | Found | Wait | Left | Wrong-way | Label right (random arrow) | Legs |
 |---|---|---|---|---|---|---|
@@ -370,40 +387,50 @@ Run on 24 Oct 2026 with `research/fmm_test/fmm_htf.js` (not in git), on the same
 | all data, Fusion | 85% | 15.1 d | 37% | 2.3% | 76.4% (37%) | 759 |
 | all data, FTMO | 84% | 15.0 d | 37% | 2.3% | 76.5% (37%) | 769 |
 
-- **Pair hold-out passes.** Validate and hold-out fail the 5-point mark: 2025 found −10.6 and left −12.9 points, 2026 label right −10.7 and left −7.9.
-- **Every setting fails there:** the carried one (label right −6.9 / −9.6 points) and the grid's pick (left −10.5 / label right −10.8) too.
+- **Pair hold-out passes** for both. Validate and hold-out fail the 5-point mark:
+  - H12 alone: 2025 left −10.5 points, 2026 label right −10.8;
+  - H12 + D1: 2025 found −10.6 and left −12.9, 2026 label right −10.7 and left −7.9;
+  - the carried H12 + D1 at gate 0.5 too: label right −6.9 / −9.6.
+- **Why every setting fails there:**
   - 2025 had fewer trend legs at this scale: the random arrow fell from 39% to 34%.
   - With 150–200 legs a year, one year's market moves these numbers by 10 points. The H1 version's splits have about 2,000 legs each and stayed within 2.
-  - Read the HTF numbers as rough.
-- **By year (2023–2026):** found 78–91%, label right 70–80%.
-- **By currency:** found 80–91%, label right 73–79%.
-- **Label mix:** `—` 85%, RUN 10%, EARLY 4%, EXT / PULL / RANGE under 1% each.
-- **Panel:** a median 3 display rows (an empty section's `none` row counts), 10 at the 90th percentile, 24 at most. A median 11% of the pairs are in a section.
-- **FTMO** (run once, frozen): within 3 points of Fusion everywhere. The same checks fail.
+  - On unseen 2020–2022 data both passed, and 2020 alone was about as low as 2025–2026. Read the HTF numbers as rough.
+- **By year (2023–2026):** H12 alone found 91–95% with label right 68–80%; H12 + D1 found 78–91%, 70–80%.
+- **By currency:** H12 alone found 90–96% with label right 72–78%; H12 + D1 found 80–91%, 73–79%.
+- **Label mix:** H12 alone: `—` 82%, RUN 10%, EARLY 7%, RANGE and EXT 1% each, PULL under 1%. H12 + D1: `—` 85%, RUN 10%, EARLY 4%, the rest under 1% each.
+- **Panel** (an empty section's `none` row counts): H12 alone has a median 5 display rows, 11 at the 90th percentile and 22 at most, with 15% of the pairs in a section. H12 + D1: 3, 10 and 24, with 11%.
+- **FTMO** (each setting run once, frozen): within 1 point of Fusion for H12 alone and within 3 for H12 + D1. The same checks fail.
 
 ### Null test and follow-through
 
 | | Found | Label right (random arrow) | Rows labelled |
 |---|---|---|---|
-| Fusion real | 85% | 76.4% (37%) | 14% |
-| Fusion shuffled | 92% | 78.0% (38%) | 18% |
-| FTMO real | 84% | 76.5% (37%) | 14% |
-| FTMO shuffled | 92% | 77.5% (37%) | 18% |
+| H12 alone, Fusion real | 93% | 75.1% (37%) | 18% |
+| H12 alone, Fusion shuffled | 97% | 76.2% (38%) | 21% |
+| H12 alone, FTMO real | 92% | 75.1% (37%) | 17% |
+| H12 alone, FTMO shuffled | 98% | 74.4% (37%) | 21% |
+| H12 + D1, Fusion real | 85% | 76.4% (37%) | 14% |
+| H12 + D1, Fusion shuffled | 92% | 78.0% (38%) | 18% |
+| H12 + D1, FTMO real | 84% | 76.5% (37%) | 14% |
+| H12 + D1, FTMO shuffled | 92% | 77.5% (37%) | 18% |
 
 Move in the arrow's direction after a row turns EARLY or RUN, in D2 ATRs, 95% ranges from resampling whole weeks:
 
 | | n | 12 h | 24 h | 48 h |
 |---|---|---|---|---|
-| Fusion | 6,947 | −0.009 [−0.026, +0.008], 48% | −0.020 [−0.045, +0.006], 47% | −0.045 [−0.089, −0.003], 46% |
-| FTMO | 7,034 | −0.015 [−0.032, +0.002], 48% | −0.028 [−0.054, −0.003], 47% | −0.054 [−0.099, −0.007], 46% |
+| H12 alone, Fusion | 8,743 | −0.012 [−0.029, +0.003], 48% | −0.018 [−0.044, +0.005], 47% | −0.034 [−0.086, +0.013], 47% |
+| H12 alone, FTMO | 8,817 | −0.014 [−0.030, +0.002], 48% | −0.023 [−0.048, +0.001], 48% | −0.040 [−0.087, +0.006], 47% |
+| H12 + D1, Fusion | 6,947 | −0.009 [−0.026, +0.008], 48% | −0.020 [−0.045, +0.006], 47% | −0.045 [−0.089, −0.003], 46% |
+| H12 + D1, FTMO | 7,034 | −0.015 [−0.032, +0.002], 48% | −0.028 [−0.054, −0.003], 47% | −0.054 [−0.099, −0.007], 46% |
 
-- **Same reading as the H1 version:** the labels describe a move that has already happened. Shuffled prices score as well, and price drifted slightly against a fresh label over the next 2 days.
-- **Over all label time:** within ±0.02 D2 ATR, 47–48%; every range includes 0.
-- **EXT readings** drifted further against (−0.22 D2 ATR after 48 h, 40%), but the range includes 0.
+- **Same reading as the H1 version:** the labels describe a move that has already happened, and shuffled prices score as well.
+- **After a fresh label** price drifted slightly against the arrow. For H12 alone every range includes 0; for H12 + D1 the 48 h ranges don't.
+- **Over all label time:** within ±0.02 D2 ATR, 47–49%; every range includes 0.
+- **EXT readings** drifted further against (H12 + D1: −0.22 D2 ATR after 48 h, 40%), but the range includes 0.
 
 ### Unseen history: 2020 – October 2022 (H12 export)
 
-Run on 24 Oct 2026 with `research/fmm_test/fmm_htf_long.js` on FxHistoryExport 1.10's H12 export, after `PROTOCOL.md` Amendment 6 was written. Output: `out_htf_long_calib.txt`, `out_htf_long_unseen.txt`.
+Run on 24 Oct 2026 with `research/fmm_test/fmm_htf_long.js` on FxHistoryExport 1.10's H12 export, after `PROTOCOL.md` Amendment 6 was written. Output: `out_htf_long_calib.txt`, `out_htf_long_unseen.txt`, and `out_htf_long_unseen_ext5.txt` (H12 alone with its own EXT 5.0, Amendment 7; only its label mix and follow-through can differ).
 
 - **Data:** before mid-October 2019, Fusion's history has one bar a day (the "H12" bars are whole days), and 2008–2012 has Sunday bars (`check_htf.js`). So only H12 from 21 October 2019 is used, with D1 and D2 built from it. After warm-up, readings start on 5 February 2020.
 - **Unseen:** up to 14 October 2022, the day before the M15 export starts. No HTF setting was chosen on any of it. Both settings ran frozen; nothing was tuned.
@@ -411,20 +438,23 @@ Run on 24 Oct 2026 with `research/fmm_test/fmm_htf_long.js` on FxHistoryExport 1
 
 | | Found | Wait | Left | Wrong-way | Label right (random arrow) | Rows labelled | Legs |
 |---|---|---|---|---|---|---|---|
-| **H12 + D1 (default)**, train 2023–2024 | 87% | 15.5 d | 38% | 2.1% | 82.8% (41%) | 17% | 166 |
+| **H12 + D1 (1.08)**, train 2023–2024 | 87% | 15.5 d | 38% | 2.1% | 82.8% (41%) | 17% | 166 |
 | unseen 2020 – Oct 2022 | 85% | 19.5 d | 38% | 1.8% | 79.2% (39%) | 15% | 451 |
 | 2020 | 79% | 20.0 d | 39% | 2.1% | 75.7% (36%) | 14% | 121 |
 | 2021 | 84% | 19.0 d | 38% | 1.9% | 81.2% (40%) | 14% | 160 |
 | 2022 (to 14 Oct) | 89% | 19.0 d | 38% | 1.9% | 80.5% (40%) | 16% | 123 |
-| **H12 alone (the grid's pick)**, train 2023–2024 | 97% | 11.5 d | 45% | 2.2% | 80.9% (41%) | 20% | 166 |
+| **H12 alone (default since 1.09)**, train 2023–2024 | 97% | 11.5 d | 45% | 2.2% | 80.9% (41%) | 20% | 166 |
 | unseen 2020 – Oct 2022 | 94% | 13.0 d | 44% | 2.1% | 76.2% (39%) | 17% | 451 |
 
-- **Both pass** the 5-point mark on unseen data. The largest gaps are label right: −3.6 points (default) and −4.7 (H12 alone).
+- **Both pass** the 5-point mark on unseen data. The largest gaps are label right: −4.7 points (H12 alone) and −3.6 (H12 + D1).
 - **Years vary by about 5 points** on their own: 2020 scored about as low as 2025 and 2026 did in the M15 test. The 2025–2026 failures above look like a normal spread at this scale, not a breakdown.
 - **The same trade-off as on train:** H12 alone finds more legs (94% against 85%) about 6 days earlier, with label right 3 points lower.
-- **Panel, unseen:** the default has a median 4 display rows (90th percentile 9), with 11% of the pairs in a section; H12 alone has 5 (11) and 15%.
-- **Null test:** shuffled prices score as well again (default: found 93%, label right 80.9%; H12 alone: 97%, 78.0%).
-- **Follow-through after a new EARLY / RUN:** none either way. Default: 0.000 / −0.010 / +0.002 D2 ATR after 12 / 24 / 48 h, 48–49% the arrow's way (n = 1,002). H12 alone: +0.008 / +0.007 / +0.018, 50–52% (n = 1,234). Every range includes 0. The slight drift against the arrow in 2023–2026 doesn't show here.
+- **Panel, unseen:** H12 alone has a median 5 display rows (90th percentile 11), with 15% of the pairs in a section; H12 + D1 has 4 (9) and 11%.
+- **Null test:** shuffled prices score as well again (H12 alone: found 97%, label right 78.0%; H12 + D1: 93%, 80.9%).
+- **Follow-through after a new EARLY / RUN:** none either way.
+  - H12 alone (EXT 5.0): +0.001 / −0.001 / +0.011 D2 ATR after 12 / 24 / 48 h, 50–52% the arrow's way (n = 1,286).
+  - H12 + D1: 0.000 / −0.010 / +0.002, 48–49% (n = 1,002).
+  - Every range includes 0. The slight drift against the arrow in 2023–2026 doesn't show here.
 
 ## FxMomentumPanel (companion panel)
 
@@ -522,8 +552,9 @@ Each `.mq5` names all three includes directly. `deploy.ps1` only recompiles a so
 | Publish the sections as global variables (1.07) | Galib wants SmaEngulfScanner to alert only on pairs that FMM (or CSM) lists. FMM itself still doesn't alert. Global variables need no chart lookup or panel-text parsing, and the heartbeat tells the reader when FMM isn't running. |
 | M30 without a confirmation timeframe, gate 0.75 (1.01; removed in 1.06) | On train, at the same share of legs found (68–69%), M30 alone at gate 0.75 had fewer wrong-way labels (2.9% against 4.9%) and a higher label right (75.9% against 73.0%) than M30 + H2 at gate 0.5. |
 | HTF version on H12 + D1 (1.08) | Galib asked for a higher-timeframe version on H12 and D1 candles. H12 + D1 is the H1 version's 2× blend one step up, with MOVE on the primary (H12). It is a second `.mq5` on the same include, so the panel, PIVOT, scrolling and the published list work alike. |
-| HTF gate 0.75 / ADX 20, not H1's 0.5 / 23 (1.08) | The plan was to carry H1's settings over unchanged (ATR units, and too few legs to tune on). They failed the 5% wrong-way limit by 0.1 point on train, so the pre-registered fallback grid set them. |
-| HTF keeps the D1 blend although the grid picked H12 alone (1.08) | Galib asked for H12 + D1. The blend labels about 3.5 days later and finds fewer legs (88% against 95%), with a slightly higher label right. Turning the blend off gives the grid's pick. |
+| HTF gate 0.75, not H1's 0.5 (1.08) | The plan was to carry H1's settings over unchanged (ATR units, and too few legs to tune on). They failed the 5% wrong-way limit by 0.1 point on train, so the pre-registered fallback grid set them. |
+| HTF kept the D1 blend although the grid picked H12 alone (1.08 only) | Galib asked for H12 + D1. With D1 the same rule picked ADX 20. |
+| HTF default H12 alone, gate 0.75, ADX 23, EXT 5.0 (1.09) | Galib's choice once both settings had passed on unseen 2020–2022 data. It is the grid's own pick, so nothing was re-tuned. Against the D1 blend it labels about 3.5–6 days earlier and finds more legs (93% against 85%), with label right 1–3 points lower. The D1 blend stays an input. |
 | HTF keeps the daily PIVOT (1.08) | Galib's tools all use daily Fib pivots (DailyPivots, CSM, SmaEngulfScanner's R3 / S3 stop), and his entries are intraday. Weekly pivots would fit H12 + D1 better, but would need a new function. |
 | Test note per version (`FMM_TEST_NOTE`, 1.08) | The title tooltip quotes what each version's test showed, so it lives in the `.mq5`, not in the shared include. |
 | Keep the panel although the null test shows no trend structure | It still answers "which pairs have moved most, which way, and how stretched" at a glance, which is what Galib uses it for. The docs and the title tooltip say plainly that it doesn't predict. |
@@ -549,5 +580,5 @@ MT5 can't run from the repo. Compile with `deploy.ps1` (`0 errors, 0 warnings` i
 - [ ] A timeframe change, a template load, a recompile and a terminal restart each leave one panel (the Ctrl+B count of `FMMH1_` objects stays the same).
 - [ ] F3 (Global Variables) lists `FMMH1_L_<PAIR>` for every pair: +1 for UPTRENDS rows, −1 for DOWNTRENDS rows, 0 for the rest. `FMMH1_L_TIME` updates every few seconds. Removing the indicator removes them.
 - [ ] With "Debug log" on, check one line by hand: raw = ln return ÷ (ATR% × √14).
-- [ ] HTF version: the title reads `FX MOMENTUM HTF` and the subtitle `H12+D1`; usually only a few pairs are in a section; F3 lists `FMMHTF_L_*`. With the H1 version on the same chart (one corner moved), removing one leaves the other's panel and globals alone.
-- [ ] After a change to the math or the defaults, rerun `node fmm_tune.js` and `node fmm_check.js` on the export folder and compare with the tables above. For the HTF version, run `node fmm_htf.js <folder> D1,0.75,20`.
+- [ ] HTF version: the title reads `FX MOMENTUM HTF` and the subtitle `H12` (`H12+D1` with the blend on); usually only a few pairs are in a section; F3 lists `FMMHTF_L_*`. With the H1 version on the same chart (one corner moved), removing one leaves the other's panel and globals alone.
+- [ ] After a change to the math or the defaults, rerun `node fmm_tune.js` and `node fmm_check.js` on the export folder and compare with the tables above. For the HTF version, run `node fmm_htf.js <folder> none,0.75,23` and `node fmm_htf_long.js <folder> unseen`.

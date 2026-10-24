@@ -1,8 +1,9 @@
 //+------------------------------------------------------------------+
 //|                                       FxMomentumMatrix_HTF.mq5    |
-//|   FX Momentum Matrix, HTF version: FxMomentumMatrix_H1 on H12 +   |
-//|   D1 candles, for the higher-timeframe picture of the 28 major FX |
-//|   pairs. Pairs moving up are listed under UPTRENDS, pairs moving  |
+//|   FX Momentum Matrix, HTF version: FxMomentumMatrix_H1 on H12     |
+//|   candles (since 1.09; 1.08 blended in D1, still an option), for  |
+//|   the higher-timeframe picture of the 28 major FX pairs. Pairs    |
+//|   moving up are listed under UPTRENDS, pairs moving               |
 //|   down under DOWNTRENDS, each with its momentum value, move state |
 //|   on H12 (EARLY / RUN / PULL / EXT / RANGE) and the furthest      |
 //|   daily Fib pivot hit today. Insight only: no signals, alerts or  |
@@ -14,14 +15,14 @@
 //|   Object prefix FMMHTF_. Design notes: docs/FxMomentumMatrix.md.  |
 //+------------------------------------------------------------------+
 #property copyright   "Galib"
-#property version     "1.08"
-#property description "FX Momentum Matrix, HTF version (H12 + D1): the 28 major pairs split into uptrends and downtrends, with momentum value and move state (EARLY / RUN / PULL / EXT / RANGE). IndexMomentumMatrix's math. Insight only."
+#property version     "1.09"
+#property description "FX Momentum Matrix, HTF version (H12, D1 blend optional): the 28 major pairs split into uptrends and downtrends, with momentum value and move state (EARLY / RUN / PULL / EXT / RANGE). IndexMomentumMatrix's math. Insight only."
 #property indicator_chart_window
 #property indicator_plots 0
 
 #define FMM_VERSION   "HTF"
 #define PREFIX        "FMMHTF_"
-#define FMM_TEST_NOTE "on Fusion's 2023-2026 data, price moved slightly against the arrow in the 1-2 days after a row turned EARLY / RUN. Thresholds tested there"
+#define FMM_TEST_NOTE "on Fusion's 2020-2026 data, price didn't follow through in the 1-2 days after a row turned EARLY / RUN. Thresholds tested there"
 
 enum ENUM_IMM_TF_MODE
   {
@@ -41,20 +42,20 @@ input string InpSymbolSuffix = "";          // Broker suffix, e.g. .a (common on
 input group "Momentum (IndexMomentumMatrix's math)"
 input int             InpROCPeriod     = 14;          // Return lookback (bars)
 input ENUM_TIMEFRAMES InpTimeframe     = PERIOD_H12;  // Primary timeframe (also the move state's)
-input bool            InpUseMTF        = true;        // Blend a confirmation timeframe
+input bool            InpUseMTF        = false;       // Blend a confirmation timeframe (1.08: on)
 input ENUM_TIMEFRAMES InpConfirmTF     = PERIOD_D1;   // Confirmation timeframe
 input double          InpPrimaryWeight = 0.65;        // Weight on primary TF (0..1)
 input int             InpATRPeriod     = 14;          // ATR period for normalization
 input int             InpSmoothPeriod  = 3;           // EMA smoothing on momentum (bars)
 
-input group "Move state (IMM rules; thresholds tested on Fusion FX 2023-2026)"
+input group "Move state (IMM rules; thresholds tested on Fusion FX 2020-2026)"
 input double InpMinValue     = 0.75;        // Sections, arrow and MOVE only from this |VALUE|
 input int    InpADXPeriod    = 14;          // ADX period (trend strength)
-input double InpADXTrend     = 20.0;        // ADX >= this = trending
+input double InpADXTrend     = 23.0;        // ADX >= this = trending
 input int    InpADXSlope     = 3;           // Bars to gauge ADX rising
 input int    InpExtEMA       = 50;          // EMA period (extension anchor)
 input double InpStretchEarly = 3.0;         // <= ATR-stretch = early/room
-input double InpStretchMax   = 5.5;         // > ATR-stretch = extended
+input double InpStretchMax   = 5.0;         // > ATR-stretch = extended
 
 input group "Display"
 input ENUM_BASE_CORNER InpCorner = CORNER_LEFT_UPPER; // Panel corner

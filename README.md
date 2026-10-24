@@ -16,7 +16,7 @@ MetaTrader 5 indicators. Each `.mq5` is the source; the `.ex5` next to it is the
 | `IndexMomentumMatrix.mq5` | CurrencyStrengthMatrix for equity indices: per index a momentum value (14-bar return in ATR units, M15 + H1) and a move state (EARLY / RUN / PULL / EXT / RANGE), strongest up to strongest down, around the clock, with a dot while the cash session is open. See [IndexMomentumMatrix](#indexmomentummatrix). |
 | `IndexMomentumPanel.mq5` | Compact top-right panel for the chart's own index, PairStrengthSpread's design for IndexMomentumMatrix: momentum on M15 and H1, a status chip with the move state (↑ EARLY / RUN / PULL / EXT, RANGE, NO CLEAR MOVE) and the blended value, and the time to the index's cash close (amber in the last 30 minutes). Same numbers as IndexMomentumMatrix. Needs `Include/IndexMomentumCore.mqh` and `Include/IndexSessions.mqh`. |
 | `FxMomentumMatrix_H1.mq5` | IndexMomentumMatrix for the 28 major FX pairs on H1 + H2, with thresholds tested on Fusion's and FTMO's FX data. Pairs moving up go under UPTRENDS and pairs moving down under DOWNTRENDS. Each shows its momentum value, move state and the furthest daily Fib pivot hit today (CurrencyStrengthMatrix's PIVOT), and a footer counts the pairs with no clear move. The panel sits top-left and scrolls when the pairs don't fit. Clicking a pair opens it with `regular currency pair ltf fx (clean)`. It publishes its UPTRENDS / DOWNTRENDS for SmaEngulfScanner. Need `Include/FxMomentumMatrix.mqh`, `Include/IndexMomentumCore.mqh`, `Include/IndexSessions.mqh` and `Include/DailyPivotHit.mqh`. See [FxMomentumMatrix](#fxmomentummatrix). |
-| `FxMomentumMatrix_HTF.mq5` | FxMomentumMatrix_H1 on H12 + D1 candles, for the higher-timeframe picture: the same panel, PIVOT column, click-to-open and published list (`FMMHTF_L_*`), with thresholds from its own test (gate 0.75, ADX 20). Needs the same four include files. See [FxMomentumMatrix](#fxmomentummatrix). |
+| `FxMomentumMatrix_HTF.mq5` | FxMomentumMatrix_H1 on H12 candles (a D1 blend is optional), for the higher-timeframe picture: the same panel, PIVOT column, click-to-open and published list (`FMMHTF_L_*`), with thresholds from its own test (gate 0.75, ADX 23). Needs the same four include files. See [FxMomentumMatrix](#fxmomentummatrix). |
 | `FxMomentumPanel.mq5` | Compact top-right panel for the chart's own FX pair, PairStrengthSpread's design for FxMomentumMatrix_H1. It shows today's furthest daily pivot hit (R1–R3 / S1–S3), momentum on H1 and H2, and a status chip with the move state (↑ EARLY / RUN / PULL / EXT, RANGE, NO CLEAR MOVE) and the blended value. Same numbers as FxMomentumMatrix_H1. It's in `regular currency pair ltf fx (clean)`. Needs `Include/IndexMomentumCore.mqh` and `Include/DailyPivotHit.mqh`. |
 | `Scripts/RoundNumberAudit.mq5` | Script: writes the round-number spacing DailyPivots would use for every broker symbol to `MQL5\Files\RoundNumberAudit.csv`. |
 | `Scripts/OpenAllCharts.mq5` | Script: opens one chart per Market Watch symbol on a chosen timeframe (H4 by default) with a template on each, optionally closing every other chart first. See [OpenAllCharts](#openallcharts). |
@@ -267,7 +267,7 @@ NO CLEAR MOVE 21 pairs                      hover for the list
 | Version | Momentum | MOVE, ADX, STR on | 14 bars = | In a section from | Typically in a section |
 |---|---|---|---|---|---|
 | `FxMomentumMatrix_H1` | 65% H1 + 35% H2 | H1 | 14 hours on H1, 28 on H2 | \|VALUE\| 0.5, ADX trending at 23 | about 1 pair in 3 |
-| `FxMomentumMatrix_HTF` (1.08) | 65% H12 + 35% D1 | H12 | 7 trading days on H12, 14 on D1 | \|VALUE\| 0.75, ADX trending at 20 | about 3 pairs of 28 |
+| `FxMomentumMatrix_HTF` (1.09) | H12 alone (D1 blend optional) | H12 | 7 trading days | \|VALUE\| 0.75, ADX trending at 23 | about 4 pairs of 28 |
 
 The M30 version (1.00–1.05) was removed in 1.06; Galib uses only H1.
 
@@ -290,11 +290,11 @@ The M30 version (1.00–1.05) was removed in 1.06; Galib uses only H1.
   - **What it shows:** it finds 96% of the hindsight trend legs (at least 3 H4 ATR and 8 hours) after a median 18 hours, with wrong-way labels 5% of the time.
   - **What it doesn't show:** shuffled, trendless prices score as well on these measures, so it isn't evidence of real trends. After a row turns EARLY / RUN, price moved slightly against the arrow over the next 1–2 hours.
   - **Use it to see where momentum is, not where price goes next.** Details in the docs.
-- **HTF version** (1.08): the same panel on H12 + D1 candles (`FX MOMENTUM HTF`), for the higher-timeframe picture. Its PIVOT column is still today's daily pivot. Both versions sit top-left; to run both on one chart, set one's corner to top-right.
-  - **Tested the same way** (Fusion, Feb 2023 – Oct 2026, checked on FTMO). It finds 85% of the hindsight trend legs (at least 3 two-day ATR and 4 days) after a median 15 days, with wrong-way labels 2% of the time.
+- **HTF version** (1.08): the same panel on H12 candles (`FX MOMENTUM HTF`), for the higher-timeframe picture. Its PIVOT column is still today's daily pivot. Both versions sit top-left; to run both on one chart, set one's corner to top-right.
+  - **Tested the same way** (Fusion, Feb 2023 – Oct 2026, checked on FTMO). It finds 93% of the hindsight trend legs (at least 3 two-day ATR and 4 days) after a median 11 days, with wrong-way labels 2.5% of the time.
   - **Rougher numbers than H1:** at this scale there are only 150–200 legs a year, and 2025 and 2026 came out 8–11 points lower.
   - **Held on unseen history:** on 2020 – October 2022, which no setting was chosen on (H12 export), it passed within 5 points; 2020 alone was about as low as 2025–2026. The same caveats apply: shuffled prices score as well, and a fresh EARLY / RUN had no follow-through over the next 1–2 days (slightly against it in 2023–2026).
-  - **H12 alone:** the test's own pick was H12 without D1. It finds 93% of the legs after about 11 days. The D1 blend stays on because you asked for H12 + D1; turn "Blend a confirmation timeframe" off for the faster H12-only view.
+  - **H12 alone** (since 1.09; 1.08 blended in D1) is the test's own pick. For 1.08's slower H12 + D1 view (85% of the legs after about 15 days, a little more often right), turn "Blend a confirmation timeframe" on and set ADX trending to 20 and EXT to 5.5.
 - **Broker names:** a broker suffix (`EURUSD.a`, `EURUSDm`) is found automatically. If a pair shows under "without data", add `NAME=BROKERSYMBOL` to the pair list.
 
 Details: [docs/FxMomentumMatrix.md](docs/FxMomentumMatrix.md).

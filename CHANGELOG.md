@@ -125,6 +125,14 @@ Versions match `#property version` in each `.mq5`.
 
 `FxMomentumMatrix_H1.mq5` and, since 1.08, `FxMomentumMatrix_HTF.mq5`, with their code in `Include/FxMomentumMatrix.mqh` and one version number. 1.00–1.05 also had `FxMomentumMatrix_M30.mq5`, which shared that include and the version number.
 
+### 1.09 (2026-10-24)
+- **HTF default is now H12 alone** (Galib's choice, after both settings passed on unseen 2020–2022 data): blend off, gate 0.75, ADX trending 23, EARLY 3.0, EXT 5.0. That is the test grid's own pick, with EXT from the same rule; nothing was re-tuned (`PROTOCOL.md` Amendment 7).
+  - **Against 1.08's H12 + D1:** it labels about 4 days sooner and finds 93% of the trend legs against 85%, with label right 1 point lower (75.1% against 76.4%, all data). About 4 pairs are in a section at a time, against 3.
+  - **Second broker:** FTMO, run once, is within 1 point of Fusion.
+  - **Unchanged:** the D1 blend is still an input. Charts that already have 1.08 keep its saved inputs until they are reset or the indicator is added again.
+  - **Title tooltip:** now says price didn't follow through in the 1–2 days after a new EARLY / RUN on 2020–2026 data.
+- **H1 version:** no change in behaviour; only the version number.
+
 ### 1.08 (2026-10-24)
 - **New HTF version,** `FxMomentumMatrix_HTF.mq5` (Galib's request): the same matrix on H12 + D1 candles, for the higher-timeframe picture.
   - **Momentum:** 65% H12 + 35% D1, the H1 version's 2× blend one step up. MOVE, ADX and STR are on H12.
