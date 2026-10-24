@@ -292,7 +292,8 @@ The M30 version (1.00–1.05) was removed in 1.06; Galib uses only H1.
   - **Use it to see where momentum is, not where price goes next.** Details in the docs.
 - **HTF version** (1.08): the same panel on H12 + D1 candles (`FX MOMENTUM HTF`), for the higher-timeframe picture. Its PIVOT column is still today's daily pivot. Both versions sit top-left; to run both on one chart, set one's corner to top-right.
   - **Tested the same way** (Fusion, Feb 2023 – Oct 2026, checked on FTMO). It finds 85% of the hindsight trend legs (at least 3 two-day ATR and 4 days) after a median 15 days, with wrong-way labels 2% of the time.
-  - **Rougher numbers than H1:** at this scale there are only 150–200 legs a year, and 2025 and 2026 came out 8–11 points lower. The same caveats apply: shuffled prices score as well, and price moved slightly against a fresh EARLY / RUN over the next 1–2 days.
+  - **Rougher numbers than H1:** at this scale there are only 150–200 legs a year, and 2025 and 2026 came out 8–11 points lower.
+  - **Held on unseen history:** on 2020 – October 2022, which no setting was chosen on (H12 export), it passed within 5 points; 2020 alone was about as low as 2025–2026. The same caveats apply: shuffled prices score as well, and a fresh EARLY / RUN had no follow-through over the next 1–2 days (slightly against it in 2023–2026).
   - **H12 alone:** the test's own pick was H12 without D1. It finds 93% of the legs after about 11 days. The D1 blend stays on because you asked for H12 + D1; turn "Blend a confirmation timeframe" off for the faster H12-only view.
 - **Broker names:** a broker suffix (`EURUSD.a`, `EURUSDm`) is found automatically. If a pair shows under "without data", add `NAME=BROKERSYMBOL` to the pair list.
 
@@ -341,6 +342,7 @@ IndexHistoryExport for the 28 major FX pairs: saves their price history as CSV s
   - One `<PAIR>_<TF>.csv` per pair and timeframe (`EURUSD_H12.csv`, `EURUSD_D1.csv`), named without the broker suffix. Columns as IndexHistoryExport's.
   - `manifest_<TF>.csv` per timeframe: per pair, the broker symbol, bars, first and last bar, status, digits, point, and the server's GMT offset. If the broker's history starts after Export from, the status says when it starts. (1.00 wrote one `manifest.csv`; an old one is left alone.)
 - The Experts tab warns at the start if "Max bars in chart" is too small, and per pair if it hit the cap.
+- **Fusion's old history** has one bar a day before mid-October 2019, so its H12 (and anything below D1) is only real from then. D1 goes back to 2000 for most pairs (2010–2012 for some), with Sunday bars in 2008–2012.
 - Read-only: no orders and no chart changes. Only the pairs it finds are added to Market Watch.
 
 ## SpreadAudit

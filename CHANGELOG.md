@@ -135,6 +135,10 @@ Versions match `#property version` in each `.mq5`.
   - **Choice:** H1's gate 0.5 / ADX 23, carried over, failed the 5% wrong-way limit on train by 0.1 point, so the pre-registered grid ran. Its pick was H12 alone at gate 0.75. With D1 kept, as Galib asked, the same rule picks gate 0.75 / ADX 20.
   - **All data:** 85% of 759 legs found after a median 15 days, wrong-way 2.3%, label right 76% (random arrow 37%). FTMO is within 3 points.
   - **Weak spots:** 2025 and 2026 fail the 5-point check (found −11, label right −11 points), as every setting tried does. Shuffled prices score as well, and price drifted slightly against a fresh EARLY / RUN over 1–2 days.
+- **Unseen history** (docs only, 24 Oct; `fmm_htf_long.js`, `PROTOCOL.md` Amendment 6): FxHistoryExport 1.10's H12 export adds 2020 – October 2022, which no HTF setting was chosen on. Fusion's history has one bar a day before mid-October 2019, so it starts there.
+  - **Both pass,** frozen: the default finds 85% of 451 legs, label right 79.2% (train 82.8%); H12 alone finds 94%, label right 76.2% (train 80.9%).
+  - **Years swing on their own:** 2020 alone was about as low as 2025–2026, so those failures look like normal spread at this scale.
+  - **No follow-through** after a new EARLY / RUN in 2020–2022, either way. Shuffled prices score as well again.
 - **H1 version:** no change in behaviour. The title tooltip's test note now comes from the `.mq5` (`FMM_TEST_NOTE`), so each version quotes its own test.
 
 ### 1.07 (2026-10-23)

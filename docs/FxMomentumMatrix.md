@@ -28,7 +28,8 @@ It gives insight, not prediction. It has no signals, no alerts, and it never tra
 **The HTF version's test** (Fusion, Feb 2023 – Oct 2026, checked on FTMO; [details](#tested-the-htf-version-2023-2026)):
 - **Fewer, later labels:** about 3 of the 28 pairs are in a section at a time. A trend leg gets its first label a median 15 days after it starts, with 37% of it still ahead.
 - **Less steady:** at this scale there are only 150–200 legs a year. 2025 and 2026 came out 8–11 points lower than 2023–2024 on legs found or label right, for every setting tried.
-- **Same caveats as H1:** shuffled prices score as well, and price moved slightly against the arrow in the 1–2 days after a new EARLY / RUN (46–48% the arrow's way).
+- **Held on unseen history:** on 2020 – October 2022 (H12 export, [details](#unseen-history-2020--october-2022-h12-export)) both the default and H12 alone pass, within 5 points of train. 2020 alone was about as low as 2025–2026, so years swing by about 5 points on their own.
+- **Same caveats as H1:** shuffled prices score as well. In the 1–2 days after a new EARLY / RUN, price moved slightly against the arrow in 2023–2026 (46–48% the arrow's way) and not at all in 2020–2022.
 
 ## Settings
 
@@ -400,6 +401,31 @@ Move in the arrow's direction after a row turns EARLY or RUN, in D2 ATRs, 95% ra
 - **Over all label time:** within ±0.02 D2 ATR, 47–48%; every range includes 0.
 - **EXT readings** drifted further against (−0.22 D2 ATR after 48 h, 40%), but the range includes 0.
 
+### Unseen history: 2020 – October 2022 (H12 export)
+
+Run on 24 Oct 2026 with `research/fmm_test/fmm_htf_long.js` on FxHistoryExport 1.10's H12 export, after `PROTOCOL.md` Amendment 6 was written. Output: `out_htf_long_calib.txt`, `out_htf_long_unseen.txt`.
+
+- **Data:** before mid-October 2019, Fusion's history has one bar a day (the "H12" bars are whole days), and 2008–2012 has Sunday bars (`check_htf.js`). So only H12 from 21 October 2019 is used, with D1 and D2 built from it. After warm-up, readings start on 5 February 2020.
+- **Unseen:** up to 14 October 2022, the day before the M15 export starts. No HTF setting was chosen on any of it. Both settings ran frozen; nothing was tuned.
+- **Replay:** one reading per H12 close; legs from the zigzag on H12 closes. Run first on the M15 test's period, the H12 replay matched that test within 1 point on found, left and the label mix, with label right about 2 points higher, and first labels 1–3 days later (600 legs against 759). The unseen data is compared with this replay's own train numbers.
+
+| | Found | Wait | Left | Wrong-way | Label right (random arrow) | Rows labelled | Legs |
+|---|---|---|---|---|---|---|---|
+| **H12 + D1 (default)**, train 2023–2024 | 87% | 15.5 d | 38% | 2.1% | 82.8% (41%) | 17% | 166 |
+| unseen 2020 – Oct 2022 | 85% | 19.5 d | 38% | 1.8% | 79.2% (39%) | 15% | 451 |
+| 2020 | 79% | 20.0 d | 39% | 2.1% | 75.7% (36%) | 14% | 121 |
+| 2021 | 84% | 19.0 d | 38% | 1.9% | 81.2% (40%) | 14% | 160 |
+| 2022 (to 14 Oct) | 89% | 19.0 d | 38% | 1.9% | 80.5% (40%) | 16% | 123 |
+| **H12 alone (the grid's pick)**, train 2023–2024 | 97% | 11.5 d | 45% | 2.2% | 80.9% (41%) | 20% | 166 |
+| unseen 2020 – Oct 2022 | 94% | 13.0 d | 44% | 2.1% | 76.2% (39%) | 17% | 451 |
+
+- **Both pass** the 5-point mark on unseen data. The largest gaps are label right: −3.6 points (default) and −4.7 (H12 alone).
+- **Years vary by about 5 points** on their own: 2020 scored about as low as 2025 and 2026 did in the M15 test. The 2025–2026 failures above look like a normal spread at this scale, not a breakdown.
+- **The same trade-off as on train:** H12 alone finds more legs (94% against 85%) about 6 days earlier, with label right 3 points lower.
+- **Panel, unseen:** the default has a median 4 display rows (90th percentile 9), with 11% of the pairs in a section; H12 alone has 5 (11) and 15%.
+- **Null test:** shuffled prices score as well again (default: found 93%, label right 80.9%; H12 alone: 97%, 78.0%).
+- **Follow-through after a new EARLY / RUN:** none either way. Default: 0.000 / −0.010 / +0.002 D2 ATR after 12 / 24 / 48 h, 48–49% the arrow's way (n = 1,002). H12 alone: +0.008 / +0.007 / +0.018, 50–52% (n = 1,234). Every range includes 0. The slight drift against the arrow in 2023–2026 doesn't show here.
+
 ## FxMomentumPanel (companion panel)
 
 `FxMomentumPanel.mq5` (1.00) is a compact top-right panel for the chart's own pair. It is PairStrengthSpread's design, as IndexMomentumPanel is for IMM, with FxMomentumMatrix_H1's numbers. The matrix shows every pair; the panel shows the one you're looking at.
@@ -465,7 +491,7 @@ H1    +1.40   H2    +0.85
 | List and scrolling (1.05) | `AddItem`, `BuildItems`, `ScrollBy`, `InPanel`, `HiddenRows`, `ScrollText`, `ScrollTip`, `MakeButton`; mouse events in `OnChartEvent` |
 | Math (shared with IMM) | `Include/IndexMomentumCore.mqh`: `IMC_Setup`, `IMC_CalcMomentum`, `IMC_CalcMove`, `IMC_MoveTip` … |
 | Helpers (shared with IMM) | `Include/IndexSessions.mqh`: `Trim`, `Upper`, `SuffixOk`, `UpdateServerOffset`, `GmtText` |
-| Test | `research/fmm_test/` (not in git): `PROTOCOL.md`, `check_data.js`, `replay.js`, `fmm_tune.js` (train → `chosen.json`), `fmm_check.js` (checks, breakdowns, follow-through, null test; run on Fusion and on FTMO), `fmm_htf.js` (the HTF version: replay, fallback grid, checks; 1.08), `out_*.txt` |
+| Test | `research/fmm_test/` (not in git): `PROTOCOL.md`, `check_data.js`, `replay.js`, `fmm_tune.js` (train → `chosen.json`), `fmm_check.js` (checks, breakdowns, follow-through, null test; run on Fusion and on FTMO), `fmm_htf.js` (the HTF version: replay, fallback grid, checks; 1.08), `check_htf.js` / `fmm_htf_long.js` (the HTF version on the H12 export: data check, calibration, unseen 2020–2022), `out_*.txt` |
 
 Each `.mq5` names all three includes directly. `deploy.ps1` only recompiles a source whose own text names a changed include.
 
@@ -475,7 +501,8 @@ Each `.mq5` names all three includes directly. `deploy.ps1` only recompiles a so
 - **Correlated rows:** five JPY crosses in UPTRENDS are usually one JPY move. CurrencyStrengthMatrix shows which currency drives it.
 - **Weekend gap:** on Monday morning the 14-bar window spans the weekend gap.
 - **Moving rows:** rows move between sections as VALUE crosses the gate.
-- **Short history:** the test covers only October 2022 onwards, because of the 100,000-bar cap. A re-export with "Max bars in chart" set to Unlimited would add 2020–2022 as data the settings never saw. It would help the HTF version most: it has 759 legs in all.
+- **Short history:** the M15 test covers only October 2022 onwards, because of the 100,000-bar cap. A re-export with "Max bars in chart" set to Unlimited would add 2020–2022 as data the H1 settings never saw. The HTF version got its unseen 2020–2022 check from the H12 export instead.
+- **Fusion's old history:** before mid-October 2019 it has one bar a day, so H12 (and anything below D1) can't be tested further back there. D1 goes back to 2000 for most pairs, with Sunday bars in 2008–2012.
 - **HTF bars:** H12 bars run 00–12 and 12–24 server time (Fusion: GMT+2 / +3), and D1 bars start at server midnight. VALUE includes the forming H12 and D1 bars, so it moves through the day, and it can step when a new bar starts and the 14-bar window shifts.
 - **HTF on Mondays:** the 14 H12 bars (7 trading days) span the weekend gap.
 - **Other terminals:** FundingPips and FundedNext terminals aren't on this PC, so copy the `.ex5` files there by hand.
