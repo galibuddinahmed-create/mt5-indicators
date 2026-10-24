@@ -10,8 +10,8 @@ Versions match `#property version` in each `.mq5`.
 - **Replay on the 37 trades:**
   - signals on the entry candle for 24 (1.05: 26) and within 2 candles for 27 (1.05: 29);
   - the two dropped trades closed at 72% (EURUSD M15) and 77% (USDCAD M30) of their range;
-  - signals per day fall by about 22% (367 → 285, 28 pairs × M5–M30, lists ignored, 12–23 Oct; MT5 had trimmed the M5 / M6 caches to that).
-- The design doc's sections haven't been updated for this rule yet; this entry describes it.
+  - signals per day fall by about 22% (367 → 285, 28 pairs × M5–M30, lists ignored, 13–23 Oct; MT5 had trimmed the M5 / M6 caches, so the earlier 1–23 Oct counts aren't comparable).
+- Design doc: the rule, input, replay table (rerun on 13–23 Oct for every version) and test step are written up.
 
 ### 1.05 (2026-10-23)
 - **A click opens the template of the list the setup is on** (Galib's request; CSM and FMM use different templates):
