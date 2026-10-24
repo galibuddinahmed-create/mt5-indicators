@@ -15,7 +15,8 @@
 //|   PIVOT is the furthest daily Fibonacci pivot hit today in the    |
 //|   row's direction (R1-R3 up, S1-S3 down): PivotHit in             |
 //|   Include/DailyPivotHit.mqh (CSM's PairPivotHit, DailyPivots'     |
-//|   levels), shared with FxMomentumPanel.                           |
+//|   levels), shared with FxMomentumPanel. Only with FMM_PIVOT true  |
+//|   (the H1 version; the HTF version has no PIVOT since 1.10).      |
 //|   Insight only: no signals, alerts or trades.                     |
 //|   Since 1.07 the sections are published as terminal global        |
 //|   variables <PREFIX>L_<PAIR> (+1 UPTRENDS, -1 DOWNTRENDS, 0 not   |
@@ -23,8 +24,8 @@
 //|                                                                   |
 //|   The including file defines FMM_VERSION ("H1" / "HTF"), PREFIX   |
 //|   ("FMMH1_" / "FMMHTF_"), FMM_TEST_NOTE (what the version's test  |
-//|   showed, for the title tooltip), ENUM_FMM_SCHEME, InpTFMode      |
-//|   (IMM_TF_FIXED) and these                                        |
+//|   showed, for the title tooltip), FMM_PIVOT (true = PIVOT column),|
+//|   ENUM_FMM_SCHEME, InpTFMode (IMM_TF_FIXED) and these             |
 //|   inputs: InpSymbols, InpSymbolSuffix, the momentum and move-     |
 //|   state inputs IndexMomentumCore.mqh reads, InpCorner, InpX, InpY,|
 //|   InpFontSize, InpRowHeight, InpScheme, InpBarFull, InpOpenTF,    |
@@ -262,10 +263,13 @@ void Recalc()
       IMC_CalcMove(g_rows[i].m, g_rows[i].sym);
       if(g_rows[i].m.primOk && (!g_useMTF || g_rows[i].m.confOk))
          g_ready++;
-      g_rows[i].pivDir = (g_rows[i].m.value >= 0.0) ? 1 : -1;
-      if(!g_rows[i].m.primOk ||
-         !PivotHit(g_rows[i].sym, g_rows[i].pivDir, g_rows[i].pivLevel, g_rows[i].pivPP, g_rows[i].pivLv, g_rows[i].pivExt))
-         g_rows[i].pivLevel = -1;
+      if(FMM_PIVOT)
+        {
+         g_rows[i].pivDir = (g_rows[i].m.value >= 0.0) ? 1 : -1;
+         if(!g_rows[i].m.primOk ||
+            !PivotHit(g_rows[i].sym, g_rows[i].pivDir, g_rows[i].pivLevel, g_rows[i].pivPP, g_rows[i].pivLv, g_rows[i].pivExt))
+            g_rows[i].pivLevel = -1;
+        }
      }
    bool complete = (g_ready >= g_found);
    bool timedOut = (TimeLocal() - g_initTime >= LOAD_TIMEOUT);
@@ -480,7 +484,8 @@ void CreateHandles()
          PrintFormat("FMM %s: indicator handles for %s could not all be created (error %d)",
                      FMM_VERSION, g_rows[i].sym, GetLastError());
       double tmp[];
-      CopyClose(g_rows[i].sym, PERIOD_D1, 0, 2, tmp);   // start the D1 download for the pivots
+      if(FMM_PIVOT)
+         CopyClose(g_rows[i].sym, PERIOD_D1, 0, 2, tmp);   // start the D1 download for the pivots
      }
   }
 //+------------------------------------------------------------------+
@@ -640,7 +645,8 @@ string OpenTFName()
 #define FONT_BOLD "Consolas Bold"
 
 //--- columns, in characters of the main font from the left text edge
-//    (labels anchored left or right as noted); a row is 56 characters
+//    (labels anchored left or right as noted); a row is 56 characters,
+//    50 without PIVOT
 #define C_RANK    2.0      // right edge
 #define C_NAME    3.0      // left
 #define C_VALUE  16.0      // right
@@ -651,7 +657,7 @@ string OpenTFName()
 #define C_ADX    43.0      // right
 #define C_STR    49.5      // right
 #define C_PIV    51.5      // left
-#define W_CHARS  56.0
+#define W_CHARS  (FMM_PIVOT ? 56.0 : 50.0)
 
 void SetTheme()
   {
@@ -1059,7 +1065,8 @@ void DrawPanel()
    MakeLabel(PREFIX + "c_m", cx + CX(C_ARROW),  ty, "MOVE",  ch, g_fsS, FONT_MONO, ANCHOR_LEFT_UPPER,  g_tipMove);
    MakeLabel(PREFIX + "c_x", cx + CX(C_ADX),    ty, "ADX",   ch, g_fsS, FONT_MONO, ANCHOR_RIGHT_UPPER, g_tipAdx);
    MakeLabel(PREFIX + "c_r", cx + CX(C_STR),    ty, "STR",   ch, g_fsS, FONT_MONO, ANCHOR_RIGHT_UPPER, g_tipStr);
-   MakeLabel(PREFIX + "c_p", cx + CX(C_PIV),    ty, "PIVOT", ch, g_fsS, FONT_MONO, ANCHOR_LEFT_UPPER,  g_tipPiv);
+   if(FMM_PIVOT)
+      MakeLabel(PREFIX + "c_p", cx + CX(C_PIV), ty, "PIVOT", ch, g_fsS, FONT_MONO, ANCHOR_LEFT_UPPER, g_tipPiv);
    y += colH;
 
    //--- the list: items g_first .. g_first + g_visible - 1, one per
@@ -1286,9 +1293,10 @@ void DrawNone(const int k, const int cx, const int ry, const int rowH,
   }
 //+------------------------------------------------------------------+
 //| Cells: z background (click target), n rank, s name, v value,      |
-//| t track, b bar, a arrow, m move, x ADX, r stretch, p pivot. The   |
-//| bar grows from the left: the section already says which way.      |
-//| RANGE rows (ADX below the trending level) are dimmed.             |
+//| t track, b bar, a arrow, m move, x ADX, r stretch, p pivot (with  |
+//| FMM_PIVOT only). The bar grows from the left: the section already |
+//| says which way. RANGE rows (ADX below the trending level) are     |
+//| dimmed.                                                           |
 //+------------------------------------------------------------------+
 void DrawRow(const int k, const int j, const int i, const int cx, const int ry, const int rowH,
              const int x0, const int pw, const color rowBg, const color cTrack)
@@ -1335,7 +1343,8 @@ void DrawRow(const int k, const int j, const int i, const int cx, const int ry, 
                         : rng ? g_th.muted : g_th.text, mt);
 
    //--- furthest daily pivot hit today in the row's direction
-   Cell(p + "p", cx + CX(C_PIV), ty, PivotText(i), PivotColor(g_rows[i].pivLevel), PivotTip(i),
-        ANCHOR_LEFT_UPPER, (g_rows[i].pivLevel > 0) ? FONT_BOLD : FONT_MONO);
+   if(FMM_PIVOT)
+      Cell(p + "p", cx + CX(C_PIV), ty, PivotText(i), PivotColor(g_rows[i].pivLevel), PivotTip(i),
+           ANCHOR_LEFT_UPPER, (g_rows[i].pivLevel > 0) ? FONT_BOLD : FONT_MONO);
   }
 //+------------------------------------------------------------------+

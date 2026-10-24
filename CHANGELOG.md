@@ -125,6 +125,10 @@ Versions match `#property version` in each `.mq5`.
 
 `FxMomentumMatrix_H1.mq5` and, since 1.08, `FxMomentumMatrix_HTF.mq5`, with their code in `Include/FxMomentumMatrix.mqh` and one version number. 1.00–1.05 also had `FxMomentumMatrix_M30.mq5`, which shared that include and the version number.
 
+### 1.10 (2026-10-24)
+- **HTF version: no PIVOT column** (Galib's choice). Its rows end after STR, 50 characters instead of 56. It no longer computes the daily pivots or downloads D1 for them.
+- **H1 version keeps PIVOT,** unchanged. A new define in each `.mq5`, `FMM_PIVOT` (H1 `true`, HTF `false`), switches the column in the shared include.
+
 ### 1.09 (2026-10-24)
 - **HTF default is now H12 alone** (Galib's choice, after both settings passed on unseen 2020–2022 data): blend off, gate 0.75, ADX trending 23, EARLY 3.0, EXT 5.0. That is the test grid's own pick, with EXT from the same rule; nothing was re-tuned (`PROTOCOL.md` Amendment 7).
   - **Against 1.08's H12 + D1:** it labels about 4 days sooner and finds 93% of the trend legs against 85%, with label right 1 point lower (75.1% against 76.4%, all data). About 4 pairs are in a section at a time, against 3.

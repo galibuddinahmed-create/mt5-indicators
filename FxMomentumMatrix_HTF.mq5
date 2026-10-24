@@ -3,11 +3,10 @@
 //|   FX Momentum Matrix, HTF version: FxMomentumMatrix_H1 on H12     |
 //|   candles (since 1.09; 1.08 blended in D1, still an option), for  |
 //|   the higher-timeframe picture of the 28 major FX pairs. Pairs    |
-//|   moving up are listed under UPTRENDS, pairs moving               |
-//|   down under DOWNTRENDS, each with its momentum value, move state |
-//|   on H12 (EARLY / RUN / PULL / EXT / RANGE) and the furthest      |
-//|   daily Fib pivot hit today. Insight only: no signals, alerts or  |
-//|   trades.                                                         |
+//|   moving up are listed under UPTRENDS, pairs moving down under    |
+//|   DOWNTRENDS, each with its momentum value and move state on H12  |
+//|   (EARLY / RUN / PULL / EXT / RANGE). No PIVOT column since 1.10. |
+//|   Insight only: no signals, alerts or trades.                     |
 //|                                                                   |
 //|   This file holds the inputs. Everything else is in               |
 //|   Include/FxMomentumMatrix.mqh, shared with FxMomentumMatrix_H1;  |
@@ -15,7 +14,7 @@
 //|   Object prefix FMMHTF_. Design notes: docs/FxMomentumMatrix.md.  |
 //+------------------------------------------------------------------+
 #property copyright   "Galib"
-#property version     "1.09"
+#property version     "1.10"
 #property description "FX Momentum Matrix, HTF version (H12, D1 blend optional): the 28 major pairs split into uptrends and downtrends, with momentum value and move state (EARLY / RUN / PULL / EXT / RANGE). IndexMomentumMatrix's math. Insight only."
 #property indicator_chart_window
 #property indicator_plots 0
@@ -23,6 +22,7 @@
 #define FMM_VERSION   "HTF"
 #define PREFIX        "FMMHTF_"
 #define FMM_TEST_NOTE "on Fusion's 2020-2026 data, price didn't follow through in the 1-2 days after a row turned EARLY / RUN. Thresholds tested there"
+#define FMM_PIVOT     false         // no PIVOT column since 1.10 (today's daily pivot fits H12 poorly)
 
 enum ENUM_IMM_TF_MODE
   {
@@ -76,6 +76,6 @@ ENUM_IMM_TF_MODE InpTFMode = IMM_TF_FIXED;  // each version has fixed timeframes
 
 #include <IndexMomentumCore.mqh>   // momentum and move state, shared with IMM and IndexMomentumPanel
 #include <IndexSessions.mqh>       // Trim, Upper, SuffixOk, server GMT offset
-#include <DailyPivotHit.mqh>       // PIVOT, shared with FxMomentumPanel
+#include <DailyPivotHit.mqh>       // PivotHit: the shared body calls it, though FMM_PIVOT is off here
 #include <FxMomentumMatrix.mqh>    // everything else
 //+------------------------------------------------------------------+

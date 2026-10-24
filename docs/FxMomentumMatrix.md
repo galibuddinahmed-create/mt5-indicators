@@ -1,6 +1,6 @@
 # FxMomentumMatrix: design and maintenance notes
 
-Current version: **1.09**, two versions with one body and one version number:
+Current version: **1.10**, two versions with one body and one version number:
 - `FxMomentumMatrix_H1.mq5`, object prefix `FMMH1_`;
 - `FxMomentumMatrix_HTF.mq5` (since 1.08), the same matrix on H12 candles, prefix `FMMHTF_`. 1.08 blended in D1; since 1.09 that's an option.
 
@@ -15,7 +15,7 @@ These notes cover what the indicator shows, its settings, the panel, every input
 [IndexMomentumMatrix](IndexMomentumMatrix.md) (IMM) for the 28 major FX pairs. Galib picks pairs on H1 momentum and takes entries on M15 to M5. The HTF version (1.08, Galib's request) shows the same view on H12 candles (D1 blend optional), for the higher-timeframe picture. The panel:
 - splits the pairs into the ones moving up and the ones moving down;
 - shows whether each move is fresh, running, pulling back or stretched;
-- shows how far it has gone today in daily Fib pivots, as CurrencyStrengthMatrix's PIVOT column does.
+- shows how far it has gone today in daily Fib pivots, as CurrencyStrengthMatrix's PIVOT column does (H1 version only since 1.10).
 
 It gives insight, not prediction. It has no signals, no alerts, and it never trades. Since 1.07 it publishes its UPTRENDS / DOWNTRENDS lists for [SmaEngulfScanner](SmaEngulfScanner.md), which can alert only on pairs listed in the alert's direction ([Published list](#published-list-publishlist-107)).
 
@@ -110,7 +110,7 @@ The column shows the furthest level today's extreme has reached in the row's dir
 - **Tooltip:** today's high or low, PP and the three levels in price.
 - **Direction:** from the sign of VALUE, so a pair that moves between sections switches between R and S levels.
 - **D1 data:** `CreateHandles` touches each pair's D1 series so the terminal starts loading it.
-- **HTF version:** the same daily pivots. It answers how far today has gone in the HTF move's direction, which is what matters for an intraday entry; a weekly pivot would fit the HTF timeframes better but would need a new function.
+- **HTF version:** no PIVOT column since 1.10 (Galib's choice; 1.08–1.09 showed the same daily pivots). Today's daily pivot says little about an H12 move. `FMM_PIVOT` is `false` in its `.mq5`, so the body skips `PivotHit`, the D1 download for it, the column header and the cell.
 
 ## Panel
 
@@ -132,7 +132,7 @@ NO CLEAR MOVE 21 pairs                      hover for the list
 
 - **HTF version:** the same panel, titled `FX MOMENTUM HTF`, with `H12` in the subtitle (`H12+D1` with the blend on).
 - **Layout:** stacked, as Galib chose. The column headers appear once, under UPTRENDS. An empty section shows a dim `none` row, so both titles always show. Thin lines separate the sections.
-- **Width:** a row is 56 characters (`W_CHARS`; 50 before PIVOT), inside the ~70 that fit at 150% display scaling.
+- **Width:** a row is 56 characters (`W_CHARS`; 50 before PIVOT), inside the ~70 that fit at 150% display scaling. The HTF version's rows are 50 (no PIVOT, 1.10).
 - **Placement:** top-left (since 1.03; 1.02: top-right).
   - 1.02–1.05 stacked the M30 panel under the H1 one (`FMM_BELOW`, `OtherKey`). That code went with the M30 version in 1.06.
 - **Height:** follows the number of rows, up to the chart's bottom edge (1.05).
@@ -515,7 +515,7 @@ H1    +1.40   H2    +0.85
 | Lifecycle | `OnInit`, `OnDeinit`, `OnCalculate` (nothing to draw), `OnTimer`, `OnChartEvent` (bg deleted, corner, row click via `g_disp`), `Recalc` |
 | Symbols | `LoadBrokerSymbols`, `TrySymbol`, `ScanSymbol`, `ResolveRow`, `InitRow`, `ParseSymbols`, `CreateHandles`, `LogSetup` |
 | Sections | `SectionOf`, `SortByValue`, `BuildSections`, `PublishList` (1.07) |
-| Pivots | `Include/DailyPivotHit.mqh`: `PivotHit` (CSM's `PairPivotHit`, shared with FxMomentumPanel since 1.04); in the body: `PivotText`, `PivotColor`, `PivotTip` |
+| Pivots | `Include/DailyPivotHit.mqh`: `PivotHit` (CSM's `PairPivotHit`, shared with FxMomentumPanel since 1.04); in the body: `PivotText`, `PivotColor`, `PivotTip`; all of it only with `FMM_PIVOT` (1.10: true in H1, false in HTF) |
 | Output | `DebugLine`, `OpenChart`, `OpenTemplatePath`, `OpenTFName` |
 | Panel | `SetTheme`, `BuildTips`, `MeasureFont`, `CX`, `Mix`, `ScaleColor`, `MoveColor`, `MakeLabel`, `MakeRect`, `DelPrefix`, `DelCells`, `SymTip`, `ValueTip`, `FlatTip`, `NoneTip`, `DrawPanel`, `SectionTitle`, `DrawNone`, `DrawRow`, `Cell` |
 | List and scrolling (1.05) | `AddItem`, `BuildItems`, `ScrollBy`, `InPanel`, `HiddenRows`, `ScrollText`, `ScrollTip`, `MakeButton`; mouse events in `OnChartEvent` |
@@ -555,7 +555,8 @@ Each `.mq5` names all three includes directly. `deploy.ps1` only recompiles a so
 | HTF gate 0.75, not H1's 0.5 (1.08) | The plan was to carry H1's settings over unchanged (ATR units, and too few legs to tune on). They failed the 5% wrong-way limit by 0.1 point on train, so the pre-registered fallback grid set them. |
 | HTF kept the D1 blend although the grid picked H12 alone (1.08 only) | Galib asked for H12 + D1. With D1 the same rule picked ADX 20. |
 | HTF default H12 alone, gate 0.75, ADX 23, EXT 5.0 (1.09) | Galib's choice once both settings had passed on unseen 2020–2022 data. It is the grid's own pick, so nothing was re-tuned. Against the D1 blend it labels about 3.5–6 days earlier and finds more legs (93% against 85%), with label right 1–3 points lower. The D1 blend stays an input. |
-| HTF keeps the daily PIVOT (1.08) | Galib's tools all use daily Fib pivots (DailyPivots, CSM, SmaEngulfScanner's R3 / S3 stop), and his entries are intraday. Weekly pivots would fit H12 + D1 better, but would need a new function. |
+| HTF kept the daily PIVOT (1.08–1.09) | Galib's tools all use daily Fib pivots (DailyPivots, CSM, SmaEngulfScanner's R3 / S3 stop), and his entries are intraday. Weekly pivots would fit H12 + D1 better, but would need a new function. |
+| HTF without PIVOT (1.10) | Galib's choice. Today's daily pivot says little about an H12 move, and the panel gets 6 characters narrower. The H1 version keeps it (Galib asked for it in 1.02). A per-version switch (`FMM_PIVOT`) keeps one body for both. |
 | Test note per version (`FMM_TEST_NOTE`, 1.08) | The title tooltip quotes what each version's test showed, so it lives in the `.mq5`, not in the shared include. |
 | Keep the panel although the null test shows no trend structure | It still answers "which pairs have moved most, which way, and how stretched" at a glance, which is what Galib uses it for. The docs and the title tooltip say plainly that it doesn't predict. |
 
@@ -580,5 +581,5 @@ MT5 can't run from the repo. Compile with `deploy.ps1` (`0 errors, 0 warnings` i
 - [ ] A timeframe change, a template load, a recompile and a terminal restart each leave one panel (the Ctrl+B count of `FMMH1_` objects stays the same).
 - [ ] F3 (Global Variables) lists `FMMH1_L_<PAIR>` for every pair: +1 for UPTRENDS rows, −1 for DOWNTRENDS rows, 0 for the rest. `FMMH1_L_TIME` updates every few seconds. Removing the indicator removes them.
 - [ ] With "Debug log" on, check one line by hand: raw = ln return ÷ (ATR% × √14).
-- [ ] HTF version: the title reads `FX MOMENTUM HTF` and the subtitle `H12` (`H12+D1` with the blend on); usually only a few pairs are in a section; F3 lists `FMMHTF_L_*`. With the H1 version on the same chart (one corner moved), removing one leaves the other's panel and globals alone.
+- [ ] HTF version: the title reads `FX MOMENTUM HTF` and the subtitle `H12` (`H12+D1` with the blend on); there is no PIVOT column and the panel ends right after STR; usually only a few pairs are in a section; F3 lists `FMMHTF_L_*`. With the H1 version on the same chart (one corner moved), removing one leaves the other's panel and globals alone.
 - [ ] After a change to the math or the defaults, rerun `node fmm_tune.js` and `node fmm_check.js` on the export folder and compare with the tables above. For the HTF version, run `node fmm_htf.js <folder> none,0.75,23` and `node fmm_htf_long.js <folder> unseen`.

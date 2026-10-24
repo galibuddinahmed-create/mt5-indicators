@@ -15,7 +15,7 @@
 //|   .md.                                                            |
 //+------------------------------------------------------------------+
 #property copyright   "Galib"
-#property version     "1.09"
+#property version     "1.10"
 #property description "FX Momentum Matrix, H1 version: the 28 major pairs split into uptrends and downtrends, with momentum value and move state (EARLY / RUN / PULL / EXT / RANGE). IndexMomentumMatrix's math. Insight only."
 #property indicator_chart_window
 #property indicator_plots 0
@@ -23,6 +23,7 @@
 #define FMM_VERSION   "H1"
 #define PREFIX        "FMMH1_"
 #define FMM_TEST_NOTE "on Fusion's 2022-2026 data, price moved slightly against the arrow in the 1-2 h after a row turned EARLY / RUN. Thresholds tested there"
+#define FMM_PIVOT     true          // PIVOT column (daily Fib pivot hit today)
 
 enum ENUM_IMM_TF_MODE
   {
