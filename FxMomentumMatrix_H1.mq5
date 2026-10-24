@@ -8,19 +8,21 @@
 //|   today. Insight only: no signals, alerts or trades.              |
 //|                                                                   |
 //|   This file holds the inputs. Everything else is in               |
-//|   Include/FxMomentumMatrix.mqh (1.00-1.05 shared it with an M30   |
-//|   version, removed in 1.06); the math is                          |
-//|   Include/IndexMomentumCore.mqh, shared with IMM.                 |
-//|   Object prefix FMMH1_. Design notes: docs/FxMomentumMatrix.md.   |
+//|   Include/FxMomentumMatrix.mqh, shared with FxMomentumMatrix_HTF  |
+//|   since 1.08 (1.00-1.05 shared it with an M30 version, removed in |
+//|   1.06); the math is Include/IndexMomentumCore.mqh, shared with   |
+//|   IMM. Object prefix FMMH1_. Design notes: docs/FxMomentumMatrix  |
+//|   .md.                                                            |
 //+------------------------------------------------------------------+
 #property copyright   "Galib"
-#property version     "1.07"
+#property version     "1.08"
 #property description "FX Momentum Matrix, H1 version: the 28 major pairs split into uptrends and downtrends, with momentum value and move state (EARLY / RUN / PULL / EXT / RANGE). IndexMomentumMatrix's math. Insight only."
 #property indicator_chart_window
 #property indicator_plots 0
 
-#define FMM_VERSION "H1"
-#define PREFIX      "FMMH1_"
+#define FMM_VERSION   "H1"
+#define PREFIX        "FMMH1_"
+#define FMM_TEST_NOTE "on Fusion's 2022-2026 data, price moved slightly against the arrow in the 1-2 h after a row turned EARLY / RUN. Thresholds tested there"
 
 enum ENUM_IMM_TF_MODE
   {

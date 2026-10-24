@@ -111,9 +111,21 @@ Versions match `#property version` in each `.mq5`.
 - **Panel:** click a cell to open that chart with `regular currency pair ltf fx (clean)`. The panel fits the chart's height and scrolls.
 - Details: [docs/SmaEngulfScanner.md](docs/SmaEngulfScanner.md).
 
-## FxMomentumMatrix (M30 and H1)
+## FxMomentumMatrix (H1 and HTF)
 
-`FxMomentumMatrix_H1.mq5`, with its code in `Include/FxMomentumMatrix.mqh`. 1.00–1.05 also had `FxMomentumMatrix_M30.mq5`, which shared that include and the version number.
+`FxMomentumMatrix_H1.mq5` and, since 1.08, `FxMomentumMatrix_HTF.mq5`, with their code in `Include/FxMomentumMatrix.mqh` and one version number. 1.00–1.05 also had `FxMomentumMatrix_M30.mq5`, which shared that include and the version number.
+
+### 1.08 (2026-10-24)
+- **New HTF version,** `FxMomentumMatrix_HTF.mq5` (Galib's request): the same matrix on H12 + D1 candles, for the higher-timeframe picture.
+  - **Momentum:** 65% H12 + 35% D1, the H1 version's 2× blend one step up. MOVE, ADX and STR are on H12.
+  - **Thresholds:** gate 0.75, ADX trending 20, EARLY 3.0, EXT 5.5. Every other input is the H1 version's.
+  - **Same panel:** sections, today's daily PIVOT, scrolling, a click opens the pair's M5 chart with `regular currency pair ltf fx (clean)`.
+  - **Names:** title `FX MOMENTUM HTF`, prefix `FMMHTF_`, published list `FMMHTF_L_<PAIR>` / `FMMHTF_L_TIME` (nothing reads it yet).
+- **Test** (`research/fmm_test/fmm_htf.js`, `PROTOCOL.md` Amendments 3–5; Fusion Feb 2023 – Oct 2026, FTMO once):
+  - **Choice:** H1's gate 0.5 / ADX 23, carried over, failed the 5% wrong-way limit on train by 0.1 point, so the pre-registered grid ran. Its pick was H12 alone at gate 0.75. With D1 kept, as Galib asked, the same rule picks gate 0.75 / ADX 20.
+  - **All data:** 85% of 759 legs found after a median 15 days, wrong-way 2.3%, label right 76% (random arrow 37%). FTMO is within 3 points.
+  - **Weak spots:** 2025 and 2026 fail the 5-point check (found −11, label right −11 points), as every setting tried does. Shuffled prices score as well, and price drifted slightly against a fresh EARLY / RUN over 1–2 days.
+- **H1 version:** no change in behaviour. The title tooltip's test note now comes from the `.mq5` (`FMM_TEST_NOTE`), so each version quotes its own test.
 
 ### 1.07 (2026-10-23)
 - **Publishes its sections for SmaEngulfScanner:**

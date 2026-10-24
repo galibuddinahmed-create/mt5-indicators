@@ -1,8 +1,9 @@
 //+------------------------------------------------------------------+
 //|                                           FxMomentumMatrix.mqh    |
 //|   FX Momentum Matrix: IndexMomentumMatrix for FX pairs. Body of   |
-//|   FxMomentumMatrix_H1.mq5, which holds the inputs. (1.00-1.05     |
-//|   shared it with an M30 version, removed in 1.06.)                |
+//|   FxMomentumMatrix_H1.mq5 and (since 1.08) FxMomentumMatrix_HTF   |
+//|   .mq5, which hold the inputs. (1.00-1.05 also had an M30         |
+//|   version, removed in 1.06.)                                      |
 //|                                                                   |
 //|   Per pair: VALUE (momentum) and MOVE (move state) from           |
 //|   Include/IndexMomentumCore.mqh, the same math as IMM: each pair's|
@@ -20,8 +21,10 @@
 //|   variables <PREFIX>L_<PAIR> (+1 UPTRENDS, -1 DOWNTRENDS, 0 not   |
 //|   listed) and <PREFIX>L_TIME, read by SmaEngulfScanner.           |
 //|                                                                   |
-//|   The including file defines FMM_VERSION ("H1"), PREFIX           |
-//|   ("FMMH1_"), ENUM_FMM_SCHEME, InpTFMode (IMM_TF_FIXED) and these |
+//|   The including file defines FMM_VERSION ("H1" / "HTF"), PREFIX   |
+//|   ("FMMH1_" / "FMMHTF_"), FMM_TEST_NOTE (what the version's test  |
+//|   showed, for the title tooltip), ENUM_FMM_SCHEME, InpTFMode      |
+//|   (IMM_TF_FIXED) and these                                        |
 //|   inputs: InpSymbols, InpSymbolSuffix, the momentum and move-     |
 //|   state inputs IndexMomentumCore.mqh reads, InpCorner, InpX, InpY,|
 //|   InpFontSize, InpRowHeight, InpScheme, InpBarFull, InpOpenTF,    |
@@ -1016,8 +1019,7 @@ void DrawPanel()
    MakeRect(PREFIX + "h_acc",   x0 + 1, y0 + 1, 3,      hdrH - 1, g_th.accent);
    MakeLabel(PREFIX + "h_title", cx, y0 + vpad, "FX MOMENTUM " + FMM_VERSION, g_th.text, InpFontSize, FONT_BOLD,
              ANCHOR_LEFT_UPPER, "FxMomentumMatrix " + FMM_VERSION + ": where the momentum is, per FX pair. Insight only: "
-             "on Fusion's 2022-2026 data, price moved slightly against the arrow in the 1-2 h after a row turned EARLY / RUN. "
-             "Thresholds tested there (docs/FxMomentumMatrix.md).");
+             + FMM_TEST_NOTE + " (docs/FxMomentumMatrix.md).");
    MakeLabel(PREFIX + "h_sub", cx, y0 + subY0,
              StringFormat("%s \x00B7 LR%d \x00B7 ATR%d \x00B7 %s %s", IMC_TFLabel(), g_roc, g_atrN,
                           GmtText(), TimeToString(g_now, TIME_MINUTES)),
