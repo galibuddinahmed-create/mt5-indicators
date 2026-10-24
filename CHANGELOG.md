@@ -4,6 +4,16 @@ Versions match `#property version` in each `.mq5`.
 
 ## SmaEngulfScanner
 
+### 1.10 (2026-10-24)
+- **Fix: false "alerts paused / resumed" after the PC wakes.** On Saturday 24 October the PC woke at 02:50 and 07:46 UAE, and each time the scanner popped up "alerts paused, no list from CurrencyStrengthMatrix and FxMomentumMatrix_H1" and, 4 s later, "alerts resumed". CSM's and FMM's last updates were hours old until their timers ran again, and the scanner's ran first.
+  - Now a list that stops updating shows `wait` and gets a minute (`LIST_GRACE`) to come back before it's `off`; the notice comes only when what the mode needs is off (`ListState`, `ListsPaused`).
+  - A gap of over a minute in the scanner's own reading (PC asleep, terminal frozen) restarts that minute.
+  - While a list waits, its pairs' alerts wait too, rather than going out on values that may be hours old. A signal still on the last closed candle alerts once the list is back.
+  - The start-up grace (`PAUSE_GRACE`, 60 s after loading) is replaced by the same minute.
+- **No alerts at the weekend** (Galib's request): the alert window runs Monday to Friday, from Monday's Tokyo open to Friday's London close (`WindowDay`, `NextWindow`). BUY / SELL alerts couldn't fire at the weekend anyway (Friday's candles are never fresh), but the paused / resumed notice could be pushed on Saturday or Sunday between 04:00 and 19:00 UAE.
+  - After Friday's London close the info line shows `quiet till Mon 04:00`; its tooltip names the current or next window (`next Mon 04:00-20:00`).
+- No change to signals, so the replay counts are 1.09's.
+
 ### 1.09 (2026-10-24)
 - **Pivot stop** (Galib's rule: patterns shouldn't fire once the day has hit R3 or S3): with `InpPivotStop` (on, new "Daily pivots" group), a trigger is no signal if its day's high had reached R3 or its low S3 by the trigger's close. Either level stops both directions until the next (server) day.
   - **Levels:** DailyPivots' Fibonacci R3 / S3, PP ± 1.000 × the day before's range, rounded to the digits as DailyPivotHit.mqh (`DayR3S3`).

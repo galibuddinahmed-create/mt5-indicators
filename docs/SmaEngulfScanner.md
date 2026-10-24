@@ -2,7 +2,7 @@
 
 Everything needed to change this indicator safely: what it does, how each part works, why it works that way, and what to test. User-facing basics are in the [README](../README.md#smaengulfscanner). Version history is in [CHANGELOG.md](../CHANGELOG.md).
 
-Current version: **1.09** (`#property version` in `SmaEngulfScanner.mq5`). Object prefix `SES_`.
+Current version: **1.10** (`#property version` in `SmaEngulfScanner.mq5`). Object prefix `SES_`.
 ## Purpose
 
 Galib trades pullbacks in the direction of the bigger picture. On the BUY side of the daily bias (price above today's pivot point), price pulls back to the 20 SMA (or within a hair of it) and StochDivergence's blue line goes below 20. Then a bullish engulfing closes at or beyond the 78.6% fib level of its own range. The SELL side is the mirror case, with the blue line above 80. Once the day has reached DailyPivots' R3 or S3, nothing more on that pair until the next day. The scanner watches for that on the 28 FX pairs:
@@ -24,7 +24,8 @@ Decisions Galib made (2026-10-23):
 | Bollinger rule (1.07) | a trigger that touches the middle band and the upper or lower band is invalid |
 | Windows with a longer pattern (1.07) | the SMA touch and the stochastic may be anywhere in the pattern, from the engulfed candle to the trigger |
 | Close side (Galib's clarification, 1.07) | a SELL's trigger closes below the 20 SMA, a BUY's above: `InpCloseTrendSide`, on since 1.00 |
-| Alert window (1.08) | popups and pushes only from the Asian (Tokyo) open, 09:00 Tokyo, to the London close, 16:00 London, following the clock changes. Galib stops looking for trades from the London close to the next Asian open. |
+| Alert window (1.08) | popups and pushes only from the Asian (Tokyo) open, 09:00 Tokyo, to the London close, 16:00 London, following the clock changes. Galib stops looking for trades from the London close to the next Asian open. Monday to Friday only since 1.10. |
+| Lists going missing (1.10) | a list counts as off only after a minute without updates, so the PC waking up or CSM / FMM reloading gives no "paused / resumed" notice |
 | Pivot stop (1.09) | no signal on a pair once its day's high has reached DailyPivots' Fibonacci R3 or its low S3, in either direction, until the next day (Galib's rule) |
 | Panel | grid of all 28 pairs × the timeframes turned on |
 | Default timeframes | every MT5 timeframe from M5 to M30: M5, M6, M10, M12, M15, M20, M30 |
@@ -51,7 +52,7 @@ OnTimer ─> Scan() ─> DrawPanel() ─> set next timer
              │         ├─ CopyRates(shift 0 .. BarsNeeded-1)
              │         ├─ EvalCell()                   PP, SMA, stochastic, direction, R3 / S3 hit, newest signal, touch
              │         └─ CheckNew()                   signal on the last closed candle, allowed by the lists
-             ├─ CheckPause()                           popup when list mode has no list left
+             ├─ CheckPause()                           popup when list mode has had no list for a minute
              ├─ SendAlerts()                           popup per signal, one combined push
              └─ PrintSignals()                         Experts log, only when the signals change
 ```
@@ -228,7 +229,12 @@ CSM (2.92+) and FMM (1.07+) publish their lists as temporary terminal global var
   | **Either (default)** | CSM or FMM does |
   | Both | both do |
 
-- **When lists are missing:** the header's lists line shows `CSM live/off`, `FMM live/off`, and `PAUSED` when the mode has no usable list (Either: neither live). From 60 s after loading (`PAUSE_GRACE`), one popup says alerts are paused, and another says when they resume.
+- **Live, wait, off (1.10, `ListState`):** a list that isn't live gets `LIST_GRACE` (60 s) to come back before it counts as off. It is timed from the first scan that found it not live (`g_csmLost`, `g_fmmLost`).
+  - **wait:** not live for less than a minute. Its alerts wait: a pair it lists isn't allowed yet. A signal that is still the last closed candle alerts once the list is back.
+  - **off:** not live for a minute or more.
+  - **Why:** when the PC wakes from sleep, CSM's and FMM's last updates are hours old until their 1-second timers run again, a few seconds later. Before 1.10 the scanner's timer sometimes ran first and popped up "alerts paused" and, seconds later, "alerts resumed", and could push both. This happened twice on Saturday 24 October, at the PC's 02:50 and 07:46 wakes (Experts log and Windows' power log). Reloading CSM or FMM could do the same, since they delete their variables when they unload.
+  - **Gaps in the scanner's own reading:** if it didn't read the lists for more than a minute (PC asleep, terminal frozen), the minute starts again. A PC that wakes, sleeps and wakes again before the lists update doesn't count its sleep as missing time.
+- **When lists are missing:** the header's lists line shows each list as `live`, `wait` or `off`, and `PAUSED` when the lists the mode needs are off (Either: both off; `ListsPaused`). The line is amber while a list it needs is off. When it goes `PAUSED`, one popup says alerts are paused, and another says when they resume. Start-up gets the same minute.
 - **Grid:** signals and touches that the mode wouldn't alert on are grey. A pair with neither direction allowed has a grey name. The `C` / `F` columns show `▲` / `▼` / `·`, or `?` when that list isn't live.
 
 ## Alerts (`CheckNew`, `IsFresh`, `SendAlerts`)
@@ -240,7 +246,7 @@ A signal alerts only when **all** of these hold:
 3. **The candle is fresh:** it closed less than one bar ago in server time (TrendPatternScanner's `IsFresh`). Weekend and late-loaded candles are shown but never alerted.
 4. **It hasn't alerted before:** `SES_A_<symbol>_<tf>` stores the open time of the last candle alerted for that pair and timeframe.
 5. **Not start-up silence:** the first time a pair / timeframe is ever seen on a terminal (no global variable yet), during start-up, it is recorded silently. Start-up ends when a scan finishes with nothing pending, or after 12 retries.
-6. **Inside the alert window** (1.08, [below](#alert-window-inalertwindow-108)). A signal outside it is recorded as alerted, so it doesn't fire when the window opens.
+6. **Inside the alert window** (1.08, Monday to Friday since 1.10, [below](#alert-window-inalertwindow-108)). A signal outside it is recorded as alerted, so it doesn't fire when the window opens.
 
 Output:
 
@@ -260,9 +266,15 @@ Galib stops looking for trades from the London close to the next Asian open, so 
   - Tokyo is GMT+9 all year.
   - London is GMT+1 from the last Sunday of March to the last Sunday of October, GMT+0 otherwise.
   - The window is worked out in GMT from the PC's clock (`TimeGMT`), so the broker's own switch (Fusion GMT+3 → GMT+2 on 1 November) doesn't move it.
-- **In UAE time** (GMT+4 all year): 04:00–19:00 while the UK is on summer time, 04:00–20:00 from 26 October 2026 to 28 March 2027. Checked with the same arithmetic for 23 Oct, 26 Oct, 2 Nov 2026 and 26 / 29 Mar 2027.
+- **Monday to Friday (1.10, `WindowDay`):** there is no window on Saturday or Sunday. A window belongs to its Tokyo date, which is also its GMT date (`WindowOn`'s `day`). So the week's alerts run from Monday's Tokyo open to Friday's London close.
+  - **Why:** BUY / SELL alerts can't fire at the weekend anyway, because Friday's last candles are never fresh. But before 1.10 the "alerts paused / resumed" notice could still be pushed on Saturday or Sunday between 04:00 and 19:00 UAE.
+  - **Holidays** (Christmas, New Year) aren't known. With no new candles nothing can alert then either.
+- **In UAE time** (GMT+4 all year): 04:00–19:00 while the UK is on summer time, 04:00–20:00 from 26 October 2026 to 28 March 2027. Checked with the same arithmetic for 23 Oct, 26 Oct, 2 Nov 2026 and 26 / 29 Mar 2027. 1.10's weekend rule was checked with a JavaScript copy at 16 times from 23 Oct 2026 to 29 Mar 2027:
+  - Friday 19:00 and Saturday: `quiet till Mon 04:00`;
+  - Sunday after 04:00: `quiet till 04:00`;
+  - Monday 04:00: `alerts till 20:00` (UK winter time).
 - **Outside the window:** the grid still shows every signal and touch, the log still prints them, and each signal is recorded as alerted, so nothing fires when the window opens. The "alerts paused / resumed" notice still pops up on the PC but isn't pushed.
-- **Panel:** the info line shows `alerts till 19:00` inside the window and `quiet till 04:00` outside, on the PC's clock (`WindowState`). Its tooltip gives today's window (`WindowText`).
+- **Panel:** the info line shows `alerts till 19:00` inside the window and `quiet till 04:00` outside, on the PC's clock (`WindowState`). The day is added when the next window is more than a day away: after Friday's London close and on Saturday it shows `quiet till Mon 04:00`. Its tooltip gives the current or next window, e.g. `next Mon 04:00-20:00` (`NextWindow`, `WindowText`).
 - **On the replay** (13–23 October, "Either list", 1.09 rules): 49 alerts a day inside the window of 78, i.e. M5 15, M6 14, M10 6, M12 5, M15 5, M20 3, M30 2 (1.08, before the pivot stop: 68 of 113). All 37 of Galib's trades were entered inside it.
 
 ### Phone notifications (`SendPushes`, 1.04)
@@ -297,10 +309,10 @@ BUY/SELL n: n candles ago | touch: at SMA20 | D: bias  C F: lists
 | Part | Detail |
 |---|---|
 | Header | SMA period, `+ STO 20/80` while the stochastic filter is on, pairs × timeframes, the BUY / SELL count the lists allow. Tooltip: the direction rule, the trigger and its close rule, the touch tolerance and the stochastic settings. |
-| Lists line | the mode and each list's state (amber when a list the mode needs isn't live); tooltip explains |
+| Lists line | the mode and each list's state, `live` / `wait` / `off` (1.10; amber when a list the mode needs is off); tooltip explains |
 | Info | last scan (local time), history still loading, `push on` / `PUSH NOT SET UP` (amber; tooltip: the fix), "click a cell to open" |
 | Columns | PAIR (8), D (2), C (2), F (3), one 8-character column per timeframe: 70 characters with 7 timeframes |
-| Colours | BUY lime on the last closed candle, sea green after; SELL tomato, then salmon; touch amber; D / C / F green ▲, red ▼; grey = not allowed by the lists, no setup, loading, and the D mark once today reached R3 / S3 (1.09). With the SMA slope rule, the arrows in the cells are dim green / red. |
+| Colours | BUY lime on the last closed candle, sea green after; SELL tomato, then salmon; touch amber; D / C / F green ▲, red ▼; grey = not allowed by the lists, no setup, loading, and the D mark once today reached R3 / S3 (1.09). C / F `?`: grey while that list waits, amber when it's off. With the SMA slope rule, the arrows in the cells are dim green / red. |
 | Tooltips | pair: broker symbol (or the names tried); D: BULLISH / BEARISH, today's PP and R3 / S3, and whether they were hit; C / F: what the list says; cell: the state, the trigger, its day's PP, the SMA and its slope, the stochastic, the signal candle's time, whether it's on the lists |
 | Click | a timeframe cell opens that pair / timeframe; the pair name (or D / C / F) opens the first timeframe. A chart that's already open is brought to the front, untouched. A new chart gets the template of the list the setup is on ([below](#which-template-a-new-chart-gets-templatefor-105)). TrendPatternScanner's `OpenChart` / `TemplatePath`. |
 | Fit and scroll | the panel stops `InpY` above the chart's bottom edge (FxMomentumMatrix 1.05's rule). Rows that don't fit scroll: wheel 3 rows, arrows 1, track a page; chart scrolling pauses while the mouse is over the panel. Redrawn on `CHARTEVENT_CHART_CHANGE`. |
@@ -360,7 +372,7 @@ CSM and FMM open charts with different templates, and the scanner follows the li
 | Scanning & alerts | Rescan every N seconds | 5 | minimum 2 |
 | | Popup alert / Push to your phone | on / on | push on by default since 1.04; needs MT5's notification settings |
 | | Print the signals to the Experts log | on | |
-| | Alerts only from the Tokyo open to the London close (1.08) | on | daylight saving followed |
+| | Alerts only Monday to Friday, from the Tokyo open to the London close (1.08) | on | daylight saving followed; Monday to Friday since 1.10 |
 | | Tokyo open, Tokyo time / London close, London time | 09:00 / 16:00 | `HH:MM` |
 | Panel | X / Y offset, font size | 10 / 25 / 9 | |
 | | Colours | | background, border, header, info, pair, BUY / older BUY, SELL / older SELL, touch, up / down arrows, dim, scrollbar |
@@ -389,13 +401,13 @@ These don't collide with any other indicator in this repo, so all can run on one
 | Lifecycle | `OnInit`, `OnDeinit`, `OnCalculate` (does nothing), `OnTimer` |
 | Interaction | `OnChartEvent` (mouse move / wheel, chart change, scroll buttons, track, cell click), `TemplateFor`, `ClickText`, `OpenChart`, `TemplatePath` |
 | Pairs | `LoadBrokerSymbols`, `TrySymbol`, `ScanSymbol`, `ResolveRow`, `InitRow`, `ParseSymbols` (from `Include/FxMomentumMatrix.mqh`); `Trim`, `Upper`, `SuffixOk` from `Include/IndexSessions.mqh` |
-| Lists | `ReadLists`, `ListLive`, `ListValue`, `UsesCsm`, `UsesFmm`, `Allowed`, `ListsUsable`, `ModeText`, `MissingText`, `CheckPause` |
+| Lists | `ReadLists`, `ListLive`, `ListValue`, `ListState`, `CsmState`, `FmmState`, `StateText` (1.10), `UsesCsm`, `UsesFmm`, `Allowed`, `ListsPaused` (1.10, was `ListsUsable`), `ModeText`, `MissingText`, `CheckPause` |
 | Scanning | `Scan` (daily bars, today's bias and R3 / S3), `BarsNeeded`, `DayPP`, `DayR3S3` (1.09), `PivotExtremeHit` (1.09), `EvalCell` (PP, SMA, stochastic and ATR per bar), `SignalAt`, `DirAt`, `StochReached`, `TrendAt`, `Touched` (with the tolerance), `ClosePct` |
 | Triggers (CandleSetups port) | `BodyPct`, `InBody`, `CloseTop`, `CloseBot`, `PatternsAt`, `EngulfOf`, `IndecisionAt` (1.07), `PatternText`, `TriggerText` (1.07), `DirText`, `TolText` |
 | Trigger and Bollinger rules (1.07) | `TriggerAt`, `BandInvalid` |
 | Alerts | `CheckNew`, `IsFresh`, `StochText`, `ListsAgree`, `ListsShort`, `SendAlerts`, `PrintSignals` |
 | Phone (1.04) | `QueuePush`, `PushState`, `PushProblem`, `PushHowTo`, `SendPushes` |
-| Alert window (1.08) | `WindowOn`, `InAlertWindow`, `PcTime`, `WindowText`, `WindowState`; `ZoneOffsetSec`, `DayStart`, `ParseHHMM` from `Include/IndexSessions.mqh` |
+| Alert window (1.08) | `WindowOn`, `WindowDay` (1.10), `NextWindow` (1.10), `InAlertWindow`, `PcTime`, `WindowText`, `WindowState`; `CandleTime` for the day; `ZoneOffsetSec`, `DayStart`, `ParseHHMM` from `Include/IndexSessions.mqh` |
 | Panel | `DrawPanel`, `MeasureFont`, `CX`, `EnsureObject`, `IsUsed`, `CreateRect`, `CreateButton`, `CreateLabel` |
 | Helpers | `AddTf`, `ScrollBy`, `InPanel`, `ScrollGv`, `SetTimer`, `DirRuleText`, `BiasMark`, `BiasColor`, `BiasTip`, `ListsLine`, `ListsTip`, `ListMark`, `ListColor`, `ListTip`, `PairTip`, `CellText`, `CellColor`, `CellTip`, `CandleTime`, `TfName` |
 
@@ -511,6 +523,7 @@ The tolerance was picked by looking at these same trades, so these numbers flatt
 - **Saved inputs:** a chart keeps the inputs saved by an earlier version; only new inputs take their defaults. A chart that had 1.02 keeps outside bars **on**, and one that had 1.00–1.03 keeps push **off**. Remove and re-add the indicator (or reset the inputs) to get 1.04's defaults.
 - **Pushes need the PC and the terminal running:** they come from the terminal, not from a server. With the scanner in two terminals, both push.
 - **The alert window trusts the PC's clock** (its time zone and time). A wrong PC clock moves the window; the broker's clock doesn't matter.
+- **PC sleep:** while the PC sleeps nothing scans and nothing alerts; a signal that closed during the sleep is stale on waking and never alerts. On waking, the lists line shows `wait` for a few seconds. Windows put this PC to sleep after being idle at 23:50 UAE on Friday 23 October, with the market still open. For alerts during the week, set sleep to "Never" while plugged in.
 - **Busy minutes:** at the turn of an hour many timeframes close together, so several signals can wait a few pushes. A push can arrive up to a minute after the popup.
 
 ## Design decisions
@@ -525,6 +538,8 @@ The tolerance was picked by looking at these same trades, so these numbers flatt
 | Outside bars as triggers: on in 1.02, off since 1.03 (Galib's choices) | Galib tags his triggers "engulfing / outside bar pattern", so 1.02 added CandleSetups' Original outside-bar rule. The replay showed they added no trade, so Galib turned them off. |
 | Alert window from the Tokyo open to the London close (1.08, Galib's request) | Galib doesn't trade from the London close to the next Asian open. Session times in each city's own time follow the UK clock change by themselves; fixed UAE hours wouldn't. The broker's DST switch doesn't move it either. On the replay it kept 68 of 113 alerts a day and every one of his trades. |
 | No signals once the day reached R3 / S3 (1.09, Galib's rule) | The day's move is spent by then. Either level stops both directions, as Galib put it. Judged at each trigger's close, so the grid doesn't rewrite signals that already alerted. On the replay it cut about 18% of signals and 31% of "Either list" alerts, and none of his trades. Fibonacci levels, as his template's DailyPivots and CSM's / FMM's PIVOT. |
+| A minute before a list counts as off (1.10, after the false notices of 24 Oct) | Two indicators' timers can't be ordered, and after a sleep the scanner's often runs first. A minute covers the PC waking and CSM / FMM reloading (a few seconds each). A list that's really gone still pauses alerts, a minute later. While a list waits, its alerts wait rather than go out on its old values: after a sleep those can be hours old. |
+| No alert window at the weekend (1.10, Galib's request) | The market is closed, so a notice then can only be about the PC or the terminal. Weekdays are taken from the Tokyo date of each window, so Monday's window starts at its Tokyo open and Friday's ends at its London close. |
 | Push on by default, queued (1.04, Galib's request) | Galib wants the alerts on his phone through the MT5 app. Queuing to MT5's 10-a-minute limit and packing lines into 255 characters means no signal is cut off. Before 1.04 a scan's signals went in one push, cut at 255 characters. |
 | 3- / 4-candle engulfing with CandleSetups' pin bars / hanging men (1.07, Galib's definition) | Galib counts an engulfing that follows 1–2 indecision candles. CandleSetups' rules keep "indecision" the same as the arrows he knows. Pin bars need 0 pips clearance here: CandleSetups' 10 pips is about 2 ATR on M5. Either direction counts (Galib's choice). |
 | Bollinger rule (1.07, Galib's rule) | A trigger that already spans from the middle band to an outer band has used up the move. On the replay it cut 12% of signals and none of Galib's trades. Middle plus either outer band (Galib's choice). |
@@ -554,9 +569,11 @@ There is no way to run MT5 from a script, so test on a chart after deploying.
    - **3- / 4-candle engulfing:** a tooltip that says "engulfing after 1 / 2 indecision candles" has CandleSetups pin bars / hanging men (with CandleSetups set to `PB_ClearPips` 0) between an opposite-colour candle and the engulfing, which engulfs that first candle.
    - **Pivot stop:** on a pair whose day has reached DailyPivots' R3 or S3 line (Fibonacci), the `D` mark is grey and its tooltip says "hit today" with the same R3 / S3 as the chart's labels. No `touch` and no BUY / SELL after the candle that reached the line; a BUY / SELL from before it stays. Turn "No signals once the day's high reached R3..." off: the later ones appear.
 6. Set "BUY / SELL direction from" to SMA slope: the cells show ▲ / ▼ / ─ again (1.01's behaviour). Turn "Outside bars count as triggers" on: outside bars signal too, named in the tooltip and alert. Set the touch tolerance to 0: only candles that reach the middle line count.
-7. Remove FMM: the lists line shows `FMM off`, the `F` column shows `?`, and CSM-listed pairs still alert. Remove CSM too: `PAUSED`, everything grey, and one popup (after the first minute). Add one back: one "resumed" popup.
+7. Remove FMM: the lists line shows `FMM wait` and a grey `?` in the `F` column, then after a minute `FMM off` (amber), and CSM-listed pairs still alert. Remove CSM too: after a minute `PAUSED`, everything grey, and one popup. Add one back: one "resumed" popup. Change CSM's chart timeframe: `CSM wait` for a few seconds and no popup.
+   - **Sleep:** put the PC to sleep for a few minutes and wake it: the lists line may show `wait` for a few seconds, and no "paused / resumed" popup or push comes.
 8. When an allowed BUY / SELL candle closes, one popup appears within the rescan interval, and a push reaches the phone's MT5 app (Messages) within about a minute. Reloading the indicator doesn't repeat either. At the weekend nothing alerts.
    - **Alert window:** in UAE time the info line shows `alerts till 19:00` (20:00 from 26 Oct) during the day and `quiet till 04:00` after the London close. A BUY / SELL that closes in the quiet hours shows on the grid but gives no popup or push, and nothing fires at 04:00. Turn the window off: it alerts at any hour.
+   - **Weekend:** after Friday's London close and on Saturday the info line shows `quiet till Mon 04:00`; the tooltip says `next Mon 04:00-...`. Nothing is pushed until Monday 04:00 UAE.
    - In a terminal without notifications set up: one popup explains the fix, and the info line shows `PUSH NOT SET UP`. After setting it up (Tools > Options > Notifications, Test), the info line shows `push on` within a scan.
 9. Set "Alert only for pairs listed by" to All pairs: nothing is grey for list reasons, and the lists line says the lists are ignored.
 10. Make the chart short: a scrollbar appears; the wheel, the arrows and the track scroll; the chart doesn't scroll while the mouse is over the panel; a click still opens the pair shown.

@@ -26,13 +26,16 @@
 //|  Pivot stop (1.09): no signal once the day's high reached its    |
 //|  Fibonacci R3 or its low its S3 (DailyPivots' levels).           |
 //|  Alert window (1.08): popups and pushes only from the Tokyo open |
-//|  (09:00 Tokyo) to the London close (16:00 London), DST followed.  |
+//|  (09:00 Tokyo) to the London close (16:00 London), DST followed,  |
+//|  Monday to Friday (1.10).                                        |
+//|  1.10: a list that stops updating gets a minute to come back     |
+//|  (the PC waking up, the indicator reloading) before it is off.   |
 //|  Phone (1.04): pushes to the MT5 app through the MetaQuotes ID   |
 //|  set in Tools > Options > Notifications, queued to MT5's limit.  |
 //|  Design notes: docs/SmaEngulfScanner.md.                         |
 //+------------------------------------------------------------------+
 #property copyright   "Galib"
-#property version     "1.09"
+#property version     "1.10"
 #property description "The 28 FX pairs on the timeframes you pick: pullbacks to the SMA 20, then an engulfing or outside bar"
 #property description "in the daily bias' direction (CandleSetups' rules), with StochDivergence's blue line below 20 (BUY) /"
 #property description "above 80 (SELL). Alerts on a new one, optionally"
@@ -160,7 +163,7 @@ input int   InpRescanSeconds   = 5;        // Rescan every N seconds
 input bool  InpAlerts          = true;     // Popup alert on a new BUY / SELL
 input bool  InpPush            = true;     // Push to your phone (MT5 app; MetaQuotes ID in Tools > Options > Notifications)
 input bool  InpPrintToLog      = true;     // Print the signals to the Experts log when they change
-input bool   InpAlertWindow    = true;     // Alerts only from the Tokyo open to the London close (daylight saving followed)
+input bool   InpAlertWindow    = true;     // Alerts only Monday to Friday, from the Tokyo open to the London close (daylight saving followed)
 input string InpTokyoOpen      = "09:00";  // Tokyo open, Tokyo time
 input string InpLondonClose    = "16:00";  // London close, London time
 
@@ -196,7 +199,7 @@ input string InpTemplate    = "regular currency pair ltf fx (clean)"; // Click: 
 #define GV_CSM        "CSM_L_"     // published by CurrencyStrengthMatrix 2.92+
 #define GV_FMM        "FMMH1_L_"   // published by FxMomentumMatrix_H1 1.07+
 #define LIST_STALE    30           // s: a list whose heartbeat is older is not used
-#define PAUSE_GRACE   60           // s after loading before "alerts paused" may pop up
+#define LIST_GRACE    60           // s a list may be gone (PC waking up, indicator reloading) before it counts as off
 #define FONT_NAME     "Consolas"
 #define MAX_PAIRS     40
 #define MAX_RETRIES   12
@@ -210,6 +213,11 @@ input string InpTemplate    = "regular currency pair ltf fx (clean)"; // Click: 
 #define PUSH_OK       0
 #define PUSH_OFF      1            // "Enable Push notifications" is off in MT5's options
 #define PUSH_NO_ID    2            // no MetaQuotes ID entered in MT5's options
+
+//--- a CSM / FMM list (ListState)
+#define LIST_LIVE     0
+#define LIST_WAIT     1            // not live for less than LIST_GRACE: its alerts wait
+#define LIST_OFF      2            // not live for LIST_GRACE or longer: alerts pause
 
 //--- trigger patterns (bits)
 #define PAT_ENGULF    1
@@ -274,10 +282,12 @@ int             g_pending      = 0;
 int             g_retries      = 0;
 int             g_timerSeconds = 0;
 datetime        g_lastScan     = 0;
-datetime        g_initTime     = 0;
 bool            g_firstScan    = true;
 bool            g_csmLive      = false;
 bool            g_fmmLive      = false;
+datetime        g_csmLost      = 0;      // local time CSM's list was first seen not live, 0 while live
+datetime        g_fmmLost      = 0;      // the same for FMM's
+datetime        g_lastRead     = 0;      // local time of the last ReadLists
 bool            g_pauseShown   = false;
 string          g_lastLog      = "";
 string          g_newMsgs[];
@@ -398,7 +408,6 @@ int OnInit()
    if(GlobalVariableCheck(gv))
       g_scroll = (int)GlobalVariableGet(gv);
 
-   g_initTime = TimeLocal();
    ReadLists();
    DrawPanel();
    SetTimer(1);              // first scan almost immediately
@@ -795,6 +804,43 @@ void ReadLists()
       g_rows[p].csm = g_csmLive ? ListValue(GV_CSM, g_rows[p].name) : 0;
       g_rows[p].fmm = g_fmmLive ? ListValue(GV_FMM, g_rows[p].name) : 0;
      }
+
+   // when each list was first seen gone; a gap in our own reading (PC asleep,
+   // terminal frozen) starts its grace again, as CSM / FMM couldn't update either
+   datetime now    = TimeLocal();
+   int      maxGap = MathMax(LIST_GRACE, 3 * MathMax(2, InpRescanSeconds));
+   bool     gap    = (g_lastRead > 0 && now - g_lastRead > maxGap);
+   g_csmLost = g_csmLive ? 0 : ((g_csmLost > 0 && !gap) ? g_csmLost : now);
+   g_fmmLost = g_fmmLive ? 0 : ((g_fmmLost > 0 && !gap) ? g_fmmLost : now);
+   g_lastRead = now;
+  }
+
+//+------------------------------------------------------------------+
+// LIST_LIVE / LIST_WAIT / LIST_OFF (1.10): a list that stops updating
+// gets LIST_GRACE to come back before it counts as off
+int ListState(const bool live, const datetime lost)
+  {
+   if(live)
+      return(LIST_LIVE);
+   return(TimeLocal() - lost < LIST_GRACE ? LIST_WAIT : LIST_OFF);
+  }
+
+//+------------------------------------------------------------------+
+int CsmState()
+  {
+   return(ListState(g_csmLive, g_csmLost));
+  }
+
+//+------------------------------------------------------------------+
+int FmmState()
+  {
+   return(ListState(g_fmmLive, g_fmmLost));
+  }
+
+//+------------------------------------------------------------------+
+string StateText(const int st)
+  {
+   return(st == LIST_LIVE ? "live" : (st == LIST_WAIT ? "wait" : "off"));
   }
 
 //+------------------------------------------------------------------+
@@ -846,16 +892,19 @@ bool Allowed(const int p, const int dir)
   }
 
 //+------------------------------------------------------------------+
-// every list the mode needs is live (Either: at least one)
-bool ListsUsable()
+// the mode has no list to go by: what it needs is off (Either: both), not
+// just waiting for an update
+bool ListsPaused()
   {
+   bool c = (CsmState() == LIST_OFF);
+   bool f = (FmmState() == LIST_OFF);
    switch(InpPairSource)
      {
-      case SRC_CSM:    return(g_csmLive);
-      case SRC_FMM:    return(g_fmmLive);
-      case SRC_EITHER: return(g_csmLive || g_fmmLive);
-      case SRC_BOTH:   return(g_csmLive && g_fmmLive);
-      default:         return(true);
+      case SRC_CSM:    return(c);
+      case SRC_FMM:    return(f);
+      case SRC_EITHER: return(c && f);
+      case SRC_BOTH:   return(c || f);
+      default:         return(false);
      }
   }
 
@@ -891,7 +940,8 @@ string MissingText()
 //| Worked out in GMT from this PC's clock, so the broker's own DST   |
 //| change doesn't move it. The window of date `day` in GMT:          |
 //| [day + Tokyo open - Tokyo offset, day + London close - London     |
-//| offset), a day longer if the close comes first.                   |
+//| offset), a day longer if the close comes first. Monday to Friday  |
+//| only (1.10): `day` is also the window's date in Tokyo.            |
 //+------------------------------------------------------------------+
 void WindowOn(const datetime day, datetime &o, datetime &c)
   {
@@ -902,19 +952,40 @@ void WindowOn(const datetime day, datetime &o, datetime &c)
   }
 
 //+------------------------------------------------------------------+
+// GMT date `day` has a window: Monday to Friday (1.10)
+bool WindowDay(const datetime day)
+  {
+   MqlDateTime dt;
+   TimeToStruct(day, dt);
+   return(dt.day_of_week >= 1 && dt.day_of_week <= 5);
+  }
+
+//+------------------------------------------------------------------+
+// the window open at `now` (o <= now), or else the next one; false if
+// none in the next week. Windows never overlap, so the first one still
+// open at `now` is it.
+bool NextWindow(const datetime now, datetime &o, datetime &c)
+  {
+   for(int k = -1; k <= 8; k++)
+     {
+      datetime day = DayStart(now) + k * 86400;
+      if(!WindowDay(day))
+         continue;
+      WindowOn(day, o, c);
+      if(c > now)
+         return(true);
+     }
+   return(false);
+  }
+
+//+------------------------------------------------------------------+
 // alerts may go out now (always, with InpAlertWindow off)
 bool InAlertWindow()
   {
    if(!InpAlertWindow)
       return(true);
    datetime now = TimeGMT(), o, c;
-   for(int k = -1; k <= 1; k++)
-     {
-      WindowOn(DayStart(now) + k * 86400, o, c);
-      if(now >= o && now < c)
-         return(true);
-     }
-   return(false);
+   return(NextWindow(now, o, c) && now >= o);
   }
 
 //+------------------------------------------------------------------+
@@ -927,42 +998,37 @@ datetime PcTime(const datetime gmt)
   }
 
 //+------------------------------------------------------------------+
-// today's window on this PC's clock, e.g. "04:00-19:00"
+// the current or next window on this PC's clock, e.g. "now Mon 04:00-19:00"
 string WindowText()
   {
-   datetime o, c;
-   WindowOn(DayStart(TimeGMT()), o, c);
-   return(TimeToString(PcTime(o), TIME_MINUTES) + "-" + TimeToString(PcTime(c), TIME_MINUTES));
+   datetime now = TimeGMT(), o, c;
+   if(!NextWindow(now, o, c))
+      return("none in the next week");
+   return((now >= o ? "now " : "next ") + CandleTime(PcTime(o)) + "-" + TimeToString(PcTime(c), TIME_MINUTES));
   }
 
 //+------------------------------------------------------------------+
-// "alerts till 19:00" inside the window, "quiet till 04:00" outside (PC clock)
+// "alerts till 19:00" inside the window, "quiet till 04:00" outside (PC
+// clock), with the day when the next one is more than a day off: after
+// Friday's London close "quiet till Mon 04:00"
 string WindowState()
   {
    datetime now = TimeGMT(), o, c;
-   for(int k = -1; k <= 1; k++)
-     {
-      WindowOn(DayStart(now) + k * 86400, o, c);
-      if(now >= o && now < c)
-         return("alerts till " + TimeToString(PcTime(c), TIME_MINUTES));
-     }
-   for(int k = 0; k <= 7; k++)
-     {
-      WindowOn(DayStart(now) + k * 86400, o, c);
-      if(o > now)
-         return("quiet till " + TimeToString(PcTime(o), TIME_MINUTES));
-     }
-   return("quiet");
+   if(!NextWindow(now, o, c))
+      return("quiet");
+   if(now >= o)
+      return("alerts till " + TimeToString(PcTime(c), TIME_MINUTES));
+   return("quiet till " + (o - now > 86400 ? CandleTime(PcTime(o)) : TimeToString(PcTime(o), TIME_MINUTES)));
   }
 
 //+------------------------------------------------------------------+
-// one popup (and push) when list mode has no usable list left, one when it's back
+// one popup (and push) when list mode has no list left, one when it's back
 void CheckPause()
   {
    if(InpPairSource == SRC_ALL || (!InpAlerts && !InpPush))
       return;
-   bool usable = ListsUsable();
-   if(!usable && !g_pauseShown && TimeLocal() - g_initTime >= PAUSE_GRACE)
+   bool paused = ListsPaused();
+   if(paused && !g_pauseShown)
      {
       g_pauseShown = true;
       if(InpAlerts)
@@ -971,7 +1037,7 @@ void CheckPause()
       if(InpPush && InAlertWindow())
          QueuePush("alerts paused, no list from " + MissingText());
      }
-   else if(usable && g_pauseShown)
+   else if(!paused && g_pauseShown)
      {
       g_pauseShown = false;
       if(InpAlerts)
@@ -1905,12 +1971,14 @@ void DrawPanel()
                        : "BUY / SELL alerts also go to the MT5 app on your phone (MetaQuotes ID in Tools > Options > Notifications). "
                          "At most 10 pushes a minute; several signals share one push.");
    if(InpAlertWindow)
-      infoTip += " Alerts run from the Tokyo open (" + InpTokyoOpen + " Tokyo) to the London close (" + InpLondonClose
-                 + " London), today " + WindowText() + " on this PC's clock; daylight saving is followed. "
+      infoTip += " Alerts run Monday to Friday from the Tokyo open (" + InpTokyoOpen + " Tokyo) to the London close (" + InpLondonClose
+                 + " London), " + WindowText() + " on this PC's clock; daylight saving is followed. "
                  "Outside it the grid still shows every signal, but there's no popup or push.";
    string legend = StringFormat("BUY/SELL n: n candles ago | touch: at SMA%d | D: bias  C F: lists", InpMAPeriod);
    string foot   = scroll ? StringFormat("Rows %d-%d of %d  |  mouse wheel or arrows to scroll", first + 1, first + visible, total) : "";
-   bool   listsWarn = (UsesCsm() && !g_csmLive) || (UsesFmm() && !g_fmmLive);
+   int    csmSt     = CsmState();
+   int    fmmSt     = FmmState();
+   bool   listsWarn = (UsesCsm() && csmSt == LIST_OFF) || (UsesFmm() && fmmSt == LIST_OFF);
 
    // width: the grid, or a wider text line
    int  rowChars = COL_TF0 + g_nTf * TF_PITCH - 1;
@@ -1976,10 +2044,10 @@ void DrawPanel()
       color nameClr = (g_rows[p].ok && anyAllowed) ? InpPairColor : InpDimColor;
       CreateLabel(slot + "n", x, y, StringFormat("%-7s", g_rows[p].name), nameClr, PairTip(p));
       CreateLabel(slot + "d", x + CX(COL_BIAS), y, BiasMark(g_rows[p]), BiasColor(g_rows[p]), BiasTip(g_rows[p]));
-      CreateLabel(slot + "c", x + CX(COL_CSM), y, ListMark(g_csmLive, g_rows[p].csm),
-                  ListColor(g_csmLive, g_rows[p].csm), ListTip("CurrencyStrengthMatrix's POTENTIAL TRADES", g_csmLive, g_rows[p].csm, "buy", "sell"));
-      CreateLabel(slot + "f", x + CX(COL_FMM), y, ListMark(g_fmmLive, g_rows[p].fmm),
-                  ListColor(g_fmmLive, g_rows[p].fmm), ListTip("FxMomentumMatrix_H1", g_fmmLive, g_rows[p].fmm, "UPTRENDS", "DOWNTRENDS"));
+      CreateLabel(slot + "c", x + CX(COL_CSM), y, ListMark(csmSt, g_rows[p].csm),
+                  ListColor(csmSt, g_rows[p].csm), ListTip("CurrencyStrengthMatrix's POTENTIAL TRADES", csmSt, g_rows[p].csm, "buy", "sell"));
+      CreateLabel(slot + "f", x + CX(COL_FMM), y, ListMark(fmmSt, g_rows[p].fmm),
+                  ListColor(fmmSt, g_rows[p].fmm), ListTip("FxMomentumMatrix_H1", fmmSt, g_rows[p].fmm, "UPTRENDS", "DOWNTRENDS"));
       for(int t = 0; t < g_nTf; t++)
         {
          int k = p * g_nTf + t;
@@ -2257,9 +2325,9 @@ string ListsLine()
    if(InpPairSource == SRC_ALL)
       return("Alerts: all pairs (CSM / FMM lists ignored)");
    string s = "Alerts: " + ModeText()
-              + "  |  CSM " + (g_csmLive ? "live" : "off")
-              + "  |  FMM " + (g_fmmLive ? "live" : "off");
-   if(!ListsUsable())
+              + "  |  CSM " + StateText(CsmState())
+              + "  |  FMM " + StateText(FmmState());
+   if(ListsPaused())
       s += "  |  PAUSED";
    return(s);
   }
@@ -2270,14 +2338,15 @@ string ListsTip()
    if(InpPairSource == SRC_ALL)
       return("Every pair alerts. Set \"Alert only for pairs listed by\" to use CurrencyStrengthMatrix's or FxMomentumMatrix_H1's list.");
    return("A BUY alerts only when the " + ModeText() + " has the pair as a buy / uptrend, a SELL as a sell / downtrend. "
-          "off = the indicator isn't running on this terminal, is still loading, or its list is turned off. "
+          "wait = no update for a few seconds (the PC just woke up, or the indicator is reloading): its alerts wait. "
+          "off = no update for a minute: the indicator isn't running on this terminal, is still loading, or its list is turned off. "
           "PAUSED = no list to go by, so no alerts.");
   }
 
 //+------------------------------------------------------------------+
-string ListMark(const bool live, const int v)
+string ListMark(const int st, const int v)
   {
-   if(!live)
+   if(st != LIST_LIVE)
       return("?");
    if(v > 0)
       return("\x25B2");
@@ -2287,10 +2356,10 @@ string ListMark(const bool live, const int v)
   }
 
 //+------------------------------------------------------------------+
-color ListColor(const bool live, const int v)
+color ListColor(const int st, const int v)
   {
-   if(!live)
-      return(InpTouchColor);
+   if(st != LIST_LIVE)
+      return(st == LIST_WAIT ? InpDimColor : InpTouchColor);
    if(v > 0)
       return(InpBuyOldColor);
    if(v < 0)
@@ -2299,9 +2368,11 @@ color ListColor(const bool live, const int v)
   }
 
 //+------------------------------------------------------------------+
-string ListTip(const string source, const bool live, const int v, const string up, const string down)
+string ListTip(const string source, const int st, const int v, const string up, const string down)
   {
-   if(!live)
+   if(st == LIST_WAIT)
+      return(source + ": waiting for an update (off after a minute)");
+   if(st == LIST_OFF)
       return(source + ": not available (not running, still loading, or turned off)");
    if(v > 0)
       return(source + ": " + up);
@@ -2410,7 +2481,7 @@ string CellTip(const int p, const int t)
   }
 
 //+------------------------------------------------------------------+
-// candle open time in server time, e.g. "Fri 23:40"
+// candle open time in server time, e.g. "Fri 23:40" (also the alert window's day and time)
 string CandleTime(const datetime t)
   {
    static const string days[] = {"Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"};

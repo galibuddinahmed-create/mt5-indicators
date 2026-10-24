@@ -143,11 +143,11 @@ GBPUSD  ▼ · ▼  ·       SELL 2  ·       ·       ▼ touch ·       ·
 
   Details and variants are in the docs.
 - **Lists (`C F`):** what CurrencyStrengthMatrix's POTENTIAL TRADES and FxMomentumMatrix_H1's UPTRENDS / DOWNTRENDS say about the pair now. By default a BUY alerts only when either list has the pair as a buy / uptrend, a SELL as a sell / downtrend. Keep both indicators open on the same terminal. "Alert only for pairs listed by" switches to all pairs, CSM only, FMM only, or both.
-  - If the lists the mode needs aren't there (indicator not running or still loading), the header shows `off` and alerts pause, with one popup.
+  - If a list stops updating, the header shows `wait`, and after a minute `off`. When the lists the mode needs are off (indicator not running or still loading), alerts pause, with one popup. The minute means the PC waking up or CSM / FMM reloading doesn't give a "paused / resumed" notice.
 - **Alerts:** one MT5 popup when a BUY / SELL candle closes, only while it's the latest closed candle. Reloading doesn't repeat an alert.
-- **Alert hours:** popups and pushes only go out from the Tokyo open (09:00 Tokyo) to the London close (16:00 London).
+- **Alert hours:** popups and pushes only go out Monday to Friday, from the Tokyo open (09:00 Tokyo) to the London close (16:00 London).
   - In UAE time that's 04:00–19:00 while the UK is on summer time, and 04:00–20:00 from 26 October to late March. The UK clock change is followed automatically.
-  - Outside those hours the grid still shows everything, and the info line says `quiet till 04:00`.
+  - Outside those hours the grid still shows everything, and the info line says `quiet till 04:00`. From Friday's London close it says `quiet till Mon 04:00`, and nothing reaches your phone at the weekend.
   - On 13–23 October this kept about 49 of the ~78 alerts a day, and all of your trades.
   - Inputs set both times, or turn the window off.
 - **On your phone:** each alert also goes to the MT5 app as a push, e.g. `SMA engulf: EURUSD M15 BUY (above PP, sto 14, CSM+FMM)`.
