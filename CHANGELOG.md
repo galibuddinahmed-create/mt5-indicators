@@ -430,6 +430,12 @@ Versions match `#property version` in each `.mq5`.
 
 ## FxHistoryExport (script)
 
+### 1.10 (2026-10-24)
+- **Several timeframes in one run** (Galib's request, for the HTF version's data): the Timeframe input is now `InpTimeframes`, a comma-separated list of MT5 names. Unknown names are logged and skipped.
+- **New defaults:** H12 and D1 from 2000.01.01, or from as far back as the broker has. Wait per pair 300 s (was 180). For the old M15 export, set Timeframes to `M15` and Export from to `2020.01.01`.
+- **One manifest per timeframe** (`manifest_<TF>.csv`), so a run doesn't overwrite another timeframe's. The old `manifest.csv` is left alone.
+- The bar files are unchanged: `<PAIR>_<TF>.csv`, same columns.
+
 ### 1.00 (2026-10-22)
 - New: IndexHistoryExport for the 28 major FX pairs (M15 from 2020 by default), to test FxMomentumMatrix outside MT5.
   - **Output:** `Common\Files\FMM_export\<server>\<PAIR>_M15.csv`, in IndexHistoryExport's format.

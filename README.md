@@ -21,7 +21,7 @@ MetaTrader 5 indicators. Each `.mq5` is the source; the `.ex5` next to it is the
 | `Scripts/RoundNumberAudit.mq5` | Script: writes the round-number spacing DailyPivots would use for every broker symbol to `MQL5\Files\RoundNumberAudit.csv`. |
 | `Scripts/OpenAllCharts.mq5` | Script: opens one chart per Market Watch symbol on a chosen timeframe (H4 by default) with a template on each, optionally closing every other chart first. See [OpenAllCharts](#openallcharts). |
 | `Scripts/IndexHistoryExport.mq5` | Script: loads the IndexMomentumMatrix indices' history from the broker (M15 from 2022 by default) and writes it to CSV for testing IMM outside MT5. See [IndexHistoryExport](#indexhistoryexport). |
-| `Scripts/FxHistoryExport.mq5` | Script: the same for the 28 major FX pairs (M15 from 2020 by default), for testing FxMomentumMatrix outside MT5. See [FxHistoryExport](#fxhistoryexport). |
+| `Scripts/FxHistoryExport.mq5` | Script: the same for the 28 major FX pairs, any list of timeframes in one run (H12 and D1 from 2000 by default), for testing FxMomentumMatrix outside MT5. See [FxHistoryExport](#fxhistoryexport). |
 | `Scripts/SpreadAudit.mq5` | Script: measures the usual spread of every broker symbol (median of the last 28 days' M1 bars) and writes it to `MQL5\Files\SpreadAudit-<server>.csv`, in points, as a % of the daily range and in basis points, so spreads compare across pairs, indices and metals. See [SpreadAudit](#spreadaudit). |
 | `Include/RoundNumberStep.mqh` | Shared round-number spacing rule used by DailyPivots and RoundNumberAudit. |
 | `Include/CurrencyStrengthCore.mqh` | Shared currency-strength engine used by CurrencyStrengthMatrix and PairStrengthSpread, so both always show the same values. |
@@ -323,22 +323,23 @@ Script that loads the price history of the IndexMomentumMatrix indices from the 
 
 IndexHistoryExport for the 28 major FX pairs: saves their price history as CSV so FxMomentumMatrix's settings can be tested outside MT5 (`research/fmm_test`, not in git).
 
-1. **Tools > Options > Charts > Max bars in chart: Unlimited**, then restart MT5. M15 from 2020 is about 170,000 bars per pair; at the usual 100,000 the export stops around 2022.
-2. Drag **FxHistoryExport** (Navigator > Scripts) onto any chart and press **OK**.
-3. Wait for "done" in the Experts tab. Each pair can take a minute or two while the terminal downloads its history.
-4. Repeat it in any other broker's terminal; each broker gets its own folder.
+1. Drag **FxHistoryExport** (Navigator > Scripts) onto any chart and press **OK**. The defaults export H12 and D1 from 2000, or from as far back as the broker has.
+2. Wait for "done" in the Experts tab. The first timeframe of each pair can take a few minutes while the terminal downloads its history; the next one is quick.
+3. Repeat it in any other broker's terminal; each broker gets its own folder.
+
+**M15 (the H1 version's test):** set Timeframes to `M15` and Export from to `2020.01.01`. First set **Tools > Options > Charts > Max bars in chart: Unlimited** and restart MT5: M15 from 2020 is about 170,000 bars per pair, and at the usual 100,000 the export stops around 2022. H12 and D1 from 2000 are under 15,000 bars, so they don't need it.
 
 | Input | Default | |
 |---|---|---|
 | Pairs | the 28 majors | `NAME=BROKERSYMBOL` forces a broker name |
 | Broker suffix | "" | tried first; common suffixes are found anyway |
-| Timeframe | M15 | |
-| Export from | 2020.01.01 | server time; the broker may have less |
-| Max seconds per pair | 180 | how long to wait for the server's history |
+| Timeframes | H12,D1 | comma-separated MT5 names: M1 … M30, H1 … H12, D1, W1, MN1 (1.00: one timeframe, M15) |
+| Export from | 2000.01.01 | server time; the broker may have less (1.00: 2020.01.01) |
+| Max seconds per pair | 300 | how long to wait for the server's history (1.00: 180) |
 
 - **Output:** `%APPDATA%\MetaQuotes\Terminal\Common\Files\FMM_export\<server>\`.
-  - One `<PAIR>_M15.csv` per pair, named without the broker suffix. Columns as IndexHistoryExport's.
-  - `manifest.csv`: per pair, the broker symbol, bars, first and last bar, status, digits, point, and the server's GMT offset.
+  - One `<PAIR>_<TF>.csv` per pair and timeframe (`EURUSD_H12.csv`, `EURUSD_D1.csv`), named without the broker suffix. Columns as IndexHistoryExport's.
+  - `manifest_<TF>.csv` per timeframe: per pair, the broker symbol, bars, first and last bar, status, digits, point, and the server's GMT offset. If the broker's history starts after Export from, the status says when it starts. (1.00 wrote one `manifest.csv`; an old one is left alone.)
 - The Experts tab warns at the start if "Max bars in chart" is too small, and per pair if it hit the cap.
 - Read-only: no orders and no chart changes. Only the pairs it finds are added to Market Watch.
 

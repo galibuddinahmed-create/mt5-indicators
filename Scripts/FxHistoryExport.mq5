@@ -3,14 +3,17 @@
 //|   Loads the price history of the 28 major FX pairs from the       |
 //|   broker's server and writes it to CSV, for testing               |
 //|   FxMomentumMatrix's settings outside MT5 (research/fmm_test).    |
+//|   Since 1.10 one run exports several timeframes (H12 and D1 by    |
+//|   default, for the HTF version).                                  |
 //|                                                                   |
 //|   Output, in the terminals' shared Common\Files folder so every   |
 //|   broker's terminal writes to one place:                          |
 //|     FMM_export\<server>\<PAIR>_<TF>.csv                           |
 //|       t (server time, seconds since 1970), time, open, high, low, |
 //|       close, tick_volume, spread (IndexHistoryExport's format)    |
-//|     FMM_export\<server>\manifest.csv: one line per pair, with the |
-//|       broker symbol, digits, point and the server's GMT offset    |
+//|     FMM_export\<server>\manifest_<TF>.csv: one line per pair,     |
+//|       with the broker symbol, digits, point and the server's GMT  |
+//|       offset (1.00 wrote one manifest.csv)                        |
 //|   <PAIR> is the plain name (EURUSD), whatever suffix the broker   |
 //|   uses, so the test scripts work on every broker. Broker names    |
 //|   are found as in IndexHistoryExport: the name with the suffix    |
@@ -19,14 +22,14 @@
 //|   are added to Market Watch.                                      |
 //+------------------------------------------------------------------+
 #property copyright "Galib"
-#property version   "1.00"
+#property version   "1.10"
 #property script_show_inputs
 
-input string          InpSymbols   = "EURUSD,GBPUSD,AUDUSD,NZDUSD,USDJPY,USDCAD,USDCHF,EURGBP,EURJPY,EURCHF,EURAUD,EURNZD,EURCAD,GBPJPY,GBPCHF,GBPAUD,GBPNZD,GBPCAD,AUDJPY,AUDNZD,AUDCAD,AUDCHF,NZDJPY,NZDCAD,NZDCHF,CADJPY,CADCHF,CHFJPY"; // Pairs (NAME=BROKERSYMBOL forces one)
-input string          InpSuffix    = "";             // Broker suffix, e.g. .a (common ones are found anyway)
-input ENUM_TIMEFRAMES InpTimeframe = PERIOD_M15;     // Timeframe
-input datetime        InpFrom      = D'2020.01.01';  // Export from (server time)
-input int             InpWaitSec   = 180;            // Max seconds to wait for each pair's history
+input string   InpSymbols    = "EURUSD,GBPUSD,AUDUSD,NZDUSD,USDJPY,USDCAD,USDCHF,EURGBP,EURJPY,EURCHF,EURAUD,EURNZD,EURCAD,GBPJPY,GBPCHF,GBPAUD,GBPNZD,GBPCAD,AUDJPY,AUDNZD,AUDCAD,AUDCHF,NZDJPY,NZDCAD,NZDCHF,CADJPY,CADCHF,CHFJPY"; // Pairs (NAME=BROKERSYMBOL forces one)
+input string   InpSuffix     = "";             // Broker suffix, e.g. .a (common ones are found anyway)
+input string   InpTimeframes = "H12,D1";       // Timeframes, comma-separated (M15, H1, H12, D1 ...)
+input datetime InpFrom       = D'2000.01.01';  // Export from (server time; the broker may have less)
+input int      InpWaitSec    = 300;            // Max seconds to wait for each pair's history
 
 #include <IndexSessions.mqh>   // Trim, Upper, SuffixOk and the server's GMT offset, shared with IMM
 
@@ -36,22 +39,33 @@ string g_bkUpper[];
 //+------------------------------------------------------------------+
 void OnStart()
   {
-   ENUM_TIMEFRAMES tf = (InpTimeframe == PERIOD_CURRENT) ? (ENUM_TIMEFRAMES)_Period : InpTimeframe;
-   string tfName = StringSubstr(EnumToString(tf), 7);
+   ENUM_TIMEFRAMES tfs[];
+   int ntf = ParseTimeframes(InpTimeframes, tfs);
+   if(ntf == 0)
+     {
+      PrintFormat("FxHistoryExport: no timeframe to export in \"%s\" (use names such as M15, H12, D1)", InpTimeframes);
+      return;
+     }
+   string tfList = "";
+   for(int j = 0; j < ntf; j++)
+      tfList += ((j == 0) ? "" : ", ") + TfName(tfs[j]);
    string folder = "FMM_export\\" + SafeName(AccountInfoString(ACCOUNT_SERVER)) + "\\";
    int    maxBars = TerminalInfoInteger(TERMINAL_MAXBARS);
    UpdateServerOffset();
    PrintFormat("FxHistoryExport: %s from %s to Common\\Files\\%s. Max bars in chart: %d. Server time %s%s",
-               tfName, TimeToString(InpFrom, TIME_DATE), folder, maxBars, GmtText(),
+               tfList, TimeToString(InpFrom, TIME_DATE), folder, maxBars, GmtText(),
                g_srvNyRule ? " (New York close)" : "");
 
    // about 5 trading days a week: warn before a long run that would be cut short
-   long need = ((long)TimeCurrent() - (long)InpFrom) / PeriodSeconds(tf) * 5 / 7;
-   if(need > maxBars)
-      PrintFormat("FxHistoryExport: %s from %s needs about %d bars, more than 'Max bars in chart' (%d). "
-                  "For the full history set Tools > Options > Charts > Max bars in chart to Unlimited, "
-                  "restart MT5 and run the script again.",
-                  tfName, TimeToString(InpFrom, TIME_DATE), (int)need, maxBars);
+   for(int j = 0; j < ntf; j++)
+     {
+      long need = ((long)TimeCurrent() - (long)InpFrom) / PeriodSeconds(tfs[j]) * 5 / 7;
+      if(need > maxBars)
+         PrintFormat("FxHistoryExport: %s from %s needs about %d bars, more than 'Max bars in chart' (%d). "
+                     "For the full history set Tools > Options > Charts > Max bars in chart to Unlimited, "
+                     "restart MT5 and run the script again.",
+                     TfName(tfs[j]), TimeToString(InpFrom, TIME_DATE), (int)need, maxBars);
+     }
 
    int total = SymbolsTotal(false);
    ArrayResize(g_bkName, total);
@@ -62,14 +76,23 @@ void OnStart()
       g_bkUpper[i] = Upper(g_bkName[i]);
      }
 
-   int mf = FileOpen(folder + "manifest.csv", FILE_WRITE | FILE_CSV | FILE_ANSI | FILE_COMMON, ',');
-   if(mf == INVALID_HANDLE)
+   // one manifest per timeframe, so a run never overwrites another timeframe's
+   int mf[];
+   ArrayResize(mf, ntf);
+   for(int j = 0; j < ntf; j++)
      {
-      PrintFormat("FxHistoryExport: cannot create %smanifest.csv (error %d)", folder, GetLastError());
-      return;
+      string mname = "manifest_" + TfName(tfs[j]) + ".csv";
+      mf[j] = FileOpen(folder + mname, FILE_WRITE | FILE_CSV | FILE_ANSI | FILE_COMMON, ',');
+      if(mf[j] == INVALID_HANDLE)
+        {
+         PrintFormat("FxHistoryExport: cannot create %s%s (error %d)", folder, mname, GetLastError());
+         for(int c = 0; c < j; c++)
+            FileClose(mf[c]);
+         return;
+        }
+      FileWrite(mf[j], "pair", "broker_symbol", "timeframe", "bars", "first", "last", "requested_from", "status",
+                "digits", "point", "server_gmt_offset_min", "ny_close_server");
      }
-   FileWrite(mf, "pair", "broker_symbol", "timeframe", "bars", "first", "last", "requested_from", "status",
-             "digits", "point", "server_gmt_offset_min", "ny_close_server");
 
    bool capped = false;
    int  found = 0, listed = 0;
@@ -93,28 +116,34 @@ void OnStart()
       if(sym == "")
         {
          PrintFormat("FxHistoryExport: %s not found at this broker. Add %s=BROKERSYMBOL to the list.", key, key);
-         FileWrite(mf, key, "", tfName, 0, "", "", TimeToString(InpFrom, TIME_DATE), "not found",
-                   "", "", g_srvOff / 60, g_srvNyRule ? 1 : 0);
+         for(int j = 0; j < ntf; j++)
+            FileWrite(mf[j], key, "", TfName(tfs[j]), 0, "", "", TimeToString(InpFrom, TIME_DATE), "not found",
+                      "", "", g_srvOff / 60, g_srvNyRule ? 1 : 0);
          continue;
         }
       found++;
 
-      string   status = LoadHistory(sym, tf, InpFrom, InpWaitSec);
-      datetime t0 = 0, t1 = 0;
-      int      n  = WriteBars(folder + key + "_" + tfName + ".csv", sym, tf, t0, t1);
-      string   f  = (n > 0) ? TimeToString(t0, TIME_DATE | TIME_MINUTES) : "";
-      string   l  = (n > 0) ? TimeToString(t1, TIME_DATE | TIME_MINUTES) : "";
-      if(n >= maxBars - 1)
-        {
-         status += ", capped at max bars";
-         capped = true;
-        }
       int dg = (int)SymbolInfoInteger(sym, SYMBOL_DIGITS);
-      PrintFormat("FxHistoryExport: %-6s (%s) %d %s bars, %s -> %s, %s", key, sym, n, tfName, f, l, status);
-      FileWrite(mf, key, sym, tfName, n, f, l, TimeToString(InpFrom, TIME_DATE), status,
-                dg, DoubleToString(SymbolInfoDouble(sym, SYMBOL_POINT), dg), g_srvOff / 60, g_srvNyRule ? 1 : 0);
+      for(int j = 0; j < ntf && !IsStopped(); j++)
+        {
+         string   tfName = TfName(tfs[j]);
+         string   status = LoadHistory(sym, tfs[j], InpFrom, InpWaitSec);
+         datetime t0 = 0, t1 = 0;
+         int      n  = WriteBars(folder + key + "_" + tfName + ".csv", sym, tfs[j], t0, t1);
+         string   f  = (n > 0) ? TimeToString(t0, TIME_DATE | TIME_MINUTES) : "";
+         string   l  = (n > 0) ? TimeToString(t1, TIME_DATE | TIME_MINUTES) : "";
+         if(n >= maxBars - 1)
+           {
+            status += ", capped at max bars";
+            capped = true;
+           }
+         PrintFormat("FxHistoryExport: %-6s (%s) %d %s bars, %s -> %s, %s", key, sym, n, tfName, f, l, status);
+         FileWrite(mf[j], key, sym, tfName, n, f, l, TimeToString(InpFrom, TIME_DATE), status,
+                   dg, DoubleToString(SymbolInfoDouble(sym, SYMBOL_POINT), dg), g_srvOff / 60, g_srvNyRule ? 1 : 0);
+        }
      }
-   FileClose(mf);
+   for(int j = 0; j < ntf; j++)
+      FileClose(mf[j]);
    if(capped)
       Print("FxHistoryExport: some pairs hit 'Max bars in chart'. For more history set Tools > Options > Charts > "
             "Max bars in chart to Unlimited, restart MT5 and run the script again.");
@@ -254,6 +283,48 @@ string ScanSymbol(const string base)
         }
      }
    return((best >= 0) ? g_bkName[best] : "");
+  }
+//+------------------------------------------------------------------+
+//| "H12, D1" -> timeframes, in the order given. Unknown names are    |
+//| logged and skipped; repeats are dropped.                          |
+//+------------------------------------------------------------------+
+int ParseTimeframes(const string list, ENUM_TIMEFRAMES &out[])
+  {
+   ENUM_TIMEFRAMES all[] = {PERIOD_M1, PERIOD_M2, PERIOD_M3, PERIOD_M4, PERIOD_M5, PERIOD_M6, PERIOD_M10,
+                            PERIOD_M12, PERIOD_M15, PERIOD_M20, PERIOD_M30, PERIOD_H1, PERIOD_H2, PERIOD_H3,
+                            PERIOD_H4, PERIOD_H6, PERIOD_H8, PERIOD_H12, PERIOD_D1, PERIOD_W1, PERIOD_MN1};
+   int n = 0;
+   string parts[];
+   int np = StringSplit(list, ',', parts);
+   for(int k = 0; k < np; k++)
+     {
+      string t = Upper(Trim(parts[k]));
+      if(t == "")
+         continue;
+      int hit = -1;
+      for(int a = 0; a < ArraySize(all) && hit < 0; a++)
+         if(TfName(all[a]) == t)
+            hit = a;
+      if(hit < 0)
+        {
+         PrintFormat("FxHistoryExport: unknown timeframe \"%s\" skipped (use names such as M15, H12, D1)", t);
+         continue;
+        }
+      bool dup = false;
+      for(int j = 0; j < n && !dup; j++)
+         dup = (out[j] == all[hit]);
+      if(dup)
+         continue;
+      ArrayResize(out, n + 1);
+      out[n] = all[hit];
+      n++;
+     }
+   return(n);
+  }
+//+------------------------------------------------------------------+
+string TfName(const ENUM_TIMEFRAMES tf)
+  {
+   return(StringSubstr(EnumToString(tf), 7));
   }
 //+------------------------------------------------------------------+
 string Joined(const string a, const string b)
