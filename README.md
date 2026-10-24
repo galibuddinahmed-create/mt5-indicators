@@ -143,6 +143,11 @@ GBPUSD  ▼ · ▼  ·       SELL 2  ·       ·       ▼ touch ·       ·
 - **Lists (`C F`):** what CurrencyStrengthMatrix's POTENTIAL TRADES and FxMomentumMatrix_H1's UPTRENDS / DOWNTRENDS say about the pair now. By default a BUY alerts only when either list has the pair as a buy / uptrend, a SELL as a sell / downtrend. Keep both indicators open on the same terminal. "Alert only for pairs listed by" switches to all pairs, CSM only, FMM only, or both.
   - If the lists the mode needs aren't there (indicator not running or still loading), the header shows `off` and alerts pause, with one popup.
 - **Alerts:** one MT5 popup when a BUY / SELL candle closes, only while it's the latest closed candle. Reloading doesn't repeat an alert.
+- **Alert hours:** popups and pushes only go out from the Tokyo open (09:00 Tokyo) to the London close (16:00 London).
+  - In UAE time that's 04:00–19:00 while the UK is on summer time, and 04:00–20:00 from 26 October to late March. The UK clock change is followed automatically.
+  - Outside those hours the grid still shows everything, and the info line says `quiet till 04:00`.
+  - On 13–23 October this kept about 68 of the ~113 alerts a day, and all of your trades.
+  - Inputs set both times, or turn the window off.
 - **On your phone:** each alert also goes to the MT5 app as a push, e.g. `SMA engulf: EURUSD M15 BUY (above PP, sto 14, CSM+FMM)`.
   - **Setup:** in the terminal that runs the scanner, Tools > Options > Notifications: tick "Enable Push notifications", enter the MetaQuotes ID shown in the MT5 app on your phone, press Test. Fusion already has this.
   - **Info line:** `push on` when it works. If it isn't set up, it shows `PUSH NOT SET UP` and one popup says how to fix it.

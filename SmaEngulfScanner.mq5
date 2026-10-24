@@ -23,12 +23,14 @@
 //|  POTENTIAL TRADES and / or FxMomentumMatrix_H1's UPTRENDS /      |
 //|  DOWNTRENDS list in that direction, read from the terminal       |
 //|  global variables they publish (CSM_L_*, FMMH1_L_*).             |
+//|  Alert window (1.08): popups and pushes only from the Tokyo open |
+//|  (09:00 Tokyo) to the London close (16:00 London), DST followed.  |
 //|  Phone (1.04): pushes to the MT5 app through the MetaQuotes ID   |
 //|  set in Tools > Options > Notifications, queued to MT5's limit.  |
 //|  Design notes: docs/SmaEngulfScanner.md.                         |
 //+------------------------------------------------------------------+
 #property copyright   "Galib"
-#property version     "1.07"
+#property version     "1.08"
 #property description "The 28 FX pairs on the timeframes you pick: pullbacks to the SMA 20, then an engulfing or outside bar"
 #property description "in the daily bias' direction (CandleSetups' rules), with StochDivergence's blue line below 20 (BUY) /"
 #property description "above 80 (SELL). Alerts on a new one, optionally"
@@ -153,6 +155,9 @@ input int   InpRescanSeconds   = 5;        // Rescan every N seconds
 input bool  InpAlerts          = true;     // Popup alert on a new BUY / SELL
 input bool  InpPush            = true;     // Push to your phone (MT5 app; MetaQuotes ID in Tools > Options > Notifications)
 input bool  InpPrintToLog      = true;     // Print the signals to the Experts log when they change
+input bool   InpAlertWindow    = true;     // Alerts only from the Tokyo open to the London close (daylight saving followed)
+input string InpTokyoOpen      = "09:00";  // Tokyo open, Tokyo time
+input string InpLondonClose    = "16:00";  // London close, London time
 
 input group "Panel"
 input int   InpX            = 10;          // Panel X offset (pixels)
@@ -273,6 +278,8 @@ string          g_pushQueue[];           // phone messages waiting to be sent, o
 datetime        g_lastPush     = 0;      // local time of the last push attempt
 int             g_pushState    = PUSH_OK; // PUSH_*, checked every scan while push is on
 bool            g_pushWarned   = false;  // the "not set up" popup has been shown
+int             g_tkyOpenMin   = 540;    // InpTokyoOpen, minutes after midnight Tokyo time
+int             g_lonCloseMin  = 960;    // InpLondonClose, minutes after midnight London time
 string          g_bkName[];              // broker symbols, for the name scan at start-up
 string          g_bkUpper[];
 
@@ -326,6 +333,13 @@ int OnInit()
       PrintFormat("SmaEngulfScanner: SMA period >= 2, slope and touch candles >= 1, touch tolerance >= 0, "
                   "close fib level 0 to 100, indecision candles 0 to 2, PB_ClearBars >= 0, HM_MinTrendBars >= 1, "
                   "Bollinger deviation > 0, and BUY / SELL kept for 1 to %d candles.", MAX_SHOW);
+      return(INIT_PARAMETERS_INCORRECT);
+     }
+   g_tkyOpenMin  = ParseHHMM(InpTokyoOpen);
+   g_lonCloseMin = ParseHHMM(InpLondonClose);
+   if(InpAlertWindow && (g_tkyOpenMin < 0 || g_tkyOpenMin >= 1440 || g_lonCloseMin < 0 || g_lonCloseMin >= 1440))
+     {
+      Print("SmaEngulfScanner: Tokyo open and London close must be times like 09:00 and 16:00.");
       return(INIT_PARAMETERS_INCORRECT);
      }
    if(InpStochK < 1 || InpStochSlowing < 1 || InpStochBars < 1
@@ -861,6 +875,77 @@ string MissingText()
   }
 
 //+------------------------------------------------------------------+
+//| Alert window (1.08): from the Tokyo open to the London close,     |
+//| each in its own local time with its daylight saving               |
+//| (IndexSessions' ZoneOffsetSec: Tokyo GMT+9, London GMT+0 / +1).   |
+//| Worked out in GMT from this PC's clock, so the broker's own DST   |
+//| change doesn't move it. The window of date `day` in GMT:          |
+//| [day + Tokyo open - Tokyo offset, day + London close - London     |
+//| offset), a day longer if the close comes first.                   |
+//+------------------------------------------------------------------+
+void WindowOn(const datetime day, datetime &o, datetime &c)
+  {
+   o = (datetime)((long)day + g_tkyOpenMin * 60 - ZoneOffsetSec(Z_TKY, day));
+   c = (datetime)((long)day + g_lonCloseMin * 60 - ZoneOffsetSec(Z_LON, day));
+   if(c <= o)
+      c += 86400;
+  }
+
+//+------------------------------------------------------------------+
+// alerts may go out now (always, with InpAlertWindow off)
+bool InAlertWindow()
+  {
+   if(!InpAlertWindow)
+      return(true);
+   datetime now = TimeGMT(), o, c;
+   for(int k = -1; k <= 1; k++)
+     {
+      WindowOn(DayStart(now) + k * 86400, o, c);
+      if(now >= o && now < c)
+         return(true);
+     }
+   return(false);
+  }
+
+//+------------------------------------------------------------------+
+// a GMT time on this PC's clock
+datetime PcTime(const datetime gmt)
+  {
+   long off = (long)TimeLocal() - (long)TimeGMT();
+   off = (long)(MathRound(off / 900.0) * 900);          // whole quarter hours
+   return((datetime)((long)gmt + off));
+  }
+
+//+------------------------------------------------------------------+
+// today's window on this PC's clock, e.g. "04:00-19:00"
+string WindowText()
+  {
+   datetime o, c;
+   WindowOn(DayStart(TimeGMT()), o, c);
+   return(TimeToString(PcTime(o), TIME_MINUTES) + "-" + TimeToString(PcTime(c), TIME_MINUTES));
+  }
+
+//+------------------------------------------------------------------+
+// "alerts till 19:00" inside the window, "quiet till 04:00" outside (PC clock)
+string WindowState()
+  {
+   datetime now = TimeGMT(), o, c;
+   for(int k = -1; k <= 1; k++)
+     {
+      WindowOn(DayStart(now) + k * 86400, o, c);
+      if(now >= o && now < c)
+         return("alerts till " + TimeToString(PcTime(c), TIME_MINUTES));
+     }
+   for(int k = 0; k <= 7; k++)
+     {
+      WindowOn(DayStart(now) + k * 86400, o, c);
+      if(o > now)
+         return("quiet till " + TimeToString(PcTime(o), TIME_MINUTES));
+     }
+   return("quiet");
+  }
+
+//+------------------------------------------------------------------+
 // one popup (and push) when list mode has no usable list left, one when it's back
 void CheckPause()
   {
@@ -873,7 +958,7 @@ void CheckPause()
       if(InpAlerts)
          Alert("SMA engulf: alerts paused, no list from ", MissingText(),
                " (not running, still loading, or its list is turned off)");
-      if(InpPush)
+      if(InpPush && InAlertWindow())
          QueuePush("alerts paused, no list from " + MissingText());
      }
    else if(usable && g_pauseShown)
@@ -881,7 +966,7 @@ void CheckPause()
       g_pauseShown = false;
       if(InpAlerts)
          Alert("SMA engulf: alerts resumed (", ModeText(), ")");
-      if(InpPush)
+      if(InpPush && InAlertWindow())
          QueuePush("alerts resumed (" + ModeText() + ")");
      }
   }
@@ -1510,6 +1595,10 @@ void CheckNew(const int p, const int t)
    if(g_firstScan && !exists)
       return;
 
+   // outside the alert window: recorded above, so it doesn't fire when the window opens
+   if(!InAlertWindow())
+      return;
+
    int dir = g_cells[k].sigDir;
    int n   = ArraySize(g_newMsgs);
    ArrayResize(g_newMsgs, n + 1);
@@ -1753,12 +1842,16 @@ void DrawPanel()
       info = "Scan " + TimeToString(g_lastScan, TIME_MINUTES | TIME_SECONDS)
              + (g_pending > 0 ? StringFormat("  |  loading: %d", g_pending) : "")
              + (!InpPush ? "" : (g_pushState == PUSH_OK ? "  |  push on" : "  |  PUSH NOT SET UP"))
-             + "  |  click a cell to open";
+             + (InpAlertWindow ? "  |  " + WindowState() : "  |  click a cell to open");
    bool pushWarn = InpPush && g_pushState != PUSH_OK;
    string infoTip = !InpPush ? "Phone notifications are off (input \"Push to your phone\")."
                     : (pushWarn ? "Phone notifications can't be sent: " + PushProblem() + ". " + PushHowTo()
                        : "BUY / SELL alerts also go to the MT5 app on your phone (MetaQuotes ID in Tools > Options > Notifications). "
                          "At most 10 pushes a minute; several signals share one push.");
+   if(InpAlertWindow)
+      infoTip += " Alerts run from the Tokyo open (" + InpTokyoOpen + " Tokyo) to the London close (" + InpLondonClose
+                 + " London), today " + WindowText() + " on this PC's clock; daylight saving is followed. "
+                 "Outside it the grid still shows every signal, but there's no popup or push.";
    string legend = StringFormat("BUY/SELL n: n candles ago | touch: at SMA%d | D: bias  C F: lists", InpMAPeriod);
    string foot   = scroll ? StringFormat("Rows %d-%d of %d  |  mouse wheel or arrows to scroll", first + 1, first + visible, total) : "";
    bool   listsWarn = (UsesCsm() && !g_csmLive) || (UsesFmm() && !g_fmmLive);

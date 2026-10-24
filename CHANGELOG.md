@@ -4,6 +4,14 @@ Versions match `#property version` in each `.mq5`.
 
 ## SmaEngulfScanner
 
+### 1.08 (2026-10-24)
+- **Alert window** (Galib's request: he stops looking for trades from the London close to the next Asian open):
+  - popups and pushes only go out from the Tokyo open (`InpTokyoOpen`, 09:00 Tokyo time) to the London close (`InpLondonClose`, 16:00 London time); `InpAlertWindow` turns it off.
+  - Each end follows its city's clocks (IndexSessions' `ZoneOffsetSec`), worked out in GMT from the PC's clock, so the broker's DST switch doesn't move it. In UAE time: 04:00–19:00 now, 04:00–20:00 from 26 October.
+  - Outside it the grid and log still show every signal. Signals there are recorded as alerted, so nothing fires when the window opens. The "alerts paused" notice isn't pushed then.
+  - The info line shows `alerts till 19:00` / `quiet till 04:00` (PC clock).
+- **Replay (13–23 Oct, "Either list"):** 68 of 113 alerts a day fall inside the window, and all 37 of Galib's trades.
+
 ### 1.07 (2026-10-24)
 - **3- and 4-candle engulfing** (Galib's definition): for a SELL, a bullish candle, then 1 or 2 indecision candles, then a bearish candle that engulfs the bullish one; mirror for a BUY.
   - **Indecision candles:** CandleSetups' pin bars and hanging men (ported from its `Detect()` with its input names), either way.
