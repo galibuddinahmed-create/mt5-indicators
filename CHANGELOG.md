@@ -13,7 +13,14 @@ Versions match `#property version` in each `.mq5`.
 - **Bollinger rule** (Galib's rule): a trigger that touches the middle band and the upper or lower band (20, 2, as MT5's Bollinger Bands) is invalid (`BandInvalid`). Inputs `InpBandRule`, `InpBandDev`.
 - **Windows:** with a 3- / 4-candle pattern, the SMA touch and the stochastic may be anywhere from the engulfed candle to the trigger.
 - **Clarified, unchanged:** a SELL's trigger closes below the 20 SMA and a BUY's above it (`InpCloseTrendSide`, on since 1.00).
-- **Replay on the 37 trades:** still 24 on the entry candle and 27 within 2 candles. The Bollinger rule rejected none of them and cut signals by about 12% (285 → 254 a day, 13–23 Oct). The 3- / 4-candle engulfing added about 2 signals a day and none of the trades.
+- **Replay on the 37 trades:** still 24 on the entry candle and 27 within 2 candles.
+  - The Bollinger rule rejected none of them and cut signals by about 12% (252 → 224 a day, 13–23 Oct, lists ignored).
+  - The 3- / 4-candle engulfing added about 1 signal a day and none of the trades.
+  - *Corrected 24 Oct:* first published as 285 → 254; the per-day counts had used 7.5 trading days instead of 8.5.
+- **Alert rate with the lists** (docs only, 24 Oct): CSM's and FMM's lists replayed at every signal (`research/ses_test/ses_lists.js`, checked against Galib's screenshots to 0.01):
+  - "Either list" lets through about 113 alerts a day across 28 pairs × M5–M30 (M5 33, M6 28, M10 17, M12 13, M15 10, M20 8, M30 5);
+  - "Both lists" lets through about 69;
+  - the lists agree with all 37 of Galib's trades (FMM with 32).
 
 ### 1.06 (2026-10-23)
 - **Close rule** (Galib's rule): the trigger must close at or beyond the 78.6% fib level of its own range. For a BUY that's measured from its low to its high (close ≥ low + 0.786 × range); for a SELL from its high to its low. New input "Trigger must close at or beyond this fib % of its own range" (78.6; 0 = off).
@@ -21,7 +28,7 @@ Versions match `#property version` in each `.mq5`.
 - **Replay on the 37 trades:**
   - signals on the entry candle for 24 (1.05: 26) and within 2 candles for 27 (1.05: 29);
   - the two dropped trades closed at 72% (EURUSD M15) and 77% (USDCAD M30) of their range;
-  - signals per day fall by about 22% (367 → 285, 28 pairs × M5–M30, lists ignored, 13–23 Oct; MT5 had trimmed the M5 / M6 caches, so the earlier 1–23 Oct counts aren't comparable).
+  - signals per day fall by about 22% (324 → 252, 28 pairs × M5–M30, lists ignored, 13–23 Oct). MT5 had trimmed the M5 / M6 caches, so the earlier 1–23 Oct counts aren't comparable. *Corrected 24 Oct* from 367 → 285, which used 7.5 trading days instead of 8.5.
 - Design doc: the rule, input, replay table (rerun on 13–23 Oct for every version) and test step are written up.
 
 ### 1.05 (2026-10-23)

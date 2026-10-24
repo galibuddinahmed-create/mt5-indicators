@@ -133,7 +133,8 @@ GBPUSD  ▼ · ▼  ·       SELL 2  ·       ·       ▼ touch ·       ·
 - **Close rule:** the engulfing must close at or beyond the 78.6% Fibonacci level of its own range. For a BUY that's measured from its low to its high; for a SELL, from its high to its low. Its tooltip shows where it closed ("closed at 91% of its range"). The level is an input (0 = off).
 - **Touch tolerance:** price within 0.15 ATR(14) of the SMA counts as a touch. Your trades often turned a fraction of a pip before the middle band. Set it to 0 to require a real touch.
 - **The stochastic is StochDivergence's blue Sto Main line** (5, 3, 3), recomputed by the scanner, so StochDivergence doesn't have to be on any chart. It's strict: triggers whose stochastic didn't get past 20 / 80 aren't shown. "Stochastic filter" inputs: off switch, %K / slowing, levels, and the number of candles.
-- **Tested on your trades:** on Fusion's price history, 1.07 signals on the candle before the entry for 24 of the 37 trades, and within 2 candles for 27. 1.07's two new rules didn't change which trades are caught; the Bollinger rule cut about 12% of signals. Of the rest:
+- **How many alerts:** replaying CSM's and FMM's lists on 13–23 October, the default "Either list" mode would have alerted about 113 times a day across the 28 pairs. That's about 4 per pair, around the clock. M5 and M6 give more than half (33 and 28); M30 gives 5. "Both lists" gives about 69. Without the lists it would be 224.
+- **Tested on your trades:** on Fusion's price history, 1.07 signals on the candle before the entry for 24 of the 37 trades, and within 2 candles for 27. The lists agreed with all 37 (CSM with all, FMM with 32). 1.07's two new rules didn't change which trades are caught; the Bollinger rule cut about 12% of signals. Of the rest:
   - 6 had the stochastic just short of 80 / 20;
   - 2 closed below the 78.6% level (at 72% and 77%);
   - 2 had no engulfing.

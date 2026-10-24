@@ -386,26 +386,27 @@ Data:
 
 - `ses_replay.js`: per trade, the rules at the candle that closed just before the entry, and what failed.
 - `ses_variants.js`: rule variants against the trades, and the signals per day they would give.
+- `ses_lists.js`: CSM's and FMM's lists replayed at every signal, and the alerts per day each list mode lets through ([below](#with-the-csm--fmm-lists)).
 
-**Trades:** Galib's 37 Ledger trades tagged "trend continuation", 16–23 October 2026, Fusion 501045 ("mistake trades" left out). Entry times are UTC; Fusion's server is UTC+3 in October, checked against the screenshots' candle countdowns. The CSM / FMM lists can't be replayed, so the trade check assumes they allowed each trade. Every screenshot shows CSM / FMM agreeing.
+**Trades:** Galib's 37 Ledger trades tagged "trend continuation", 16–23 October 2026, Fusion 501045 ("mistake trades" left out). Entry times are UTC; Fusion's server is UTC+3 in October, checked against the screenshots' candle countdowns. The replayed lists agree with all 37 (below).
 
-**Signals per day** count every signal on the 28 pairs × M5–M30 with the CSM / FMM lists ignored, from 13 to 23 October (7.5 trading days).
+**Signals per day** count every signal on the 28 pairs × M5–M30 with the CSM / FMM lists ignored, from 13 to 23 October: 8.5 trading days (weekdays in server time).
 - **Why 13 October:** MT5 trims its cache files as time passes; on 24 October the M5 and M6 caches started on 9 and 7 October. `ses_variants.js` counts from the first day every series covers.
-- **Earlier runs:** the counts in the CHANGELOG for 1.02–1.03 (276–289 a day) came from 1–23 October and aren't comparable with these.
+- **Earlier runs:** the counts in the CHANGELOG for 1.02–1.03 (276–289 a day) came from 1–23 October and aren't comparable with these. Those for 1.06–1.07 used 7.5 trading days (5/7 of the calendar days; the window has only one weekend) and were 13% too high; corrected 24 Oct.
 
 | Rules | Signal on the candle before the entry | ... or one of the 2 before that | Signals per day |
 |---|---|---|---|
-| 1.01 (SMA slope, engulfings, exact touch) | 22 / 37 | 25 / 37 | 385 |
-| 1.02 (daily bias, outside bars too, exact touch) | 23 / 37 | 26 / 37 | 361 |
-| 1.03–1.05 (daily bias, engulfings, touch within 0.15 ATR) | 26 / 37 | 29 / 37 | 367 |
-| 1.06 (+ close at or beyond the 78.6% fib of its range) | 24 / 37 | 27 / 37 | 285 |
-| 1.06 with the close level at 78 | 24 / 37 | 27 / 37 | 289 |
-| 1.06 with the close level at 61.8 | 26 / 37 | 29 / 37 | 363 |
-| 1.06 + Bollinger rule | 24 / 37 | 27 / 37 | 252 |
-| 1.06 + 3- / 4-candle engulfing | 24 / 37 | 27 / 37 | 287 |
-| **1.07** (both) | **24 / 37** | **27 / 37** | **254** |
-| 1.07 with CandleSetups' 10-pip pin bars | 24 / 37 | 27 / 37 | 253 |
-| 1.07 with up to 1 indecision candle | 24 / 37 | 27 / 37 | 253 |
+| 1.01 (SMA slope, engulfings, exact touch) | 22 / 37 | 25 / 37 | 340 |
+| 1.02 (daily bias, outside bars too, exact touch) | 23 / 37 | 26 / 37 | 318 |
+| 1.03–1.05 (daily bias, engulfings, touch within 0.15 ATR) | 26 / 37 | 29 / 37 | 324 |
+| 1.06 (+ close at or beyond the 78.6% fib of its range) | 24 / 37 | 27 / 37 | 252 |
+| 1.06 with the close level at 78 | 24 / 37 | 27 / 37 | 255 |
+| 1.06 with the close level at 61.8 | 26 / 37 | 29 / 37 | 321 |
+| 1.06 + Bollinger rule | 24 / 37 | 27 / 37 | 223 |
+| 1.06 + 3- / 4-candle engulfing | 24 / 37 | 27 / 37 | 253 |
+| **1.07** (both) | **24 / 37** | **27 / 37** | **224** |
+| 1.07 with CandleSetups' 10-pip pin bars | 24 / 37 | 27 / 37 | 223 |
+| 1.07 with up to 1 indecision candle | 24 / 37 | 27 / 37 | 223 |
 
 Variants tried on earlier versions (1–23 October counts, so the per-day numbers are on the older scale):
 - **Touch tolerance (on 1.03):** 0.10 ATR: 24 / 27 trades; 0.20 ATR: 26 / 29, more signals than 0.15. Outside bars added no trade.
@@ -427,7 +428,35 @@ The 10 trades 1.07 misses:
 
 Before 1.03, four more trades missed the SMA by 0.1–0.7 pips (0.02–0.13 ATR); the 0.15 ATR tolerance lets their touches count.
 
-The tolerance was picked by looking at these same trades, so these numbers flatter it a little. The close rule is Galib's own rule, not tuned. Signals per day is an upper bound: list mode alerts only on pairs CSM or FMM list in the signal's direction. FMM alone lists about 1 pair in 3 ([its docs](FxMomentumMatrix.md)); the lists' history can't be replayed, so the real rate wasn't measured.
+The tolerance was picked by looking at these same trades, so these numbers flatter it a little. The close rule is Galib's own rule, not tuned.
+
+### With the CSM / FMM lists
+
+`ses_lists.js` rebuilds both lists at the close of every 1.07 signal, as the live indicators would have shown them:
+- **Bars:** closed H1 / H2 / H4 bars come from their caches; the forming bar is built from the M5 bars closed by then.
+- **Lag:** on M6 / M12 closes the forming bar lags by at most 4 minutes. On the other timeframes it's exact.
+- **FMM:** IndexMomentumCore's momentum, 65% H1 + 35% H2, with UPTRENDS / DOWNTRENDS at ±0.5.
+- **CSM:** CurrencyStrengthCore's strengths (H1 + H4, z-scored, smoothed), with POTENTIAL TRADES at a gap of 1.0 or more.
+- **Defaults:** both indicators' default inputs.
+
+**Checked against the screenshots:**
+- **CSM:** PairStrengthSpread's strengths at three moments on 16 October match to 0.01 (USD −0.97 / CHF +0.58, USD −0.94 / CHF +0.43, NZD +1.55 / USD −0.98).
+- **FMM:** FxMomentumPanel's values at three of four moments on 23 October match to 0.01. The fourth, EURCAD at 11:33, is 0.09 off: that screenshot was taken during a sharp drop the latest M5 bar didn't include yet.
+
+| Alert mode | Alerts per day | M5 | M6 | M10 | M12 | M15 | M20 | M30 | Per pair per day |
+|---|---|---|---|---|---|---|---|---|---|
+| All pairs (lists ignored) | 224 | 65 | 57 | 31 | 24 | 19 | 16 | 11 | 8.0 |
+| CSM only | 89 | 26 | 23 | 13 | 10 | 8 | 6 | 4 | 3.2 |
+| FMM only | 93 | 28 | 22 | 14 | 11 | 8 | 6 | 4 | 3.3 |
+| **Either list (default)** | **113** | **33** | **28** | **17** | **13** | **10** | **8** | **5** | **4.0** |
+| Both lists | 69 | 21 | 17 | 11 | 8 | 6 | 5 | 3 | 2.5 |
+
+- **Per day (Either):** between 93 and 158 a day on full days (13–22 October); 52 on the half day of 23 October.
+- **By hour:** spread over all 24 server hours, about 2–7 an hour, with no quiet session.
+- **Galib's 37 trades:** CSM's list had the pair the trade's way for all 37, FMM's for 32. "Either list" and "CSM only" would have let all of them alert; "Both lists" would have blocked 5.
+- **Not counted:**
+  - Alerts are also capped at one per pair, timeframe and candle, and none at start-up; these hardly change the count.
+  - Lists that aren't running pause alerts entirely.
 
 ## Known behaviour and pitfalls
 
