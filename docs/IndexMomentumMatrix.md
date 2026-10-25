@@ -1,6 +1,6 @@
 # IndexMomentumMatrix: design and maintenance notes
 
-Current version: **2.06** (`#property version` in `IndexMomentumMatrix.mq5`). Object prefix `IMM_`.
+Current version: **2.07** (`#property version` in `IndexMomentumMatrix.mq5`). Object prefix `IMM_`.
 
 The VALUE and MOVE math lives in `Include/IndexMomentumCore.mqh` (since 2.04). The index names, aliases, cash sessions and DST rules live in `Include/IndexSessions.mqh` (since 2.05). Both are shared with the one-index chart panel [IndexMomentumPanel](#indexmomentumpanel-companion-panel), so both always show the same numbers. The FX version, FxMomentumMatrix (M30 and H1), uses the same core with its own defaults ([docs/FxMomentumMatrix.md](FxMomentumMatrix.md)), so a change to the core changes it too.
 
@@ -121,6 +121,20 @@ The colours are CSM's: EARLY green, RUN pale green, PULL cyan, EXT amber, RANGE 
   - With CSM's thresholds, 2.01 and 2.02 showed `—` 93% of the time and `EXT` almost all the rest. EARLY, RUN and PULL each rounded to 0%.
   - The [real-data test](#tested-on-real-data-fusion-m15-2022-2026) has the numbers.
 
+### PIVOT (`PivotHit`, since 2.07)
+
+The furthest daily Fibonacci pivot that today's price has reached in the row's direction. This is the PIVOT feature of CurrencyStrengthMatrix (POTENTIAL TRADES) and FxMomentumMatrix_H1, with the same function: `PivotHit` in `Include/DailyPivotHit.mqh`, shared with FMM, FxMomentumPanel and IndexMomentumPanel.
+
+- **Levels:** DailyPivots' formula. Yesterday's D1 bar gives PP = (H + L + C) / 3, and R / S = PP ± 0.382, 0.618 and 1.000 × its range. "Today" is the newest D1 bar, as in DailyPivots, so the levels match the DailyPivots lines on the chart. Each level is rounded to the symbol's digits like DailyPivots' price labels, so a high that touches the shown level counts.
+- **Direction:** from VALUE's sign:
+  - up rows show R1 / R2 / R3 when today's high has reached them;
+  - down rows show S1 / S2 / S3 when today's low has;
+  - `—` means not even R1 / S1 yet, and `--` means daily data is still loading.
+- **Colours:** R1 / S1 green, R2 / S2 yellow (CSM's level-2 colour), R3 / S3 amber. A level that has been hit is bold.
+- **No clear move:** rows with `—` in MOVE show `--`. Their direction is noise, the same reason they get no arrow. FxMomentumMatrix doesn't list those pairs at all.
+- **Tooltip:** today's high or low, PP and the three levels.
+- **Use:** how far today's move has already travelled. R3 / S3 is the stretched end of a day; SmaEngulfScanner stops signalling there (1.09).
+
 ### CASH (`UpdateSession`, sessions and DST)
 
 CASH is a dot (●) while the index's cash session is open, otherwise a dim `·`. The tooltip gives the session in server time and the time to the close, or to the next open. **It is information only**: VALUE and MOVE are calculated the same way at every hour.
@@ -159,13 +173,13 @@ On a New York close server (Fusion, 2026):
 ```
 INDEX MOMENTUM
 M15+H1 · LR14 · ATR14 · GMT+3 09:40                           12/12
- # INDEX     VALUE DOWN                     UP MOVE    ADX   STR CASH
- 1 NAS100    +2.31            |███████████    ↑ RUN     27  +2.1  ·
- 2 GER40     +1.48            |███████        ↑ PULL    25  +0.9  ●
- 3 EU50      +0.35            |██               —       18    --  ●
+ # INDEX     VALUE DOWN               UP MOVE    ADX   STR PIVOT CASH
+ 1 NAS100    +2.31        |████████    ↑ RUN     27  +2.1 R2     ·
+ 2 GER40     +1.48        |█████       ↑ PULL    25  +0.9 R1     ●
+ 3 EU50      +0.35        |█             —       18    -- --     ●
  ...
-11 JP225     -1.40       ███████|             ↓ RUN     24  +1.8  ·
-12 HK50      -2.05  ██████████|               ↓ EXT     31  +6.4  ●
+11 JP225     -1.40   █████|            ↓ RUN     24  +1.8 —      ·
+12 HK50      -2.05 ███████|            ↓ EXT     31  +6.4 S3     ●
 ```
 
 - **Row order:** strongest up first, strongest down last (`InpSortMode`), or the order of the symbol list. Rows without data go after the others, and `N/A` rows go last.
@@ -179,7 +193,7 @@ M15+H1 · LR14 · ATR14 · GMT+3 09:40                           12/12
   - **The clean template:** Galib's `regular index template` (Bollinger Bands, moving average, CandleCountdown, DailyPivots, StochDivergence, IndexMomentumPanel) with its saved drawings removed. The original carried 449 objects from the FRA40 chart it was saved on, which would be pasted onto every chart opened.
   - **Remaking it:** after changing the original template, remake the clean copy (remove every `<object>` block from the `.tpl`; it is UTF-16) and put it in `Templates/` and the terminal's `MQL5\Profiles\Templates`.
   - **Other terminals:** only Fusion has the template. Elsewhere the chart opens with MT5's default template and the Experts tab logs the error.
-- **Width:** a row is 64 characters (`W_CHARS`), inside the ~70 that fit at 150% display scaling. Font metrics are measured on each draw (`MeasureFont`, from CSM).
+- **Width:** a row is 64 characters (`W_CHARS`), inside the ~70 that fit at 150% display scaling. The bar track was narrowed by 6 characters in 2.07 to make room for PIVOT. Font metrics are measured on each draw (`MeasureFont`, from CSM).
 - **Template safety** uses the CSM 2.41 pattern:
   - `OnInit` deletes leftover `IMM_` objects (templates save chart objects).
   - `CHART_EVENT_OBJECT_DELETE` is on, and deleting `IMM_bg` (an outgoing instance's `OnDeinit`) triggers a redraw.
@@ -323,12 +337,12 @@ But a lit row doesn't make the next hours more likely to continue the move. The 
 
 ## IndexMomentumPanel (companion panel)
 
-`IndexMomentumPanel.mq5` (1.10) is a compact top-right panel for the chart's own index, built on PairStrengthSpread's design. IMM shows every index at once; the panel shows the one you're looking at.
+`IndexMomentumPanel.mq5` (1.20) is a compact top-right panel for the chart's own index, built on PairStrengthSpread's design. IMM shows every index at once; the panel shows the one you're looking at.
 
 ```
 NAS100        closes in 2h10
 M15   +1.40   H1    +0.85
-↑ RUN               +1.21
+↑ RUN    pivot R2   +1.21
 ```
 
 - **Title strip:** the chart's symbol, and on the right the time to the index's cash close (since 1.10):
@@ -342,6 +356,7 @@ M15   +1.40   H1    +0.85
 - **Timeframes row** (PairStrengthSpread's base / quote row): momentum on the primary and confirmation timeframe. Without a confirmation timeframe (Chart mode, or blending off) the right side shows ADX instead.
 - **Status chip:**
   - left: the move state (`↑ EARLY` / `↑ RUN` / `↑ PULL` / `↑ EXT`, `RANGE`, or `NO CLEAR MOVE` below the gate), with IMM's colours;
+  - middle (since 1.20): `pivot R2`, today's pivot level in the move's direction, IMM's PIVOT with the same colours and tooltip. Not shown for NO CLEAR MOVE. FxMomentumPanel has it in the title strip, where this panel shows the close countdown;
   - right: the blended VALUE;
   - its tooltip gives the reason, ADX, +DI / −DI, the stretch and the blend.
 - **Same math as IMM:** it uses `Include/IndexMomentumCore.mqh`, and its inputs have IMM's names and defaults. Keep them equal to IMM's to see the same numbers. Like IMM, "open" means inside the cash window and quoting in the last 15 minutes.
@@ -369,6 +384,7 @@ M15   +1.40   H1    +0.85
 | Sessions | `ParseSessions`, `LogSetup`; in `Include/IndexSessions.mqh`: `IXS_Session`, `IXS_ResetSession`, `ParseSessSpec`, `SessText`, `UsDst` / `EuDst` / `AuDst`, `UpdateServerOffset`, `ServerOffsetAt`, `ZoneOffsetSec`, `SessionOn`, `LastSession`, `NextSession`, `UpdateSession`, and the string / time helpers (`Trim`, `Upper`, `HHMM`, `MinsText`, `DayTime`, `GmtText`) |
 | Momentum (port of CSM), in `Include/IndexMomentumCore.mqh` | `IMC_Setup`, `IMC_SeriesReady`, `IMC_SmoothBars`, `IMC_ReturnSeries`, `IMC_SmoothSeries`, `IMC_CalcMomentum`; per-symbol state `IMC_State` with `IMC_Reset`, `IMC_CreateHandles`, `IMC_Release` |
 | Move state (port of CSM + IMM-only rules), in the include | `IMC_CalcMove`, `IMC_MoveName`, `IMC_StateLegend`, `IMC_MoveTip` |
+| Pivots | `PivotHit` (in `Include/DailyPivotHit.mqh`), called in `Recalc`; `PivotText`, `PivotColor`, `PivotTip` |
 | Output | `DebugLine`, `UpdateChartValue`, `SortsBefore`, `BuildOrder`, `OpenChart` |
 | Panel | `SetTheme`, `BuildTips`, `MeasureFont`, `CX`, `Mix`, `ScaleColor`, `MoveColor`, `MakeLabel`, `MakeRect`, `ValueTip`, `MoveTip`, `CashTip`, `SymTip`, `DrawPanel`, `DrawRow` |
 
@@ -413,6 +429,7 @@ MT5 can't run from the repo. Compile with `deploy.ps1` (`0 errors, 0 warnings` i
 - [ ] With "Debug log" on, check one line by hand: raw = ln return ÷ (ATR% × √14).
 - [ ] In Fixed mode, the values are the same on two host charts with different symbols and timeframes.
 - [ ] A missing index shows `N/A` (the tooltip lists the names tried) and the other rows still work.
+- [ ] PIVOT matches the DailyPivots lines on the index's chart: an up row shows the highest R level today's high has touched (S and the low for a down row), `—` before R1 / S1, and `--` on `—` rows.
 - [ ] The CASH dot is on for indices whose cash session is open, and its tooltip gives the close time.
 - [ ] A timeframe change, a template load, a recompile and a terminal restart each leave one panel (the Ctrl+B count of `IMM_` objects stays the same).
 - [ ] Click an index: its M5 chart opens with `regular index template (clean)` and no saved drawings, or comes to the front if it's already open.

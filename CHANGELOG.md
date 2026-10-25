@@ -274,6 +274,13 @@ Versions match `#property version` in each `.mq5`.
 
 ## IndexMomentumMatrix
 
+### 2.07 (2026-10-25)
+- **PIVOT column** (CurrencyStrengthMatrix's and FxMomentumMatrix's pivot feature): the furthest daily Fibonacci pivot today's price has reached in the row's direction.
+  - R1–R3 when VALUE is up (today's high), S1–S3 when down (today's low); `—` = not even R1 / S1 yet.
+  - The same `PivotHit` as FMM (`Include/DailyPivotHit.mqh`), with DailyPivots' levels. The tooltip gives the prices.
+  - Rows with no clear move (`—`) show `--`, as they get no arrow.
+- The bar track is 6 characters narrower so rows stay 64 characters wide.
+
 ### 2.06 (2026-10-17)
 - Clicking an index opens its chart with `regular index template (clean)`, the input "Click an index: template for new charts" (was empty). A chart that's already open is still only brought to the front, so its drawings aren't wiped.
 - The clean template is Galib's `regular index template` without its 449 saved drawings (StochDivergence lines, pivot lines and a panel copy from the FRA40 chart it was saved on, which would have been pasted onto every new chart). It keeps Bollinger Bands, the moving average, CandleCountdown, DailyPivots, StochDivergence and IndexMomentumPanel with their settings.
@@ -361,6 +368,12 @@ Versions match `#property version` in each `.mq5`.
 - Design notes: [docs/IndexMomentumMatrix.md](docs/IndexMomentumMatrix.md).
 
 ## IndexMomentumPanel
+
+### 1.20 (2026-10-25)
+- **Today's pivot level** in the status chip, between the move state and the value: `↑ RUN  pivot R2  +1.21`.
+  - It is IMM's PIVOT (and FxMomentumPanel's title-strip pivot): `PivotHit` from `Include/DailyPivotHit.mqh`, same colours and tooltip.
+  - Not shown for NO CLEAR MOVE.
+  - The title strip keeps the close countdown.
 
 ### 1.10 (2026-10-17)
 - **Close countdown** on the right of the title strip, where the timeframes used to be (they're still in the row below):

@@ -1,8 +1,9 @@
 //+------------------------------------------------------------------+
 //|                                             DailyPivotHit.mqh     |
 //|   Which of today's daily Fibonacci pivots a symbol has reached,   |
-//|   shared by FxMomentumMatrix (PIVOT column) and FxMomentumPanel   |
-//|   (title strip). The levels are DailyPivots'; the function is     |
+//|   shared by FxMomentumMatrix and IndexMomentumMatrix (PIVOT       |
+//|   column), FxMomentumPanel (title strip) and IndexMomentumPanel   |
+//|   (status chip). The levels are DailyPivots'; the function is     |
 //|   CurrencyStrengthMatrix's PairPivotHit for one symbol. If CSM's  |
 //|   pivot rule changes, change it here too.                         |
 //+------------------------------------------------------------------+

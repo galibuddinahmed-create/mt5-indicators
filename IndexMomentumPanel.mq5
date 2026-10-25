@@ -4,16 +4,18 @@
 //|   PairStrengthSpread design for IndexMomentumMatrix:              |
 //|    - momentum on the primary and confirmation timeframe           |
 //|    - a status chip with the move state (EARLY / RUN / PULL / EXT /|
-//|      RANGE, or NO CLEAR MOVE) and the blended momentum value      |
+//|      RANGE, or NO CLEAR MOVE), today's pivot level in the move's  |
+//|      direction (IMM's PIVOT) and the blended momentum value       |
 //|    - in the title strip, the time left to the index's cash close  |
 //|      (amber in the last minutes), or to the next open when shut   |
 //|   Same engine and numbers as IndexMomentumMatrix                  |
 //|   (Include/IndexMomentumCore.mqh), same index names and sessions  |
-//|   (Include/IndexSessions.mqh). Keep the inputs equal to IMM's to  |
+//|   (Include/IndexSessions.mqh), same pivots                        |
+//|   (Include/DailyPivotHit.mqh). Keep the inputs equal to IMM's to  |
 //|   see identical values. Insight only: it never trades.            |
 //+------------------------------------------------------------------+
 #property copyright "Galib"
-#property version   "1.10"
+#property version   "1.20"
 #property indicator_chart_window
 #property indicator_plots 0
 
@@ -54,6 +56,7 @@ input color            InpAccentColor   = C'86,156,255'; // Accent (title bar)
 
 #include <IndexMomentumCore.mqh>
 #include <IndexSessions.mqh>
+#include <DailyPivotHit.mqh>       // today's pivot level, shared with IndexMomentumMatrix and FxMomentumMatrix
 
 #define FONT_MONO     "Consolas"
 #define FONT_BOLD     "Consolas Bold"
@@ -61,6 +64,7 @@ input color            InpAccentColor   = C'86,156,255'; // Accent (title bar)
 #define CLR_MUTED     C'128,134,152'
 #define CLR_DIM       C'82,86,102'
 #define CLR_WARN      C'245,166,35'
+#define CLR_PIV2      C'230,200,90'     // CurrencyStrengthMatrix's pivot level 2
 #define CLR_POS       C'38,208,124'
 #define CLR_NEG       C'240,84,84'
 #define CLR_NEUTRAL   C'150,155,168'
@@ -78,6 +82,11 @@ string    g_prefix   = "IMP_";
 IMC_State   g_s;                // momentum and move state of the chart's symbol
 IXS_Session g_ss;               // its cash session (hasSess false = unknown)
 int         g_index    = -1;    // built-in index the chart's symbol is, -1 = none
+int         g_pivDir   = 1;     // pivots taken in VALUE's direction: +1 R levels, -1 S levels
+int         g_pivLevel = -1;    // furthest level hit today: 1..3, 0 = none, -1 = D1 data loading
+double      g_pivPP    = 0.0;   // today's pivot point
+double      g_pivLv[3];         // R1..R3 or S1..S3
+double      g_pivExt   = 0.0;   // today's high (up) or low (down)
 int         g_tick     = 0;     // 1-second timer ticks since last calc
 datetime    g_initTime = 0;
 
@@ -98,6 +107,8 @@ int OnInit()
    IMC_Reset(g_s);
    if(!IMC_CreateHandles(g_s, _Symbol))
       PrintFormat("IMP: indicator handles for %s could not all be created (error %d)", _Symbol, GetLastError());
+   double tmp[];
+   CopyClose(_Symbol, PERIOD_D1, 0, 2, tmp);    // start the D1 download for the pivots
    g_initTime = TimeLocal();
 
    // cash session: the input if set, else the built-in one for this index
@@ -155,6 +166,10 @@ void Calc()
   {
    IMC_CalcMomentum(g_s, _Symbol);
    IMC_CalcMove(g_s, _Symbol);
+   // today's pivot level in VALUE's direction (IMM's and FxMomentumMatrix's rule)
+   g_pivDir = (g_s.value >= 0.0) ? 1 : -1;
+   if(!g_s.primOk || !PivotHit(_Symbol, g_pivDir, g_pivLevel, g_pivPP, g_pivLv, g_pivExt))
+      g_pivLevel = -1;
    g_now = TimeTradeServer();
    UpdateServerOffset();
    if(g_ss.hasSess)
@@ -254,6 +269,43 @@ color MoveColor(const int mv)
       case MV_RANGE: return(CLR_RANGE);
      }
    return(CLR_MUTED);
+  }
+//+------------------------------------------------------------------+
+//| Chip pivot, as IMM's PIVOT: R1-R3 / S1-S3 hit today, "—" none     |
+//| yet, "--" while D1 data loads.                                    |
+//+------------------------------------------------------------------+
+string PivotText()
+  {
+   if(g_pivLevel < 0)  return("--");
+   if(g_pivLevel == 0) return("\x2014");
+   return(((g_pivDir >= 0) ? "R" : "S") + (string)g_pivLevel);
+  }
+//+------------------------------------------------------------------+
+color PivotColor()
+  {
+   if(g_pivLevel == 1) return(CLR_POS);
+   if(g_pivLevel == 2) return(CLR_PIV2);
+   if(g_pivLevel == 3) return(CLR_WARN);
+   return(CLR_DIM);
+  }
+//+------------------------------------------------------------------+
+string PivotTip()
+  {
+   string legend = "Furthest daily Fibonacci pivot reached today in the move's direction: R1 / R2 / R3 "
+                   "when VALUE is up (today's high), S1 / S2 / S3 when down (today's low). Same levels as "
+                   "DailyPivots and IndexMomentumMatrix's PIVOT: yesterday's PP +/- 0.382 / 0.618 / 1.000 x its range.";
+   if(g_pivLevel < 0)
+      return("Pivots: daily data still loading. " + legend);
+   int    dg   = (int)SymbolInfoInteger(_Symbol, SYMBOL_DIGITS);
+   bool   up   = (g_pivDir >= 0);
+   string side = up ? "R" : "S";
+   return(StringFormat("Pivots: today's %s %s %s (PP %s, %s1 %s, %s2 %s, %s3 %s). %s",
+                       up ? "high" : "low", DoubleToString(g_pivExt, dg),
+                       (g_pivLevel > 0) ? "hit " + side + (string)g_pivLevel : "has not reached " + side + "1",
+                       DoubleToString(g_pivPP, dg),
+                       side, DoubleToString(g_pivLv[0], dg),
+                       side, DoubleToString(g_pivLv[1], dg),
+                       side, DoubleToString(g_pivLv[2], dg), legend));
   }
 //+------------------------------------------------------------------+
 //| Chip text: arrow and state for a directional move, else a word.   |
@@ -407,7 +459,9 @@ void DrawPanel()
         }
       y += g_lh + gap;
 
-      // status chip: move state on the left, blended VALUE on the right
+      // status chip: move state on the left, today's pivot level in the
+      // middle (not for NO CLEAR MOVE: its direction is noise), blended
+      // VALUE on the right
       int    mv     = g_s.move;
       bool   dirMv  = (mv == MV_EARLY || mv == MV_RUN || mv == MV_PULL || mv == MV_EXT);
       color  sCol   = MoveColor(mv);
@@ -423,6 +477,20 @@ void DrawPanel()
       MakeRect(P+"st_ca", cx - CX(0.4), y, 3, chipH, sCol);
       MakeLabel(P+"st_ct", cx + CX(0.6), ty, StatusText(mv), sCol, InpFontSize,
                 dirMv ? FONT_BOLD : FONT_MONO, ANCHOR_LEFT_UPPER, tip);
+      if(mv != MV_FLAT)
+        {
+         double small = (double)g_fsS / InpFontSize;    // small-font width in main-font chars
+         string pTip  = PivotTip();
+         MakeLabel(P+"st_pl", cx + CX(8.3), ty + (g_lh - g_lhs) * 3 / 4, "pivot", CLR_MUTED, g_fsS,
+                   FONT_MONO, ANCHOR_LEFT_UPPER, pTip);
+         MakeLabel(P+"st_pv", cx + CX(8.3 + 5.0 * small + 0.5), ty, PivotText(), PivotColor(), InpFontSize,
+                   (g_pivLevel > 0) ? FONT_BOLD : FONT_MONO, ANCHOR_LEFT_UPPER, pTip);
+        }
+      else
+        {
+         ObjectDelete(0, P+"st_pl");
+         ObjectDelete(0, P+"st_pv");
+        }
       MakeLabel(P+"st_gv", right - CX(0.4), ty, StringFormat("%+.2f", g_s.value),
                 (mv == MV_FLAT) ? CLR_MUTED : ValueColor(g_s.value, VALUE_FULL),
                 InpFontSize, FONT_BOLD, ANCHOR_RIGHT_UPPER, tip);
