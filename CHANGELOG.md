@@ -4,6 +4,19 @@ Versions match `#property version` in each `.mq5`.
 
 ## SmaEngulfScanner
 
+### 1.11 (2026-10-25)
+- **EMA filter** (Galib's filter: he uses the 200 EMA on the M30 chart): with `InpEmaFilter` (on, new "EMA filter" group), a BUY's trigger must close above the M30 EMA 200 and a SELL's below it; on it fails.
+  - **The line:** MT5's Moving Average (200, Exponential, Close), the white line in both LTF templates, on `InpEmaTf` (M30); `InpEmaPeriod` sets the period.
+  - **Computed here** from the last 1,000 closed M30 bars, recomputed when an M30 bar closes (`UpdateEma`), seeded as MT5 seeds its EMA.
+  - **At the close:** the EMA is the one the M30 chart shows when the trigger closes, the forming M30 bar's at that close (`EmaAt`, `EmaSideOk`).
+  - **Panel:** `touch` needs the forming candle on the trade side too. The `D` mark is grey while the bid is on the other side of the EMA from the bias, and its tooltip gives the EMA. Signal tooltips give the EMA at the close.
+  - **Loading:** a pair whose M30 bars are still loading is pending and gives no signals.
+- **Replay (12–23 Oct, 9.5 trading days; the cache window moved a day since 1.10's run):**
+  - All 37 of Galib's entry candles closed on the trade side of the M30 EMA 200: still 24 on the entry candle, 27 within 2.
+  - Signals with the lists ignored: 184 → 153 a day (−17%).
+  - "Either list" alerts: 80 → 78 a day; "Both" unchanged at 44; inside the alert window 50 → 48. The lists already hold back most of what the EMA removes.
+  - The docs' replay table is rerun on this window for every version.
+
 ### 1.10 (2026-10-24)
 - **Fix: false "alerts paused / resumed" after the PC wakes.** On Saturday 24 October the PC woke at 02:50 and 07:46 UAE, and each time the scanner popped up "alerts paused, no list from CurrencyStrengthMatrix and FxMomentumMatrix_H1" and, 4 s later, "alerts resumed". CSM's and FMM's last updates were hours old until their timers ran again, and the scanner's ran first.
   - Now a list that stops updating shows `wait` and gets a minute (`LIST_GRACE`) to come back before it's `off`; the notice comes only when what the mode needs is off (`ListState`, `ListsPaused`).

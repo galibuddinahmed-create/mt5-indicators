@@ -2,10 +2,10 @@
 
 Everything needed to change this indicator safely: what it does, how each part works, why it works that way, and what to test. User-facing basics are in the [README](../README.md#smaengulfscanner). Version history is in [CHANGELOG.md](../CHANGELOG.md).
 
-Current version: **1.10** (`#property version` in `SmaEngulfScanner.mq5`). Object prefix `SES_`.
+Current version: **1.11** (`#property version` in `SmaEngulfScanner.mq5`). Object prefix `SES_`.
 ## Purpose
 
-Galib trades pullbacks in the direction of the bigger picture. On the BUY side of the daily bias (price above today's pivot point), price pulls back to the 20 SMA (or within a hair of it) and StochDivergence's blue line goes below 20. Then a bullish engulfing closes at or beyond the 78.6% fib level of its own range. The SELL side is the mirror case, with the blue line above 80. Once the day has reached DailyPivots' R3 or S3, nothing more on that pair until the next day. The scanner watches for that on the 28 FX pairs:
+Galib trades pullbacks in the direction of the bigger picture. On the BUY side of the daily bias (price above today's pivot point), price pulls back to the 20 SMA (or within a hair of it) and StochDivergence's blue line goes below 20. Then a bullish engulfing closes at or beyond the 78.6% fib level of its own range. The SELL side is the mirror case, with the blue line above 80. The trigger also closes on the trade side of the M30 EMA 200: above it for a BUY, below for a SELL. Once the day has reached DailyPivots' R3 or S3, nothing more on that pair until the next day. The scanner watches for that on the 28 FX pairs:
 
 - **Panel:** a grid of every pair × every timeframe turned on. Each cell shows a pullback that's ready (`touch`) or a BUY / SELL. Each row also shows the daily bias and the CSM / FMM lists.
 - **Alert:** an MT5 popup when a BUY / SELL candle closes, and (since 1.04, on by default) a push to the MT5 app on Galib's phone.
@@ -27,6 +27,7 @@ Decisions Galib made (2026-10-23):
 | Alert window (1.08) | popups and pushes only from the Asian (Tokyo) open, 09:00 Tokyo, to the London close, 16:00 London, following the clock changes. Galib stops looking for trades from the London close to the next Asian open. Monday to Friday only since 1.10. |
 | Lists going missing (1.10) | a list counts as off only after a minute without updates, so the PC waking up or CSM / FMM reloading gives no "paused / resumed" notice |
 | Pivot stop (1.09) | no signal on a pair once its day's high has reached DailyPivots' Fibonacci R3 or its low S3, in either direction, until the next day (Galib's rule) |
+| EMA filter (1.11) | a BUY only if the trigger closes above the 200 EMA of the M30 chart, a SELL only below it (Galib's filter). The templates' white Moving Average is that line: 200, Exponential, Close. |
 | Panel | grid of all 28 pairs × the timeframes turned on |
 | Default timeframes | every MT5 timeframe from M5 to M30: M5, M6, M10, M12, M15, M20, M30 |
 | Trigger | CandleSetups' engulfing rule (GitHub `galibuddinahmed-create/CandleSetups`, 3.10) with its defaults. Its outside-bar rule is an option (1.02), off by default since 1.03. |
@@ -35,7 +36,7 @@ Decisions Galib made (2026-10-23):
 | Stochastic filter (1.01) | StochDivergence's blue line (Sto Main, 5,3,3) below 20 for a BUY, above 80 for a SELL, on the trigger candle or one of the 2 before it |
 | Triggers that fail only the stochastic (1.01) | hidden: the cell shows the touch / nothing as if there were none |
 
-**Why the daily bias (1.02):** Galib's 37 "trend continuation" trades from 16 to 23 October (Ledger, one screenshot each) all went with DailyPivots' daily bias and with CSM's POTENTIAL BUY / SELL (FxMomentumPanel's arrow on 23 Oct). On a deep pullback the 20 SMA can flatten or turn with it, and the slope rule rejected one trade he took (NZDCAD M12, 19 Oct). See [Tested on Galib's trades](#tested-on-galibs-trades-102109).
+**Why the daily bias (1.02):** Galib's 37 "trend continuation" trades from 16 to 23 October (Ledger, one screenshot each) all went with DailyPivots' daily bias and with CSM's POTENTIAL BUY / SELL (FxMomentumPanel's arrow on 23 Oct). On a deep pullback the 20 SMA can flatten or turn with it, and the slope rule rejected one trade he took (NZDCAD M12, 19 Oct). See [Tested on Galib's trades](#tested-on-galibs-trades-102111).
 
 The FX template `regular currency pair ltf fx (clean)` has Bollinger Bands (20, 2) and DailyPivots. The Bollinger middle line is the 20 SMA on close, the line this scanner uses, and DailyPivots' corner label shows the same daily bias as the `D` column.
 
@@ -48,6 +49,7 @@ OnTimer ─> Scan() ─> DrawPanel() ─> set next timer
              ├─ ReadLists()                            CSM_L_* / FMMH1_L_* global variables
              ├─ for each pair found
              │    ├─ CopyRates(D1, 10 bars)            today's PP, bias, R3 / S3 (D column)
+             │    ├─ UpdateEma()                       M30 EMA200, recomputed when an M30 bar closes
              │    └─ for each timeframe turned on
              │         ├─ CopyRates(shift 0 .. BarsNeeded-1)
              │         ├─ EvalCell()                   PP, SMA, stochastic, direction, R3 / S3 hit, newest signal, touch
@@ -82,6 +84,7 @@ OnTimer ─> Scan() ─> DrawPanel() ─> set next timer
   - Touch tolerance's ATR: `InpShowBars + InpTouchBars + 14`, which is 22.
   - The touch and stochastic windows are at least the longest pattern (`InpMaxMiddle + 2`, 4 candles), and its oldest indecision candle looks back `PB_ClearBars` / `HM_MinTrendBars` (5) candles (1.07).
 - **Daily bars:** the last 10 (`D1_BARS`) per pair per scan, for the pivot points and R3 / S3.
+- **M30 bars (1.11):** with the EMA filter on, the last 1,000 closed M30 bars (5 × the EMA period) per pair, only when a new M30 bar has closed (`UpdateEma`). Until they are there, the pair counts as pending and gives no signals.
 - **The day's own bars (1.09):** only when a trigger's day has reached R3 / S3 by now, `PivotExtremeHit` reads that timeframe's highs / lows from the day's open to the trigger (`CopyHigh` / `CopyLow`), to see whether the level was reached before the trigger closed.
 - **Not all bars yet:** the cell keeps its last state (`··` at first) and counts as pending. Without daily bars, the whole pair is pending, unless the direction comes from the SMA slope alone.
 
@@ -100,14 +103,15 @@ For a closed candle `i`:
 | Stochastic (1.01) | with `InpStochFilter` (on): the blue line below `InpStochLow` (20) for a BUY / above `InpStochHigh` (80) for a SELL on candle `i` or one of the `InpStochBars − 1` (2) before it (`StochReached`, below) |
 | Bollinger rule (1.07) | with `InpBandRule` (on): invalid if the trigger candle touches the middle band (`low ≤ SMA ≤ high`) and the upper or lower band (`high ≥ SMA + 2σ` or `low ≤ SMA − 2σ`). σ = standard deviation of the last `InpMAPeriod` closes, as MT5's Bollinger Bands; 2 = `InpBandDev` (`BandInvalid`). |
 | Pivot stop (1.09) | with `InpPivotStop` (on): no signal if candle `i`'s day had reached its R3 (high) or S3 (low) by the close of candle `i`, either direction ([below](#pivot-stop-pivotextremehit-dayr3s3-109)) |
-| Signal | BUY = BUY side + bullish trigger + close side + close in its range + Bollinger rule + stochastic + touch + the day hasn't reached R3 / S3; SELL = the mirror. With a 3- / 4-candle trigger, the stochastic and touch windows stretch to cover the whole pattern. |
+| EMA filter (1.11) | with `InpEmaFilter` (on): a BUY's trigger closes above the M30 EMA 200, a SELL's below it; exactly on it fails ([below](#ema-filter-updateema-emaat-emasideok-111)) |
+| Signal | BUY = BUY side + bullish trigger + close side + close in its range + Bollinger rule + stochastic + touch + the day hasn't reached R3 / S3 + above the M30 EMA 200; SELL = the mirror. With a 3- / 4-candle trigger, the stochastic and touch windows stretch to cover the whole pattern. |
 
 What each cell shows (`EvalCell`), the first match wins:
 
 | State | Text | When |
 |---|---|---|
 | `CELL_SIGNAL` | `BUY` / `SELL`, with `n` from the second candle on (`BUY 3`) | the newest signal among the last `InpShowBars` (5) closed candles; `n` = candles closed since. A trigger that fails any rule, the stochastic included, isn't a signal and isn't shown. |
-| `CELL_TOUCH` | `▲ touch` / `▼ touch` | everything but the trigger is in place. The direction is on (last closed candle). Price is at the SMA on the forming candle or within the last `InpTouchBars − 1` closed candles. The stochastic is beyond its level on the forming candle or within the last `InpStochBars − 1` closed ones. A trigger closing now would count. Today hasn't reached R3 / S3 (1.09). The forming candle is used only for this display, never for a signal. |
+| `CELL_TOUCH` | `▲ touch` / `▼ touch` | everything but the trigger is in place. The direction is on (last closed candle). Price is at the SMA on the forming candle or within the last `InpTouchBars − 1` closed candles. The stochastic is beyond its level on the forming candle or within the last `InpStochBars − 1` closed ones. A trigger closing now would count. Today hasn't reached R3 / S3 (1.09). The forming candle is on the trade side of the M30 EMA 200 (1.11). The forming candle is used only for this display, never for a signal. |
 | `CELL_TREND` | `·` with the daily bias; `▲` / `▼` / `─` with the SMA slope or both | no setup. With the daily bias the direction is the same on every timeframe, so it's in the `D` column instead. Once today reached R3 / S3, the tooltip says so (1.09). |
 | `CELL_LOADING` | `··` | no history yet |
 | `CELL_NA` | `n/a` | pair not at this broker |
@@ -136,7 +140,32 @@ Galib doesn't take a pattern on a day that has already reached R3 or S3: the day
 - **By the trigger's close:** `PivotExtremeHit` finds the trigger's day in the daily bars and takes R3 / S3 from the day before. If the whole day so far hasn't reached them, it's a quick no. Otherwise it reads the timeframe's highs / lows from the day's open to the trigger. So a signal that closed before the hit stays a signal (and alerted), and later ones don't appear.
 - **The day** is the broker's (server) day, as DailyPivots' D1 bars: on Fusion it starts at 00:00 server time, 01:00 UAE (02:00 from 1 November). R3 / S3 reset then.
 - **Today's state:** `Scan` sets `PairRow.extHit` from today's D1 high / low. While it's set, the `D` mark is grey, its tooltip adds "hit today, so no new signals on this pair until tomorrow", `touch` doesn't show, and cells with no setup say "R3 / S3 already hit today" (`BiasColor`, `BiasTip`, `CellTip`).
-- **On the replay** (13–22 October, full days): 86 of 224 pair-days (38%) reached R3 or S3 (35 R3, 51 S3), half of them by about 11:00 server time. The rule cut signals from 224 to 183 a day (lists ignored) and "Either list" alerts from 113 to 78. None of Galib's 37 trades was on a day that had already reached R3 / S3 ([below](#tested-on-galibs-trades-102109)).
+- **On the replay** (13–22 October, full days): 86 of 224 pair-days (38%) reached R3 or S3 (35 R3, 51 S3), half of them by about 11:00 server time. The rule cut signals from 224 to 183 a day (lists ignored) and "Either list" alerts from 113 to 78. None of Galib's 37 trades was on a day that had already reached R3 / S3 ([below](#tested-on-galibs-trades-102111)).
+
+### EMA filter (`UpdateEma`, `EmaAt`, `EmaSideOk`, 1.11)
+
+Galib takes a bullish pattern only above the 200 EMA of the M30 chart and a bearish one only below it, judged by the signal candle's close. With `InpEmaFilter` (on), a BUY's trigger must close above that EMA and a SELL's below it.
+
+- **The line:** MT5's Moving Average with period `InpEmaPeriod` (200), Exponential, Close, on `InpEmaTf` (M30). Both LTF templates draw it as the white line. On an M30 chart it is the same line as here; on an M5 chart the white line is the M5 EMA 200, a different line.
+- **Computed here, no `iMA` handle:**
+  - **When:** each pair's EMA is worked out again only when a new M30 bar has closed (`UpdateEma`, at most once every 30 minutes).
+  - **How:** over the last 5 × 200 = 1,000 closed M30 bars, seeded with the oldest close, as MT5 seeds its EMA. After 1,000 bars the seed's weight is (1 − 2/201)^1000 ≈ 0.00005, under 0.1 pip on any pair, so it is MT5's line.
+  - **Kept:** the last 512 values (`EMA_KEEP`, about 10 days of M30).
+- **At the signal candle's close (`EmaAt`):** the EMA the M30 chart shows when the trigger closes, i.e. its forming M30 bar's EMA at that close: EMA of the last M30 bar closed before then + 2/201 × (close − that EMA).
+  - **An M5 trigger closing at 10:05:** the M30 bar 10:00 is forming, so it is the 09:30 bar's EMA moved by the trigger's close.
+  - **A trigger closing at 10:30:** the 10:00 M30 bar closes with that same close, so the result is that bar's own EMA.
+  - **M12 / M20 triggers** closing mid-bar work the same way.
+- **Strictly:** a close exactly on the EMA fails both ways.
+- **Panel:**
+  - `touch` needs the forming candle on the trade side too.
+  - The `D` mark turns grey while the bid is on the other side of the EMA from the daily bias, since no signal can come then. Its tooltip gives the EMA ("M30 EMA200 1.12196: price below it, so no BUYs now").
+  - A signal's tooltip gives the EMA at its close; a no-setup cell says when the EMA blocks it.
+- **Loading:** until a pair's 1,000 M30 bars are there, it is pending (`loading` in the info line) and gives no signals, rather than signals the filter couldn't check.
+- **On the replay** (12–23 October, ses_test):
+  - **Your trades:** all 37 entry candles closed on the trade side of the M30 EMA 200, so it rejected none; still 24 / 27.
+  - **Raw signals:** 184 → 153 a day with the lists ignored (−17%).
+  - **Alerts:** "Either list" 80 → 78 a day; inside the alert hours 50 → 48.
+  - **Why so few alerts go:** a pair on CSM's or FMM's list in a direction is mostly already on that side of the M30 EMA 200, so the filter mainly cuts signals the lists were already holding back.
 
 ### 3- and 4-candle engulfing (`TriggerAt`, `IndecisionAt`, 1.07)
 
@@ -164,7 +193,7 @@ On Galib's trades, price often turned a fraction of a pip before the middle band
 
 - **ATR:** the average true range of the last 14 bars (max(high, previous close) − min(low, previous close)), as MT5's ATR, computed in `EvalCell` for every bar. The tolerance uses the ATR of the candle being checked.
 - **Why ATR, not pips:** it scales with the pair and the timeframe. On the four near-miss trades (M5–M12), 0.15 ATR was roughly 0.4–1 pip.
-- **0.15:** the smallest of 0.10 / 0.15 / 0.20 that lets all four near-miss touches count. Three of those trades then signal; the fourth also missed the stochastic. 0.10 caught one; 0.20 caught no more than 0.15 and gave more signals ([table](#tested-on-galibs-trades-102109)).
+- **0.15:** the smallest of 0.10 / 0.15 / 0.20 that lets all four near-miss touches count. Three of those trades then signal; the fourth also missed the stochastic. 0.10 caught one; 0.20 caught no more than 0.15 and gave more signals ([table](#tested-on-galibs-trades-102111)).
 - **The stochastic stays strict** (Galib's choice): its near-misses (77.9–79.8, 20.8–21.7) aren't let in.
 - **`touch` in the grid** uses the same tolerance. The tooltips say "touch (within 0.15 ATR)" (`TolText`).
 
@@ -205,7 +234,7 @@ A port of `Detect()` in CandleSetups 3.10 (separate repo, `CandleSetups.mq5`): i
 - **`EB_SkipIfOutside`:** when on, a candle that also passes the outside-bar rule isn't an engulfing. That matches where CandleSetups draws a yellow EB arrow and not a white OB arrow. With outside bars as triggers the candle still signals, as an outside bar.
 - **Not ported:** pin bars, the other patterns, levels, combos, `*_MustFollow`, the session hours, the bar-height filters and the follow-colour filters. At CandleSetups' defaults those filters pass everything.
 
-### List mode (`ReadLists`, `Allowed`, `ListsUsable`, `CheckPause`)
+### List mode (`ReadLists`, `Allowed`, `ListState`, `ListsPaused`, `CheckPause`)
 
 CSM (2.92+) and FMM (1.07+) publish their lists as temporary terminal global variables on every recalc:
 
@@ -275,7 +304,7 @@ Galib stops looking for trades from the London close to the next Asian open, so 
   - Monday 04:00: `alerts till 20:00` (UK winter time).
 - **Outside the window:** the grid still shows every signal and touch, the log still prints them, and each signal is recorded as alerted, so nothing fires when the window opens. The "alerts paused / resumed" notice still pops up on the PC but isn't pushed.
 - **Panel:** the info line shows `alerts till 19:00` inside the window and `quiet till 04:00` outside, on the PC's clock (`WindowState`). The day is added when the next window is more than a day away: after Friday's London close and on Saturday it shows `quiet till Mon 04:00`. Its tooltip gives the current or next window, e.g. `next Mon 04:00-20:00` (`NextWindow`, `WindowText`).
-- **On the replay** (13–23 October, "Either list", 1.09 rules): 49 alerts a day inside the window of 78, i.e. M5 15, M6 14, M10 6, M12 5, M15 5, M20 3, M30 2 (1.08, before the pivot stop: 68 of 113). All 37 of Galib's trades were entered inside it.
+- **On the replay** (12–23 October, "Either list", 1.11 rules): 48 alerts a day inside the window of 78, i.e. M5 15, M6 13, M10 6, M12 5, M15 5, M20 3, M30 2. On earlier runs: 1.09 49 of 78, and 1.08 (before the pivot stop) 68 of 113, both on 13–23 October. All 37 of Galib's trades were entered inside it.
 
 ### Phone notifications (`SendPushes`, 1.04)
 
@@ -312,8 +341,8 @@ BUY/SELL n: n candles ago | touch: at SMA20 | D: bias  C F: lists
 | Lists line | the mode and each list's state, `live` / `wait` / `off` (1.10; amber when a list the mode needs is off); tooltip explains |
 | Info | last scan (local time), history still loading, `push on` / `PUSH NOT SET UP` (amber; tooltip: the fix), "click a cell to open" |
 | Columns | PAIR (8), D (2), C (2), F (3), one 8-character column per timeframe: 70 characters with 7 timeframes |
-| Colours | BUY lime on the last closed candle, sea green after; SELL tomato, then salmon; touch amber; D / C / F green ▲, red ▼; grey = not allowed by the lists, no setup, loading, and the D mark once today reached R3 / S3 (1.09). C / F `?`: grey while that list waits, amber when it's off. With the SMA slope rule, the arrows in the cells are dim green / red. |
-| Tooltips | pair: broker symbol (or the names tried); D: BULLISH / BEARISH, today's PP and R3 / S3, and whether they were hit; C / F: what the list says; cell: the state, the trigger, its day's PP, the SMA and its slope, the stochastic, the signal candle's time, whether it's on the lists |
+| Colours | BUY lime on the last closed candle, sea green after; SELL tomato, then salmon; touch amber; D / C / F green ▲, red ▼; grey = not allowed by the lists, no setup, loading, and the D mark once today reached R3 / S3 (1.09) or while the bid is on the other side of the M30 EMA 200 from the bias (1.11). C / F `?`: grey while that list waits, amber when it's off. With the SMA slope rule, the arrows in the cells are dim green / red. |
+| Tooltips | pair: broker symbol (or the names tried); D: BULLISH / BEARISH, today's PP and R3 / S3, and whether they were hit, the M30 EMA 200 and which side the price is on; C / F: what the list says; cell: the state, the trigger, its day's PP, the SMA and its slope, the stochastic, the M30 EMA 200 at its close, the signal candle's time, whether it's on the lists |
 | Click | a timeframe cell opens that pair / timeframe; the pair name (or D / C / F) opens the first timeframe. A chart that's already open is brought to the front, untouched. A new chart gets the template of the list the setup is on ([below](#which-template-a-new-chart-gets-templatefor-105)). TrendPatternScanner's `OpenChart` / `TemplatePath`. |
 | Fit and scroll | the panel stops `InpY` above the chart's bottom edge (FxMomentumMatrix 1.05's rule). Rows that don't fit scroll: wheel 3 rows, arrows 1, track a page; chart scrolling pauses while the mouse is over the panel. Redrawn on `CHARTEVENT_CHART_CHANGE`. |
 
@@ -369,6 +398,8 @@ CSM and FMM open charts with different templates, and the scanner follows the li
 | Bollinger rule (1.07) | Invalid if the trigger touches the middle band and an outer band | on | |
 | | Bollinger deviation | 2.0 | the period is the SMA period (20), as the template's Bollinger Bands (20, 2) |
 | Daily pivots (1.09) | No signals once the day's high reached R3 or its low S3 (DailyPivots' Fibonacci) | on | either level stops both directions until the next day |
+| EMA filter (1.11) | BUY only if the trigger closes above the EMA, SELL only below it | on | |
+| | EMA period / EMA timeframe | 200 / M30 | MT5's Moving Average, Exponential, Close; period 2–1000 |
 | Scanning & alerts | Rescan every N seconds | 5 | minimum 2 |
 | | Popup alert / Push to your phone | on / on | push on by default since 1.04; needs MT5's notification settings |
 | | Print the signals to the Experts log | on | |
@@ -402,7 +433,7 @@ These don't collide with any other indicator in this repo, so all can run on one
 | Interaction | `OnChartEvent` (mouse move / wheel, chart change, scroll buttons, track, cell click), `TemplateFor`, `ClickText`, `OpenChart`, `TemplatePath` |
 | Pairs | `LoadBrokerSymbols`, `TrySymbol`, `ScanSymbol`, `ResolveRow`, `InitRow`, `ParseSymbols` (from `Include/FxMomentumMatrix.mqh`); `Trim`, `Upper`, `SuffixOk` from `Include/IndexSessions.mqh` |
 | Lists | `ReadLists`, `ListLive`, `ListValue`, `ListState`, `CsmState`, `FmmState`, `StateText` (1.10), `UsesCsm`, `UsesFmm`, `Allowed`, `ListsPaused` (1.10, was `ListsUsable`), `ModeText`, `MissingText`, `CheckPause` |
-| Scanning | `Scan` (daily bars, today's bias and R3 / S3), `BarsNeeded`, `DayPP`, `DayR3S3` (1.09), `PivotExtremeHit` (1.09), `EvalCell` (PP, SMA, stochastic and ATR per bar), `SignalAt`, `DirAt`, `StochReached`, `TrendAt`, `Touched` (with the tolerance), `ClosePct` |
+| Scanning | `Scan` (daily bars, today's bias and R3 / S3), `BarsNeeded`, `DayPP`, `DayR3S3` (1.09), `PivotExtremeHit` (1.09), `UpdateEma`, `EmaAt`, `EmaSideOk`, `EmaName` (1.11), `EvalCell` (PP, SMA, stochastic and ATR per bar), `SignalAt`, `DirAt`, `StochReached`, `TrendAt`, `Touched` (with the tolerance), `ClosePct` |
 | Triggers (CandleSetups port) | `BodyPct`, `InBody`, `CloseTop`, `CloseBot`, `PatternsAt`, `EngulfOf`, `IndecisionAt` (1.07), `PatternText`, `TriggerText` (1.07), `DirText`, `TolText` |
 | Trigger and Bollinger rules (1.07) | `TriggerAt`, `BandInvalid` |
 | Alerts | `CheckNew`, `IsFresh`, `StochText`, `ListsAgree`, `ListsShort`, `SendAlerts`, `PrintSignals` |
@@ -412,20 +443,21 @@ These don't collide with any other indicator in this repo, so all can run on one
 | Helpers | `AddTf`, `ScrollBy`, `InPanel`, `ScrollGv`, `SetTimer`, `DirRuleText`, `BiasMark`, `BiasColor`, `BiasTip`, `ListsLine`, `ListsTip`, `ListMark`, `ListColor`, `ListTip`, `PairTip`, `CellText`, `CellColor`, `CellTip`, `CandleTime`, `TfName` |
 
 Data:
-- `PairRow`: one pair: names, broker symbol, digits, pip, CSM / FMM list values, today's PP and bias, today's R3 / S3 and whether today reached one (`extHit`).
-- `Cell`: one pair × timeframe: state, direction, SMA slope, SMA, stochastic, and the signal's direction, age, time, trigger bits, stochastic extreme, PP, close position in its range and indecision candles (`sigMid`). Stored row-major in `g_cells`.
+- `PairRow`: one pair: names, broker symbol, digits, pip, CSM / FMM list values, today's PP and bias, today's R3 / S3 and whether today reached one (`extHit`), and the EMA filter's line: the last 512 closed M30 bars' EMA (`emaVal`, `emaTime`, `emaN`, `emaLast`, `emaOk`) and the EMA and side now (`emaNow`, `emaSide`).
+- `Cell`: one pair × timeframe: state, direction, SMA slope, SMA, stochastic, and the signal's direction, age, time, trigger bits, stochastic extreme, PP, close position in its range, indecision candles (`sigMid`) and the M30 EMA at its close (`sigEma`). Stored row-major in `g_cells`.
 
 ## Keeping it in sync
 
 - **CandleSetups** (separate repo `galibuddinahmed-create/CandleSetups`): `PatternsAt`, `EngulfOf`, `IndecisionAt` and their helpers are a port of the engulfing, outside-bar, pin-bar and hanging-man parts of its `Detect()`. If those rules or their defaults change, port the change here. Keep the input names, so settings read the same in both.
 - **DailyPivots:** the daily bias is its rule, close against `(H + L + C) / 3` of the day before (`DayPP`). If DailyPivots' PP or bias rule changes, change `DayPP` / `DirAt` / the `D` column too. `DayR3S3` is its Fibonacci R3 / S3, the same rule as `Include/DailyPivotHit.mqh` (CSM's and FMM's PIVOT); if that changes, change both.
+- **The templates' 200 EMA:** the EMA filter's defaults (200, Exponential, Close, M30) are the white Moving Average in both LTF templates, read on the M30 chart. If Galib changes that line or the chart he reads it on, change `InpEmaPeriod` / `InpEmaTf`.
 - **StochDivergence:** the stochastic in `EvalCell` is its Sto Main formula (MT5's Stochastic, Low/High). If StochDivergence's formula changes, port it here. If its default %K / slowing change, change `InpStochK` / `InpStochSlowing` too.
 - **CurrencyStrengthMatrix and FxMomentumMatrix_H1:** the scanner reads the global variables their `PublishList` writes. Keep the names (`CSM_L_`, `FMMH1_L_`, `<PAIR>`, `TIME`), the values (+1 / −1 / 0) and the heartbeat. If FMM's prefix changes, change `GV_FMM` here.
 - **TrendPatternScanner:** the alert rules (`CheckNew`, `IsFresh`, start-up silence), `OpenChart` / `TemplatePath` and the scrollbar come from there. A fix to one usually belongs in both.
 - **FxMomentumMatrix:** the pair lookup is a copy of its `Include/FxMomentumMatrix.mqh` functions.
-- **The replay test** (`research/ses_test/`, not in git) repeats the rules in JavaScript. After a rule change, change it there too and rerun it ([below](#tested-on-galibs-trades-102109)).
+- **The replay test** (`research/ses_test/`, not in git) repeats the rules in JavaScript. After a rule change, change it there too and rerun it ([below](#tested-on-galibs-trades-102111)).
 
-## Tested on Galib's trades (1.02–1.09)
+## Tested on Galib's trades (1.02–1.11)
 
 `research/ses_test/` (not in git) replays the rules in Node on Fusion's MT5 cache files (`bases\FusionMarkets-Demo\history\<pair>\cache\<TF>.hc`, read-only; reader `research/imm_test/hc_read.js`).
 
@@ -435,24 +467,28 @@ Data:
 
 **Trades:** Galib's 37 Ledger trades tagged "trend continuation", 16–23 October 2026, Fusion 501045 ("mistake trades" left out). Entry times are UTC; Fusion's server is UTC+3 in October, checked against the screenshots' candle countdowns. The replayed lists agree with all 37 (below).
 
-**Signals per day** count every signal on the 28 pairs × M5–M30 with the CSM / FMM lists ignored, from 13 to 23 October: 8.5 trading days (weekdays in server time).
-- **Why 13 October:** MT5 trims its cache files as time passes; on 24 October the M5 and M6 caches started on 9 and 7 October. `ses_variants.js` counts from the first day every series covers.
-- **Earlier runs:** the counts in the CHANGELOG for 1.02–1.03 (276–289 a day) came from 1–23 October and aren't comparable with these. Those for 1.06–1.07 used 7.5 trading days (5/7 of the calendar days; the window has only one weekend) and were 13% too high; corrected 24 Oct.
+**Signals per day** count every signal on the 28 pairs × M5–M30 with the CSM / FMM lists ignored, from 12 to 23 October: 9.5 trading days (weekdays in server time). All rows below come from the same run (25 October, 1.11).
+- **Why 12 October:** MT5 trims its cache files as time passes, and which bars it keeps moves from run to run. `ses_variants.js` counts from the first day every series covers: 13 October on 24 October, 12 October on 25 October.
+- **Earlier runs:**
+  - The CHANGELOG's counts for 1.02–1.03 (276–289 a day) came from 1–23 October and aren't comparable with these.
+  - Those for 1.06–1.07 used 7.5 trading days (5/7 of the calendar days; the window has only one weekend) and were 13% too high; corrected 24 Oct.
+  - The 13–23 October counts (1.06–1.10) differ from these by 1–3 a day.
 
 | Rules | Signal on the candle before the entry | ... or one of the 2 before that | Signals per day |
 |---|---|---|---|
-| 1.01 (SMA slope, engulfings, exact touch) | 22 / 37 | 25 / 37 | 340 |
-| 1.02 (daily bias, outside bars too, exact touch) | 23 / 37 | 26 / 37 | 318 |
-| 1.03–1.05 (daily bias, engulfings, touch within 0.15 ATR) | 26 / 37 | 29 / 37 | 324 |
-| 1.06 (+ close at or beyond the 78.6% fib of its range) | 24 / 37 | 27 / 37 | 252 |
-| 1.06 with the close level at 78 | 24 / 37 | 27 / 37 | 255 |
-| 1.06 with the close level at 61.8 | 26 / 37 | 29 / 37 | 321 |
-| 1.06 + Bollinger rule | 24 / 37 | 27 / 37 | 223 |
-| 1.06 + 3- / 4-candle engulfing | 24 / 37 | 27 / 37 | 253 |
-| 1.07–1.08 (both) | 24 / 37 | 27 / 37 | 224 |
+| 1.01 (SMA slope, engulfings, exact touch) | 22 / 37 | 25 / 37 | 337 |
+| 1.02 (daily bias, outside bars too, exact touch) | 23 / 37 | 26 / 37 | 315 |
+| 1.03–1.05 (daily bias, engulfings, touch within 0.15 ATR) | 26 / 37 | 29 / 37 | 320 |
+| 1.06 (+ close at or beyond the 78.6% fib of its range) | 24 / 37 | 27 / 37 | 249 |
+| 1.06 with the close level at 78 | 24 / 37 | 27 / 37 | 252 |
+| 1.06 with the close level at 61.8 | 26 / 37 | 29 / 37 | 317 |
+| 1.06 + Bollinger rule | 24 / 37 | 27 / 37 | 222 |
+| 1.06 + 3- / 4-candle engulfing | 24 / 37 | 27 / 37 | 250 |
+| 1.07–1.08 (both) | 24 / 37 | 27 / 37 | 223 |
 | 1.07 with CandleSetups' 10-pip pin bars | 24 / 37 | 27 / 37 | 223 |
 | 1.07 with up to 1 indecision candle | 24 / 37 | 27 / 37 | 223 |
-| **1.09** (+ no signal once the day reached R3 / S3) | **24 / 37** | **27 / 37** | **183** |
+| 1.09–1.10 (+ no signal once the day reached R3 / S3) | 24 / 37 | 27 / 37 | 184 |
+| **1.11** (+ trigger closes on the trade side of the M30 EMA 200) | **24 / 37** | **27 / 37** | **153** |
 
 Variants tried on earlier versions (1–23 October counts, so the per-day numbers are on the older scale):
 - **Touch tolerance (on 1.03):** 0.10 ATR: 24 / 27 trades; 0.20 ATR: 26 / 29, more signals than 0.15. Outside bars added no trade.
@@ -465,9 +501,9 @@ At the entry candle:
 - **Other rules:** 36 closed on the trade side of the SMA, 28 had the stochastic beyond 80 / 20 within 3 candles, and 32 had touched the SMA within 3 candles exactly.
 - **Close position (1.06):** 34 closed at or beyond 78.6% of their range. The other three closed at 72% (EURUSD M15, 23 Oct), 77% (USDCAD M30, 23 Oct) and 36% (EURCAD M6, which had no engulfing anyway).
 
-1.07's Bollinger rule rejected none of the 37 entry candles, and the 3- / 4-candle engulfing added none. 1.09's pivot stop rejected none either: no entry came after its day had reached R3 / S3. So the misses are 1.06's.
+1.07's Bollinger rule rejected none of the 37 entry candles, and the 3- / 4-candle engulfing added none. 1.09's pivot stop rejected none either: no entry came after its day had reached R3 / S3. Nor did 1.11's EMA filter: every entry candle closed on the trade side of the M30 EMA 200. So the misses are 1.06's.
 
-The 10 trades 1.09 misses:
+The 10 trades 1.11 misses:
 - **Stochastic short of 80 / 20 (6):** 77.9–79.8 for SELLs, 20.8 / 21.7 for BUYs, and one at 74.5. Kept out on purpose (strict stochastic).
 - **Closed below the 78.6% level (2):** the EURUSD M15 and USDCAD M30 trades above. A 78 level drops them too.
 - **No engulfing (2):** on the entry candle.
@@ -478,7 +514,7 @@ The tolerance was picked by looking at these same trades, so these numbers flatt
 
 ### With the CSM / FMM lists
 
-`ses_lists.js` rebuilds both lists at the close of every 1.09 signal, as the live indicators would have shown them:
+`ses_lists.js` rebuilds both lists at the close of every 1.11 signal, as the live indicators would have shown them:
 - **Bars:** closed H1 / H2 / H4 bars come from their caches; the forming bar is built from the M5 bars closed by then.
 - **Lag:** on M6 / M12 closes the forming bar lags by at most 4 minutes. On the other timeframes it's exact.
 - **FMM:** IndexMomentumCore's momentum, 65% H1 + 35% H2, with UPTRENDS / DOWNTRENDS at ±0.5.
@@ -491,17 +527,19 @@ The tolerance was picked by looking at these same trades, so these numbers flatt
 
 | Alert mode | Alerts per day | M5 | M6 | M10 | M12 | M15 | M20 | M30 | Per pair per day |
 |---|---|---|---|---|---|---|---|---|---|
-| All pairs (lists ignored) | 183 | 54 | 47 | 24 | 20 | 16 | 13 | 9 | 6.5 |
-| CSM only | 62 | 19 | 16 | 8 | 7 | 6 | 4 | 3 | 2.2 |
-| FMM only | 60 | 19 | 15 | 8 | 7 | 6 | 3 | 3 | 2.1 |
-| **Either list (default)** | **78** | **23** | **20** | **10** | **9** | **7** | **5** | **4** | **2.8** |
-| Both lists | 43 | 14 | 11 | 6 | 5 | 4 | 3 | 2 | 1.5 |
+| All pairs (lists ignored) | 153 | 46 | 39 | 20 | 15 | 14 | 10 | 8 | 5.4 |
+| CSM only | 63 | 19 | 16 | 9 | 6 | 6 | 4 | 3 | 2.2 |
+| FMM only | 59 | 18 | 15 | 9 | 6 | 5 | 3 | 3 | 2.1 |
+| **Either list (default)** | **78** | **24** | **20** | **11** | **8** | **7** | **5** | **4** | **2.8** |
+| Both lists | 44 | 14 | 11 | 6 | 5 | 4 | 2 | 2 | 1.6 |
 
-- **1.08, before the pivot stop:** 224 lists ignored, 89 CSM only, 93 FMM only, 113 Either, 69 Both. The pivot stop takes out a bigger share of the listed alerts (Either −31%) than of all signals (−18%). Likely because a listed pair is moving strongly, and a strong day reaches R3 / S3 more often.
-- **Per day (Either):** between 37 and 109 a day on full days (13–22 October); 44 on the half day of 23 October.
-- **By hour:** spread over all 24 server hours, about 2–6 an hour, with no quiet session.
+These are 1.11's rules on 12–23 October (9.5 trading days).
+- **1.10, before the EMA filter, same window:** 184 lists ignored, 64 CSM only, 60 FMM only, 80 Either, 44 Both. The filter cuts 17% of all signals but only 2% of "Either list" alerts, and almost none of "Both lists". A pair a list has in a direction is nearly always on that side of the M30 EMA 200 already.
+- **1.08, before the pivot stop (13–23 October):** 224 lists ignored, 89 CSM only, 93 FMM only, 113 Either, 69 Both. The pivot stop takes out a bigger share of the listed alerts (Either −31%) than of all signals (−18%). Likely because a listed pair is moving strongly, and a strong day reaches R3 / S3 more often.
+- **Per day (Either):** between 35 and 104 a day on full days (12–22 October); 44 on the half day of 23 October.
+- **By hour:** spread over all 24 server hours, about 2–5 an hour, with no quiet session.
 - **Galib's 37 trades:** CSM's list had the pair the trade's way for all 37, FMM's for 32. "Either list" and "CSM only" would have let all of them alert; "Both lists" would have blocked 5.
-- **With the 1.08 alert window** (Tokyo open to London close): 49 a day ([above](#alert-window-inalertwindow-108)).
+- **With the 1.08 alert window** (Tokyo open to London close): 48 a day ([above](#alert-window-inalertwindow-108)).
 - **Not counted:**
   - Alerts are also capped at one per pair, timeframe and candle, and none at start-up; these hardly change the count.
   - Lists that aren't running pause alerts entirely.
@@ -512,6 +550,8 @@ The tolerance was picked by looking at these same trades, so these numbers flatt
 - **Non-standard timeframes:** M6, M10, M12 and M20 are built by the terminal from M1. The first load after a restart can take a few retries (the info line shows "loading").
 - **Daily bias near the PP:** when price sits on today's PP, the direction can change from one candle to the next, and the `D` column with it. The signal uses its own candle's close.
 - **New day:** at the server's midnight the PP, R3 and S3 change and the pivot stop clears. Signal candles from yesterday keep yesterday's PP and R3 / S3.
+- **EMA filter on higher timeframes:** a signal is checked against the M30 EMA at its close, and only the last 512 M30 bars (about 10 days) are kept. With D1 or W1 turned on, signals older than that can't be checked and don't show.
+- **EMA filter, the chart's white line:** on an M5 or M6 chart the templates' white Moving Average is that chart's own EMA 200, not the M30 one the scanner uses. Compare on an M30 chart, or with the D tooltip.
 - **Pivot stop, Fibonacci only:** the scanner always uses DailyPivots' Fibonacci R3 / S3. With DailyPivots set to Standard pivots, the R3 / S3 lines on the chart are different levels.
 - **Pivot stop after a signal:** a signal that closed before the day reached R3 / S3 stays in the grid and has alerted; only later triggers are stopped.
 - **One CSM and one FMM per terminal:** a second instance writes the same global variables, and removing either deletes them until the other writes again (within 5 s). CSM in "Chart timeframe" mode publishes the list for its chart's timeframe.
@@ -537,6 +577,7 @@ The tolerance was picked by looking at these same trades, so these numbers flatt
 | CandleSetups' engulfing rule (Galib's request) | So the scanner agrees with the arrows Galib knows. Ported, not `iCustom`: CandleSetups draws bitmaps and has no buffers to read, and 196 hidden copies would be heavy. |
 | Outside bars as triggers: on in 1.02, off since 1.03 (Galib's choices) | Galib tags his triggers "engulfing / outside bar pattern", so 1.02 added CandleSetups' Original outside-bar rule. The replay showed they added no trade, so Galib turned them off. |
 | Alert window from the Tokyo open to the London close (1.08, Galib's request) | Galib doesn't trade from the London close to the next Asian open. Session times in each city's own time follow the UK clock change by themselves; fixed UAE hours wouldn't. The broker's DST switch doesn't move it either. On the replay it kept 68 of 113 alerts a day and every one of his trades. |
+| EMA filter on the M30 EMA 200, judged at the trigger's close (1.11, Galib's filter) | It is how Galib reads the bigger trend on his M30 chart. Taking the EMA the M30 chart shows at that moment (its forming bar's) means the scanner agrees with what he would have seen when the trigger closed. Computed from bars rather than 28 `iMA` handles, as the SMA is; the seed is gone after 1,000 bars. On the replay it rejected none of his 37 trades and cut 17% of signals, but only 2% of "Either list" alerts: the lists mostly hold back the same pairs already. |
 | No signals once the day reached R3 / S3 (1.09, Galib's rule) | The day's move is spent by then. Either level stops both directions, as Galib put it. Judged at each trigger's close, so the grid doesn't rewrite signals that already alerted. On the replay it cut about 18% of signals and 31% of "Either list" alerts, and none of his trades. Fibonacci levels, as his template's DailyPivots and CSM's / FMM's PIVOT. |
 | A minute before a list counts as off (1.10, after the false notices of 24 Oct) | Two indicators' timers can't be ordered, and after a sleep the scanner's often runs first. A minute covers the PC waking and CSM / FMM reloading (a few seconds each). A list that's really gone still pauses alerts, a minute later. While a list waits, its alerts wait rather than go out on its old values: after a sleep those can be hours old. |
 | No alert window at the weekend (1.10, Galib's request) | The market is closed, so a notice then can only be about the PC or the terminal. Weekdays are taken from the Tokyo date of each window, so Monday's window starts at its Tokyo open and Friday's ends at its London close. |
@@ -567,6 +608,7 @@ There is no way to run MT5 from a script, so test on a chart after deploying.
    - **Close rule:** draw a Fibonacci on a BUY candle from its low to its high (SELL: high to low). The close is at or beyond the 78.6% line, and the tooltip's "closed at n% of its range" matches. Set the close level to 0: more BUY / SELL appear.
    - **Bollinger rule:** no BUY / SELL candle touches both the middle band and an outer band. Turn the rule off: a few more appear, and those do.
    - **3- / 4-candle engulfing:** a tooltip that says "engulfing after 1 / 2 indecision candles" has CandleSetups pin bars / hanging men (with CandleSetups set to `PB_ClearPips` 0) between an opposite-colour candle and the engulfing, which engulfs that first candle.
+   - **EMA filter:** open an M30 chart of a BUY / SELL pair. Its white Moving Average is the M30 EMA 200, and the signal candle's close (on its own timeframe) was above it for a BUY, below for a SELL. The cell tooltip's EMA value matches the Data Window's Moving Average on the M30 bar that was forming then, to within a few points. Hover `D`: it gives the EMA now; where it says "no BUYs now" / "no SELLs now", the D mark is grey and no `touch` shows. Turn "BUY only if the trigger closes above the EMA..." off: signals on the wrong side appear.
    - **Pivot stop:** on a pair whose day has reached DailyPivots' R3 or S3 line (Fibonacci), the `D` mark is grey and its tooltip says "hit today" with the same R3 / S3 as the chart's labels. No `touch` and no BUY / SELL after the candle that reached the line; a BUY / SELL from before it stays. Turn "No signals once the day's high reached R3..." off: the later ones appear.
 6. Set "BUY / SELL direction from" to SMA slope: the cells show ▲ / ▼ / ─ again (1.01's behaviour). Turn "Outside bars count as triggers" on: outside bars signal too, named in the tooltip and alert. Set the touch tolerance to 0: only candles that reach the middle line count.
 7. Remove FMM: the lists line shows `FMM wait` and a grey `?` in the `F` column, then after a minute `FMM off` (amber), and CSM-listed pairs still alert. Remove CSM too: after a minute `PAUSED`, everything grey, and one popup. Add one back: one "resumed" popup. Change CSM's chart timeframe: `CSM wait` for a few seconds and no popup.

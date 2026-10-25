@@ -25,6 +25,9 @@
 //|  global variables they publish (CSM_L_*, FMMH1_L_*).             |
 //|  Pivot stop (1.09): no signal once the day's high reached its    |
 //|  Fibonacci R3 or its low its S3 (DailyPivots' levels).           |
+//|  EMA filter (1.11): a BUY's trigger closes above the M30 EMA 200 |
+//|  (the templates' white line, on Galib's M30 chart), a SELL's     |
+//|  below it.                                                       |
 //|  Alert window (1.08): popups and pushes only from the Tokyo open |
 //|  (09:00 Tokyo) to the London close (16:00 London), DST followed,  |
 //|  Monday to Friday (1.10).                                        |
@@ -35,7 +38,7 @@
 //|  Design notes: docs/SmaEngulfScanner.md.                         |
 //+------------------------------------------------------------------+
 #property copyright   "Galib"
-#property version     "1.10"
+#property version     "1.11"
 #property description "The 28 FX pairs on the timeframes you pick: pullbacks to the SMA 20, then an engulfing or outside bar"
 #property description "in the daily bias' direction (CandleSetups' rules), with StochDivergence's blue line below 20 (BUY) /"
 #property description "above 80 (SELL). Alerts on a new one, optionally"
@@ -158,6 +161,11 @@ input double InpBandDev          = 2.0;      // Bollinger deviation (period = th
 input group "Daily pivots"
 input bool   InpPivotStop        = true;     // No signals once the day's high reached R3 or its low S3 (DailyPivots' Fibonacci)
 
+input group "EMA filter"
+input bool            InpEmaFilter = true;       // BUY only if the trigger closes above the EMA, SELL only below it
+input int             InpEmaPeriod = 200;        // EMA period (MT5's Moving Average: Exponential, Close)
+input ENUM_TIMEFRAMES InpEmaTf     = PERIOD_M30; // EMA timeframe
+
 input group "Scanning & alerts"
 input int   InpRescanSeconds   = 5;        // Rescan every N seconds
 input bool  InpAlerts          = true;     // Popup alert on a new BUY / SELL
@@ -206,6 +214,7 @@ input string InpTemplate    = "regular currency pair ltf fx (clean)"; // Click: 
 #define MAX_SHOW      10
 #define D1_BARS       10           // daily bars copied for the pivot points
 #define TOUCH_ATR     14           // ATR period for the touch tolerance
+#define EMA_KEEP      512          // EMA filter: closed bars of InpEmaTf kept per pair (M30: 10 days)
 #define PUSH_GAP      6            // s between pushes: MT5 allows at most 10 a minute
 #define PUSH_MAX      255          // MT5's longest push message
 
@@ -253,6 +262,13 @@ struct PairRow
    double            pp;        // today's PP, 0 while daily bars load
    double            r3, s3;    // today's Fibonacci R3 / S3 (DailyPivots), rounded to the digits
    bool              extHit;    // today's high has reached R3 or its low S3
+   bool              emaOk;     // EMA filter (1.11): emaVal / emaTime are up to date
+   int               emaN;      // values kept
+   datetime          emaLast;   // open time of the newest closed bar of InpEmaTf used, 0 = none yet
+   double            emaVal[EMA_KEEP];  // the EMA at the last emaN closed bars of InpEmaTf, oldest first
+   datetime          emaTime[EMA_KEEP]; // their open times
+   double            emaNow;    // the EMA now (the forming bar's, at the bid), 0 = unknown
+   int               emaSide;   // the bid: +1 above emaNow, -1 below, 0 at it or unknown
   };
 
 struct Cell
@@ -270,6 +286,7 @@ struct Cell
    double            sigPP;     // the signal day's PP
    double            sigClose;  // where the trigger closed in its range, % from its low (BUY) / high (SELL)
    int               sigMid;    // indecision candles between the engulfed candle and the engulfing (0-2)
+   double            sigEma;    // the EMA filter's line when the signal closed, 0 = filter off
   };
 
 //--- state
@@ -359,6 +376,11 @@ int OnInit()
       Print("SmaEngulfScanner: Tokyo open and London close must be times like 09:00 and 16:00.");
       return(INIT_PARAMETERS_INCORRECT);
      }
+   if(InpEmaFilter && (InpEmaPeriod < 2 || InpEmaPeriod > 1000 || PeriodSeconds(InpEmaTf) <= 0))
+     {
+      Print("SmaEngulfScanner: EMA period 2 to 1000, and a valid EMA timeframe.");
+      return(INIT_PARAMETERS_INCORRECT);
+     }
    if(InpStochK < 1 || InpStochSlowing < 1 || InpStochBars < 1
       || InpStochLow < 0.0 || InpStochHigh > 100.0 || InpStochLow >= InpStochHigh)
      {
@@ -393,6 +415,7 @@ int OnInit()
          g_cells[k].sigPP      = 0.0;
          g_cells[k].sigClose   = 0.0;
          g_cells[k].sigMid     = 0;
+         g_cells[k].sigEma     = 0.0;
         }
 
    // mouse events for wheel scrolling; chart scrolling is paused while over the panel
@@ -737,6 +760,11 @@ void InitRow(PairRow &r)
    r.r3 = 0.0;
    r.s3 = 0.0;
    r.extHit = false;
+   r.emaOk = false;
+   r.emaN = 0;
+   r.emaLast = 0;
+   r.emaNow = 0.0;
+   r.emaSide = 0;
   }
 
 //+------------------------------------------------------------------+
@@ -1089,6 +1117,19 @@ void Scan()
            }
         }
 
+      // the EMA filter's line (1.11); while its bars load, no signals on this pair
+      g_rows[p].emaOk   = !InpEmaFilter || UpdateEma(g_rows[p]);
+      g_rows[p].emaNow  = 0.0;
+      g_rows[p].emaSide = 0;
+      if(!g_rows[p].emaOk)
+         g_pending++;
+      else if(InpEmaFilter)
+        {
+         double bid = SymbolInfoDouble(g_rows[p].sym, SYMBOL_BID);
+         if(bid > 0.0 && EmaAt(g_rows[p], TimeTradeServer(), bid, g_rows[p].emaNow))
+            g_rows[p].emaSide = (bid > g_rows[p].emaNow) ? 1 : (bid < g_rows[p].emaNow ? -1 : 0);
+        }
+
       for(int t = 0; t < g_nTf; t++)
         {
          // shift 0 (forming) back to the oldest bar the SMA needs; r[need-1] is the forming candle
@@ -1186,6 +1227,86 @@ bool PivotExtremeHit(const PairRow &pr, const ENUM_TIMEFRAMES tf, const datetime
   }
 
 //+------------------------------------------------------------------+
+//| EMA filter (1.11): MT5's Moving Average (Exponential, Close) of    |
+//| InpEmaPeriod on InpEmaTf, the white line in Galib's templates.     |
+//| Recomputed when a bar of InpEmaTf closes, over its last 5 x period  |
+//| closed bars, seeded with the oldest close as MT5 does; after that  |
+//| many bars the seed no longer shows ((1 - 2/201)^1000 = 5e-5 of     |
+//| it). The last EMA_KEEP values are kept. false while those bars     |
+//| load.                                                              |
+//+------------------------------------------------------------------+
+bool UpdateEma(PairRow &pr)
+  {
+   datetime newest = iTime(pr.sym, InpEmaTf, 1);
+   if(newest == 0)
+      return(false);
+   if(newest == pr.emaLast)
+      return(true);
+
+   int      want = 5 * InpEmaPeriod;
+   MqlRates m[];
+   ArraySetAsSeries(m, false);
+   if(CopyRates(pr.sym, InpEmaTf, 1, want, m) != want)
+      return(false);
+   double a    = 2.0 / (InpEmaPeriod + 1.0);
+   double e    = m[0].close;
+   int    keep = MathMin(want, EMA_KEEP);
+   int    from = want - keep;
+   for(int i = 0; i < want; i++)
+     {
+      if(i > 0)
+         e += a * (m[i].close - e);
+      if(i >= from)
+        {
+         pr.emaVal[i - from]  = e;
+         pr.emaTime[i - from] = m[i].time;
+        }
+     }
+   pr.emaN    = keep;
+   pr.emaLast = m[want - 1].time;
+   return(true);
+  }
+
+//+------------------------------------------------------------------+
+// the EMA as the InpEmaTf chart shows it when a candle closes at t with
+// this close: the EMA of the last bar of InpEmaTf closed before then,
+// moved by the close (the forming bar's EMA). When t is a bar's own
+// close, that bar is still forming at t, so the bar before it is used.
+// false when t is older than the bars kept.
+bool EmaAt(const PairRow &pr, const datetime t, const double close, double &ema)
+  {
+   int per = PeriodSeconds(InpEmaTf);
+   for(int k = pr.emaN - 1; k >= 0; k--)
+      if(pr.emaTime[k] + per < t)
+        {
+         ema = pr.emaVal[k] + 2.0 / (InpEmaPeriod + 1.0) * (close - pr.emaVal[k]);
+         return(true);
+        }
+   return(false);
+  }
+
+//+------------------------------------------------------------------+
+// the EMA filter passes for a candle closing at t: a BUY closes above the
+// EMA, a SELL below. Always with InpEmaFilter off (ema = 0); never while
+// its bars load.
+bool EmaSideOk(const PairRow &pr, const datetime t, const double close, const int dir, double &ema)
+  {
+   ema = 0.0;
+   if(!InpEmaFilter)
+      return(true);
+   if(!pr.emaOk || !EmaAt(pr, t, close, ema))
+      return(false);
+   return(dir > 0 ? close > ema : close < ema);
+  }
+
+//+------------------------------------------------------------------+
+// "M30 EMA200"
+string EmaName()
+  {
+   return(TfName(InpEmaTf) + " EMA" + IntegerToString(InpEmaPeriod));
+  }
+
+//+------------------------------------------------------------------+
 //| One pair / timeframe. r[] is non-series: r[n-1] is the forming    |
 //| candle (shift 0), r[n-2] the last closed one (shift 1). d1[] are  |
 //| the last nd daily bars, non-series (0 when they aren't loaded).   |
@@ -1279,16 +1400,19 @@ void EvalCell(const PairRow &pr, const ENUM_TIMEFRAMES tf, const MqlRates &r[], 
    c.sigPP   = 0.0;
    c.sigClose = 0.0;
    c.sigMid  = 0;
+   c.sigEma  = 0.0;
 
    // newest signal among the last InpShowBars closed candles
    for(int s = 1; s <= InpShowBars; s++)
      {
       int    i = n - 1 - s;
       int    kind = 0, mid = 0;
-      double stoX = 0.0;
+      double stoX = 0.0, emaX = 0.0;
       int    dir = SignalAt(r, sma, sto, pp, atr, i, pr.pip, kind, mid, stoX);
       if(dir != 0 && InpPivotStop && PivotExtremeHit(pr, tf, r[i].time, d1, nd))
          dir = 0;                            // the day had already reached R3 / S3 by this candle
+      if(dir != 0 && !EmaSideOk(pr, r[i].time + PeriodSeconds(tf), r[i].close, dir, emaX))
+         dir = 0;                            // closed on the wrong side of the M30 EMA 200
       if(dir != 0)
         {
          c.state   = CELL_SIGNAL;
@@ -1300,15 +1424,18 @@ void EvalCell(const PairRow &pr, const ENUM_TIMEFRAMES tf, const MqlRates &r[], 
          c.sigPP   = pp[i];
          c.sigClose = ClosePct(r[i], dir);
          c.sigMid  = mid;
+         c.sigEma  = emaX;
          return;
         }
      }
 
    // touch: everything but the trigger is in place (direction, SMA
-   // touched, the stochastic beyond its level), so a trigger closing on
-   // the forming candle would count
-   double stoNow = 0.0;
-   if(c.trend != 0 && !(InpPivotStop && pr.extHit) && StochReached(sto, n - 1, c.trend, InpStochBars, stoNow))
+   // touched, the stochastic beyond its level, price on the trade side
+   // of the EMA), so a trigger closing on the forming candle would count
+   double stoNow = 0.0, emaNow = 0.0;
+   if(c.trend != 0 && !(InpPivotStop && pr.extHit)
+      && EmaSideOk(pr, r[n - 1].time + PeriodSeconds(tf), r[n - 1].close, c.trend, emaNow)
+      && StochReached(sto, n - 1, c.trend, InpStochBars, stoNow))
       for(int s = 0; s < InpTouchBars; s++)
          if(Touched(r, sma, atr, n - 1 - s, c.trend))
            {
@@ -2008,6 +2135,7 @@ void DrawPanel()
                    + (InpCloseFib > 0.0 ? StringFormat(", closing at or beyond the %.1f%% fib level of its own range.", InpCloseFib) : ".")
                    + (InpMaxMiddle > 0 ? StringFormat(" The engulfed candle may be up to %d pin bars / hanging men back.", InpMaxMiddle) : "")
                    + (InpBandRule ? " Not if the trigger touches the middle and an outer Bollinger band." : "")
+                   + (InpEmaFilter ? " A BUY's trigger closes above the " + EmaName() + ", a SELL's below it." : "")
                    + " Touch: the SMA" + TolText() + ".";
    if(InpStochFilter)
       hdrTip += StringFormat(" STO: StochDivergence's blue Sto Main line (%d,%d) below %.0f for a BUY / above %.0f for a SELL "
@@ -2295,6 +2423,8 @@ color BiasColor(const PairRow &r)
   {
    if(!r.ok || r.pp <= 0.0 || (InpPivotStop && r.extHit))
       return(InpDimColor);                   // grey too once R3 / S3 was hit: no new signals today
+   if(InpEmaFilter && r.emaSide != 0 && r.emaSide != r.bias)
+      return(InpDimColor);                   // and while price is on the other side of the EMA: no signals now
    if(r.bias > 0)
       return(InpBuyOldColor);
    if(r.bias < 0)
@@ -2315,7 +2445,19 @@ string BiasTip(const PairRow &r)
                            DoubleToString(r.r3, r.digits), DoubleToString(r.s3, r.digits));
    if(InpPivotStop && r.extHit)
       s += ": hit today, so no new signals on this pair until tomorrow";
-   return(s + ".");
+   s += ".";
+   if(InpEmaFilter)
+     {
+      if(r.emaSide == 0)
+         s += " " + EmaName() + (r.emaOk ? ": price at it." : ": loading.");
+      else
+        {
+         s += StringFormat(" %s %s: price %s it", EmaName(), DoubleToString(r.emaNow, r.digits),
+                           r.emaSide > 0 ? "above" : "below");
+         s += (r.emaSide == r.bias) ? "." : StringFormat(", so no %s now.", r.bias > 0 ? "BUYs" : "SELLs");
+        }
+     }
+   return(s);
   }
 
 //+------------------------------------------------------------------+
@@ -2461,6 +2603,9 @@ string CellTip(const int p, const int t)
          s += StringFormat(", stoch %s %.0f (%.0f)", dir > 0 ? "down to" : "up to", g_cells[k].sigSto,
                            dir > 0 ? InpStochLow : InpStochHigh);
       s += StringFormat(", closed at %.0f%% of its range", g_cells[k].sigClose);
+      if(InpEmaFilter)
+         s += StringFormat(" and %s the %s (%s)", dir > 0 ? "above" : "below", EmaName(),
+                           DoubleToString(g_cells[k].sigEma, g_rows[p].digits));
       s += ", " + (age == 0 ? "the last closed candle" : IntegerToString(age) + " candle" + (age == 1 ? "" : "s") + " ago")
            + ". Now " + now + ".";
       if(InpPairSource != SRC_ALL)
@@ -2471,12 +2616,17 @@ string CellTip(const int p, const int t)
       return(pre + now + ", price reached the SMA" + TolText()
              + (InpStochFilter ? StringFormat(" and the stoch went %s %.0f", g_cells[k].trend > 0 ? "below" : "above",
                                               g_cells[k].trend > 0 ? InpStochLow : InpStochHigh) : "")
+             + (InpEmaFilter ? ", price " + (g_cells[k].trend > 0 ? "above" : "below") + " the " + EmaName() : "")
              + ": a " + (g_cells[k].trend > 0 ? "bullish" : "bearish")
              + (InpOutsideTrigger ? " engulfing or outside bar" : " engulfing") + " closing on this candle would signal" + click);
    if(g_cells[k].trend == 0)
       return(pre + "no direction (" + DirRuleText() + "). Now " + now + click);
    if(InpPivotStop && g_rows[p].extHit)
       return(pre + "R3 / S3 already hit today: no new signals until tomorrow. Now " + now + click);
+   if(InpEmaFilter && g_rows[p].emaSide != 0 && g_rows[p].emaSide != g_cells[k].trend)
+      return(pre + "direction " + (g_cells[k].trend > 0 ? "BUY" : "SELL") + ", but price is "
+             + (g_rows[p].emaSide > 0 ? "above" : "below") + " the " + EmaName() + ": no "
+             + (g_cells[k].trend > 0 ? "BUYs" : "SELLs") + " now. Now " + now + click);
    return(pre + "direction " + (g_cells[k].trend > 0 ? "BUY" : "SELL") + ", no setup. Now " + now + click);
   }
 
