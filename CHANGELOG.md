@@ -4,6 +4,12 @@ Versions match `#property version` in each `.mq5`.
 
 ## SmaEngulfScanner
 
+### 1.13 (2026-10-25)
+- **Forward-test log** (Galib tests the system forward only; it's discretionary): with `InpLogSignals` (on), every new BUY / SELL on the last closed candle is written to `Common\Files\SmaEngulfScanner\<trade server>.csv`, alerted or not (`LogSignal`).
+  - **Columns:** PC time, the candle's server open time, pair, symbol, timeframe, side, trigger, close / high / low, close %, SMA, M30 EMA, stochastic, PP, CSM / FMM values, fate and list mode.
+  - **Fates:** `alert`, `quiet hours`, `not on the lists`, `start-up` or `alerts off`.
+- `CheckNew` now returns what became of a new signal (the log's fate); alerts themselves are unchanged.
+
 ### 1.12 (2026-10-25)
 - **Default list mode is now "Both lists"** (Galib's choice; it was "Either list"). A BUY / SELL alerts only when CurrencyStrengthMatrix and FxMomentumMatrix_H1 both list the pair that way. With either one not running, alerts pause.
 - **Replay (12–23 Oct, 1.11 rules):** 44 alerts a day instead of 78, and 29 instead of 48 inside the alert window.

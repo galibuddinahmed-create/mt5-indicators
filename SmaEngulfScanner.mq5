@@ -33,12 +33,14 @@
 //|  Monday to Friday (1.10).                                        |
 //|  1.10: a list that stops updating gets a minute to come back     |
 //|  (the PC waking up, the indicator reloading) before it is off.   |
+//|  Forward-test log (1.13): every new BUY / SELL, alerted or not,  |
+//|  to Common\Files\SmaEngulfScanner\<server>.csv.                  |
 //|  Phone (1.04): pushes to the MT5 app through the MetaQuotes ID   |
 //|  set in Tools > Options > Notifications, queued to MT5's limit.  |
 //|  Design notes: docs/SmaEngulfScanner.md.                         |
 //+------------------------------------------------------------------+
 #property copyright   "Galib"
-#property version     "1.12"
+#property version     "1.13"
 #property description "The 28 FX pairs on the timeframes you pick: pullbacks to the SMA 20, then an engulfing or outside bar"
 #property description "in the daily bias' direction (CandleSetups' rules), with StochDivergence's blue line below 20 (BUY) /"
 #property description "above 80 (SELL). Alerts on a new one, optionally"
@@ -171,6 +173,7 @@ input int   InpRescanSeconds   = 5;        // Rescan every N seconds
 input bool  InpAlerts          = true;     // Popup alert on a new BUY / SELL
 input bool  InpPush            = true;     // Push to your phone (MT5 app; MetaQuotes ID in Tools > Options > Notifications)
 input bool  InpPrintToLog      = true;     // Print the signals to the Experts log when they change
+input bool  InpLogSignals      = true;     // Forward-test log: every new BUY / SELL to a CSV (Common\Files\SmaEngulfScanner)
 input bool   InpAlertWindow    = true;     // Alerts only Monday to Friday, from the Tokyo open to the London close (daylight saving followed)
 input string InpTokyoOpen      = "09:00";  // Tokyo open, Tokyo time
 input string InpLondonClose    = "16:00";  // London close, London time
@@ -204,6 +207,7 @@ input string InpTemplate    = "regular currency pair ltf fx (clean)"; // Click: 
 #define PREFIX        "SES_"
 #define GV_PREFIX     "SES_A_"
 #define GV_SCROLL     "SES_S_"
+#define LOG_DIR       "SmaEngulfScanner"   // forward-test log folder in Common\Files (1.13)
 #define GV_CSM        "CSM_L_"     // published by CurrencyStrengthMatrix 2.92+
 #define GV_FMM        "FMMH1_L_"   // published by FxMomentumMatrix_H1 1.07+
 #define LIST_STALE    30           // s: a list whose heartbeat is older is not used
@@ -287,6 +291,8 @@ struct Cell
    double            sigClose;  // where the trigger closed in its range, % from its low (BUY) / high (SELL)
    int               sigMid;    // indecision candles between the engulfed candle and the engulfing (0-2)
    double            sigEma;    // the EMA filter's line when the signal closed, 0 = filter off
+   double            sigPx, sigHi, sigLo; // the signal candle's close, high and low
+   datetime          logged;    // signal candle last written to the forward-test log, 0 = none
   };
 
 //--- state
@@ -416,6 +422,10 @@ int OnInit()
          g_cells[k].sigClose   = 0.0;
          g_cells[k].sigMid     = 0;
          g_cells[k].sigEma     = 0.0;
+         g_cells[k].sigPx      = 0.0;
+         g_cells[k].sigHi      = 0.0;
+         g_cells[k].sigLo      = 0.0;
+         g_cells[k].logged     = 0;
         }
 
    // mouse events for wheel scrolling; chart scrolling is paused while over the panel
@@ -1141,8 +1151,14 @@ void Scan()
 
          int k = p * g_nTf + t;
          EvalCell(g_rows[p], g_tfs[t], r, need, d1, nd, g_cells[k]);
-         if(g_cells[k].state == CELL_SIGNAL && g_cells[k].sigAge == 0 && Allowed(p, g_cells[k].sigDir))
-            CheckNew(p, t);
+         if(g_cells[k].state == CELL_SIGNAL && g_cells[k].sigAge == 0)
+           {
+            // alert it if the lists allow it; log it either way while it's fresh
+            string fate = Allowed(p, g_cells[k].sigDir) ? CheckNew(p, t)
+                          : (IsFresh(g_cells[k].sigTime, g_tfs[t]) ? "not on the lists" : "");
+            if(InpLogSignals && fate != "")
+               LogSignal(p, t, fate);
+           }
         }
      }
 
@@ -1401,6 +1417,9 @@ void EvalCell(const PairRow &pr, const ENUM_TIMEFRAMES tf, const MqlRates &r[], 
    c.sigClose = 0.0;
    c.sigMid  = 0;
    c.sigEma  = 0.0;
+   c.sigPx   = 0.0;
+   c.sigHi   = 0.0;
+   c.sigLo   = 0.0;
 
    // newest signal among the last InpShowBars closed candles
    for(int s = 1; s <= InpShowBars; s++)
@@ -1425,6 +1444,9 @@ void EvalCell(const PairRow &pr, const ENUM_TIMEFRAMES tf, const MqlRates &r[], 
          c.sigClose = ClosePct(r[i], dir);
          c.sigMid  = mid;
          c.sigEma  = emaX;
+         c.sigPx   = r[i].close;
+         c.sigHi   = r[i].high;
+         c.sigLo   = r[i].low;
          return;
         }
      }
@@ -1821,32 +1843,34 @@ string DirText(const int dir)
 //+------------------------------------------------------------------+
 //| Alerts: a terminal global variable per symbol/TF remembers the    |
 //| last candle alerted, so reloading or switching charts never       |
-//| repeats an alert.                                                 |
+//| repeats an alert. Returns what became of a new signal, for the    |
+//| forward-test log: "alert", "quiet hours", "start-up" or "alerts   |
+//| off"; "" when there is nothing new (old candle, handled before).  |
 //+------------------------------------------------------------------+
-void CheckNew(const int p, const int t)
+string CheckNew(const int p, const int t)
   {
-   if(!InpAlerts && !InpPush)
-      return;
    int             k  = p * g_nTf + t;
    ENUM_TIMEFRAMES tf = g_tfs[t];
    datetime        bt = g_cells[k].sigTime;
    if(!IsFresh(bt, tf))
-      return;
+      return("");
+   if(!InpAlerts && !InpPush)
+      return("alerts off");
 
    string gv     = GV_PREFIX + g_rows[p].sym + "_" + IntegerToString((int)tf);
    bool   exists = GlobalVariableCheck(gv);
    if(exists && (datetime)GlobalVariableGet(gv) >= bt)
-      return;
+      return("");
 
    GlobalVariableSet(gv, (double)bt);
 
    // very first run on this terminal: remember silently, don't flood alerts
    if(g_firstScan && !exists)
-      return;
+      return("start-up");
 
    // outside the alert window: recorded above, so it doesn't fire when the window opens
    if(!InAlertWindow())
-      return;
+      return("quiet hours");
 
    int dir = g_cells[k].sigDir;
    int n   = ArraySize(g_newMsgs);
@@ -1861,6 +1885,71 @@ void CheckNew(const int p, const int t)
       QueuePush(StringFormat("%s %s %s (%s%s%s)", g_rows[p].name, TfName(tf), dir > 0 ? "BUY" : "SELL",
                              DirText(dir), InpStochFilter ? StringFormat(", sto %.0f", g_cells[k].sigSto) : "",
                              ListsShort(p, dir)));
+   return("alert");
+  }
+
+//+------------------------------------------------------------------+
+//| Forward-test log (1.13): one CSV line per new BUY / SELL on the   |
+//| last closed candle, alerted or not, in Common\Files\LOG_DIR\      |
+//| <trade server>.csv. A candle is written once; again only when an  |
+//| alert, quiet-hours or start-up record follows (a list added the   |
+//| pair a few seconds after the close), so its last line counts.     |
+//+------------------------------------------------------------------+
+void LogSignal(const int p, const int t, const string fate)
+  {
+   int      k    = p * g_nTf + t;
+   datetime bt   = g_cells[k].sigTime;
+   bool     once = (fate == "alert" || fate == "quiet hours" || fate == "start-up");
+   if(g_cells[k].logged == bt && !once)
+      return;
+   g_cells[k].logged = bt;
+
+   string name = LOG_DIR + "\\" + LogServer() + ".csv";
+   ResetLastError();
+   int h = FileOpen(name, FILE_READ | FILE_WRITE | FILE_TXT | FILE_ANSI | FILE_COMMON | FILE_SHARE_READ);
+   if(h == INVALID_HANDLE)
+     {
+      PrintFormat("SmaEngulfScanner: can't write the signal log %s (error %d)", name, GetLastError());
+      return;
+     }
+   FileSeek(h, 0, SEEK_END);
+   if(FileSize(h) == 0)
+      FileWriteString(h, "logged_pc,candle_open_server,pair,symbol,tf,side,trigger,close,high,low,close_pct,"
+                         "sma,ema,stoch,pp,csm,fmm,fate,list_mode\r\n");
+   int dg  = g_rows[p].digits;
+   int dir = g_cells[k].sigDir;
+   FileWriteString(h, StringFormat("%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%.0f,%s,%s,%.1f,%s,%s,%s,%s,%s\r\n",
+                                   TimeToString(TimeLocal(), TIME_DATE | TIME_SECONDS), TimeToString(bt, TIME_DATE | TIME_MINUTES),
+                                   g_rows[p].name, g_rows[p].sym, TfName(g_tfs[t]), dir > 0 ? "BUY" : "SELL",
+                                   TriggerText(g_cells[k].sigKind, g_cells[k].sigMid),
+                                   DoubleToString(g_cells[k].sigPx, dg), DoubleToString(g_cells[k].sigHi, dg),
+                                   DoubleToString(g_cells[k].sigLo, dg), g_cells[k].sigClose, DoubleToString(g_cells[k].sma, dg),
+                                   InpEmaFilter ? DoubleToString(g_cells[k].sigEma, dg) : "", g_cells[k].sigSto,
+                                   DoubleToString(g_cells[k].sigPP, dg), LogList(g_csmLive, g_rows[p].csm),
+                                   LogList(g_fmmLive, g_rows[p].fmm), fate, ModeText()));
+   FileClose(h);
+  }
+
+//+------------------------------------------------------------------+
+// the trade server's name as a file name, e.g. "FusionMarkets-Demo"
+string LogServer()
+  {
+   string s = AccountInfoString(ACCOUNT_SERVER);
+   if(s == "")
+      return("unknown");
+   string bad = "\\/:*?\"<>|";
+   for(int i = 0; i < StringLen(bad); i++)
+      StringReplace(s, StringSubstr(bad, i, 1), "_");
+   return(s);
+  }
+
+//+------------------------------------------------------------------+
+// a list's value for the log: +1 / -1 / 0, ? when it isn't live
+string LogList(const bool live, const int v)
+  {
+   if(!live)
+      return("?");
+   return(v > 0 ? "+1" : (v < 0 ? "-1" : "0"));
   }
 
 //+------------------------------------------------------------------+

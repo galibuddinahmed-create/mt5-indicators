@@ -149,6 +149,10 @@ GBPUSD  ▼ · ▼  ·       SELL 2  ·       ·       ▼ touch ·       ·
   - On your trades: of the 27 the scanner catches, "Both" still alerts on 23. On the other 4, FMM was just under its 0.5 threshold.
   - If a list stops updating, the header shows `wait`, and after a minute `off`. When the lists the mode needs are off (indicator not running or still loading), alerts pause, with one popup. The minute means the PC waking up or CSM / FMM reloading doesn't give a "paused / resumed" notice.
 - **Alerts:** one MT5 popup when a BUY / SELL candle closes, only while it's the latest closed candle. Reloading doesn't repeat an alert.
+- **Forward-test log:** every new BUY / SELL also goes into `SmaEngulfScanner\FusionMarkets-Demo.csv` in MT5's Common\Files folder (`C:\Users\galib\AppData\Roaming\MetaQuotes\Terminal\Common\Files`), whether it alerted or not.
+  - **Each line:** time, pair, timeframe, side, trigger, the candle's prices, SMA, EMA, stochastic, what CSM and FMM said, and what happened (`alert`, `quiet hours`, `not on the lists`).
+  - **Use:** open it in Excel any time; later it can be matched to your Ledger trades to see which came from an alert.
+  - **Switch:** "Forward-test log" turns it off.
 - **Alert hours:** popups and pushes only go out Monday to Friday, from the Tokyo open (09:00 Tokyo) to the London close (16:00 London).
   - In UAE time that's 04:00–19:00 while the UK is on summer time, and 04:00–20:00 from 26 October to late March. The UK clock change is followed automatically.
   - Outside those hours the grid still shows everything, and the info line says `quiet till 04:00`. From Friday's London close it says `quiet till Mon 04:00`, and nothing reaches your phone at the weekend.
