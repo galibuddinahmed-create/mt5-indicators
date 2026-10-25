@@ -2,14 +2,14 @@
 
 Everything needed to change this indicator safely: what it does, how each part works, why it works that way, and what to test. User-facing basics are in the [README](../README.md#smaengulfscanner). Version history is in [CHANGELOG.md](../CHANGELOG.md).
 
-Current version: **1.11** (`#property version` in `SmaEngulfScanner.mq5`). Object prefix `SES_`.
+Current version: **1.12** (`#property version` in `SmaEngulfScanner.mq5`). Object prefix `SES_`.
 ## Purpose
 
 Galib trades pullbacks in the direction of the bigger picture. On the BUY side of the daily bias (price above today's pivot point), price pulls back to the 20 SMA (or within a hair of it) and StochDivergence's blue line goes below 20. Then a bullish engulfing closes at or beyond the 78.6% fib level of its own range. The SELL side is the mirror case, with the blue line above 80. The trigger also closes on the trade side of the M30 EMA 200: above it for a BUY, below for a SELL. Once the day has reached DailyPivots' R3 or S3, nothing more on that pair until the next day. The scanner watches for that on the 28 FX pairs:
 
 - **Panel:** a grid of every pair × every timeframe turned on. Each cell shows a pullback that's ready (`touch`) or a BUY / SELL. Each row also shows the daily bias and the CSM / FMM lists.
 - **Alert:** an MT5 popup when a BUY / SELL candle closes, and (since 1.04, on by default) a push to the MT5 app on Galib's phone.
-- **List mode:** alerts only for pairs that CurrencyStrengthMatrix (CSM) or FxMomentumMatrix_H1 (FMM) list in the alert's direction. Galib keeps both open next to the scanner.
+- **List mode:** alerts only for pairs that CurrencyStrengthMatrix (CSM) and FxMomentumMatrix_H1 (FMM) both list in the alert's direction (since 1.12; before, either one). Galib keeps both open next to the scanner.
 
 Decisions Galib made (2026-10-23):
 
@@ -32,7 +32,7 @@ Decisions Galib made (2026-10-23):
 | Default timeframes | every MT5 timeframe from M5 to M30: M5, M6, M10, M12, M15, M20, M30 |
 | Trigger | CandleSetups' engulfing rule (GitHub `galibuddinahmed-create/CandleSetups`, 3.10) with its defaults. Its outside-bar rule is an option (1.02), off by default since 1.03. |
 | Engulfing that is also an outside bar | alerts too: `EB_SkipIfOutside` is off (CandleSetups' default is on) |
-| List mode default | either list: CSM has the pair as a buy / sell, or FMM under UPTRENDS / DOWNTRENDS, in the alert's direction |
+| List mode default (1.12) | both lists: CSM has the pair as a buy / sell and FMM under UPTRENDS / DOWNTRENDS, in the alert's direction. Either list until 1.11. |
 | Stochastic filter (1.01) | StochDivergence's blue line (Sto Main, 5,3,3) below 20 for a BUY, above 80 for a SELL, on the trigger candle or one of the 2 before it |
 | Triggers that fail only the stochastic (1.01) | hidden: the cell shows the touch / nothing as if there were none |
 
@@ -255,15 +255,15 @@ CSM (2.92+) and FMM (1.07+) publish their lists as temporary terminal global var
   | All pairs | always |
   | CSM only | CSM is live and has the pair this way |
   | FMM only | FMM is live and has the pair this way |
-  | **Either (default)** | CSM or FMM does |
-  | Both | both do |
+  | Either (default until 1.11) | CSM or FMM does |
+  | **Both (default since 1.12)** | both do |
 
 - **Live, wait, off (1.10, `ListState`):** a list that isn't live gets `LIST_GRACE` (60 s) to come back before it counts as off. It is timed from the first scan that found it not live (`g_csmLost`, `g_fmmLost`).
   - **wait:** not live for less than a minute. Its alerts wait: a pair it lists isn't allowed yet. A signal that is still the last closed candle alerts once the list is back.
   - **off:** not live for a minute or more.
   - **Why:** when the PC wakes from sleep, CSM's and FMM's last updates are hours old until their 1-second timers run again, a few seconds later. Before 1.10 the scanner's timer sometimes ran first and popped up "alerts paused" and, seconds later, "alerts resumed", and could push both. This happened twice on Saturday 24 October, at the PC's 02:50 and 07:46 wakes (Experts log and Windows' power log). Reloading CSM or FMM could do the same, since they delete their variables when they unload.
   - **Gaps in the scanner's own reading:** if it didn't read the lists for more than a minute (PC asleep, terminal frozen), the minute starts again. A PC that wakes, sleeps and wakes again before the lists update doesn't count its sleep as missing time.
-- **When lists are missing:** the header's lists line shows each list as `live`, `wait` or `off`, and `PAUSED` when the lists the mode needs are off (Either: both off; `ListsPaused`). The line is amber while a list it needs is off. When it goes `PAUSED`, one popup says alerts are paused, and another says when they resume. Start-up gets the same minute.
+- **When lists are missing:** the header's lists line shows each list as `live`, `wait` or `off`, and `PAUSED` when the lists the mode needs are off (`ListsPaused`). With Both, that is either list off, so CSM and FMM must both run. With Either, it is both off. The line is amber while a list it needs is off. When it goes `PAUSED`, one popup says alerts are paused, and another says when they resume. Start-up gets the same minute.
 - **Grid:** signals and touches that the mode wouldn't alert on are grey. A pair with neither direction allowed has a grey name. The `C` / `F` columns show `▲` / `▼` / `·`, or `?` when that list isn't live.
 
 ## Alerts (`CheckNew`, `IsFresh`, `SendAlerts`)
@@ -304,7 +304,9 @@ Galib stops looking for trades from the London close to the next Asian open, so 
   - Monday 04:00: `alerts till 20:00` (UK winter time).
 - **Outside the window:** the grid still shows every signal and touch, the log still prints them, and each signal is recorded as alerted, so nothing fires when the window opens. The "alerts paused / resumed" notice still pops up on the PC but isn't pushed.
 - **Panel:** the info line shows `alerts till 19:00` inside the window and `quiet till 04:00` outside, on the PC's clock (`WindowState`). The day is added when the next window is more than a day away: after Friday's London close and on Saturday it shows `quiet till Mon 04:00`. Its tooltip gives the current or next window, e.g. `next Mon 04:00-20:00` (`NextWindow`, `WindowText`).
-- **On the replay** (12–23 October, "Either list", 1.11 rules): 48 alerts a day inside the window of 78, i.e. M5 15, M6 13, M10 6, M12 5, M15 5, M20 3, M30 2. On earlier runs: 1.09 49 of 78, and 1.08 (before the pivot stop) 68 of 113, both on 13–23 October. All 37 of Galib's trades were entered inside it.
+- **On the replay** (12–23 October, 1.11 rules):
+  - **"Both lists" (default since 1.12):** 29 alerts a day inside the window of 44, i.e. M5 9, M6 8, M10 4, M12 3, M15 3, M20 2, M30 1. Days ranged from 7 (22 October) to 58 (14 October).
+  - **"Either list":** 48 alerts a day inside the window of 78, i.e. M5 15, M6 13, M10 6, M12 5, M15 5, M20 3, M30 2. On earlier runs: 1.09 49 of 78, and 1.08 (before the pivot stop) 68 of 113, both on 13–23 October. All 37 of Galib's trades were entered inside it.
 
 ### Phone notifications (`SendPushes`, 1.04)
 
@@ -325,7 +327,7 @@ MT5's `SendNotification` sends a push to the MT5 app of the MetaQuotes ID entere
 
 ```
 SMA20 ENGULF + STO 20/80  |  28 pairs x 7 TF  |  2 buy  1 sell
-Alerts: CSM or FMM list  |  CSM live  |  FMM live
+Alerts: CSM and FMM lists  |  CSM live  |  FMM live
 Scan 09:41:05  |  push on  |  click a cell to open
 PAIR    D C F  M5      M6      M10     M12     M15     M20     M30
 EURUSD  ▲ ▲ ▲  BUY     ·       ▲ touch ·       ·       ·       ·
@@ -359,6 +361,7 @@ CSM and FMM open charts with different templates, and the scanner follows the li
 - **The cell's direction** is the signal's for a BUY / SELL; otherwise the cell's direction (the trigger candle's bias or the SMA slope, as `InpDirRule` says); otherwise today's bias.
 - **Which lists count:** only those the alert mode uses ("FMM only" never picks CSM's template). A list that isn't live counts as not listing the pair.
 - **Galib's choices:** CSM's template when both lists have the pair; FMM's otherwise.
+- **With "Both lists" (the default since 1.12),** every setup that alerts is on CSM's list, so its chart opens with CSM's template. FMM's template is only for cells that just FMM lists.
 - **The tooltip** of every cell names the template a click will use (`ClickText`).
 - **Templates are read** from `MQL5\Profiles\Templates` of the terminal. In a terminal without the template, the chart opens with MT5's default and the Experts tab logs "could not apply template".
 - **No scanner in the templates:** they must not contain the scanner itself, or each chart opened from the panel would start another one. Neither does.
@@ -373,7 +376,7 @@ CSM and FMM open charts with different templates, and the scanner follows the li
 |---|---|---|---|
 | Pairs | Pairs | the 28 majors | `NAME=BROKERSYMBOL` forces a name |
 | | Broker suffix | "" | tried first; common suffixes are found anyway |
-| | Alert only for pairs listed by | Either list | All pairs / CSM / FMM / Either / Both |
+| | Alert only for pairs listed by | Both lists (1.12; Either before) | All pairs / CSM / FMM / Either / Both |
 | Timeframes | Scan M1 … W1 | M5, M6, M10, M12, M15, M20, M30 on | at least one needed |
 | Setup | BUY / SELL direction from (1.02) | Daily bias | Daily bias / SMA slope / Both |
 | | SMA period | 20 | minimum 2 |
@@ -530,8 +533,8 @@ The tolerance was picked by looking at these same trades, so these numbers flatt
 | All pairs (lists ignored) | 153 | 46 | 39 | 20 | 15 | 14 | 10 | 8 | 5.4 |
 | CSM only | 63 | 19 | 16 | 9 | 6 | 6 | 4 | 3 | 2.2 |
 | FMM only | 59 | 18 | 15 | 9 | 6 | 5 | 3 | 3 | 2.1 |
-| **Either list (default)** | **78** | **24** | **20** | **11** | **8** | **7** | **5** | **4** | **2.8** |
-| Both lists | 44 | 14 | 11 | 6 | 5 | 4 | 2 | 2 | 1.6 |
+| Either list (default until 1.11) | 78 | 24 | 20 | 11 | 8 | 7 | 5 | 4 | 2.8 |
+| **Both lists (default since 1.12)** | **44** | **14** | **11** | **6** | **5** | **4** | **2** | **2** | **1.6** |
 
 These are 1.11's rules on 12–23 October (9.5 trading days).
 - **1.10, before the EMA filter, same window:** 184 lists ignored, 64 CSM only, 60 FMM only, 80 Either, 44 Both. The filter cuts 17% of all signals but only 2% of "Either list" alerts, and almost none of "Both lists". A pair a list has in a direction is nearly always on that side of the M30 EMA 200 already.
@@ -539,6 +542,9 @@ These are 1.11's rules on 12–23 October (9.5 trading days).
 - **Per day (Either):** between 35 and 104 a day on full days (12–22 October); 44 on the half day of 23 October.
 - **By hour:** spread over all 24 server hours, about 2–5 an hour, with no quiet session.
 - **Galib's 37 trades:** CSM's list had the pair the trade's way for all 37, FMM's for 32. "Either list" and "CSM only" would have let all of them alert; "Both lists" would have blocked 5.
+  - **Of the 27 the scanner catches,** "Both lists" keeps 23. The 4 it drops are GBPAUD M5 (22 Oct), AUDCHF M30 (21 Oct), EURNZD M12 (19 Oct) and NZDCAD M12 (19 Oct).
+  - **Why they drop:** CSM agreed on all four, and FMM's value pointed the right way but was under its 0.5 gate (0.37–0.45).
+  - **Ledger:** three of them lost (−1 R each) and one made +0.46 R.
 - **With the 1.08 alert window** (Tokyo open to London close): 48 a day ([above](#alert-window-inalertwindow-108)).
 - **Not counted:**
   - Alerts are also capped at one per pair, timeframe and candle, and none at start-up; these hardly change the count.
@@ -588,7 +594,7 @@ These are 1.11's rules on 12–23 October (9.5 trading days).
 | Touch tolerance 0.15 ATR, strict stochastic (1.03, Galib's choice) | Price often turned a fraction of a pip before the middle band; Galib reads that as a touch. He wants the stochastic to really reach 80 / 20. ATR scales the tolerance across pairs and timeframes. |
 | `EB_SkipIfOutside` off (Galib's choice) | An engulfing that also takes out the previous high and low is still a pullback entry; CandleSetups only hides it to avoid two arrows on one candle. |
 | Lists via global variables written by CSM and FMM | Galib keeps both open. Recomputing their lists here would need their inputs copied and kept equal; reading their panels' text would break with any layout change. A heartbeat shows when one isn't running. |
-| Either list by default (Galib's choice) | More alerts than requiring both. "Both" is one input away. |
+| Both lists by default (1.12, Galib's choice; Either list 1.00–1.11) | Galib first chose Either for more alerts. In his trading hours the replay gave Either about 48 alerts a day and Both about 29, so he switched to Both. It still alerts on 23 of the 27 trades the scanner catches; the other 4 had FMM just under its gate. Either is one input away. |
 | Alerts pause when no list is usable | In list mode an alert means "on the list"; alerting on everything because a list went missing would break that. The header and one popup say so. |
 | Grid of every pair (Galib's choice) | Shows where pullbacks are building (`touch`) before a signal, not only finished signals. |
 | Stochastic filter (1.01, Galib's request) | Only pullbacks that pushed StochDivergence's blue line to overbought (SELL) / oversold (BUY). Recomputed, not `iCustom`: 196 hidden StochDivergence copies would each draw lines and alert, and the formula needs only 7 bars. |
@@ -611,7 +617,7 @@ There is no way to run MT5 from a script, so test on a chart after deploying.
    - **EMA filter:** open an M30 chart of a BUY / SELL pair. Its white Moving Average is the M30 EMA 200, and the signal candle's close (on its own timeframe) was above it for a BUY, below for a SELL. The cell tooltip's EMA value matches the Data Window's Moving Average on the M30 bar that was forming then, to within a few points. Hover `D`: it gives the EMA now; where it says "no BUYs now" / "no SELLs now", the D mark is grey and no `touch` shows. Turn "BUY only if the trigger closes above the EMA..." off: signals on the wrong side appear.
    - **Pivot stop:** on a pair whose day has reached DailyPivots' R3 or S3 line (Fibonacci), the `D` mark is grey and its tooltip says "hit today" with the same R3 / S3 as the chart's labels. No `touch` and no BUY / SELL after the candle that reached the line; a BUY / SELL from before it stays. Turn "No signals once the day's high reached R3..." off: the later ones appear.
 6. Set "BUY / SELL direction from" to SMA slope: the cells show ▲ / ▼ / ─ again (1.01's behaviour). Turn "Outside bars count as triggers" on: outside bars signal too, named in the tooltip and alert. Set the touch tolerance to 0: only candles that reach the middle line count.
-7. Remove FMM: the lists line shows `FMM wait` and a grey `?` in the `F` column, then after a minute `FMM off` (amber), and CSM-listed pairs still alert. Remove CSM too: after a minute `PAUSED`, everything grey, and one popup. Add one back: one "resumed" popup. Change CSM's chart timeframe: `CSM wait` for a few seconds and no popup.
+7. Remove FMM: the lists line shows `FMM wait` and a grey `?` in the `F` column, then after a minute `FMM off` (amber). With Both (the default), that is also `PAUSED`, everything grey, and one popup; add FMM back: one "resumed" popup. With Either, CSM-listed pairs still alert, and only removing CSM too pauses. Change CSM's chart timeframe: `CSM wait` for a few seconds and no popup.
    - **Sleep:** put the PC to sleep for a few minutes and wake it: the lists line may show `wait` for a few seconds, and no "paused / resumed" popup or push comes.
 8. When an allowed BUY / SELL candle closes, one popup appears within the rescan interval, and a push reaches the phone's MT5 app (Messages) within about a minute. Reloading the indicator doesn't repeat either. At the weekend nothing alerts.
    - **Alert window:** in UAE time the info line shows `alerts till 19:00` (20:00 from 26 Oct) during the day and `quiet till 04:00` after the London close. A BUY / SELL that closes in the quiet hours shows on the grid but gives no popup or push, and nothing fires at 04:00. Turn the window off: it alerts at any hour.

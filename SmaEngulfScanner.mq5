@@ -38,7 +38,7 @@
 //|  Design notes: docs/SmaEngulfScanner.md.                         |
 //+------------------------------------------------------------------+
 #property copyright   "Galib"
-#property version     "1.11"
+#property version     "1.12"
 #property description "The 28 FX pairs on the timeframes you pick: pullbacks to the SMA 20, then an engulfing or outside bar"
 #property description "in the daily bias' direction (CandleSetups' rules), with StochDivergence's blue line below 20 (BUY) /"
 #property description "above 80 (SELL). Alerts on a new one, optionally"
@@ -82,7 +82,7 @@ enum EEngulfRule
 input group "Pairs"
 input string InpSymbols      = "EURUSD,GBPUSD,AUDUSD,NZDUSD,USDJPY,USDCAD,USDCHF,EURGBP,EURJPY,EURCHF,EURAUD,EURNZD,EURCAD,GBPJPY,GBPCHF,GBPAUD,GBPNZD,GBPCAD,AUDJPY,AUDNZD,AUDCAD,AUDCHF,NZDJPY,NZDCAD,NZDCHF,CADJPY,CADCHF,CHFJPY"; // Pairs, comma-separated (NAME=BROKERSYMBOL forces a name)
 input string InpSymbolSuffix = "";            // Broker suffix, e.g. .a (common ones are found anyway)
-input ENUM_PAIR_SOURCE InpPairSource = SRC_EITHER; // Alert only for pairs listed by
+input ENUM_PAIR_SOURCE InpPairSource = SRC_BOTH;   // Alert only for pairs listed by
 
 input group "Timeframes"
 input bool  InpM1  = false;                // Scan M1

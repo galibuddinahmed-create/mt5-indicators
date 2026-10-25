@@ -4,6 +4,13 @@ Versions match `#property version` in each `.mq5`.
 
 ## SmaEngulfScanner
 
+### 1.12 (2026-10-25)
+- **Default list mode is now "Both lists"** (Galib's choice; it was "Either list"). A BUY / SELL alerts only when CurrencyStrengthMatrix and FxMomentumMatrix_H1 both list the pair that way. With either one not running, alerts pause.
+- **Replay (12–23 Oct, 1.11 rules):** 44 alerts a day instead of 78, and 29 instead of 48 inside the alert window.
+  - Of the 27 of Galib's trades the scanner catches, it keeps 23.
+  - On the 4 it drops, FMM's value was 0.37–0.45, under its 0.5 gate. In Ledger they were 3 losers and one +0.46 R.
+- **Charts that already run the scanner keep their saved setting.** Set "Alert only for pairs listed by" to Both in the indicator's inputs, or remove and re-add it.
+
 ### 1.11 (2026-10-25)
 - **EMA filter** (Galib's filter: he uses the 200 EMA on the M30 chart): with `InpEmaFilter` (on, new "EMA filter" group), a BUY's trigger must close above the M30 EMA 200 and a SELL's below it; on it fails.
   - **The line:** MT5's Moving Average (200, Exponential, Close), the white line in both LTF templates, on `InpEmaTf` (M30); `InpEmaPeriod` sets the period.

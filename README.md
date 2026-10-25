@@ -6,7 +6,7 @@ MetaTrader 5 indicators. Each `.mq5` is the source; the `.ex5` next to it is the
 |---|---|
 | `TrendPatternScanner.mq5` | Scans every Market Watch symbol on M5, M6, M10, M12, M15, M20, M30 and H1 for bullish / bearish engulfing and outside bars on the last closed candle, and lists only the ones that point the same way as the TSMomentum v4 trend (bull patterns in an uptrend, bear patterns in a downtrend). The TSM v4 trend engine is built in. |
 | `EngulfingOutsideScanner.mq5` | The original pattern scanner: engulfing and outside bars on H2 to W1, no trend filter. Guide: [docs/EngulfingOutsideScanner.md](docs/EngulfingOutsideScanner.md). |
-| `SmaEngulfScanner.mq5` | A grid of the 28 FX pairs × the timeframes you pick (M5 to M30 by default). Each cell shows a pullback to the 20 SMA (`touch`) or a BUY / SELL: an engulfing (CandleSetups' rule) closing at or beyond the 78.6% fib of its range, after price touched the SMA (within 0.15 ATR), in the daily bias' direction (DailyPivots: above / below today's PP), with StochDivergence's blue line below 20 (BUY) / above 80 (SELL), closing on the trade side of the M30 EMA 200, and nothing once the day has reached R3 / S3. It alerts when one closes; by default only for pairs CurrencyStrengthMatrix or FxMomentumMatrix_H1 list that way. See [SmaEngulfScanner](#smaengulfscanner). |
+| `SmaEngulfScanner.mq5` | A grid of the 28 FX pairs × the timeframes you pick (M5 to M30 by default). Each cell shows a pullback to the 20 SMA (`touch`) or a BUY / SELL: an engulfing (CandleSetups' rule) closing at or beyond the 78.6% fib of its range, after price touched the SMA (within 0.15 ATR), in the daily bias' direction (DailyPivots: above / below today's PP), with StochDivergence's blue line below 20 (BUY) / above 80 (SELL), closing on the trade side of the M30 EMA 200, and nothing once the day has reached R3 / S3. It alerts when one closes; by default only for pairs CurrencyStrengthMatrix and FxMomentumMatrix_H1 both list that way. See [SmaEngulfScanner](#smaengulfscanner). |
 | `TSMomentum_v4.mq5` | Time Series Momentum for one chart: return-based trend t-stat with adaptive lookback, Baz et al. conviction signal, and a two-state trend (UPTREND / DOWNTREND or NO TREND) with a dashboard. |
 | `StochDivergence.mq5` | Stochastic (5,3,3) with regular and hidden divergence: arrows in the indicator window, trendlines on price and oscillator. Non-repainting and light enough to load from a template without lag. |
 | `DailyPivots.mq5` | Today's daily pivot points (Fibonacci by default, or standard) as full-width lines, a bullish / bearish bias label with yesterday's H / L / C, and round-number lines (00 and 50 levels) spaced to suit each symbol. Needs `Include/RoundNumberStep.mqh`. |
@@ -112,7 +112,7 @@ Pullback entries on the 28 FX pairs, in the direction of the daily bias. Above t
 
 ```
 SMA20 ENGULF + STO 20/80  |  28 pairs x 7 TF  |  2 buy  1 sell
-Alerts: CSM or FMM list  |  CSM live  |  FMM live
+Alerts: CSM and FMM lists  |  CSM live  |  FMM live
 Scan 09:41:05  |  click a cell to open
 PAIR    D C F  M5      M6      M10     M12     M15     M20     M30
 EURUSD  ▲ ▲ ▲  BUY     ·       ▲ touch ·       ·       ·       ·
@@ -136,7 +136,7 @@ GBPUSD  ▼ · ▼  ·       SELL 2  ·       ·       ▼ touch ·       ·
 - **Close rule:** the engulfing must close at or beyond the 78.6% Fibonacci level of its own range. For a BUY that's measured from its low to its high; for a SELL, from its high to its low. Its tooltip shows where it closed ("closed at 91% of its range"). The level is an input (0 = off).
 - **Touch tolerance:** price within 0.15 ATR(14) of the SMA counts as a touch. Your trades often turned a fraction of a pip before the middle band. Set it to 0 to require a real touch.
 - **The stochastic is StochDivergence's blue Sto Main line** (5, 3, 3), recomputed by the scanner, so StochDivergence doesn't have to be on any chart. It's strict: triggers whose stochastic didn't get past 20 / 80 aren't shown. "Stochastic filter" inputs: off switch, %K / slowing, levels, and the number of candles.
-- **How many alerts:** replaying CSM's and FMM's lists on 12–23 October, the default "Either list" mode would have alerted about 78 times a day across the 28 pairs. That's about 3 per pair, around the clock. M5 and M6 give more than half (24 and 20); M30 gives 4. "Both lists" gives about 44. Without the lists it would be 153.
+- **How many alerts:** replaying CSM's and FMM's lists on 12–23 October, the default "Both lists" mode gives about 44 signals a day across the 28 pairs, around the clock. **About 29 of them fall in your alert hours**, so that's what reaches you: M5 9, M6 8, M10 4, M12 3, M15 3, M20 2, M30 1. "Either list" would give 78 (48 in your hours). Without the lists it would be 153.
   - Without the EMA filter (1.10) these were 80, 44 and 184.
   - Before the R3 / S3 stop (1.08, 13–23 October) they were 113, 69 and 224.
 - **Tested on your trades:** on Fusion's price history, 1.11 signals on the candle before the entry for 24 of the 37 trades, and within 2 candles for 27. The lists agreed with all 37 (CSM with all, FMM with 32).
@@ -145,13 +145,14 @@ GBPUSD  ▼ · ▼  ·       SELL 2  ·       ·       ▼ touch ·       ·
   - Of the 10 trades it misses, 6 had the stochastic just short of 80 / 20, 2 closed below the 78.6% level (at 72% and 77%), and 2 had no engulfing.
 
   Details and variants are in the docs.
-- **Lists (`C F`):** what CurrencyStrengthMatrix's POTENTIAL TRADES and FxMomentumMatrix_H1's UPTRENDS / DOWNTRENDS say about the pair now. By default a BUY alerts only when either list has the pair as a buy / uptrend, a SELL as a sell / downtrend. Keep both indicators open on the same terminal. "Alert only for pairs listed by" switches to all pairs, CSM only, FMM only, or both.
+- **Lists (`C F`):** what CurrencyStrengthMatrix's POTENTIAL TRADES and FxMomentumMatrix_H1's UPTRENDS / DOWNTRENDS say about the pair now. By default (since 1.12) a BUY alerts only when both lists have the pair as a buy / uptrend, a SELL as a sell / downtrend. Keep both indicators open on the same terminal: with "Both", alerts pause if either one isn't running. "Alert only for pairs listed by" switches to all pairs, CSM only, FMM only, or either list.
+  - On your trades: of the 27 the scanner catches, "Both" still alerts on 23. On the other 4, FMM was just under its 0.5 threshold.
   - If a list stops updating, the header shows `wait`, and after a minute `off`. When the lists the mode needs are off (indicator not running or still loading), alerts pause, with one popup. The minute means the PC waking up or CSM / FMM reloading doesn't give a "paused / resumed" notice.
 - **Alerts:** one MT5 popup when a BUY / SELL candle closes, only while it's the latest closed candle. Reloading doesn't repeat an alert.
 - **Alert hours:** popups and pushes only go out Monday to Friday, from the Tokyo open (09:00 Tokyo) to the London close (16:00 London).
   - In UAE time that's 04:00–19:00 while the UK is on summer time, and 04:00–20:00 from 26 October to late March. The UK clock change is followed automatically.
   - Outside those hours the grid still shows everything, and the info line says `quiet till 04:00`. From Friday's London close it says `quiet till Mon 04:00`, and nothing reaches your phone at the weekend.
-  - On 13–23 October this kept about 49 of the ~78 alerts a day, and all of your trades.
+  - On 12–23 October this kept about 29 of the ~44 "Both lists" alerts a day, and all of your trades.
   - Inputs set both times, or turn the window off.
 - **On your phone:** each alert also goes to the MT5 app as a push, e.g. `SMA engulf: EURUSD M15 BUY (above PP, sto 14, CSM+FMM)`.
   - **Setup:** in the terminal that runs the scanner, Tools > Options > Notifications: tick "Enable Push notifications", enter the MetaQuotes ID shown in the MT5 app on your phone, press Test. Fusion already has this.
