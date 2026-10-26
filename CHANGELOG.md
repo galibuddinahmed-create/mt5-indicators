@@ -4,6 +4,11 @@ Versions match `#property version` in each `.mq5`.
 
 ## SmaEngulfScanner
 
+### 1.16 (2026-10-26)
+- **Alert limit 15 s** (Galib's choice; `InpAlertWithin` default, was 60): no popup or push more than 15 seconds after the candle close; later signals are logged as `late`.
+- The scanner scans every second for the first 15 s of each minute (`CLOSE_SECONDS`, was 10), so a candle whose next first price arrives within about 10 s is still decided in time.
+- Charts keep the saved 60 until the input is changed or the indicator re-added.
+
 ### 1.15 (2026-10-26)
 - **No alert more than a minute after the candle close** (Galib's choice; he enters at the next candle's open). With `InpAlertWithin` (60 s; 0 = no limit), a signal allowed later is recorded as alerted and logged with the new fate `late`, without a popup or push.
   - It covers a pair that joins the lists after the close (CADCHF M10 / M12 alerted 3–5 minutes late on 26 Oct) and a scanner that has just started or woken.

@@ -37,14 +37,15 @@
 //|  to Common\Files\SmaEngulfScanner\<server>.csv.                  |
 //|  1.14: scans every second as candles close and decides once CSM  |
 //|  / FMM (2.93 / 1.11: they recalc then too) have updated.          |
-//|  1.15: no popup / push more than 60 s after the candle close (a   |
-//|  pair that joined the lists late); logged as "late" instead.      |
+//|  1.15: no popup / push more than 60 s (15 s since 1.16) after the |
+//|  candle close (a pair that joined the lists late); logged as      |
+//|  "late" instead.                                                  |
 //|  Phone (1.04): pushes to the MT5 app through the MetaQuotes ID   |
 //|  set in Tools > Options > Notifications, queued to MT5's limit.  |
 //|  Design notes: docs/SmaEngulfScanner.md.                         |
 //+------------------------------------------------------------------+
 #property copyright   "Galib"
-#property version     "1.15"
+#property version     "1.16"
 #property description "The 28 FX pairs on the timeframes you pick: pullbacks to the SMA 20, then an engulfing or outside bar"
 #property description "in the daily bias' direction (CandleSetups' rules), with StochDivergence's blue line below 20 (BUY) /"
 #property description "above 80 (SELL). Alerts on a new one, optionally"
@@ -181,7 +182,7 @@ input bool  InpLogSignals      = true;     // Forward-test log: every new BUY / 
 input bool   InpAlertWindow    = true;     // Alerts only Monday to Friday, from the Tokyo open to the London close (daylight saving followed)
 input string InpTokyoOpen      = "09:00";  // Tokyo open, Tokyo time
 input string InpLondonClose    = "16:00";  // London close, London time
-input int    InpAlertWithin    = 60;       // Alert only within N seconds of the candle close; later ones are logged as late (0 = no limit)
+input int    InpAlertWithin    = 15;       // Alert only within N seconds of the candle close; later ones are logged as late (0 = no limit)
 
 input group "Panel"
 input int   InpX            = 10;          // Panel X offset (pixels)
@@ -217,7 +218,7 @@ input string InpTemplate    = "regular currency pair ltf fx (clean)"; // Click: 
 #define GV_FMM        "FMMH1_L_"   // published by FxMomentumMatrix_H1 1.07+
 #define LIST_STALE    30           // s: a list whose heartbeat is older is not used
 #define LIST_GRACE    60           // s a list may be gone (PC waking up, indicator reloading) before it counts as off
-#define CLOSE_SECONDS 10           // scan every second in the first N seconds of each minute (1.14)
+#define CLOSE_SECONDS 15           // scan every second in the first N seconds of each minute (1.14; 15 since 1.16, as InpAlertWithin)
 #define FONT_NAME     "Consolas"
 #define MAX_PAIRS     40
 #define MAX_RETRIES   12
