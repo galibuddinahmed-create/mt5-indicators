@@ -39,6 +39,7 @@
 #define MAX_ROWS      40
 #define MAX_DISP      44        // list items: every pair, two section titles, "none" for an empty section
 #define LOAD_TIMEOUT  60        // s; after this, show the rows that did load (IMM's)
+#define CLOSE_SECONDS 5         // recalc every second in the first N seconds of each minute (1.11)
 #define MIN_VISIBLE   4         // a scrolling list never shows fewer items than this
 
 //--- list items under the column headers
@@ -172,9 +173,22 @@ int OnCalculate(const int rates_total, const int prev_calculated,
 //+------------------------------------------------------------------+
 void OnTimer()
   {
-   // every second while data loads, then every InpRefreshSec seconds
-   if(++g_tick >= MathMax(1, InpRefreshSec) || g_loading)
+   // every second while data loads and as candles close (1.11), so
+   // SmaEngulfScanner reads the new candle's list within a second or
+   // two; otherwise every InpRefreshSec seconds
+   if(++g_tick >= MathMax(1, InpRefreshSec) || g_loading || CloseSeconds())
       Recalc();
+  }
+
+//+------------------------------------------------------------------+
+//| The first CLOSE_SECONDS of a minute, server time, when candles     |
+//| close (1.11).                                                     |
+//+------------------------------------------------------------------+
+bool CloseSeconds()
+  {
+   MqlDateTime t;
+   TimeToStruct(TimeTradeServer(), t);
+   return(t.sec < CLOSE_SECONDS);
   }
 //+------------------------------------------------------------------+
 //| Row objects are named <PREFIX>r<display slot>_<cell>; the         |

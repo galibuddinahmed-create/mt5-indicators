@@ -35,12 +35,14 @@
 //|  (the PC waking up, the indicator reloading) before it is off.   |
 //|  Forward-test log (1.13): every new BUY / SELL, alerted or not,  |
 //|  to Common\Files\SmaEngulfScanner\<server>.csv.                  |
+//|  1.14: scans every second as candles close and decides once CSM  |
+//|  / FMM (2.93 / 1.11: they recalc then too) have updated.          |
 //|  Phone (1.04): pushes to the MT5 app through the MetaQuotes ID   |
 //|  set in Tools > Options > Notifications, queued to MT5's limit.  |
 //|  Design notes: docs/SmaEngulfScanner.md.                         |
 //+------------------------------------------------------------------+
 #property copyright   "Galib"
-#property version     "1.13"
+#property version     "1.14"
 #property description "The 28 FX pairs on the timeframes you pick: pullbacks to the SMA 20, then an engulfing or outside bar"
 #property description "in the daily bias' direction (CandleSetups' rules), with StochDivergence's blue line below 20 (BUY) /"
 #property description "above 80 (SELL). Alerts on a new one, optionally"
@@ -212,6 +214,7 @@ input string InpTemplate    = "regular currency pair ltf fx (clean)"; // Click: 
 #define GV_FMM        "FMMH1_L_"   // published by FxMomentumMatrix_H1 1.07+
 #define LIST_STALE    30           // s: a list whose heartbeat is older is not used
 #define LIST_GRACE    60           // s a list may be gone (PC waking up, indicator reloading) before it counts as off
+#define CLOSE_SECONDS 10           // scan every second in the first N seconds of each minute (1.14)
 #define FONT_NAME     "Consolas"
 #define MAX_PAIRS     40
 #define MAX_RETRIES   12
@@ -293,6 +296,8 @@ struct Cell
    double            sigEma;    // the EMA filter's line when the signal closed, 0 = filter off
    double            sigPx, sigHi, sigLo; // the signal candle's close, high and low
    datetime          logged;    // signal candle last written to the forward-test log, 0 = none
+   datetime          seenTime;  // the age-0 signal candle the scanner has seen closed (1.14)
+   datetime          seenAt;    // local time it was first seen; the lists must be newer
   };
 
 //--- state
@@ -308,6 +313,8 @@ datetime        g_lastScan     = 0;
 bool            g_firstScan    = true;
 bool            g_csmLive      = false;
 bool            g_fmmLive      = false;
+datetime        g_csmBeat      = 0;      // CSM's / FMM's heartbeat: local time of their last update
+datetime        g_fmmBeat      = 0;
 datetime        g_csmLost      = 0;      // local time CSM's list was first seen not live, 0 while live
 datetime        g_fmmLost      = 0;      // the same for FMM's
 datetime        g_lastRead     = 0;      // local time of the last ReadLists
@@ -426,6 +433,8 @@ int OnInit()
          g_cells[k].sigHi      = 0.0;
          g_cells[k].sigLo      = 0.0;
          g_cells[k].logged     = 0;
+         g_cells[k].seenTime   = 0;
+         g_cells[k].seenAt     = 0;
         }
 
    // mouse events for wheel scrolling; chart scrolling is paused while over the panel
@@ -479,22 +488,31 @@ int OnCalculate(const int rates_total,
 //+------------------------------------------------------------------+
 void OnTimer()
   {
+   // a 1-second timer (1.14): scan every second in the first seconds of
+   // each minute, when candles close, otherwise every InpRescanSeconds
+   // (at most 5 s while history for some pairs is still downloading)
+   int  normal  = MathMax(InpRescanSeconds, 2);
+   bool loading = (g_pending > 0 && g_retries < MAX_RETRIES);
+   bool due     = (g_lastScan == 0 || TimeLocal() - g_lastScan >= (loading ? MathMin(5, normal) : normal));
+   if(!due && !CloseSeconds())
+      return;
    Scan();
    DrawPanel();
-
-   // retry quickly while history for some pairs is still downloading
-   int normal = MathMax(InpRescanSeconds, 2);
+   if(!due)
+      return;                                // only the regular scans count as retries
    if(g_pending > 0 && g_retries < MAX_RETRIES)
-     {
       g_retries++;
-      SetTimer(MathMin(5, normal));
-     }
-   else
-     {
-      if(g_pending == 0)
-         g_retries = 0;
-      SetTimer(normal);
-     }
+   else if(g_pending == 0)
+      g_retries = 0;
+  }
+
+//+------------------------------------------------------------------+
+// the first CLOSE_SECONDS of a minute, server time, when candles close
+bool CloseSeconds()
+  {
+   MqlDateTime t;
+   TimeToStruct(TimeTradeServer(), t);
+   return(t.sec < CLOSE_SECONDS);
   }
 
 //+------------------------------------------------------------------+
@@ -835,8 +853,10 @@ void ParseSymbols()
 //+------------------------------------------------------------------+
 void ReadLists()
   {
-   g_csmLive = ListLive(GV_CSM);
-   g_fmmLive = ListLive(GV_FMM);
+   g_csmBeat = ListBeat(GV_CSM);
+   g_fmmBeat = ListBeat(GV_FMM);
+   g_csmLive = (g_csmBeat > 0 && TimeLocal() - g_csmBeat <= LIST_STALE);
+   g_fmmLive = (g_fmmBeat > 0 && TimeLocal() - g_fmmBeat <= LIST_STALE);
    for(int p = 0; p < g_nRows; p++)
      {
       g_rows[p].csm = g_csmLive ? ListValue(GV_CSM, g_rows[p].name) : 0;
@@ -882,13 +902,27 @@ string StateText(const int st)
   }
 
 //+------------------------------------------------------------------+
-bool ListLive(const string prefix)
+// a list's heartbeat: the local time it was last updated, 0 = none
+datetime ListBeat(const string prefix)
   {
    string gv = prefix + "TIME";
    if(!GlobalVariableCheck(gv))
+      return(0);
+   return((datetime)GlobalVariableGet(gv));
+  }
+
+//+------------------------------------------------------------------+
+// the live lists the mode uses were updated after t (1.14): a signal
+// waits for CSM's / FMM's first update after its candle was seen
+// closed, so a list that changes as the candle closes (a new H1 bar on
+// the hour) is the new one
+bool ListsUpdatedSince(const datetime t)
+  {
+   if(UsesCsm() && g_csmLive && g_csmBeat <= t)
       return(false);
-   long age = (long)(TimeLocal() - (datetime)GlobalVariableGet(gv));
-   return(age <= LIST_STALE);
+   if(UsesFmm() && g_fmmLive && g_fmmBeat <= t)
+      return(false);
+   return(true);
   }
 
 //+------------------------------------------------------------------+
@@ -1153,11 +1187,20 @@ void Scan()
          EvalCell(g_rows[p], g_tfs[t], r, need, d1, nd, g_cells[k]);
          if(g_cells[k].state == CELL_SIGNAL && g_cells[k].sigAge == 0)
            {
-            // alert it if the lists allow it; log it either way while it's fresh
-            string fate = Allowed(p, g_cells[k].sigDir) ? CheckNew(p, t)
-                          : (IsFresh(g_cells[k].sigTime, g_tfs[t]) ? "not on the lists" : "");
-            if(InpLogSignals && fate != "")
-               LogSignal(p, t, fate);
+            if(g_cells[k].seenTime != g_cells[k].sigTime)
+              {
+               g_cells[k].seenTime = g_cells[k].sigTime;
+               g_cells[k].seenAt   = TimeLocal();
+              }
+            // once CSM / FMM have updated after the close (1.14): alert it if the
+            // lists allow it; log it either way while it's fresh
+            if(ListsUpdatedSince(g_cells[k].seenAt))
+              {
+               string fate = Allowed(p, g_cells[k].sigDir) ? CheckNew(p, t)
+                             : (IsFresh(g_cells[k].sigTime, g_tfs[t]) ? "not on the lists" : "");
+               if(InpLogSignals && fate != "")
+                  LogSignal(p, t, fate);
+              }
            }
         }
      }

@@ -149,6 +149,8 @@ GBPUSD  ▼ · ▼  ·       SELL 2  ·       ·       ▼ touch ·       ·
   - On your trades: of the 27 the scanner catches, "Both" still alerts on 23. On the other 4, FMM was just under its 0.5 threshold.
   - If a list stops updating, the header shows `wait`, and after a minute `off`. When the lists the mode needs are off (indicator not running or still loading), alerts pause, with one popup. The minute means the PC waking up or CSM / FMM reloading doesn't give a "paused / resumed" notice.
 - **Alerts:** one MT5 popup when a BUY / SELL candle closes, only while it's the latest closed candle. Reloading doesn't repeat an alert.
+  - **Timing (1.14):** the alert comes about 1–3 seconds after the candle closes. In the first seconds of each minute the scanner checks every second, and CSM (2.93) and FMM (1.11) recalculate every second; the scanner waits for their update after the close, so the lists it goes by are the ones you see.
+  - **Late joins:** a pair that joins the lists later still alerts while its candle is the latest closed one, so that alert can come minutes after the close.
 - **Forward-test log:** every new BUY / SELL also goes into `SmaEngulfScanner\FusionMarkets-Demo.csv` in MT5's Common\Files folder (`C:\Users\galib\AppData\Roaming\MetaQuotes\Terminal\Common\Files`), whether it alerted or not.
   - **Each line:** time, pair, timeframe, side, trigger, the candle's prices, SMA, EMA, stochastic, what CSM and FMM said, and what happened (`alert`, `quiet hours`, `not on the lists`).
   - **Use:** open it in Excel any time; later it can be matched to your Ledger trades to see which came from an alert.

@@ -4,6 +4,15 @@ Versions match `#property version` in each `.mq5`.
 
 ## SmaEngulfScanner
 
+### 1.14 (2026-10-26)
+- **Alerts as soon as the candle closes, with the lists of that moment** (Galib's request):
+  - **Timer:** a 1-second timer. The scanner scans every second in the first 10 seconds of each minute (`CloseSeconds`), otherwise every `InpRescanSeconds` as before.
+  - **Fresh lists:** a new signal is decided only once CSM's and FMM's lists have been updated after the scanner first saw its candle closed (`ListsUpdatedSince`, `Cell.seenAt`).
+- **Measured before (26 Oct, forward-test log):** signals were logged 0–6 s after the close, and the pushes left MT5 1–2 s later.
+  - On the hour the lists could be the hour before's: EURCHF M30 alerted at 08:00:00 as "CSM buy, FMM up", and both had dropped it by 08:00:05.
+  - Alerts that came minutes late were pairs joining the lists after the close (CADCHF M10 / M12 at 15:15:32), which still alert while the candle is fresh; that is unchanged.
+- **Needs** CurrencyStrengthMatrix 2.93 and FxMomentumMatrix 1.11, which recalc every second as candles close. With older builds it waits up to their 5 s.
+
 ### 1.13 (2026-10-25)
 - **Forward-test log** (Galib tests the system forward only; it's discretionary): with `InpLogSignals` (on), every new BUY / SELL on the last closed candle is written to `Common\Files\SmaEngulfScanner\<trade server>.csv`, alerted or not (`LogSignal`).
   - **Columns:** PC time, the candle's server open time, pair, symbol, timeframe, side, trigger, close / high / low, close %, SMA, M30 EMA, stochastic, PP, CSM / FMM values, fate and list mode.
@@ -150,6 +159,12 @@ Versions match `#property version` in each `.mq5`.
 ## FxMomentumMatrix (H1 and HTF)
 
 `FxMomentumMatrix_H1.mq5` and, since 1.08, `FxMomentumMatrix_HTF.mq5`, with their code in `Include/FxMomentumMatrix.mqh` and one version number. 1.00–1.05 also had `FxMomentumMatrix_M30.mq5`, which shared that include and the version number.
+
+### 1.11 (2026-10-26)
+- **Recalcs every second in the first 5 seconds of each minute** (server time, `CloseSeconds`), as candles close, besides every `InpRefreshSec` (5) seconds.
+  - SmaEngulfScanner 1.14 waits for the list's first update after a candle closes, so this gets its alert out within a second or two.
+  - The alert is then judged with the new hour's list on the hour.
+- Both versions; nothing on the panel changes.
 
 ### 1.10 (2026-10-24)
 - **HTF version: no PIVOT column** (Galib's choice). Its rows end after STR, 50 characters instead of 56. It no longer computes the daily pivots or downloads D1 for them.
@@ -406,6 +421,9 @@ Versions match `#property version` in each `.mq5`.
 - Momentum and move-state engine taken out of IndexMomentumMatrix 2.03, unchanged, and shared with IndexMomentumPanel.
 
 ## CurrencyStrengthMatrix
+
+### 2.93 (2026-10-26)
+- **Recalcs every second in the first 5 seconds of each minute** (server time, `CloseSeconds`), as candles close, besides the `InpRefreshSeconds` (5) throttle. SmaEngulfScanner 1.14 waits for the published list's first update after a candle closes, so its alerts come within a second or two with the new candle's list. Nothing on the panel changes.
 
 ### 2.92 (2026-10-23)
 - **Publishes POTENTIAL TRADES for SmaEngulfScanner:**

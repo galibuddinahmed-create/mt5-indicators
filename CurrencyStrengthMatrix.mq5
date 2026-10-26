@@ -16,7 +16,7 @@
 //|   PairStrengthSpread so both show the same numbers).             |
 //+------------------------------------------------------------------+
 #property copyright "Galib"
-#property version   "2.92"
+#property version   "2.93"
 #property indicator_chart_window
 #property indicator_plots 0
 
@@ -167,12 +167,23 @@ int OnCalculate(const int rates_total,const int prev_calculated,
   { return(rates_total); }
 //+------------------------------------------------------------------+
 int g_tick = 0;   // 1-second timer ticks since last recalc
+#define CLOSE_SECONDS 5   // recalc every second in the first N seconds of each minute (2.93)
+
+// the first CLOSE_SECONDS of a minute, server time, when candles close
+bool CloseSeconds()
+  {
+   MqlDateTime t;
+   TimeToStruct(TimeTradeServer(), t);
+   return(t.sec < CLOSE_SECONDS);
+  }
 
 void OnTimer()
   {
    // poll every second while loading (fast start after a template or
-   // TF change), then recalc on the InpRefreshSeconds throttle
-   if(++g_tick >= MathMax(1, InpRefreshSeconds) || g_csLoading) Recalc();
+   // TF change) and as candles close, so SmaEngulfScanner reads the new
+   // candle's list within a second or two; otherwise recalc on the
+   // InpRefreshSeconds throttle
+   if(++g_tick >= MathMax(1, InpRefreshSeconds) || g_csLoading || CloseSeconds()) Recalc();
   }
 //+------------------------------------------------------------------+
 void Recalc()

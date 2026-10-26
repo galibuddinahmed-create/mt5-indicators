@@ -1,6 +1,6 @@
 # FxMomentumMatrix: design and maintenance notes
 
-Current version: **1.10**, two versions with one body and one version number:
+Current version: **1.11**, two versions with one body and one version number:
 - `FxMomentumMatrix_H1.mq5`, object prefix `FMMH1_`;
 - `FxMomentumMatrix_HTF.mq5` (since 1.08), the same matrix on H12 candles, prefix `FMMHTF_`. 1.08 blended in D1; since 1.09 that's an option.
 
@@ -85,6 +85,10 @@ After every `Recalc`, the sections are written to temporary terminal global vari
 | `FMMH1_L_TIME` | heartbeat: the PC's local time of the last update |
 
 - **While loading,** nothing is written, so the heartbeat goes stale. Readers treat a heartbeat older than 30 s as "no list".
+- **When it updates (1.11):** every `InpRefreshSec` (5) seconds, and every second in the first 5 seconds of each minute, server time (`CloseSeconds`, `CLOSE_SECONDS`).
+  - Candles close then, so SmaEngulfScanner (1.14) gets the list of the new candle within a second or two; it waits for an update newer than the close.
+  - Before 1.11 a signal closing on the hour could be judged with the list of the hour before.
+  - CurrencyStrengthMatrix 2.93 does the same.
 - **Removing the indicator** deletes the variables (`OnDeinit`). They are temporary, so a terminal restart clears them too.
 - **Run one of each version per terminal.** A second copy of the same version writes the same names.
 - **Keep the names and values as they are.** SmaEngulfScanner reads them.
@@ -512,7 +516,7 @@ H1    +1.40   H2    +0.85
 | Area | Where |
 |---|---|
 | Inputs, version name (`FMM_VERSION`), prefix (`PREFIX`), the title tooltip's test note (`FMM_TEST_NOTE`, 1.08), enums | `FxMomentumMatrix_H1.mq5`, `FxMomentumMatrix_HTF.mq5` |
-| Lifecycle | `OnInit`, `OnDeinit`, `OnCalculate` (nothing to draw), `OnTimer`, `OnChartEvent` (bg deleted, corner, row click via `g_disp`), `Recalc` |
+| Lifecycle | `OnInit`, `OnDeinit`, `OnCalculate` (nothing to draw), `OnTimer`, `CloseSeconds` (1.11), `OnChartEvent` (bg deleted, corner, row click via `g_disp`), `Recalc` |
 | Symbols | `LoadBrokerSymbols`, `TrySymbol`, `ScanSymbol`, `ResolveRow`, `InitRow`, `ParseSymbols`, `CreateHandles`, `LogSetup` |
 | Sections | `SectionOf`, `SortByValue`, `BuildSections`, `PublishList` (1.07) |
 | Pivots | `Include/DailyPivotHit.mqh`: `PivotHit` (CSM's `PairPivotHit`, shared with FxMomentumPanel since 1.04); in the body: `PivotText`, `PivotColor`, `PivotTip`; all of it only with `FMM_PIVOT` (1.10: true in H1, false in HTF) |

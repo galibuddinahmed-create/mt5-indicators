@@ -14,7 +14,7 @@
 //|   Object prefix FMMHTF_. Design notes: docs/FxMomentumMatrix.md.  |
 //+------------------------------------------------------------------+
 #property copyright   "Galib"
-#property version     "1.10"
+#property version     "1.11"
 #property description "FX Momentum Matrix, HTF version (H12, D1 blend optional): the 28 major pairs split into uptrends and downtrends, with momentum value and move state (EARLY / RUN / PULL / EXT / RANGE). IndexMomentumMatrix's math. Insight only."
 #property indicator_chart_window
 #property indicator_plots 0
