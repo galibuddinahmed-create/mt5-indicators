@@ -2,7 +2,7 @@
 
 Everything needed to change this indicator safely: what it does, how each part works, why it works that way, and what to test. User-facing basics are in the [README](../README.md#smaengulfscanner). Version history is in [CHANGELOG.md](../CHANGELOG.md).
 
-Current version: **1.16** (`#property version` in `SmaEngulfScanner.mq5`). Object prefix `SES_`.
+Current version: **1.17** (`#property version` in `SmaEngulfScanner.mq5`). Object prefix `SES_`.
 ## Purpose
 
 Galib trades pullbacks in the direction of the bigger picture. On the BUY side of the daily bias (price above today's pivot point), price pulls back to the 20 SMA (or within a hair of it) and StochDivergence's blue line goes below 20. Then a bullish engulfing closes at or beyond the 78.6% fib level of its own range. The SELL side is the mirror case, with the blue line above 80. The trigger also closes on the trade side of the M30 EMA 200: above it for a BUY, below for a SELL. Once the day has reached DailyPivots' R3 or S3, nothing more on that pair until the next day. The scanner watches for that on the 28 FX pairs:
@@ -24,7 +24,7 @@ Decisions Galib made (2026-10-23):
 | Bollinger rule (1.07) | a trigger that touches the middle band and the upper or lower band is invalid |
 | Windows with a longer pattern (1.07) | the SMA touch and the stochastic may be anywhere in the pattern, from the engulfed candle to the trigger |
 | Close side (Galib's clarification, 1.07) | a SELL's trigger closes below the 20 SMA, a BUY's above: `InpCloseTrendSide`, on since 1.00 |
-| Alert window (1.08) | popups and pushes only from the Asian (Tokyo) open, 09:00 Tokyo, to the London close, 16:00 London, following the clock changes. Galib stops looking for trades from the London close to the next Asian open. Monday to Friday only since 1.10. |
+| Alert window (1.08) | popups and pushes only from the Asian (Tokyo) open, 09:00 Tokyo, to an hour before the London close (15:00 London since 1.17; the close itself, 16:00 London, before), following the clock changes. Galib stops looking for trades from the London close to the next Asian open. Monday to Friday only since 1.10. |
 | Forward test, not backtest (1.13) | the system is discretionary, so Galib judges it on live trading only. The scanner logs every new BUY / SELL, alerted or not, so his Ledger trades can later be matched to the alerts behind them. |
 | Lists going missing (1.10) | a list counts as off only after a minute without updates, so the PC waking up or CSM / FMM reloading gives no "paused / resumed" notice |
 | Pivot stop (1.09) | no signal on a pair once its day's high has reached DailyPivots' Fibonacci R3 or its low S3, in either direction, until the next day (Galib's rule) |
@@ -309,6 +309,11 @@ Output:
 
 Galib stops looking for trades from the London close to the next Asian open, so popups and pushes go out only from the **Tokyo open (`InpTokyoOpen`, 09:00 Tokyo time)** to the **London close (`InpLondonClose`, 16:00 London time)**. `InpAlertWindow` turns the window off.
 
+**An hour before the London close (1.17):** Galib takes no new trades in the London session's last hour, so alerts stop `InpStopBefore` (60) minutes before the London close, at 15:00 London time.
+- **In UAE time:** 19:00 while the UK is on winter time (26 October 2026 – 28 March 2027), 18:00 while it's on summer time.
+- **Why it changed:** on 26 October, the day after the UK clock change, alerts came until 19:36 UAE. The London close had moved to 20:00 UAE, an hour later than Galib expected.
+- **On the replay** (12–23 October, summer time): the 18:00–19:00 UAE hour held about 1.4 "Both lists" alerts a day, and none of his 37 trades (all entered by 16:00 UAE).
+
 - **Clock changes:** each end is in its own city's time; `ZoneOffsetSec` comes from IndexSessions.
   - Tokyo is GMT+9 all year.
   - London is GMT+1 from the last Sunday of March to the last Sunday of October, GMT+0 otherwise.
@@ -316,7 +321,7 @@ Galib stops looking for trades from the London close to the next Asian open, so 
 - **Monday to Friday (1.10, `WindowDay`):** there is no window on Saturday or Sunday. A window belongs to its Tokyo date, which is also its GMT date (`WindowOn`'s `day`). So the week's alerts run from Monday's Tokyo open to Friday's London close.
   - **Why:** BUY / SELL alerts can't fire at the weekend anyway, because Friday's last candles are never fresh. But before 1.10 the "alerts paused / resumed" notice could still be pushed on Saturday or Sunday between 04:00 and 19:00 UAE.
   - **Holidays** (Christmas, New Year) aren't known. With no new candles nothing can alert then either.
-- **In UAE time** (GMT+4 all year): 04:00–19:00 while the UK is on summer time, 04:00–20:00 from 26 October 2026 to 28 March 2027. Checked with the same arithmetic for 23 Oct, 26 Oct, 2 Nov 2026 and 26 / 29 Mar 2027. 1.10's weekend rule was checked with a JavaScript copy at 16 times from 23 Oct 2026 to 29 Mar 2027:
+- **In UAE time** (GMT+4 all year), to the London close itself (1.08–1.16): 04:00–19:00 while the UK is on summer time, 04:00–20:00 from 26 October 2026 to 28 March 2027. Since 1.17 it ends an hour earlier: 18:00 / 19:00. 1.17's end was checked with the JavaScript copy: alerts till 19:00 on 26 Oct, till 18:00 on 29 Mar 2027. Checked with the same arithmetic for 23 Oct, 26 Oct, 2 Nov 2026 and 26 / 29 Mar 2027. 1.10's weekend rule was checked with a JavaScript copy at 16 times from 23 Oct 2026 to 29 Mar 2027:
   - Friday 19:00 and Saturday: `quiet till Mon 04:00`;
   - Sunday after 04:00: `quiet till 04:00`;
   - Monday 04:00: `alerts till 20:00` (UK winter time).
@@ -457,6 +462,7 @@ CSM and FMM open charts with different templates, and the scanner follows the li
 | | Forward-test log: every new BUY / SELL to a CSV (1.13) | on | `Common\Files\SmaEngulfScanner\<server>.csv` |
 | | Alerts only Monday to Friday, from the Tokyo open to the London close (1.08) | on | daylight saving followed; Monday to Friday since 1.10 |
 | | Tokyo open, Tokyo time / London close, London time | 09:00 / 16:00 | `HH:MM` |
+| | ...but stop alerts this many minutes before the London close (1.17) | 60 | alerts end 15:00 London; 0 = at the close |
 | | Alert only within N seconds of the candle close (1.15) | 15 (60 in 1.15) | later ones are logged as `late`, no popup / push; 0 = no limit |
 | Panel | X / Y offset, font size | 10 / 25 / 9 | |
 | | Colours | | background, border, header, info, pair, BUY / older BUY, SELL / older SELL, touch, up / down arrows, dim, scrollbar |
@@ -634,6 +640,7 @@ These are 1.11's rules on 12–23 October (9.5 trading days).
 | Bias of each candle's own day, from its close | A signal is judged at its candle, as Galib would have seen DailyPivots' label then, not by today's price. |
 | CandleSetups' engulfing rule (Galib's request) | So the scanner agrees with the arrows Galib knows. Ported, not `iCustom`: CandleSetups draws bitmaps and has no buffers to read, and 196 hidden copies would be heavy. |
 | Outside bars as triggers: on in 1.02, off since 1.03 (Galib's choices) | Galib tags his triggers "engulfing / outside bar pattern", so 1.02 added CandleSetups' Original outside-bar rule. The replay showed they added no trade, so Galib turned them off. |
+| Alerts end an hour before the London close (1.17, Galib's rule) | No new trades in the London session's last hour. Kept in London time with its daylight saving, as before, so it's 19:00 UAE in winter and 18:00 in summer, rather than a fixed UAE time. |
 | Alert window from the Tokyo open to the London close (1.08, Galib's request) | Galib doesn't trade from the London close to the next Asian open. Session times in each city's own time follow the UK clock change by themselves; fixed UAE hours wouldn't. The broker's DST switch doesn't move it either. On the replay it kept 68 of 113 alerts a day and every one of his trades. |
 | EMA filter on the M30 EMA 200, judged at the trigger's close (1.11, Galib's filter) | It is how Galib reads the bigger trend on his M30 chart. Taking the EMA the M30 chart shows at that moment (its forming bar's) means the scanner agrees with what he would have seen when the trigger closed. Computed from bars rather than 28 `iMA` handles, as the SMA is; the seed is gone after 1,000 bars. On the replay it rejected none of his 37 trades and cut 17% of signals, but only 2% of "Either list" alerts: the lists mostly hold back the same pairs already. |
 | No signals once the day reached R3 / S3 (1.09, Galib's rule) | The day's move is spent by then. Either level stops both directions, as Galib put it. Judged at each trigger's close, so the grid doesn't rewrite signals that already alerted. On the replay it cut about 18% of signals and 31% of "Either list" alerts, and none of his trades. Fibonacci levels, as his template's DailyPivots and CSM's / FMM's PIVOT. |
@@ -675,7 +682,7 @@ There is no way to run MT5 from a script, so test on a chart after deploying.
 7. Remove FMM: the lists line shows `FMM wait` and a grey `?` in the `F` column, then after a minute `FMM off` (amber). With Both (the default), that is also `PAUSED`, everything grey, and one popup; add FMM back: one "resumed" popup. With Either, CSM-listed pairs still alert, and only removing CSM too pauses. Change CSM's chart timeframe: `CSM wait` for a few seconds and no popup.
    - **Sleep:** put the PC to sleep for a few minutes and wake it: the lists line may show `wait` for a few seconds, and no "paused / resumed" popup or push comes.
 8. When an allowed BUY / SELL candle closes, one popup appears within the rescan interval, and a push reaches the phone's MT5 app (Messages) within about a minute. Reloading the indicator doesn't repeat either. At the weekend nothing alerts.
-   - **Alert window:** in UAE time the info line shows `alerts till 19:00` (20:00 from 26 Oct) during the day and `quiet till 04:00` after the London close. A BUY / SELL that closes in the quiet hours shows on the grid but gives no popup or push, and nothing fires at 04:00. Turn the window off: it alerts at any hour.
+   - **Alert window:** in UAE time the info line shows `alerts till 19:00` during the day (UK winter time; 18:00 in UK summer time, 1.17) and `quiet till 04:00` from an hour before the London close. A BUY / SELL that closes in the quiet hours shows on the grid but gives no popup or push, and nothing fires at 04:00. Turn the window off: it alerts at any hour.
    - **Timing (1.14–1.16):** alerts come 1–3 s after the candle close (compare the CSV's `logged_pc` with the candle's close). A pair that joins the lists more than 15 s after its close gives no popup or push, and its CSV line says `late`.
    - **Weekend:** after Friday's London close and on Saturday the info line shows `quiet till Mon 04:00`; the tooltip says `next Mon 04:00-...`. Nothing is pushed until Monday 04:00 UAE.
    - In a terminal without notifications set up: one popup explains the fix, and the info line shows `PUSH NOT SET UP`. After setting it up (Tools > Options > Notifications, Test), the info line shows `push on` within a scan.

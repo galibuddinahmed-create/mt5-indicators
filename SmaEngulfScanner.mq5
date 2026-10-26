@@ -29,7 +29,8 @@
 //|  (the templates' white line, on Galib's M30 chart), a SELL's     |
 //|  below it.                                                       |
 //|  Alert window (1.08): popups and pushes only from the Tokyo open |
-//|  (09:00 Tokyo) to the London close (16:00 London), DST followed,  |
+//|  (09:00 Tokyo) to the London close (16:00 London; an hour before  |
+//|  it since 1.17), DST followed,                                    |
 //|  Monday to Friday (1.10).                                        |
 //|  1.10: a list that stops updating gets a minute to come back     |
 //|  (the PC waking up, the indicator reloading) before it is off.   |
@@ -45,7 +46,7 @@
 //|  Design notes: docs/SmaEngulfScanner.md.                         |
 //+------------------------------------------------------------------+
 #property copyright   "Galib"
-#property version     "1.16"
+#property version     "1.17"
 #property description "The 28 FX pairs on the timeframes you pick: pullbacks to the SMA 20, then an engulfing or outside bar"
 #property description "in the daily bias' direction (CandleSetups' rules), with StochDivergence's blue line below 20 (BUY) /"
 #property description "above 80 (SELL). Alerts on a new one, optionally"
@@ -182,6 +183,7 @@ input bool  InpLogSignals      = true;     // Forward-test log: every new BUY / 
 input bool   InpAlertWindow    = true;     // Alerts only Monday to Friday, from the Tokyo open to the London close (daylight saving followed)
 input string InpTokyoOpen      = "09:00";  // Tokyo open, Tokyo time
 input string InpLondonClose    = "16:00";  // London close, London time
+input int    InpStopBefore     = 60;       // ...but stop alerts this many minutes before the London close (no new trades then)
 input int    InpAlertWithin    = 15;       // Alert only within N seconds of the candle close; later ones are logged as late (0 = no limit)
 
 input group "Panel"
@@ -330,7 +332,7 @@ datetime        g_lastPush     = 0;      // local time of the last push attempt
 int             g_pushState    = PUSH_OK; // PUSH_*, checked every scan while push is on
 bool            g_pushWarned   = false;  // the "not set up" popup has been shown
 int             g_tkyOpenMin   = 540;    // InpTokyoOpen, minutes after midnight Tokyo time
-int             g_lonCloseMin  = 960;    // InpLondonClose, minutes after midnight London time
+int             g_lonCloseMin  = 900;    // when alerts end: InpLondonClose - InpStopBefore, minutes after midnight London time
 string          g_bkName[];              // broker symbols, for the name scan at start-up
 string          g_bkUpper[];
 
@@ -391,6 +393,12 @@ int OnInit()
    if(InpAlertWindow && (g_tkyOpenMin < 0 || g_tkyOpenMin >= 1440 || g_lonCloseMin < 0 || g_lonCloseMin >= 1440))
      {
       Print("SmaEngulfScanner: Tokyo open and London close must be times like 09:00 and 16:00.");
+      return(INIT_PARAMETERS_INCORRECT);
+     }
+   g_lonCloseMin -= InpStopBefore;           // 1.17: no new trades in the London session's last hour
+   if(InpAlertWindow && (InpStopBefore < 0 || g_lonCloseMin < 0))
+     {
+      Print("SmaEngulfScanner: stop alerts 0 or more minutes before the London close, and not before midnight London time.");
       return(INIT_PARAMETERS_INCORRECT);
      }
    if(InpAlertWithin < 0)
@@ -1022,7 +1030,8 @@ string MissingText()
 //| change doesn't move it. The window of date `day` in GMT:          |
 //| [day + Tokyo open - Tokyo offset, day + London close - London     |
 //| offset), a day longer if the close comes first. Monday to Friday  |
-//| only (1.10): `day` is also the window's date in Tokyo.            |
+//| only (1.10): `day` is also the window's date in Tokyo. Since 1.17 |
+//| it ends InpStopBefore (60) minutes before the London close.       |
 //+------------------------------------------------------------------+
 void WindowOn(const datetime day, datetime &o, datetime &c)
   {
@@ -2245,7 +2254,8 @@ void DrawPanel()
                        : "BUY / SELL alerts also go to the MT5 app on your phone (MetaQuotes ID in Tools > Options > Notifications). "
                          "At most 10 pushes a minute; several signals share one push.");
    if(InpAlertWindow)
-      infoTip += " Alerts run Monday to Friday from the Tokyo open (" + InpTokyoOpen + " Tokyo) to the London close (" + InpLondonClose
+      infoTip += " Alerts run Monday to Friday from the Tokyo open (" + InpTokyoOpen + " Tokyo) to "
+                 + (InpStopBefore > 0 ? StringFormat("%d min before ", InpStopBefore) : "") + "the London close (" + InpLondonClose
                  + " London), " + WindowText() + " on this PC's clock; daylight saving is followed. "
                  "Outside it the grid still shows every signal, but there's no popup or push.";
    string legend = StringFormat("BUY/SELL n: n candles ago | touch: at SMA%d | D: bias  C F: lists", InpMAPeriod);

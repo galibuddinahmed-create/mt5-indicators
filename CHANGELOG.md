@@ -4,6 +4,12 @@ Versions match `#property version` in each `.mq5`.
 
 ## SmaEngulfScanner
 
+### 1.17 (2026-10-26)
+- **Alerts end an hour before the London close** (Galib's rule: no new trades in London's last hour). New input `InpStopBefore` (60 minutes) moves the alert window's end from 16:00 to 15:00 London time, daylight saving still followed. In UAE time: 19:00 in UK winter time (now), 18:00 in UK summer time.
+  - **Why:** on 26 Oct, the day after the UK clocks went back, alerts came until 19:36 UAE, because the London close had moved to 20:00 UAE.
+  - **Checked:** with the JavaScript copy of the window: till 19:00 on 26 Oct, till 18:00 on 29 Mar 2027.
+  - **Replay (12–23 Oct, summer time):** the hour removed held about 1.4 "Both lists" alerts a day, and none of Galib's trades.
+
 ### 1.16 (2026-10-26)
 - **Alert limit 15 s** (Galib's choice; `InpAlertWithin` default, was 60): no popup or push more than 15 seconds after the candle close; later signals are logged as `late`.
 - The scanner scans every second for the first 15 s of each minute (`CLOSE_SECONDS`, was 10), so a candle whose next first price arrives within about 10 s is still decided in time.

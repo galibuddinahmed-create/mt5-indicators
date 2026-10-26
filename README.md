@@ -155,8 +155,9 @@ GBPUSD  ▼ · ▼  ·       SELL 2  ·       ·       ▼ touch ·       ·
   - **Each line:** time, pair, timeframe, side, trigger, the candle's prices, SMA, EMA, stochastic, what CSM and FMM said, and what happened (`alert`, `quiet hours`, `not on the lists`).
   - **Use:** open it in Excel any time; later it can be matched to your Ledger trades to see which came from an alert.
   - **Switch:** "Forward-test log" turns it off.
-- **Alert hours:** popups and pushes only go out Monday to Friday, from the Tokyo open (09:00 Tokyo) to the London close (16:00 London).
-  - In UAE time that's 04:00–19:00 while the UK is on summer time, and 04:00–20:00 from 26 October to late March. The UK clock change is followed automatically.
+- **Alert hours:** popups and pushes only go out Monday to Friday, from the Tokyo open (09:00 Tokyo) to an hour before the London close (15:00 London, since 1.17: no new trades in London's last hour).
+  - In UAE time that's 04:00–19:00 from 26 October to late March, and 04:00–18:00 while the UK is on summer time. The UK clock change is followed automatically.
+  - "Stop alerts this many minutes before the London close" sets the hour (0 = at the close).
   - Outside those hours the grid still shows everything, and the info line says `quiet till 04:00`. From Friday's London close it says `quiet till Mon 04:00`, and nothing reaches your phone at the weekend.
   - On 12–23 October this kept about 29 of the ~44 "Both lists" alerts a day, and all of your trades.
   - Inputs set both times, or turn the window off.
