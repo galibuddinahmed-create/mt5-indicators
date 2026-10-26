@@ -4,6 +4,10 @@ Versions match `#property version` in each `.mq5`.
 
 ## SmaEngulfScanner
 
+### 1.15 (2026-10-26)
+- **No alert more than a minute after the candle close** (Galib's choice; he enters at the next candle's open). With `InpAlertWithin` (60 s; 0 = no limit), a signal allowed later is recorded as alerted and logged with the new fate `late`, without a popup or push.
+  - It covers a pair that joins the lists after the close (CADCHF M10 / M12 alerted 3–5 minutes late on 26 Oct) and a scanner that has just started or woken.
+
 ### 1.14 (2026-10-26)
 - **Alerts as soon as the candle closes, with the lists of that moment** (Galib's request):
   - **Timer:** a 1-second timer. The scanner scans every second in the first 10 seconds of each minute (`CloseSeconds`), otherwise every `InpRescanSeconds` as before.

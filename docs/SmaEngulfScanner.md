@@ -2,7 +2,7 @@
 
 Everything needed to change this indicator safely: what it does, how each part works, why it works that way, and what to test. User-facing basics are in the [README](../README.md#smaengulfscanner). Version history is in [CHANGELOG.md](../CHANGELOG.md).
 
-Current version: **1.14** (`#property version` in `SmaEngulfScanner.mq5`). Object prefix `SES_`.
+Current version: **1.15** (`#property version` in `SmaEngulfScanner.mq5`). Object prefix `SES_`.
 ## Purpose
 
 Galib trades pullbacks in the direction of the bigger picture. On the BUY side of the daily bias (price above today's pivot point), price pulls back to the 20 SMA (or within a hair of it) and StochDivergence's blue line goes below 20. Then a bullish engulfing closes at or beyond the 78.6% fib level of its own range. The SELL side is the mirror case, with the blue line above 80. The trigger also closes on the trade side of the M30 EMA 200: above it for a BUY, below for a SELL. Once the day has reached DailyPivots' R3 or S3, nothing more on that pair until the next day. The scanner watches for that on the 28 FX pairs:
@@ -284,11 +284,15 @@ A signal alerts only when **all** of these hold:
 2. **The list mode allows it** (`Allowed`), by lists worked out after the candle closed (1.14).
    - **Waiting for fresh lists:** the scanner notes when it first sees a signal's candle closed (`Cell.seenTime`, `seenAt`). It decides only once each live list the mode uses has a heartbeat newer than that (`ListsUpdatedSince`). With CSM 2.93 / FMM 1.11 that's a second or two; with older builds up to 5 s.
    - **Lists read:** at the start of each scan.
-   - **Late joins:** a pair that joins a list later still alerts while the candle is fresh. Example: CADCHF M10 / M12 alerted at 15:15:32 on 26 October, 5 and 3 minutes after their candles closed, when CADCHF joined both lists.
+   - **Late joins:** a pair that joins a list later used to alert while the candle was fresh. Example: CADCHF M10 / M12 alerted at 15:15:32 on 26 October, 5 and 3 minutes after their candles closed, when CADCHF joined both lists. Since 1.15 that's item 7.
 3. **The candle is fresh:** it closed less than one bar ago in server time (TrendPatternScanner's `IsFresh`). Weekend and late-loaded candles are shown but never alerted.
 4. **It hasn't alerted before:** `SES_A_<symbol>_<tf>` stores the open time of the last candle alerted for that pair and timeframe.
 5. **Not start-up silence:** the first time a pair / timeframe is ever seen on a terminal (no global variable yet), during start-up, it is recorded silently. Start-up ends when a scan finishes with nothing pending, or after 12 retries.
 6. **Inside the alert window** (1.08, Monday to Friday since 1.10, [below](#alert-window-inalertwindow-108)). A signal outside it is recorded as alerted, so it doesn't fire when the window opens.
+7. **Within a minute of the close** (1.15, Galib's choice): `InpAlertWithin` (60) seconds after the candle closed, by `TimeTradeServer`.
+   - **Later:** a pair that joined the lists after the close, or a scanner that has just started or woken. The signal is recorded as alerted and logged with the fate `late`, without a popup or push.
+   - **Why:** Galib enters at the next candle's open, so an alert minutes after the close can't be taken as his setup.
+   - **0** = no limit (1.14's behaviour: alert while the candle is the last closed one).
 
 Output:
 
@@ -345,10 +349,10 @@ Galib's system is discretionary, so he tests it forward, not on history. With `I
   | `close_pct` | where it closed in its range (BUY from the low, SELL from the high) |
   | `sma`, `ema`, `stoch`, `pp` | SMA 20 and M30 EMA 200 at its close, the stochastic's extreme in its window, its day's PP |
   | `csm`, `fmm` | each list for the pair: `+1` buy / uptrend, `-1` sell / downtrend, `0` not listed, `?` not live |
-  | `fate` | `alert` (popup / push sent), `quiet hours` (outside the alert window), `not on the lists`, `start-up` (first scan on a new terminal, recorded silently) or `alerts off` |
+  | `fate` | `alert` (popup / push sent), `quiet hours` (outside the alert window), `late` (allowed more than 60 s after the close, 1.15), `not on the lists`, `start-up` (first scan on a new terminal, recorded silently) or `alerts off` |
   | `list_mode` | the mode then, e.g. `CSM and FMM lists` |
 
-- **One line per candle,** with one exception. If a list adds the pair a few seconds after the close, a `not on the lists` line is followed by an `alert` (or `quiet hours`) line for the same candle; the last line counts. `CheckNew` returns the fate, and its global variable stops repeats of `alert` / `quiet hours` / `start-up`. The other fates are deduplicated in memory (`Cell.logged`), so a reload within the candle can repeat one; the key columns (`pair`, `tf`, `candle_open_server`) identify repeats.
+- **One line per candle,** with one exception. If a list adds the pair after the close, a `not on the lists` line is followed by an `alert`, `late` or `quiet hours` line for the same candle; the last line counts. `CheckNew` returns the fate, and its global variable stops repeats of `alert` / `quiet hours` / `late` / `start-up`. The other fates are deduplicated in memory (`Cell.logged`), so a reload within the candle can repeat one; the key columns (`pair`, `tf`, `candle_open_server`) identify repeats.
 - **Not logged:** signals older than a candle (history, weekends), touches.
 
 ### Phone notifications (`SendPushes`, 1.04)
@@ -452,6 +456,7 @@ CSM and FMM open charts with different templates, and the scanner follows the li
 | | Forward-test log: every new BUY / SELL to a CSV (1.13) | on | `Common\Files\SmaEngulfScanner\<server>.csv` |
 | | Alerts only Monday to Friday, from the Tokyo open to the London close (1.08) | on | daylight saving followed; Monday to Friday since 1.10 |
 | | Tokyo open, Tokyo time / London close, London time | 09:00 / 16:00 | `HH:MM` |
+| | Alert only within N seconds of the candle close (1.15) | 60 | later ones are logged as `late`, no popup / push; 0 = no limit |
 | Panel | X / Y offset, font size | 10 / 25 / 9 | |
 | | Colours | | background, border, header, info, pair, BUY / older BUY, SELL / older SELL, touch, up / down arrows, dim, scrollbar |
 | | Click: template when CSM lists the pair that way (also when FMM does) (1.05) | `regular currency pair ltf (clean)` | CSM's template |
@@ -633,6 +638,7 @@ These are 1.11's rules on 12–23 October (9.5 trading days).
 | No signals once the day reached R3 / S3 (1.09, Galib's rule) | The day's move is spent by then. Either level stops both directions, as Galib put it. Judged at each trigger's close, so the grid doesn't rewrite signals that already alerted. On the replay it cut about 18% of signals and 31% of "Either list" alerts, and none of his trades. Fibonacci levels, as his template's DailyPivots and CSM's / FMM's PIVOT. |
 | A minute before a list counts as off (1.10, after the false notices of 24 Oct) | Two indicators' timers can't be ordered, and after a sleep the scanner's often runs first. A minute covers the PC waking and CSM / FMM reloading (a few seconds each). A list that's really gone still pauses alerts, a minute later. While a list waits, its alerts wait rather than go out on its old values: after a sleep those can be hours old. |
 | No alert window at the weekend (1.10, Galib's request) | The market is closed, so a notice then can only be about the PC or the terminal. Weekdays are taken from the Tokyo date of each window, so Monday's window starts at its Tokyo open and Friday's ends at its London close. |
+| No alert more than a minute after the close (1.15, Galib's choice) | He enters at the next candle's open; an alert that comes minutes later, when a pair joins the lists, isn't his setup any more. The log keeps it (`late`), so the forward test can still look at them. |
 | Scan and recalc together as candles close (1.14, Galib's request) | Galib wants the alert as soon as the candle closes, judged by the lists he sees then. Recalculating every second for the first few seconds of each minute costs CSM and FMM 5 extra recalcs a minute and the scanner 10 scans; the rest of the minute stays on the 5 s cycle. Waiting for the lists' first update after the close costs a second or two and stops on-the-hour alerts using the hour before's lists. |
 | A CSV of every new signal, alerted or not (1.13) | Galib tests forward only: backtests can't copy his discretion. Logging the signals the lists or the hours held back too lets him compare later. Examples: trades he took from an alert against those he found himself, or what "Either" would have added to "Both". One plain file in Common\Files can be opened in Excel and joined with Ledger. |
 | Push on by default, queued (1.04, Galib's request) | Galib wants the alerts on his phone through the MT5 app. Queuing to MT5's 10-a-minute limit and packing lines into 255 characters means no signal is cut off. Before 1.04 a scan's signals went in one push, cut at 255 characters. |
@@ -669,6 +675,7 @@ There is no way to run MT5 from a script, so test on a chart after deploying.
    - **Sleep:** put the PC to sleep for a few minutes and wake it: the lists line may show `wait` for a few seconds, and no "paused / resumed" popup or push comes.
 8. When an allowed BUY / SELL candle closes, one popup appears within the rescan interval, and a push reaches the phone's MT5 app (Messages) within about a minute. Reloading the indicator doesn't repeat either. At the weekend nothing alerts.
    - **Alert window:** in UAE time the info line shows `alerts till 19:00` (20:00 from 26 Oct) during the day and `quiet till 04:00` after the London close. A BUY / SELL that closes in the quiet hours shows on the grid but gives no popup or push, and nothing fires at 04:00. Turn the window off: it alerts at any hour.
+   - **Timing (1.14–1.15):** alerts come 1–3 s after the candle close (compare the CSV's `logged_pc` with the candle's close). A pair that joins the lists more than a minute after its close gives no popup or push, and its CSV line says `late`.
    - **Weekend:** after Friday's London close and on Saturday the info line shows `quiet till Mon 04:00`; the tooltip says `next Mon 04:00-...`. Nothing is pushed until Monday 04:00 UAE.
    - In a terminal without notifications set up: one popup explains the fix, and the info line shows `PUSH NOT SET UP`. After setting it up (Tools > Options > Notifications, Test), the info line shows `push on` within a scan.
 9. Set "Alert only for pairs listed by" to All pairs: nothing is grey for list reasons, and the lists line says the lists are ignored.

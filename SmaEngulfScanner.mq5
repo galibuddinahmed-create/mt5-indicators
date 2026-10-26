@@ -37,12 +37,14 @@
 //|  to Common\Files\SmaEngulfScanner\<server>.csv.                  |
 //|  1.14: scans every second as candles close and decides once CSM  |
 //|  / FMM (2.93 / 1.11: they recalc then too) have updated.          |
+//|  1.15: no popup / push more than 60 s after the candle close (a   |
+//|  pair that joined the lists late); logged as "late" instead.      |
 //|  Phone (1.04): pushes to the MT5 app through the MetaQuotes ID   |
 //|  set in Tools > Options > Notifications, queued to MT5's limit.  |
 //|  Design notes: docs/SmaEngulfScanner.md.                         |
 //+------------------------------------------------------------------+
 #property copyright   "Galib"
-#property version     "1.14"
+#property version     "1.15"
 #property description "The 28 FX pairs on the timeframes you pick: pullbacks to the SMA 20, then an engulfing or outside bar"
 #property description "in the daily bias' direction (CandleSetups' rules), with StochDivergence's blue line below 20 (BUY) /"
 #property description "above 80 (SELL). Alerts on a new one, optionally"
@@ -179,6 +181,7 @@ input bool  InpLogSignals      = true;     // Forward-test log: every new BUY / 
 input bool   InpAlertWindow    = true;     // Alerts only Monday to Friday, from the Tokyo open to the London close (daylight saving followed)
 input string InpTokyoOpen      = "09:00";  // Tokyo open, Tokyo time
 input string InpLondonClose    = "16:00";  // London close, London time
+input int    InpAlertWithin    = 60;       // Alert only within N seconds of the candle close; later ones are logged as late (0 = no limit)
 
 input group "Panel"
 input int   InpX            = 10;          // Panel X offset (pixels)
@@ -387,6 +390,11 @@ int OnInit()
    if(InpAlertWindow && (g_tkyOpenMin < 0 || g_tkyOpenMin >= 1440 || g_lonCloseMin < 0 || g_lonCloseMin >= 1440))
      {
       Print("SmaEngulfScanner: Tokyo open and London close must be times like 09:00 and 16:00.");
+      return(INIT_PARAMETERS_INCORRECT);
+     }
+   if(InpAlertWithin < 0)
+     {
+      Print("SmaEngulfScanner: alert within N seconds of the close must be 0 or more.");
       return(INIT_PARAMETERS_INCORRECT);
      }
    if(InpEmaFilter && (InpEmaPeriod < 2 || InpEmaPeriod > 1000 || PeriodSeconds(InpEmaTf) <= 0))
@@ -1887,8 +1895,9 @@ string DirText(const int dir)
 //| Alerts: a terminal global variable per symbol/TF remembers the    |
 //| last candle alerted, so reloading or switching charts never       |
 //| repeats an alert. Returns what became of a new signal, for the    |
-//| forward-test log: "alert", "quiet hours", "start-up" or "alerts   |
-//| off"; "" when there is nothing new (old candle, handled before).  |
+//| forward-test log: "alert", "quiet hours", "late", "start-up" or   |
+//| "alerts off"; "" when there is nothing new (old candle, handled   |
+//| before).                                                          |
 //+------------------------------------------------------------------+
 string CheckNew(const int p, const int t)
   {
@@ -1915,6 +1924,11 @@ string CheckNew(const int p, const int t)
    if(!InAlertWindow())
       return("quiet hours");
 
+   // too long after the close to be taken at the next candle's open (1.15): a pair
+   // that joined the lists minutes later, or a scanner that just started
+   if(InpAlertWithin > 0 && TimeTradeServer() - (bt + PeriodSeconds(tf)) > InpAlertWithin)
+      return("late");
+
    int dir = g_cells[k].sigDir;
    int n   = ArraySize(g_newMsgs);
    ArrayResize(g_newMsgs, n + 1);
@@ -1935,14 +1949,14 @@ string CheckNew(const int p, const int t)
 //| Forward-test log (1.13): one CSV line per new BUY / SELL on the   |
 //| last closed candle, alerted or not, in Common\Files\LOG_DIR\      |
 //| <trade server>.csv. A candle is written once; again only when an  |
-//| alert, quiet-hours or start-up record follows (a list added the   |
-//| pair a few seconds after the close), so its last line counts.     |
+//| alert, quiet-hours, late or start-up record follows (a list added |
+//| the pair after the close), so its last line counts.               |
 //+------------------------------------------------------------------+
 void LogSignal(const int p, const int t, const string fate)
   {
    int      k    = p * g_nTf + t;
    datetime bt   = g_cells[k].sigTime;
-   bool     once = (fate == "alert" || fate == "quiet hours" || fate == "start-up");
+   bool     once = (fate == "alert" || fate == "quiet hours" || fate == "late" || fate == "start-up");
    if(g_cells[k].logged == bt && !once)
       return;
    g_cells[k].logged = bt;
