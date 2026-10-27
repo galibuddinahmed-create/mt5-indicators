@@ -4,6 +4,13 @@ Versions match `#property version` in each `.mq5`.
 
 ## SmaEngulfScanner
 
+### 1.20 (2026-10-27)
+- **The CSV holds only alerts now** (Galib's request: Ledger will record each alert as an accepted or rejected trade, built in Ledger). New file `Common\Files\SmaEngulfScanner\<trade server>_alerts.csv` (`LogAlert`, was `LogSignal`).
+  - **Columns:** `alert_id` (`PAIR-TF-yyyymmddhhmm`, candle open in UTC), `alert_utc`, `alert_pc`, `candle_open_utc`, then the signal's columns as before without `fate`.
+  - **UTC** comes from the server's offset at the moment, so it stays right across the broker's 1 November clock change.
+- **The 1.13–1.19 file** (`FusionMarkets-Demo.csv`, every signal with its fate) was archived as `FusionMarkets-Demo_all_signals_26-27Oct.csv`; its 22 alerts of 26 Oct were converted into the new file.
+- Alerts themselves are unchanged.
+
 ### 1.19 (2026-10-27)
 - **The engulfed candle may be either colour again** (Galib's choice): `EB_PrevOppColor` back off by default, as in CandleSetups and 1.00–1.17. 1.18's rule lost the EURCAD M6 SELL of 23 Oct (+2.65 R); no other timeframe (M4–M30) gave a SELL in the hour before that entry. The rule stays an input.
 - **Replay:** back to 1.17's: 24 / 27 of Galib's 37 trades; about 28 "Both lists" alerts a day in his hours (13–23 Oct).

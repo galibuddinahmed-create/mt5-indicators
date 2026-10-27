@@ -2,7 +2,7 @@
 
 Everything needed to change this indicator safely: what it does, how each part works, why it works that way, and what to test. User-facing basics are in the [README](../README.md#smaengulfscanner). Version history is in [CHANGELOG.md](../CHANGELOG.md).
 
-Current version: **1.19** (`#property version` in `SmaEngulfScanner.mq5`). Object prefix `SES_`.
+Current version: **1.20** (`#property version` in `SmaEngulfScanner.mq5`). Object prefix `SES_`.
 ## Purpose
 
 Galib trades pullbacks in the direction of the bigger picture. On the BUY side of the daily bias (price above today's pivot point), price pulls back to the 20 SMA (or within a hair of it) and StochDivergence's blue line goes below 20. Then a bullish engulfing closes at or beyond the 78.6% fib level of its own range. The SELL side is the mirror case, with the blue line above 80. The trigger also closes on the trade side of the M30 EMA 200: above it for a BUY, below for a SELL. Once the day has reached DailyPivots' R3 or S3, nothing more on that pair until the next day. The scanner watches for that on the 28 FX pairs:
@@ -25,7 +25,7 @@ Decisions Galib made (2026-10-23):
 | Windows with a longer pattern (1.07) | the SMA touch and the stochastic may be anywhere in the pattern, from the engulfed candle to the trigger |
 | Close side (Galib's clarification, 1.07) | a SELL's trigger closes below the 20 SMA, a BUY's above: `InpCloseTrendSide`, on since 1.00 |
 | Alert window (1.08) | popups and pushes only from the Asian (Tokyo) open, 09:00 Tokyo, to an hour before the London close (15:00 London since 1.17; the close itself, 16:00 London, before), following the clock changes. Galib stops looking for trades from the London close to the next Asian open. Monday to Friday only since 1.10. |
-| Forward test, not backtest (1.13) | the system is discretionary, so Galib judges it on live trading only. The scanner logs every new BUY / SELL, alerted or not, so his Ledger trades can later be matched to the alerts behind them. |
+| Forward test, not backtest (1.13) | the system is discretionary, so Galib judges it on live trading only. The scanner logs every alert (1.20; every signal in 1.13–1.19), and Ledger records each as an accepted or a rejected trade. |
 | Lists going missing (1.10) | a list counts as off only after a minute without updates, so the PC waking up or CSM / FMM reloading gives no "paused / resumed" notice |
 | Pivot stop (1.09) | no signal on a pair once its day's high has reached DailyPivots' Fibonacci R3 or its low S3, in either direction, until the next day (Galib's rule) |
 | EMA filter (1.11) | a BUY only if the trigger closes above the 200 EMA of the M30 chart, a SELL only below it (Galib's filter). The templates' white Moving Average is that line: 200, Exponential, Close. |
@@ -56,7 +56,7 @@ OnTimer ─> Scan() ─> DrawPanel() ─> set next timer
              │         ├─ CopyRates(shift 0 .. BarsNeeded-1)
              │         ├─ EvalCell()                   PP, SMA, stochastic, direction, R3 / S3 hit, newest signal, touch
              │         ├─ CheckNew()                   signal on the last closed candle, allowed by the lists
-             │         └─ LogSignal()                  every new signal, alerted or not, to the forward-test CSV
+             │         └─ LogAlert()                   each alert to the alert CSV, for Ledger (1.20)
              ├─ CheckPause()                           popup when list mode has had no list for a minute
              ├─ SendAlerts()                           popup per signal, one combined push
              └─ PrintSignals()                         Experts log, only when the signals change
@@ -74,7 +74,7 @@ Since 1.14 the timer fires every second, and `OnTimer` decides whether to scan:
 | Otherwise | every `Rescan every N seconds` (default 5, minimum 2) |
 
 **Why (1.14):** before, the scanner scanned every 5 s and CSM / FMM recalculated every 5 s, on unrelated clocks.
-- **Delay:** an alert came 0–6 s after its candle closed (measured on 26 October in the forward-test log).
+- **Delay:** an alert came 0–6 s after its candle closed (measured on 26 October in the 1.13 signal log).
 - **Stale lists:** a signal closing on the hour could be judged with the lists of the hour before. EURCHF M30 alerted at 08:00:00 UAE as "CSM buy, FMM up", and both lists had dropped it by 08:00:05, at their first recalc with the new H1 bar.
 - **Now:** CSM (2.93) and FMM (1.11) recalc every second in the first 5 seconds of each minute, and the scanner waits for that update ([Alerts](#alerts-checknew-isfresh-sendalerts), item 2). An alert comes about 1–3 s after its candle closes, with the lists of the new candle.
 
@@ -332,35 +332,33 @@ Galib stops looking for trades from the London close to the next Asian open, so 
   - **"Both lists" (default since 1.12):** 29 alerts a day inside the window of 44, i.e. M5 9, M6 8, M10 4, M12 3, M15 3, M20 2, M30 1. Days ranged from 7 (22 October) to 58 (14 October).
   - **"Either list":** 48 alerts a day inside the window of 78, i.e. M5 15, M6 13, M10 6, M12 5, M15 5, M20 3, M30 2. On earlier runs: 1.09 49 of 78, and 1.08 (before the pivot stop) 68 of 113, both on 13–23 October. All 37 of Galib's trades were entered inside it.
 
-### Forward-test log (`LogSignal`, 1.13)
+### Alert log (`LogAlert`, 1.13; alerts only since 1.20)
 
-Galib's system is discretionary, so he tests it forward, not on history. With `InpLogSignals` (on), every new BUY / SELL on the last closed candle goes into a CSV, whether it alerted or not. Later, his Ledger trades can be matched to it (pair, timeframe, time) to see:
-- which trades came from an alert;
-- which alerts he didn't take;
-- what the lists said at each.
+Galib's system is discretionary, so he tests it forward, not on history. With `InpLogSignals` (on), every alert (popup / push sent) goes into a CSV. Ledger reads it and records each alert as an accepted or a rejected trade; that part is built in Ledger, not here.
 
-- **The file:** `Common\Files\SmaEngulfScanner\<trade server>.csv`, on this PC `C:\Users\galib\AppData\Roaming\MetaQuotes\Terminal\Common\Files\SmaEngulfScanner\FusionMarkets-Demo.csv`.
+- **The file:** `Common\Files\SmaEngulfScanner\<trade server>_alerts.csv`, on this PC `C:\Users\galib\AppData\Roaming\MetaQuotes\Terminal\Common\Files\SmaEngulfScanner\FusionMarkets-Demo_alerts.csv`.
   - Shared by every terminal on the PC, one file per server (`LogServer`).
   - Appended to; never cleared.
   - Opened, written and closed for each line, so it can be read (or opened in Excel) while MT5 runs.
-- **When a line is written:** the first scan that sees the signal on the last closed candle while it's fresh, i.e. within a candle of its close.
+- **When a line is written:** when `CheckNew` sends the alert, so exactly once per pair, timeframe and candle (its global variable stops repeats, also across reloads).
+- **1.13–1.19** logged every new signal, alerted or not, to `<trade server>.csv`, with a `fate` column. On 27 October that file was archived as `FusionMarkets-Demo_all_signals_26-27Oct.csv`. Its 22 alerts of 26 October were converted into the new file, the times from its UTC+3 server / UTC+4 PC clocks.
 - **Columns:**
 
   | Column | What |
   |---|---|
-  | `logged_pc` | PC time of the line (UAE) |
-  | `candle_open_server` | the signal candle's open time, server time (Fusion: UTC+3 in October, UTC+2 from 1 November); it closes one timeframe later |
+  | `alert_id` | `PAIR-TF-yyyymmddhhmm`, the signal candle's open in UTC, e.g. `EURCHF-M30-202610260330`; unique per alert, for Ledger to key on |
+  | `alert_utc` | when the alert went out, UTC (as Ledger's trade times) |
+  | `alert_pc` | the same on the PC's clock (UAE) |
+  | `candle_open_utc` | the signal candle's open, UTC; it closes one timeframe later. Converted from server time with the server's offset at that moment (Fusion: UTC+3 until 1 November, then UTC+2), so it stays right across the broker's clock change. |
   | `pair`, `symbol`, `tf`, `side` | e.g. `EURUSD`, `EURUSD`, `M5`, `SELL` |
   | `trigger` | `engulfing`, `engulfing after 1 indecision candle`, ... (`TriggerText`) |
   | `close`, `high`, `low` | the signal candle |
   | `close_pct` | where it closed in its range (BUY from the low, SELL from the high) |
   | `sma`, `ema`, `stoch`, `pp` | SMA 20 and M30 EMA 200 at its close, the stochastic's extreme in its window, its day's PP |
   | `csm`, `fmm` | each list for the pair: `+1` buy / uptrend, `-1` sell / downtrend, `0` not listed, `?` not live |
-  | `fate` | `alert` (popup / push sent), `quiet hours` (outside the alert window), `late` (allowed more than `InpAlertWithin`, 15 s, after the close; 1.15), `not on the lists`, `start-up` (first scan on a new terminal, recorded silently) or `alerts off` |
   | `list_mode` | the mode then, e.g. `CSM and FMM lists` |
 
-- **One line per candle,** with one exception. If a list adds the pair after the close, a `not on the lists` line is followed by an `alert`, `late` or `quiet hours` line for the same candle; the last line counts. `CheckNew` returns the fate, and its global variable stops repeats of `alert` / `quiet hours` / `late` / `start-up`. The other fates are deduplicated in memory (`Cell.logged`), so a reload within the candle can repeat one; the key columns (`pair`, `tf`, `candle_open_server`) identify repeats.
-- **Not logged:** signals older than a candle (history, weekends), touches.
+- **Not logged:** signals that didn't alert (not on the lists, quiet hours, late, start-up, alerts off), signals older than a candle, touches.
 
 ### Phone notifications (`SendPushes`, 1.04)
 
@@ -460,7 +458,7 @@ CSM and FMM open charts with different templates, and the scanner follows the li
 | Scanning & alerts | Rescan every N seconds | 5 | minimum 2 |
 | | Popup alert / Push to your phone | on / on | push on by default since 1.04; needs MT5's notification settings |
 | | Print the signals to the Experts log | on | |
-| | Forward-test log: every new BUY / SELL to a CSV (1.13) | on | `Common\Files\SmaEngulfScanner\<server>.csv` |
+| | Alert log: every alert to a CSV (1.13; alerts only since 1.20) | on | `Common\Files\SmaEngulfScanner\<server>_alerts.csv` |
 | | Alerts only Monday to Friday, from the Tokyo open to the London close (1.08) | on | daylight saving followed; Monday to Friday since 1.10 |
 | | Tokyo open, Tokyo time / London close, London time | 09:00 / 16:00 | `HH:MM` |
 | | ...but stop alerts this many minutes before the London close (1.17) | 60 | alerts end 15:00 London; 0 = at the close |
@@ -480,7 +478,7 @@ CSM and FMM open charts with different templates, and the scanner follows the li
 | `SES_*` | chart objects (panel) | deleted when the indicator is removed |
 | `SES_A_<symbol>_<tf>` | global variable: last alerted candle per pair / timeframe | persistent (MT5 keeps unused global variables 4 weeks) |
 | `SES_S_<chart id>` | global variable: scroll position | temporary; deleted when the indicator is removed |
-| `Common\Files\SmaEngulfScanner\<server>.csv` | the forward-test log (1.13) | kept; appended to, never cleared |
+| `Common\Files\SmaEngulfScanner\<server>_alerts.csv` | the alert log (1.20; `<server>.csv` held every signal in 1.13–1.19) | kept; appended to, never cleared |
 | `CSM_L_*`, `FMMH1_L_*` | read only: the lists CSM and FMM publish | theirs |
 | Market Watch | the resolved pairs are selected; nothing else is added | |
 
@@ -498,7 +496,7 @@ These don't collide with any other indicator in this repo, so all can run on one
 | Triggers (CandleSetups port) | `BodyPct`, `InBody`, `CloseTop`, `CloseBot`, `PatternsAt`, `EngulfOf`, `IndecisionAt` (1.07), `PatternText`, `TriggerText` (1.07), `DirText`, `TolText` |
 | Trigger and Bollinger rules (1.07) | `TriggerAt`, `BandInvalid` |
 | Alerts | `CheckNew` (returns the fate since 1.13), `IsFresh`, `StochText`, `ListsAgree`, `ListsShort`, `SendAlerts`, `PrintSignals` |
-| Forward-test log (1.13) | `LogSignal`, `LogServer`, `LogList` |
+| Alert log (1.13; alerts only since 1.20) | `LogAlert` (was `LogSignal`), `IsoTime`, `LogServer`, `LogList` |
 | Phone (1.04) | `QueuePush`, `PushState`, `PushProblem`, `PushHowTo`, `SendPushes` |
 | Alert window (1.08) | `WindowOn`, `WindowDay` (1.10), `NextWindow` (1.10), `InAlertWindow`, `PcTime`, `WindowText`, `WindowState`; `CandleTime` for the day; `ZoneOffsetSec`, `DayStart`, `ParseHHMM` from `Include/IndexSessions.mqh` |
 | Panel | `DrawPanel`, `MeasureFont`, `CX`, `EnsureObject`, `IsUsed`, `CreateRect`, `CreateButton`, `CreateLabel` |
@@ -658,7 +656,8 @@ These are 1.11's rules on 12–23 October (9.5 trading days).
 | No alert window at the weekend (1.10, Galib's request) | The market is closed, so a notice then can only be about the PC or the terminal. Weekdays are taken from the Tokyo date of each window, so Monday's window starts at its Tokyo open and Friday's ends at its London close. |
 | No alert more than 15 s after the close (1.15 at 60 s, 1.16 at 15 s; Galib's choice) | He enters at the next candle's open; an alert that comes minutes later, when a pair joins the lists, isn't his setup any more. The log keeps it (`late`), so the forward test can still look at them. |
 | Scan and recalc together as candles close (1.14, Galib's request) | Galib wants the alert as soon as the candle closes, judged by the lists he sees then. Recalculating every second for the first few seconds of each minute costs CSM and FMM 5 extra recalcs a minute and the scanner 10 scans; the rest of the minute stays on the 5 s cycle. Waiting for the lists' first update after the close costs a second or two and stops on-the-hour alerts using the hour before's lists. |
-| A CSV of every new signal, alerted or not (1.13) | Galib tests forward only: backtests can't copy his discretion. Logging the signals the lists or the hours held back too lets him compare later. Examples: trades he took from an alert against those he found himself, or what "Either" would have added to "Both". One plain file in Common\Files can be opened in Excel and joined with Ledger. |
+| Alerts only in the CSV, with an ID and UTC times (1.20, Galib's request) | Ledger will record each alert as an accepted or a rejected trade, so the file holds exactly the alerts. The ID and UTC times let Ledger key and match them, across the broker's 1 November clock change. |
+| A CSV of every new signal, alerted or not (1.13–1.19) | Galib tests forward only: backtests can't copy his discretion. Logging the signals the lists or the hours held back too lets him compare later. Examples: trades he took from an alert against those he found himself, or what "Either" would have added to "Both". One plain file in Common\Files can be opened in Excel and joined with Ledger. |
 | Push on by default, queued (1.04, Galib's request) | Galib wants the alerts on his phone through the MT5 app. Queuing to MT5's 10-a-minute limit and packing lines into 255 characters means no signal is cut off. Before 1.04 a scan's signals went in one push, cut at 255 characters. |
 | 3- / 4-candle engulfing with CandleSetups' pin bars / hanging men (1.07, Galib's definition) | Galib counts an engulfing that follows 1–2 indecision candles. CandleSetups' rules keep "indecision" the same as the arrows he knows. Pin bars need 0 pips clearance here: CandleSetups' 10 pips is about 2 ATR on M5. Either direction counts (Galib's choice). |
 | Bollinger rule (1.07, Galib's rule) | A trigger that already spans from the middle band to an outer band has used up the move. On the replay it cut 12% of signals and none of Galib's trades. Middle plus either outer band (Galib's choice). |
@@ -701,5 +700,5 @@ There is no way to run MT5 from a script, so test on a chart after deploying.
 9. Set "Alert only for pairs listed by" to All pairs: nothing is grey for list reasons, and the lists line says the lists are ignored.
 10. Make the chart short: a scrollbar appears; the wheel, the arrows and the track scroll; the chart doesn't scroll while the mouse is over the panel; a click still opens the pair shown.
 11. The Experts log prints the BUY / SELL list when it changes, with `(not on the lists)` where the mode wouldn't alert.
-   - **Forward-test log:** after the next BUY / SELL closes, `Common\Files\SmaEngulfScanner\FusionMarkets-Demo.csv` has a header and one line for it. Its `fate` matches what happened: `alert` with a popup, `not on the lists` for a grey cell, `quiet hours` outside the alert window. Reloading the scanner doesn't add a second `alert` line.
+   - **Alert log:** after the next alert, `Common\Files\SmaEngulfScanner\FusionMarkets-Demo_alerts.csv` has a line for it with the same pair, timeframe and side; its `alert_utc` is the popup's time minus 4 hours. A grey (not on the lists) signal or one in the quiet hours adds no line. Reloading the scanner doesn't add a second line.
 12. After a rule change, update and rerun `research/ses_test/ses_replay.js`, `ses_variants.js` and `ses_lists.js` and compare with the tables above.

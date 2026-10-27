@@ -36,8 +36,9 @@
 //|  Monday to Friday (1.10).                                        |
 //|  1.10: a list that stops updating gets a minute to come back     |
 //|  (the PC waking up, the indicator reloading) before it is off.   |
-//|  Forward-test log (1.13): every new BUY / SELL, alerted or not,  |
-//|  to Common\Files\SmaEngulfScanner\<server>.csv.                  |
+//|  Alert log (1.13; alerts only since 1.20): every alert, with an   |
+//|  ID and UTC times, to Common\Files\SmaEngulfScanner\<server>     |
+//|  _alerts.csv, for Ledger's accepted / rejected trades.           |
 //|  1.14: scans every second as candles close and decides once CSM  |
 //|  / FMM (2.93 / 1.11: they recalc then too) have updated.          |
 //|  1.15: no popup / push more than 60 s (15 s since 1.16) after the |
@@ -48,7 +49,7 @@
 //|  Design notes: docs/SmaEngulfScanner.md.                         |
 //+------------------------------------------------------------------+
 #property copyright   "Galib"
-#property version     "1.19"
+#property version     "1.20"
 #property description "The 28 FX pairs on the timeframes you pick: pullbacks to the SMA 20, then an engulfing or outside bar"
 #property description "in the daily bias' direction (CandleSetups' rules), with StochDivergence's blue line below 20 (BUY) /"
 #property description "above 80 (SELL). Alerts on a new one, optionally"
@@ -181,7 +182,7 @@ input int   InpRescanSeconds   = 5;        // Rescan every N seconds
 input bool  InpAlerts          = true;     // Popup alert on a new BUY / SELL
 input bool  InpPush            = true;     // Push to your phone (MT5 app; MetaQuotes ID in Tools > Options > Notifications)
 input bool  InpPrintToLog      = true;     // Print the signals to the Experts log when they change
-input bool  InpLogSignals      = true;     // Forward-test log: every new BUY / SELL to a CSV (Common\Files\SmaEngulfScanner)
+input bool  InpLogSignals      = true;     // Alert log: every alert to a CSV (Common\Files\SmaEngulfScanner\<server>_alerts.csv)
 input bool   InpAlertWindow    = true;     // Alerts only Monday to Friday, from the Tokyo open to the London close (daylight saving followed)
 input string InpTokyoOpen      = "09:00";  // Tokyo open, Tokyo time
 input string InpLondonClose    = "16:00";  // London close, London time
@@ -217,7 +218,7 @@ input string InpTemplate    = "regular currency pair ltf fx (clean)"; // Click: 
 #define PREFIX        "SES_"
 #define GV_PREFIX     "SES_A_"
 #define GV_SCROLL     "SES_S_"
-#define LOG_DIR       "SmaEngulfScanner"   // forward-test log folder in Common\Files (1.13)
+#define LOG_DIR       "SmaEngulfScanner"   // alert log folder in Common\Files (1.13)
 #define GV_CSM        "CSM_L_"     // published by CurrencyStrengthMatrix 2.92+
 #define GV_FMM        "FMMH1_L_"   // published by FxMomentumMatrix_H1 1.07+
 #define LIST_STALE    30           // s: a list whose heartbeat is older is not used
@@ -303,7 +304,6 @@ struct Cell
    int               sigMid;    // indecision candles between the engulfed candle and the engulfing (0-2)
    double            sigEma;    // the EMA filter's line when the signal closed, 0 = filter off
    double            sigPx, sigHi, sigLo; // the signal candle's close, high and low
-   datetime          logged;    // signal candle last written to the forward-test log, 0 = none
    datetime          seenTime;  // the age-0 signal candle the scanner has seen closed (1.14)
    datetime          seenAt;    // local time it was first seen; the lists must be newer
   };
@@ -451,7 +451,6 @@ int OnInit()
          g_cells[k].sigPx      = 0.0;
          g_cells[k].sigHi      = 0.0;
          g_cells[k].sigLo      = 0.0;
-         g_cells[k].logged     = 0;
          g_cells[k].seenTime   = 0;
          g_cells[k].seenAt     = 0;
         }
@@ -1213,14 +1212,10 @@ void Scan()
                g_cells[k].seenAt   = TimeLocal();
               }
             // once CSM / FMM have updated after the close (1.14): alert it if the
-            // lists allow it; log it either way while it's fresh
-            if(ListsUpdatedSince(g_cells[k].seenAt))
-              {
-               string fate = Allowed(p, g_cells[k].sigDir) ? CheckNew(p, t)
-                             : (IsFresh(g_cells[k].sigTime, g_tfs[t]) ? "not on the lists" : "");
-               if(InpLogSignals && fate != "")
-                  LogSignal(p, t, fate);
-              }
+            // lists allow it, and log the alert (1.20: alerts only)
+            if(ListsUpdatedSince(g_cells[k].seenAt) && Allowed(p, g_cells[k].sigDir)
+               && CheckNew(p, t) == "alert" && InpLogSignals)
+               LogAlert(p, t);
            }
         }
      }
@@ -1906,8 +1901,8 @@ string DirText(const int dir)
 //+------------------------------------------------------------------+
 //| Alerts: a terminal global variable per symbol/TF remembers the    |
 //| last candle alerted, so reloading or switching charts never       |
-//| repeats an alert. Returns what became of a new signal, for the    |
-//| forward-test log: "alert", "quiet hours", "late", "start-up" or   |
+//| repeats an alert. Returns what became of a new signal: "alert"    |
+//| (then logged, LogAlert), "quiet hours", "late", "start-up" or     |
 //| "alerts off"; "" when there is nothing new (old candle, handled   |
 //| before).                                                          |
 //+------------------------------------------------------------------+
@@ -1958,45 +1953,57 @@ string CheckNew(const int p, const int t)
   }
 
 //+------------------------------------------------------------------+
-//| Forward-test log (1.13): one CSV line per new BUY / SELL on the   |
-//| last closed candle, alerted or not, in Common\Files\LOG_DIR\      |
-//| <trade server>.csv. A candle is written once; again only when an  |
-//| alert, quiet-hours, late or start-up record follows (a list added |
-//| the pair after the close), so its last line counts.               |
+//| Alert log (1.13; alerts only since 1.20): one CSV line per alert  |
+//| (popup / push sent) in Common\Files\LOG_DIR\<trade server>_alerts |
+//| .csv, for Ledger to record as accepted or rejected trades.        |
+//| alert_id = PAIR-TF-<candle open, UTC, yyyymmddhhmm> is unique: an |
+//| alert goes out once per pair, timeframe and candle (CheckNew).    |
+//| Times are UTC (as Ledger's) plus the PC's clock.                  |
 //+------------------------------------------------------------------+
-void LogSignal(const int p, const int t, const string fate)
+void LogAlert(const int p, const int t)
   {
    int      k    = p * g_nTf + t;
    datetime bt   = g_cells[k].sigTime;
-   bool     once = (fate == "alert" || fate == "quiet hours" || fate == "late" || fate == "start-up");
-   if(g_cells[k].logged == bt && !once)
-      return;
-   g_cells[k].logged = bt;
+   long     off  = (long)TimeTradeServer() - (long)TimeGMT();
+   off = (long)(MathRound(off / 900.0) * 900);          // the server's offset from UTC, whole quarter hours
+   datetime btUtc = (datetime)((long)bt - off);
+   MqlDateTime o;
+   TimeToStruct(btUtc, o);
+   string id = StringFormat("%s-%s-%04d%02d%02d%02d%02d", g_rows[p].name, TfName(g_tfs[t]), o.year, o.mon, o.day, o.hour, o.min);
 
-   string name = LOG_DIR + "\\" + LogServer() + ".csv";
+   string name = LOG_DIR + "\\" + LogServer() + "_alerts.csv";
    ResetLastError();
    int h = FileOpen(name, FILE_READ | FILE_WRITE | FILE_TXT | FILE_ANSI | FILE_COMMON | FILE_SHARE_READ);
    if(h == INVALID_HANDLE)
      {
-      PrintFormat("SmaEngulfScanner: can't write the signal log %s (error %d)", name, GetLastError());
+      PrintFormat("SmaEngulfScanner: can't write the alert log %s (error %d)", name, GetLastError());
       return;
      }
    FileSeek(h, 0, SEEK_END);
    if(FileSize(h) == 0)
-      FileWriteString(h, "logged_pc,candle_open_server,pair,symbol,tf,side,trigger,close,high,low,close_pct,"
-                         "sma,ema,stoch,pp,csm,fmm,fate,list_mode\r\n");
+      FileWriteString(h, "alert_id,alert_utc,alert_pc,candle_open_utc,pair,symbol,tf,side,trigger,close,high,low,"
+                         "close_pct,sma,ema,stoch,pp,csm,fmm,list_mode\r\n");
    int dg  = g_rows[p].digits;
    int dir = g_cells[k].sigDir;
-   FileWriteString(h, StringFormat("%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%.0f,%s,%s,%.1f,%s,%s,%s,%s,%s\r\n",
-                                   TimeToString(TimeLocal(), TIME_DATE | TIME_SECONDS), TimeToString(bt, TIME_DATE | TIME_MINUTES),
+   FileWriteString(h, StringFormat("%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%.0f,%s,%s,%.1f,%s,%s,%s,%s\r\n",
+                                   id, IsoTime(TimeGMT()), IsoTime(TimeLocal()), IsoTime(btUtc),
                                    g_rows[p].name, g_rows[p].sym, TfName(g_tfs[t]), dir > 0 ? "BUY" : "SELL",
                                    TriggerText(g_cells[k].sigKind, g_cells[k].sigMid),
                                    DoubleToString(g_cells[k].sigPx, dg), DoubleToString(g_cells[k].sigHi, dg),
                                    DoubleToString(g_cells[k].sigLo, dg), g_cells[k].sigClose, DoubleToString(g_cells[k].sma, dg),
                                    InpEmaFilter ? DoubleToString(g_cells[k].sigEma, dg) : "", g_cells[k].sigSto,
                                    DoubleToString(g_cells[k].sigPP, dg), LogList(g_csmLive, g_rows[p].csm),
-                                   LogList(g_fmmLive, g_rows[p].fmm), fate, ModeText()));
+                                   LogList(g_fmmLive, g_rows[p].fmm), ModeText()));
    FileClose(h);
+  }
+
+//+------------------------------------------------------------------+
+// "2026-10-26 04:00:00"
+string IsoTime(const datetime t)
+  {
+   MqlDateTime d;
+   TimeToStruct(t, d);
+   return(StringFormat("%04d-%02d-%02d %02d:%02d:%02d", d.year, d.mon, d.day, d.hour, d.min, d.sec));
   }
 
 //+------------------------------------------------------------------+

@@ -153,10 +153,15 @@ GBPUSD  ▼ · ▼  ·       SELL 2  ·       ·       ▼ touch ·       ·
 - **Alerts:** one MT5 popup when a BUY / SELL candle closes, only while it's the latest closed candle. Reloading doesn't repeat an alert.
   - **Timing (1.14):** the alert comes about 1–3 seconds after the candle closes. In the first seconds of each minute the scanner checks every second, and CSM (2.93) and FMM (1.11) recalculate every second; the scanner waits for their update after the close, so the lists it goes by are the ones you see.
   - **Late joins (1.15–1.16):** no popup or push more than 15 seconds after the candle close. That's a pair that joined the lists after the close, like CADCHF on 26 October, 3–5 minutes late. Those signals go into the forward-test log as `late`. "Alert only within N seconds of the candle close" sets the limit (0 = none).
-- **Forward-test log:** every new BUY / SELL also goes into `SmaEngulfScanner\FusionMarkets-Demo.csv` in MT5's Common\Files folder (`C:\Users\galib\AppData\Roaming\MetaQuotes\Terminal\Common\Files`), whether it alerted or not.
-  - **Each line:** time, pair, timeframe, side, trigger, the candle's prices, SMA, EMA, stochastic, what CSM and FMM said, and what happened (`alert`, `quiet hours`, `not on the lists`).
-  - **Use:** open it in Excel any time; later it can be matched to your Ledger trades to see which came from an alert.
-  - **Switch:** "Forward-test log" turns it off.
+- **Alert log (alerts only since 1.20):** every alert also goes into `SmaEngulfScanner\FusionMarkets-Demo_alerts.csv` in MT5's Common\Files folder (`C:\Users\galib\AppData\Roaming\MetaQuotes\Terminal\Common\Files`), for Ledger to record as accepted or rejected trades.
+  - **Each line:**
+    - an alert ID like `EURCHF-M30-202610260330` (pair, timeframe, candle open in UTC);
+    - the alert time in UTC and on your PC, and the candle's open in UTC;
+    - pair, timeframe, side and trigger;
+    - the candle's prices, SMA, EMA, stochastic, and what CSM and FMM said.
+  - **Use:** open it in Excel any time.
+  - **Switch:** "Alert log" turns it off.
+  - **Before 1.20** the log held every signal, alerted or not. That file is archived as `FusionMarkets-Demo_all_signals_26-27Oct.csv`, and its 22 alerts of 26 October were copied into the new file.
 - **Alert hours:** popups and pushes only go out Monday to Friday, from the Tokyo open (09:00 Tokyo) to an hour before the London close (15:00 London, since 1.17: no new trades in London's last hour).
   - In UAE time that's 04:00–19:00 from 26 October to late March, and 04:00–18:00 while the UK is on summer time. The UK clock change is followed automatically.
   - "Stop alerts this many minutes before the London close" sets the hour (0 = at the close).
