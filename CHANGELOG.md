@@ -4,6 +4,14 @@ Versions match `#property version` in each `.mq5`.
 
 ## SmaEngulfScanner
 
+### 1.18 (2026-10-27)
+- **The engulfed candle must be the opposite colour** (Galib's strict requirement): a bearish engulfing must engulf a bullish candle, a bullish engulfing a bearish one. `EB_PrevOppColor` is now on by default (CandleSetups' default stays off). The 3- / 4-candle engulfing already required it of its first candle.
+- **Replay (13–23 Oct):**
+  - **Galib's trades:** 22 on the entry candle, 25 within 2 (was 24 / 27). It drops EURCAD M6 SELL on 23 Oct (+2.65 R; it engulfed a bearish candle) and EURNZD M3 SELL on 20 Oct (−1 R; M3 isn't scanned).
+  - **Signals:** 150 → 104 a day with the lists ignored.
+  - **Alerts:** "Both lists" in the alert hours 28 → 19 a day.
+- Charts keep the saved setting until the input is changed or the indicator re-added.
+
 ### 1.17 (2026-10-26)
 - **Alerts end an hour before the London close** (Galib's rule: no new trades in London's last hour). New input `InpStopBefore` (60 minutes) moves the alert window's end from 16:00 to 15:00 London time, daylight saving still followed. In UAE time: 19:00 in UK winter time (now), 18:00 in UK summer time.
   - **Why:** on 26 Oct, the day after the UK clocks went back, alerts came until 19:36 UAE, because the London close had moved to 20:00 UAE.
