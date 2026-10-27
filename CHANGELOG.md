@@ -4,6 +4,11 @@ Versions match `#property version` in each `.mq5`.
 
 ## SmaEngulfScanner
 
+### 1.19 (2026-10-27)
+- **The engulfed candle may be either colour again** (Galib's choice): `EB_PrevOppColor` back off by default, as in CandleSetups and 1.00–1.17. 1.18's rule lost the EURCAD M6 SELL of 23 Oct (+2.65 R); no other timeframe (M4–M30) gave a SELL in the hour before that entry. The rule stays an input.
+- **Replay:** back to 1.17's: 24 / 27 of Galib's 37 trades; about 28 "Both lists" alerts a day in his hours (13–23 Oct).
+- Charts that ran 1.18 keep its saved setting until the input is changed or the indicator re-added.
+
 ### 1.18 (2026-10-27)
 - **The engulfed candle must be the opposite colour** (Galib's strict requirement): a bearish engulfing must engulf a bullish candle, a bullish engulfing a bearish one. `EB_PrevOppColor` is now on by default (CandleSetups' default stays off). The 3- / 4-candle engulfing already required it of its first candle.
 - **Replay (13–23 Oct):**

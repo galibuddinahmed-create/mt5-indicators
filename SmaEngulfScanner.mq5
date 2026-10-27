@@ -18,9 +18,9 @@
 //|  fib level of its own range (low -> high for a BUY).             |
 //|  Engulfing and outside-bar rules: a port of CandleSetups 3.10    |
 //|  (separate repo, galibuddinahmed-create/CandleSetups), same input|
-//|  names and defaults except EB_SkipIfOutside (off here) and, since |
-//|  1.18, EB_PrevOppColor (on here: the engulfed candle must be the  |
-//|  opposite colour, bullish before a bearish engulfing).            |
+//|  names and defaults except EB_SkipIfOutside (off here).           |
+//|  EB_PrevOppColor (the engulfed candle the opposite colour) was on |
+//|  by default in 1.18 only; off again since 1.19.                   |
 //|  List mode: alerts only for pairs that CurrencyStrengthMatrix's  |
 //|  POTENTIAL TRADES and / or FxMomentumMatrix_H1's UPTRENDS /      |
 //|  DOWNTRENDS list in that direction, read from the terminal       |
@@ -48,7 +48,7 @@
 //|  Design notes: docs/SmaEngulfScanner.md.                         |
 //+------------------------------------------------------------------+
 #property copyright   "Galib"
-#property version     "1.18"
+#property version     "1.19"
 #property description "The 28 FX pairs on the timeframes you pick: pullbacks to the SMA 20, then an engulfing or outside bar"
 #property description "in the daily bias' direction (CandleSetups' rules), with StochDivergence's blue line below 20 (BUY) /"
 #property description "above 80 (SELL). Alerts on a new one, optionally"
@@ -143,7 +143,7 @@ input double EB_MaxBodyPct       = 100.0;
 input int    EB_SizeRatioPct     = 100;
 input double EB_TolerancePips    = 2.0;
 input bool   EB_MustBreak        = false;    // Close beyond previous bar's high/low
-input bool   EB_PrevOppColor     = true;     // Previous bar must be opposite color (CandleSetups: off; on since 1.18)
+input bool   EB_PrevOppColor     = false;    // Previous bar must be opposite color (on in 1.18 only)
 
 input group "Outside bars (CandleSetups 3.10's rule)"
 input bool   InpOutsideTrigger   = false;    // Outside bars count as triggers too

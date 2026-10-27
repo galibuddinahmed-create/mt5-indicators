@@ -2,7 +2,7 @@
 
 Everything needed to change this indicator safely: what it does, how each part works, why it works that way, and what to test. User-facing basics are in the [README](../README.md#smaengulfscanner). Version history is in [CHANGELOG.md](../CHANGELOG.md).
 
-Current version: **1.18** (`#property version` in `SmaEngulfScanner.mq5`). Object prefix `SES_`.
+Current version: **1.19** (`#property version` in `SmaEngulfScanner.mq5`). Object prefix `SES_`.
 ## Purpose
 
 Galib trades pullbacks in the direction of the bigger picture. On the BUY side of the daily bias (price above today's pivot point), price pulls back to the 20 SMA (or within a hair of it) and StochDivergence's blue line goes below 20. Then a bullish engulfing closes at or beyond the 78.6% fib level of its own range. The SELL side is the mirror case, with the blue line above 80. The trigger also closes on the trade side of the M30 EMA 200: above it for a BUY, below for a SELL. Once the day has reached DailyPivots' R3 or S3, nothing more on that pair until the next day. The scanner watches for that on the 28 FX pairs:
@@ -33,7 +33,7 @@ Decisions Galib made (2026-10-23):
 | Default timeframes | every MT5 timeframe from M5 to M30: M5, M6, M10, M12, M15, M20, M30 |
 | Trigger | CandleSetups' engulfing rule (GitHub `galibuddinahmed-create/CandleSetups`, 3.10) with its defaults. Its outside-bar rule is an option (1.02), off by default since 1.03. |
 | Engulfing that is also an outside bar | alerts too: `EB_SkipIfOutside` is off (CandleSetups' default is on) |
-| Engulfed candle the opposite colour (1.18) | a bearish engulfing must engulf a bullish candle, a bullish one a bearish candle: `EB_PrevOppColor` is on (CandleSetups' default is off). Galib's strict requirement. |
+| Engulfed candle the opposite colour (1.18, undone in 1.19) | 1.18 required it (`EB_PrevOppColor` on). It dropped his EURCAD M6 winner of 23 Oct, which no other timeframe would have alerted. So 1.19 turned it off again by default (CandleSetups' default). It stays an input. |
 | List mode default (1.12) | both lists: CSM has the pair as a buy / sell and FMM under UPTRENDS / DOWNTRENDS, in the alert's direction. Either list until 1.11. |
 | Stochastic filter (1.01) | StochDivergence's blue line (Sto Main, 5,3,3) below 20 for a BUY, above 80 for a SELL, on the trigger candle or one of the 2 before it |
 | Triggers that fail only the stochastic (1.01) | hidden: the cell shows the touch / nothing as if there were none |
@@ -224,7 +224,7 @@ Each value needs only `InpStochK + InpStochSlowing − 1` (7) bars, so a short c
 
 ### Triggers: CandleSetups' rules (`PatternsAt`, `BodyPct`, `InBody`, `CloseTop`, `CloseBot`)
 
-A port of `Detect()` in CandleSetups 3.10 (separate repo, `CandleSetups.mq5`): its engulfing and outside-bar parts. `PatternsAt` returns the bullish and bearish patterns of a candle as bits (`PAT_ENGULF`, `PAT_OUTSIDE`). The input names, the enum values and labels, and the defaults are CandleSetups'. Two exceptions: `EB_SkipIfOutside` is off here, and since 1.18 `EB_PrevOppColor` is on (the engulfed candle must be the opposite colour).
+A port of `Detect()` in CandleSetups 3.10 (separate repo, `CandleSetups.mq5`): its engulfing and outside-bar parts. `PatternsAt` returns the bullish and bearish patterns of a candle as bits (`PAT_ENGULF`, `PAT_OUTSIDE`). The input names, the enum values and labels, and the defaults are CandleSetups'. The one exception is `EB_SkipIfOutside`, which is off here. `EB_PrevOppColor` (the engulfed candle must be the opposite colour) was on by default in 1.18 only.
 
 | `EngulfRule` | Bullish engulfing (bearish is the mirror) |
 |---|---|
@@ -446,7 +446,7 @@ CSM and FMM open charts with different templates, and the scanner follows the li
 | | ... on the trigger candle or the N−1 before it | 3 | |
 | Engulfing (CandleSetups) | `EngulfRule` | Original | |
 | | `EB_SkipIfOutside` | off | CandleSetups: on |
-| | `EB_CloseWithinXpct`, `EB_MinBodyPct`, `EB_MaxBodyPct`, `EB_SizeRatioPct`, `EB_TolerancePips`, `EB_MustBreak`, `EB_PrevOppColor` | 40, 0, 100, 100, 2, off, **on** | CandleSetups', except `EB_PrevOppColor` (CandleSetups: off; on since 1.18) |
+| | `EB_CloseWithinXpct`, `EB_MinBodyPct`, `EB_MaxBodyPct`, `EB_SizeRatioPct`, `EB_TolerancePips`, `EB_MustBreak`, `EB_PrevOppColor` | 40, 0, 100, 100, 2, off, off | CandleSetups' (`EB_PrevOppColor` was on in 1.18 only) |
 | Outside bars (CandleSetups) | Outside bars count as triggers too (1.02) | off | on in 1.02, off since 1.03 |
 | | `OutsideRule`, `OB_CloseWithinXpct`, `OB_MinBodyPct`, `OB_MaxBodyPct` | Original, 40, 0, 100 | CandleSetups' |
 | Engulfing after indecision candles (1.07) | Up to this many pin bars / hanging men between the engulfed candle and the engulfing | 2 | 0–2; 0 = ordinary 2-candle engulfing only |
@@ -550,8 +550,8 @@ Data:
 | 1.07 with CandleSetups' 10-pip pin bars | 24 / 37 | 27 / 37 | 223 |
 | 1.07 with up to 1 indecision candle | 24 / 37 | 27 / 37 | 223 |
 | 1.09–1.10 (+ no signal once the day reached R3 / S3) | 24 / 37 | 27 / 37 | 184 |
-| 1.11–1.17 (+ trigger closes on the trade side of the M30 EMA 200) | 24 / 37 | 27 / 37 | 153 |
-| **1.18** (+ the engulfed candle the opposite colour; 27 Oct run, 13–23 October) | **22 / 37** | **25 / 37** | **104** (1.17 on the same run: 150) |
+| **1.11–1.17, 1.19** (+ trigger closes on the trade side of the M30 EMA 200) | **24 / 37** | **27 / 37** | **153** |
+| 1.18 only (+ the engulfed candle the opposite colour; 27 Oct run, 13–23 October) | 22 / 37 | 25 / 37 | 104 (1.17 on the same run: 150) |
 
 Variants tried on earlier versions (1–23 October counts, so the per-day numbers are on the older scale):
 - **Touch tolerance (on 1.03):** 0.10 ATR: 24 / 27 trades; 0.20 ATR: 26 / 29, more signals than 0.15. Outside bars added no trade.
@@ -564,14 +564,14 @@ At the entry candle:
 - **Other rules:** 36 closed on the trade side of the SMA, 28 had the stochastic beyond 80 / 20 within 3 candles, and 32 had touched the SMA within 3 candles exactly.
 - **Close position (1.06):** 34 closed at or beyond 78.6% of their range. The other three closed at 72% (EURUSD M15, 23 Oct), 77% (USDCAD M30, 23 Oct) and 36% (EURCAD M6, which had no engulfing anyway).
 
-1.07's Bollinger rule rejected none of the 37 entry candles, and the 3- / 4-candle engulfing added none. 1.09's pivot stop rejected none either: no entry came after its day had reached R3 / S3. Nor did 1.11's EMA filter: every entry candle closed on the trade side of the M30 EMA 200. So up to 1.17 the misses are 1.06's. 1.18's colour rule adds two (below).
+1.07's Bollinger rule rejected none of the 37 entry candles, and the 3- / 4-candle engulfing added none. 1.09's pivot stop rejected none either: no entry came after its day had reached R3 / S3. Nor did 1.11's EMA filter: every entry candle closed on the trade side of the M30 EMA 200. So the misses are 1.06's. 1.18's colour rule added two more (below); 1.19 dropped the rule again.
 
-The 12 trades 1.18 misses:
+The 10 trades 1.19 misses (12 with 1.18):
 - **Stochastic short of 80 / 20 (6):** 77.9–79.8 for SELLs, 20.8 / 21.7 for BUYs, and one at 74.5. Kept out on purpose (strict stochastic).
 - **Closed below the 78.6% level (2):** the EURUSD M15 and USDCAD M30 trades above. A 78 level drops them too.
 - **No engulfing (2):** on the entry candle.
-- **Engulfed a same-colour candle (2, 1.18):**
-  - EURCAD M6 SELL, 23 Oct (+2.65 R in Ledger): the candle it engulfed was bearish.
+- **Engulfed a same-colour candle (2, 1.18 only):**
+  - EURCAD M6 SELL, 23 Oct (+2.65 R in Ledger): the candle it engulfed was bearish. No other timeframe (M4–M30) gave a SELL in the hour before the entry, even without the rule, so 1.18 lost it outright.
   - EURNZD M3 SELL, 20 Oct (−1 R): M3 isn't scanned by default anyway.
 
 Before 1.03, four more trades missed the SMA by 0.1–0.7 pips (0.02–0.13 ATR); the 0.15 ATR tolerance lets their touches count.
@@ -600,7 +600,7 @@ The tolerance was picked by looking at these same trades, so these numbers flatt
 | **Both lists (default since 1.12)** | **44** | **14** | **11** | **6** | **5** | **4** | **2** | **2** | **1.6** |
 
 These are 1.11's rules on 12–23 October (9.5 trading days).
-- **1.18, with the colour rule** (27 Oct run, 13–23 October, inside 1.17's alert hours, 04:00–18:00 UAE in UK summer time):
+- **1.17 / 1.19 vs 1.18, the colour rule on** (27 Oct run, 13–23 October, inside 1.17's alert hours, 04:00–18:00 UAE in UK summer time):
   - **"Both lists":** 18.7 alerts a day (M5 6.0, M6 4.8, M10 2.7, M12 1.8, M15 1.8, M20 0.9, M30 0.7), against 27.9 with 1.17's rules on the same run.
   - **Other modes:** CSM only 24, FMM only 26, Either 32; lists ignored 68.
   - **All hours:** 1.18 gives 104 signals a day with the lists ignored (1.17: 150) and 29 with "Both lists" (1.17: 43).
@@ -664,7 +664,8 @@ These are 1.11's rules on 12–23 October (9.5 trading days).
 | Bollinger rule (1.07, Galib's rule) | A trigger that already spans from the middle band to an outer band has used up the move. On the replay it cut 12% of signals and none of Galib's trades. Middle plus either outer band (Galib's choice). |
 | Close at or beyond the 78.6% fib of the trigger's range (1.06, Galib's rule) | Galib only takes triggers that close near their extreme. On the replay it dropped 2 of his 37 trades (closes at 72% and 77%) and about 22% of signals. An input, so 78 or another level can be used. |
 | Touch tolerance 0.15 ATR, strict stochastic (1.03, Galib's choice) | Price often turned a fraction of a pip before the middle band; Galib reads that as a touch. He wants the stochastic to really reach 80 / 20. ATR scales the tolerance across pairs and timeframes. |
-| `EB_PrevOppColor` on (1.18, Galib's strict requirement) | A bearish engulfing means a bearish candle engulfing a bullish one; CandleSetups' default also counted a big candle swallowing a smaller one of the same colour. On the replay it cut about a third of signals and alerts. It dropped two of his trades: EURCAD M6 on 23 Oct (+2.65 R), and EURNZD M3, which isn't scanned. |
+| `EB_PrevOppColor` off again (1.19, Galib's choice) | 1.18 turned it on (row below), but that dropped his EURCAD M6 winner of 23 Oct with nothing else alerting it. Off by default; on is one input away. |
+| `EB_PrevOppColor` on (1.18 only, Galib's strict requirement then) | A bearish engulfing means a bearish candle engulfing a bullish one; CandleSetups' default also counted a big candle swallowing a smaller one of the same colour. On the replay it cut about a third of signals and alerts. It dropped two of his trades: EURCAD M6 on 23 Oct (+2.65 R), and EURNZD M3, which isn't scanned. |
 | `EB_SkipIfOutside` off (Galib's choice) | An engulfing that also takes out the previous high and low is still a pullback entry; CandleSetups only hides it to avoid two arrows on one candle. |
 | Lists via global variables written by CSM and FMM | Galib keeps both open. Recomputing their lists here would need their inputs copied and kept equal; reading their panels' text would break with any layout change. A heartbeat shows when one isn't running. |
 | Both lists by default (1.12, Galib's choice; Either list 1.00–1.11) | Galib first chose Either for more alerts. In his trading hours the replay gave Either about 48 alerts a day and Both about 29, so he switched to Both. It still alerts on 23 of the 27 trades the scanner catches; the other 4 had FMM just under its gate. Either is one input away. |
