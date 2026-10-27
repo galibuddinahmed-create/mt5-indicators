@@ -113,7 +113,7 @@ Pullback entries on the 28 FX pairs, in the direction of the daily bias. Above t
 ```
 SMA20 ENGULF + STO 20/80  |  28 pairs x 7 TF  |  2 buy  1 sell
 Alerts: CSM and FMM lists  |  CSM live  |  FMM live
-Scan 09:41:05  |  click a cell to open
+Scan 09:41:05  |  push on  |  alerts till 19:00  |  Ledger OK
 PAIR    D C F  M5      M6      M10     M12     M15     M20     M30
 EURUSD  ▲ ▲ ▲  BUY     ·       ▲ touch ·       ·       ·       ·
 GBPUSD  ▼ · ▼  ·       SELL 2  ·       ·       ▼ touch ·       ·
@@ -162,6 +162,12 @@ GBPUSD  ▼ · ▼  ·       SELL 2  ·       ·       ▼ touch ·       ·
   - **Use:** open it in Excel any time.
   - **Switch:** "Alert log" turns it off.
   - **Before 1.20** the log held every signal, alerted or not. That file is archived as `FusionMarkets-Demo_all_signals_26-27Oct.csv`, and its 22 alerts of 26 October were copied into the new file.
+- **Ledger link (1.21):** the scanner and Ledger check on each other every 10 seconds, through two small files beside the alert log. The info line ends with `Ledger OK`, or in orange:
+  - `LEDGER OFF`: Ledger isn't running (or is older than 1.10). Alerts still go to the log and Ledger reads them when it starts.
+  - `LEDGER BEHIND`: Ledger hasn't got the last alert after 30 seconds.
+  - `RESTART MT5`: a newer scanner is installed than the one on this chart. Close and reopen MT5 to load it.
+
+  Ledger shows the scanner in its sidebar the same way, and gets each alert about a second after it is sent. "Ledger link" turns this off.
 - **Alert hours:** popups and pushes only go out Monday to Friday, from the Tokyo open (09:00 Tokyo) to an hour before the London close (15:00 London, since 1.17: no new trades in London's last hour).
   - In UAE time that's 04:00–19:00 from 26 October to late March, and 04:00–18:00 while the UK is on summer time. The UK clock change is followed automatically.
   - "Stop alerts this many minutes before the London close" sets the hour (0 = at the close).

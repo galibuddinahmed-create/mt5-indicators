@@ -4,6 +4,13 @@ Versions match `#property version` in each `.mq5`.
 
 ## SmaEngulfScanner
 
+### 1.21 (2026-10-28)
+- **Ledger link** (Galib's request: the scanner and Ledger talk to each other constantly). A heartbeat for Ledger every 10 s and right after each alert, `Common\Files\SmaEngulfScanner\<trade server>_scanner.json` (version, terminal, last alert, alert log on). Ledger's own heartbeat, `ledger.txt` (Ledger 1.10+), is read back every 10 s.
+- **The info line** ends with Ledger's state: `Ledger OK`, or in the warning colour `LEDGER OFF` (no word from Ledger for a minute), `LEDGER BEHIND` (the last alert isn't in Ledger after 30 s) or `RESTART MT5` (Ledger found a newer scanner installed than the one running). The tooltip says what to do.
+- **Why:** on 27 Oct Fusion's MT5 kept running the copy it loaded before 1.20 was deployed, so that day's 46 alerts went to the old `FusionMarkets-Demo.csv` and neither side noticed. Ledger 1.10 reads that file's alerts too.
+- New input `InpLedgerLink` (on). Alerts themselves are unchanged.
+- The design notes no longer name the Fusion account number.
+
 ### 1.20 (2026-10-27)
 - **The CSV holds only alerts now** (Galib's request: Ledger will record each alert as an accepted or rejected trade, built in Ledger). New file `Common\Files\SmaEngulfScanner\<trade server>_alerts.csv` (`LogAlert`, was `LogSignal`).
   - **Columns:** `alert_id` (`PAIR-TF-yyyymmddhhmm`, candle open in UTC), `alert_utc`, `alert_pc`, `candle_open_utc`, then the signal's columns as before without `fate`.

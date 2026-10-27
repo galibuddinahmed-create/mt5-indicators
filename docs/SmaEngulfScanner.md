@@ -359,6 +359,26 @@ Galib's system is discretionary, so he tests it forward, not on history. With `I
   | `list_mode` | the mode then, e.g. `CSM and FMM lists` |
 
 - **Not logged:** signals that didn't alert (not on the lists, quiet hours, late, start-up, alerts off), signals older than a candle, touches.
+- **27 October:** Fusion's MT5 had loaded the scanner at 07:44, before 1.20 was deployed (08:13). Deploying copies and compiles the files but doesn't reload a copy already on a chart, so the old copy wrote that day's 46 alerts to the old `FusionMarkets-Demo.csv`. Ledger 1.10 reads the old file's "alert" rows too (same ids), and 1.21's link shows a stale copy on both sides.
+
+### Ledger link (`LinkTick`, `WriteStatus`, `ReadLedger`, 1.21)
+
+Galib's request: the scanner and Ledger talk to each other constantly, and alerts reach Ledger instantly. An indicator can't use sockets or `WebRequest` (EAs and scripts only), so the channel stays files in `Common\Files\SmaEngulfScanner`, which both can reach. Ledger watches the folder for changes, so an alert is in its journal about a second after `LogAlert` closes the file.
+
+- **`<trade server>_scanner.json`** (here → Ledger): a heartbeat every `BEAT_SECONDS` (10) from `OnTimer`, and right after each alert. JSON: `v`, `scanner` (`SES_VERSION`), `server`, `terminal` (the data folder's name, which Ledger matches to the MT5 windows it sees open), `started`, `sent`, `last_scan`, `alerts_today` (since this PC's midnight), `last_alert_id`, `last_alert_utc`, `alert_log` (`InpLogSignals`). Times are UTC in ms, as Ledger's. Written to `.tmp`, then `FileMove` over the old one, so Ledger never reads half a file; no account number.
+- **`ledger.txt`** (Ledger → here): `key=value` lines, as MQL5 has no JSON parser: `v`, `ledger` (its version), `sent`, `scanner_installed` (the newest SmaEngulfScanner `#property version` Ledger finds in the terminals' `MQL5\Indicators`), and per server `<server>.last_alert`, `.last_alert_utc`, `.received`, `.alerts_today`. Ledger rewrites it every 10 s and as soon as it reads new alerts. Read here every 10 s; while Ledger is replacing it the open fails and the last values stay.
+- **The info line** ends with Ledger's state (`LedgerState`), in the warning colour unless it is OK. The tooltip says what to do:
+
+  | Shows | When |
+  |---|---|
+  | `Ledger OK` | Ledger wrote `ledger.txt` in the last `LEDGER_FRESH` (60) s and has the last alert, or that alert is under `LEDGER_LAG` (30) s old |
+  | `LEDGER OFF` | no `ledger.txt`, or none for over a minute (Ledger closed, or older than 1.10). Alerts still go to the log; Ledger reads them when it starts |
+  | `LEDGER BEHIND` | the last alert is over 30 s old and Ledger's newest is older |
+  | `RESTART MT5` | Ledger found a newer version installed than `SES_VERSION`: MT5 is still running the old copy |
+
+- **Ledger's side** (built in Ledger 1.10): a sidebar line, red with a Windows notification when the heartbeat stops while this terminal is open, when an old copy without the link writes the logs, when `InpLogSignals` is off, or when a newer version is installed; and a prompt asking why when an alert's window passes with no trade.
+- `InpLedgerLink` (on) turns the heartbeat and the info line part off, for a PC without Ledger.
+- `SES_VERSION` must equal `#property version`: Ledger compares the version it finds on disk with the one the heartbeat reports.
 
 ### Phone notifications (`SendPushes`, 1.04)
 
@@ -459,6 +479,7 @@ CSM and FMM open charts with different templates, and the scanner follows the li
 | | Popup alert / Push to your phone | on / on | push on by default since 1.04; needs MT5's notification settings |
 | | Print the signals to the Experts log | on | |
 | | Alert log: every alert to a CSV (1.13; alerts only since 1.20) | on | `Common\Files\SmaEngulfScanner\<server>_alerts.csv` |
+| | Ledger link: a heartbeat for Ledger, and Ledger's status on the info line (1.21) | on | [Ledger link](#ledger-link-linktick-writestatus-readledger-121) |
 | | Alerts only Monday to Friday, from the Tokyo open to the London close (1.08) | on | daylight saving followed; Monday to Friday since 1.10 |
 | | Tokyo open, Tokyo time / London close, London time | 09:00 / 16:00 | `HH:MM` |
 | | ...but stop alerts this many minutes before the London close (1.17) | 60 | alerts end 15:00 London; 0 = at the close |
@@ -479,6 +500,8 @@ CSM and FMM open charts with different templates, and the scanner follows the li
 | `SES_A_<symbol>_<tf>` | global variable: last alerted candle per pair / timeframe | persistent (MT5 keeps unused global variables 4 weeks) |
 | `SES_S_<chart id>` | global variable: scroll position | temporary; deleted when the indicator is removed |
 | `Common\Files\SmaEngulfScanner\<server>_alerts.csv` | the alert log (1.20; `<server>.csv` held every signal in 1.13–1.19) | kept; appended to, never cleared |
+| `Common\Files\SmaEngulfScanner\<server>_scanner.json` | the heartbeat for Ledger (1.21; `.tmp` while being written) | rewritten every 10 s |
+| `Common\Files\SmaEngulfScanner\ledger.txt` | read only: Ledger's heartbeat (Ledger 1.10+) | Ledger's |
 | `CSM_L_*`, `FMMH1_L_*` | read only: the lists CSM and FMM publish | theirs |
 | Market Watch | the resolved pairs are selected; nothing else is added | |
 
@@ -497,6 +520,7 @@ These don't collide with any other indicator in this repo, so all can run on one
 | Trigger and Bollinger rules (1.07) | `TriggerAt`, `BandInvalid` |
 | Alerts | `CheckNew` (returns the fate since 1.13), `IsFresh`, `StochText`, `ListsAgree`, `ListsShort`, `SendAlerts`, `PrintSignals` |
 | Alert log (1.13; alerts only since 1.20) | `LogAlert` (was `LogSignal`), `IsoTime`, `LogServer`, `LogList` |
+| Ledger link (1.21) | `LinkTick`, `CountToday`, `WriteStatus`, `TerminalId`, `ReadLedger`, `LedgerState`, `VersionNewer`, `LedgerText`, `LedgerTip` |
 | Phone (1.04) | `QueuePush`, `PushState`, `PushProblem`, `PushHowTo`, `SendPushes` |
 | Alert window (1.08) | `WindowOn`, `WindowDay` (1.10), `NextWindow` (1.10), `InAlertWindow`, `PcTime`, `WindowText`, `WindowState`; `CandleTime` for the day; `ZoneOffsetSec`, `DayStart`, `ParseHHMM` from `Include/IndexSessions.mqh` |
 | Panel | `DrawPanel`, `MeasureFont`, `CX`, `EnsureObject`, `IsUsed`, `CreateRect`, `CreateButton`, `CreateLabel` |
@@ -525,7 +549,7 @@ Data:
 - `ses_variants.js`: rule variants against the trades, and the signals per day they would give.
 - `ses_lists.js`: CSM's and FMM's lists replayed at every signal, and the alerts per day each list mode lets through ([below](#with-the-csm--fmm-lists)).
 
-**Trades:** Galib's 37 Ledger trades tagged "trend continuation", 16–23 October 2026, Fusion 501045 ("mistake trades" left out). Entry times are UTC; Fusion's server is UTC+3 in October, checked against the screenshots' candle countdowns. The replayed lists agree with all 37 (below).
+**Trades:** Galib's 37 Ledger trades tagged "trend continuation", 16–23 October 2026, Fusion demo account ("mistake trades" left out). Entry times are UTC; Fusion's server is UTC+3 in October, checked against the screenshots' candle countdowns. The replayed lists agree with all 37 (below).
 
 **Signals per day** count every signal on the 28 pairs × M5–M30 with the CSM / FMM lists ignored, from 12 to 23 October: 9.5 trading days (weekdays in server time). All rows below come from the same run (25 October, 1.11).
 - **Why 12 October:** MT5 trims its cache files as time passes, and which bars it keeps moves from run to run. `ses_variants.js` counts from the first day every series covers: 13 October on 24 October, 12 October on 25 October.
@@ -656,6 +680,7 @@ These are 1.11's rules on 12–23 October (9.5 trading days).
 | No alert window at the weekend (1.10, Galib's request) | The market is closed, so a notice then can only be about the PC or the terminal. Weekdays are taken from the Tokyo date of each window, so Monday's window starts at its Tokyo open and Friday's ends at its London close. |
 | No alert more than 15 s after the close (1.15 at 60 s, 1.16 at 15 s; Galib's choice) | He enters at the next candle's open; an alert that comes minutes later, when a pair joins the lists, isn't his setup any more. The log keeps it (`late`), so the forward test can still look at them. |
 | Scan and recalc together as candles close (1.14, Galib's request) | Galib wants the alert as soon as the candle closes, judged by the lists he sees then. Recalculating every second for the first few seconds of each minute costs CSM and FMM 5 extra recalcs a minute and the scanner 10 scans; the rest of the minute stays on the 5 s cycle. Waiting for the lists' first update after the close costs a second or two and stops on-the-hour alerts using the hour before's lists. |
+| A heartbeat each way through files (1.21, Galib's request) | Galib wants the two to talk constantly and alerts in Ledger at once. An indicator can't open sockets, and files in Common\Files already reach Ledger; Ledger watching the folder makes it near instant. On 27 October neither side noticed that MT5 was still running a copy from before 1.20, so each side now shows the other's state and versions. |
 | Alerts only in the CSV, with an ID and UTC times (1.20, Galib's request) | Ledger will record each alert as an accepted or a rejected trade, so the file holds exactly the alerts. The ID and UTC times let Ledger key and match them, across the broker's 1 November clock change. |
 | A CSV of every new signal, alerted or not (1.13–1.19) | Galib tests forward only: backtests can't copy his discretion. Logging the signals the lists or the hours held back too lets him compare later. Examples: trades he took from an alert against those he found himself, or what "Either" would have added to "Both". One plain file in Common\Files can be opened in Excel and joined with Ledger. |
 | Push on by default, queued (1.04, Galib's request) | Galib wants the alerts on his phone through the MT5 app. Queuing to MT5's 10-a-minute limit and packing lines into 255 characters means no signal is cut off. Before 1.04 a scan's signals went in one push, cut at 255 characters. |
@@ -701,4 +726,5 @@ There is no way to run MT5 from a script, so test on a chart after deploying.
 10. Make the chart short: a scrollbar appears; the wheel, the arrows and the track scroll; the chart doesn't scroll while the mouse is over the panel; a click still opens the pair shown.
 11. The Experts log prints the BUY / SELL list when it changes, with `(not on the lists)` where the mode wouldn't alert.
    - **Alert log:** after the next alert, `Common\Files\SmaEngulfScanner\FusionMarkets-Demo_alerts.csv` has a line for it with the same pair, timeframe and side; its `alert_utc` is the popup's time minus 4 hours. A grey (not on the lists) signal or one in the quiet hours adds no line. Reloading the scanner doesn't add a second line.
+   - **Ledger link (1.21):** with Ledger 1.10+ running, the info line ends with `Ledger OK` within 10 s, and Ledger's sidebar shows `Scanner 1.21 · live`. An alert appears on Ledger's Rejected trades within a second or two. Quit Ledger: `LEDGER OFF` (orange) within about a minute. `FusionMarkets-Demo_scanner.json`, beside the alert log, is rewritten every 10 s.
 12. After a rule change, update and rerun `research/ses_test/ses_replay.js`, `ses_variants.js` and `ses_lists.js` and compare with the tables above.
