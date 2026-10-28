@@ -37,20 +37,22 @@ MetaTrader 5 indicators. Each `.mq5` is the source; the `.ex5` next to it is the
 
 On this PC, run the deploy script (see below). It installs into every MT5 terminal at once.
 
-On another PC or a VPS, use the setup kit. It holds everything you added to Fusion: these indicators and scripts, your EAs (QuickLot Panel, TradeRelay, SpreadSentinel), services (LedgerBridge), include files and chart templates.
+On another PC or a VPS, use **MT5 Kit Installer.exe**. It holds everything you added to Fusion: these indicators and scripts, your EAs (QuickLot Panel, TradeRelay, SpreadSentinel), services (LedgerBridge), include files and chart templates.
 
-1. Here, run `deploy.ps1` first, then build the kit:
+1. Here, run `deploy.ps1` first, then build the installer:
    ```
    powershell -ExecutionPolicy Bypass -File .\make-kit.ps1
    ```
-   It writes `dist\MT5 Kit.zip` (and the unzipped `dist\MT5 Kit\`). It leaves out MetaQuotes's own files, logs, `MQL5\Files`, chart profiles and `Libraries`. `-From FTMO` builds it from another terminal.
-2. Copy the zip to the other PC, unzip it, start each MT5 there once (so it makes its data folder), then double-click **Install.cmd**.
-   - It installs into every MT5 on that PC and skips files a terminal already has, so running it again is safe.
-   - Each program is compiled with that terminal's MetaEditor. If that fails (an old MT5 build), it keeps the kit's `.ex5` and says so.
-   - `Install.cmd -DryRun` only lists what it would install. `Install.cmd -Update` also replaces files that differ from the kit (older versions, edited templates).
-3. Restart MT5. Start services by hand once: Navigator > Services > right-click > Start.
+   It writes `dist\MT5 Kit Installer.exe` (one file, about 3 MB). It leaves out MetaQuotes's own files, logs, `MQL5\Files`, chart profiles and `Libraries`. `-From FTMO` builds it from another terminal.
+2. Copy the exe to the other PC. Start each MT5 there once, so it makes its data folder.
+3. Double-click the exe. It lists every MT5 on the PC with what each lacks ("38 to install", "up to date"). Tick the ones you want and press **Install**.
+   - It skips files a terminal already has, so running it again is safe. Tick "Also replace files that differ" to update older versions or edited templates too.
+   - Each program is compiled with that terminal's MetaEditor. If that fails (an old MT5 build), it keeps the kit's `.ex5` and says so in the log.
+   - A terminal somewhere unusual (portable, another drive): drag its data folder onto the exe.
+   - If Windows says "Windows protected your PC" (the exe isn't signed): **More info > Run anyway**.
+4. Restart MT5. Start services by hand once: Navigator > Services > right-click > Start.
 
-The kit also works on this PC: `dist\MT5 Kit\Install.cmd` fills in what the other terminals here lack (templates, LedgerBridge...).
+It works on this PC too: it fills in what the other terminals here lack.
 
 ## Updating
 
@@ -76,7 +78,7 @@ This folder is the master copy. Copies in `Documents` and in the terminals are o
 | File | |
 |---|---|
 | `deploy.ps1` | the deploy script above |
-| `make-kit.ps1`, `Kit/` | builds the setup kit (see [Install](#install)); `Kit/` holds its installer |
+| `make-kit.ps1`, `Kit/Installer.cs` | builds MT5 Kit Installer.exe (see [Install](#install)) |
 | `CHANGELOG.md` | version history per indicator |
 | `CLAUDE.md` | notes for Claude Code: workflow and conventions |
 | `docs/` | design and maintenance notes per indicator |

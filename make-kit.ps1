@@ -1,8 +1,8 @@
 <#
 .SYNOPSIS
   Packs everything you added to your main MT5 terminal (indicators, EAs,
-  scripts, services, include files and chart templates) into a kit that
-  installs on any PC or VPS.
+  scripts, services, include files and chart templates) into one
+  "MT5 Kit Installer.exe" for any PC or VPS.
 
 .DESCRIPTION
   Takes from the terminal named by -From (default Fusion) everything in its
@@ -18,17 +18,17 @@
   Files (logs, per-chart panel settings), Libraries, chart profiles, symbol
   sets and Images are left out.
 
-  Writes dist\MT5 Kit\ (MQL5\..., install.ps1, Install.cmd, kit.txt) and
-  dist\MT5 Kit.zip, replacing the previous kit. On the other PC: unzip, then
-  double-click Install.cmd. It installs into every MT5 there and skips what
-  each terminal already has (see Kit\install.ps1).
+  Zips them and compiles Kit\Installer.cs with the csc.exe that ships with
+  Windows (.NET Framework 4), with the zip inside, to
+  dist\MT5 Kit Installer.exe. On the other PC, double-click it, tick the MT5
+  terminals and press Install. It skips files a terminal already has.
 
   Run deploy.ps1 first so the terminal has this repo's latest; this script
   warns when it hasn't.
 
 .EXAMPLE
   powershell -ExecutionPolicy Bypass -File .\make-kit.ps1
-  Builds the kit from Fusion.
+  Builds the installer from Fusion.
 
 .EXAMPLE
   powershell -ExecutionPolicy Bypass -File .\make-kit.ps1 -From FTMO
@@ -68,6 +68,10 @@ function Get-Hash([string]$path) {
     $sha   = [Security.Cryptography.SHA256]::Create()
     try { [BitConverter]::ToString($sha.ComputeHash($bytes)) -replace '-', '' } finally { $sha.Dispose() }
 }
+
+$csc = Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
+if (-not (Test-Path $csc)) { $csc = Join-Path $env:WINDIR 'Microsoft.NET\Framework\v4.0.30319\csc.exe' }
+if (-not (Test-Path $csc)) { throw "csc.exe (.NET Framework 4) not found under $env:WINDIR\Microsoft.NET" }
 
 $found = @(Get-Mt5Terminals | Where-Object { $_.Name -like "*$From*" })
 if ($found.Count -ne 1) {
@@ -111,38 +115,43 @@ $picked += @(Get-ChildItem (Join-Path $mql5 'Include') -File | Where-Object { $_
 $templates = Join-Path $mql5 'Profiles\Templates'
 if (Test-Path $templates) { $picked += @(Get-ChildItem $templates -File | Where-Object { $_.Extension -eq '.tpl' }) }
 
-# 3. write the kit folder and the zip
-$kitDir = Join-Path $Out 'MT5 Kit'
-$zip    = Join-Path $Out 'MT5 Kit.zip'
-if (Test-Path $kitDir) { Remove-Item $kitDir -Recurse -Force }
-New-Item -ItemType Directory -Force $kitDir | Out-Null
+# 3. stage MQL5\... + kit.txt in a temp folder and zip it
+$stage = Join-Path ([IO.Path]::GetTempPath()) "MT5Kit_build_$PID"
+$zip   = "$stage.zip"
+if (Test-Path $stage) { Remove-Item $stage -Recurse -Force }
+New-Item -ItemType Directory -Force $stage | Out-Null
 
 $rels = @()
 foreach ($f in $picked) {
     $rel = $f.FullName.Substring($mql5.Length + 1)
-    $dst = Join-Path $kitDir "MQL5\$rel"
+    $dst = Join-Path $stage "MQL5\$rel"
     New-Item -ItemType Directory -Force (Split-Path $dst) | Out-Null
     Copy-Item $f.FullName $dst
     $rels += $rel
 }
-Copy-Item (Join-Path $repo 'Kit\install.ps1'), (Join-Path $repo 'Kit\Install.cmd') $kitDir
-
+# the installer shows the first line
 $built = Get-Date -Format 'yyyy-MM-dd HH:mm'
-@(
-    "MT5 kit built $built from $($source.Name) (build $build), $($rels.Count) files."
-    'Unzip it anywhere and double-click Install.cmd. It installs these files into every MT5 terminal'
-    'on the PC and skips what each terminal already has. Install.cmd -DryRun only lists, -Update'
-    'also replaces files that differ from the kit.'
-    ''
-) + @($rels | Sort-Object | ForEach-Object { "MQL5\$_" }) | Set-Content (Join-Path $kitDir 'kit.txt') -Encoding ASCII
+@("Kit built $built from $($source.Name) (build $build), $($rels.Count) files.", '') +
+    @($rels | Sort-Object | ForEach-Object { "MQL5\$_" }) | Set-Content (Join-Path $stage 'kit.txt') -Encoding ASCII
 
 if (Test-Path $zip) { Remove-Item $zip -Force }
-Compress-Archive -LiteralPath $kitDir -DestinationPath $zip
+Add-Type -AssemblyName System.IO.Compression.FileSystem
+[IO.Compression.ZipFile]::CreateFromDirectory($stage, $zip)
+
+# 4. compile the installer with the zip inside
+New-Item -ItemType Directory -Force $Out | Out-Null
+$exe = Join-Path $Out 'MT5 Kit Installer.exe'
+$output = & $csc /nologo /target:winexe /platform:anycpu /optimize+ "/out:$exe" "/resource:$zip,kit.zip" `
+    /r:System.IO.Compression.dll /r:System.Windows.Forms.dll /r:System.Drawing.dll (Join-Path $repo 'Kit\Installer.cs')
+$ok = $LASTEXITCODE -eq 0
+Remove-Item $stage -Recurse -Force
+Remove-Item $zip -Force
+if (-not $ok) { $output | Write-Host -ForegroundColor Red; throw 'Compiling Kit\Installer.cs failed' }
+if ($output) { $output | Write-Host -ForegroundColor Yellow }
 
 # what's in it, by top folder
 $rels | Group-Object { ($_ -split '\\')[0] } | Sort-Object Name | ForEach-Object {
     Write-Host ("  {0,-12} {1,3} files" -f $_.Name, $_.Count)
 }
-Write-Host "Kit: $kitDir"
-Write-Host "Zip: $zip" -ForegroundColor Green
-Write-Host 'Copy the zip to the other PC or VPS, unzip it and double-click Install.cmd.'
+Write-Host ("Installer: $exe ({0:N1} MB)" -f ((Get-Item $exe).Length / 1MB)) -ForegroundColor Green
+Write-Host 'Copy it to the other PC or VPS and double-click it.'

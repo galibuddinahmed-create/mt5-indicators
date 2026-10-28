@@ -4,4 +4,3 @@
 *.ex5 binary
 *.ps1 text
 *.tpl binary
-*.cmd text eol=crlf
