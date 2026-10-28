@@ -7,3 +7,6 @@
 # Windows / OneDrive
 desktop.ini
 Thumbs.db
+
+# make-kit.ps1 output
+dist/

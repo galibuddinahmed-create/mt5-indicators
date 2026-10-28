@@ -37,11 +37,20 @@ MetaTrader 5 indicators. Each `.mq5` is the source; the `.ex5` next to it is the
 
 On this PC, run the deploy script (see below). It installs into every MT5 terminal at once.
 
-On another PC:
+On another PC or a VPS, use the setup kit. It holds everything you added to Fusion: these indicators and scripts, your EAs (QuickLot Panel, TradeRelay, SpreadSentinel), services (LedgerBridge), include files and chart templates.
 
-1. In MetaTrader 5: **File > Open Data Folder**, then go to `MQL5\Indicators`.
-2. Copy the `.mq5` (and `.ex5`) files there. Files from `Scripts/` go in `MQL5\Scripts`, files from `Include/` in `MQL5\Include`.
-3. Compile in MetaEditor (F7), or refresh the Navigator if you copied the `.ex5`.
+1. Here, run `deploy.ps1` first, then build the kit:
+   ```
+   powershell -ExecutionPolicy Bypass -File .\make-kit.ps1
+   ```
+   It writes `dist\MT5 Kit.zip` (and the unzipped `dist\MT5 Kit\`). It leaves out MetaQuotes's own files, logs, `MQL5\Files`, chart profiles and `Libraries`. `-From FTMO` builds it from another terminal.
+2. Copy the zip to the other PC, unzip it, start each MT5 there once (so it makes its data folder), then double-click **Install.cmd**.
+   - It installs into every MT5 on that PC and skips files a terminal already has, so running it again is safe.
+   - Each program is compiled with that terminal's MetaEditor. If that fails (an old MT5 build), it keeps the kit's `.ex5` and says so.
+   - `Install.cmd -DryRun` only lists what it would install. `Install.cmd -Update` also replaces files that differ from the kit (older versions, edited templates).
+3. Restart MT5. Start services by hand once: Navigator > Services > right-click > Start.
+
+The kit also works on this PC: `dist\MT5 Kit\Install.cmd` fills in what the other terminals here lack (templates, LedgerBridge...).
 
 ## Updating
 
@@ -67,6 +76,7 @@ This folder is the master copy. Copies in `Documents` and in the terminals are o
 | File | |
 |---|---|
 | `deploy.ps1` | the deploy script above |
+| `make-kit.ps1`, `Kit/` | builds the setup kit (see [Install](#install)); `Kit/` holds its installer |
 | `CHANGELOG.md` | version history per indicator |
 | `CLAUDE.md` | notes for Claude Code: workflow and conventions |
 | `docs/` | design and maintenance notes per indicator |
