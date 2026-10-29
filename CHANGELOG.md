@@ -4,6 +4,14 @@ Versions match `#property version` in each `.mq5`.
 
 ## SmaEngulfScanner
 
+### 1.23 (2026-10-29)
+- **Alerts start two hours before the London open** (Galib's request): "Start alerts this many minutes before the London open" (`InpStartBefore`) defaults to 120 instead of 60, so the window is 06:00–15:00 London time.
+  - **In UAE time:** 10:00–19:00 while the UK is on winter time (now, until 28 March 2027), 09:00–18:00 in UK summer time.
+  - **Checked** with the JavaScript copy of the window: on 29 Oct `quiet till 10:00` at 09:30 and `alerts till 19:00` at 10:00; after Friday 30 Oct `quiet till Mon 10:00`; on 29 Mar 2027 09:00–18:00.
+- **Replay** (15–23 Oct, UK summer time, so 09:00–18:00 UAE): "Both lists" 15.1 alerts a day (14.0 with 1.22's 07:00 start, 23.4 with 1.21's Tokyo open), "Either list" 28.6.
+- **Galib's trades:** 26 of the 70 in Ledger since 16 Oct were entered before 06:00 London (1.22: 30 before 07:00). None were after 15:00 London.
+- Charts that saved 1.22's 60 keep it until the input is changed or the indicator re-added.
+
 ### 1.22 (2026-10-29)
 - **Alerts start an hour before the London open** (Galib's request), at 07:00 London time instead of the Tokyo open (09:00 Tokyo). They still end an hour before the London close (15:00 London, 1.17).
   - **In UAE time:** 11:00–19:00 while the UK is on winter time (now, until 28 March 2027), 10:00–18:00 in UK summer time. Daylight saving is followed, as before.

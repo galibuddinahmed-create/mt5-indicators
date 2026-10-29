@@ -30,10 +30,11 @@
 //|  EMA filter (1.11): a BUY's trigger closes above the M30 EMA 200 |
 //|  (the templates' white line, on Galib's M30 chart), a SELL's     |
 //|  below it.                                                       |
-//|  Alert window (1.08): popups and pushes only from an hour before |
-//|  the London open (07:00 London since 1.22; the Tokyo open, 09:00 |
-//|  Tokyo, before) to an hour before the London close (15:00 London |
-//|  since 1.17), DST followed, Monday to Friday (1.10).             |
+//|  Alert window (1.08): popups and pushes only from two hours      |
+//|  before the London open (06:00 London since 1.23; 07:00 in 1.22; |
+//|  the Tokyo open, 09:00 Tokyo, before) to an hour before the      |
+//|  London close (15:00 London since 1.17), DST followed, Monday to |
+//|  Friday (1.10).                                                  |
 //|  1.10: a list that stops updating gets a minute to come back     |
 //|  (the PC waking up, the indicator reloading) before it is off.   |
 //|  Alert log (1.13; alerts only since 1.20): every alert, with an   |
@@ -52,8 +53,8 @@
 //|  Design notes: docs/SmaEngulfScanner.md.                         |
 //+------------------------------------------------------------------+
 #property copyright   "Galib"
-#property version     "1.22"
-#define   SES_VERSION   "1.22"   // keep equal to #property version: the heartbeat tells Ledger which copy runs
+#property version     "1.23"
+#define   SES_VERSION   "1.23"   // keep equal to #property version: the heartbeat tells Ledger which copy runs
 #property description "The 28 FX pairs on the timeframes you pick: pullbacks to the SMA 20, then an engulfing or outside bar"
 #property description "in the daily bias' direction (CandleSetups' rules), with StochDivergence's blue line below 20 (BUY) /"
 #property description "above 80 (SELL). Alerts on a new one, optionally"
@@ -191,7 +192,7 @@ input bool  InpLedgerLink      = true;     // Ledger link: a heartbeat for Ledge
 input bool   InpAlertWindow    = true;     // Alerts only Monday to Friday, around the London session (daylight saving followed)
 input string InpLondonOpen     = "08:00";  // London open, London time
 input string InpLondonClose    = "16:00";  // London close, London time
-input int    InpStartBefore    = 60;       // Start alerts this many minutes before the London open
+input int    InpStartBefore    = 120;      // Start alerts this many minutes before the London open
 input int    InpStopBefore     = 60;       // ...and stop them this many minutes before the London close (no new trades then)
 input int    InpAlertWithin    = 15;       // Alert only within N seconds of the candle close; later ones are logged as late (0 = no limit)
 
@@ -348,7 +349,7 @@ string          g_pushQueue[];           // phone messages waiting to be sent, o
 datetime        g_lastPush     = 0;      // local time of the last push attempt
 int             g_pushState    = PUSH_OK; // PUSH_*, checked every scan while push is on
 bool            g_pushWarned   = false;  // the "not set up" popup has been shown
-int             g_lonOpenMin   = 420;    // when alerts start: InpLondonOpen - InpStartBefore, minutes after midnight London time
+int             g_lonOpenMin   = 360;    // when alerts start: InpLondonOpen - InpStartBefore, minutes after midnight London time
 int             g_lonCloseMin  = 900;    // when alerts end: InpLondonClose - InpStopBefore, minutes after midnight London time
 datetime        g_started      = 0;      // Ledger link (1.21): TimeGMT() at start-up
 datetime        g_lastBeat     = 0;      // local time of the last heartbeat
@@ -424,7 +425,7 @@ int OnInit()
       Print("SmaEngulfScanner: London open and London close must be times like 08:00 and 16:00.");
       return(INIT_PARAMETERS_INCORRECT);
      }
-   g_lonOpenMin  -= InpStartBefore;          // 1.22: alerts from an hour before the London open
+   g_lonOpenMin  -= InpStartBefore;          // 1.22: alerts start before the London open (2 hours since 1.23)
    g_lonCloseMin -= InpStopBefore;           // 1.17: no new trades in the London session's last hour
    if(InpAlertWindow && (InpStartBefore < 0 || InpStopBefore < 0 || g_lonOpenMin < 0 || g_lonCloseMin < 0))
      {
@@ -1055,9 +1056,10 @@ string MissingText()
   }
 
 //+------------------------------------------------------------------+
-//| Alert window (1.08): since 1.22 from InpStartBefore (60) minutes  |
-//| before the London open to InpStopBefore (60, 1.17) minutes before |
-//| the London close, in London time with its daylight saving         |
+//| Alert window (1.08): since 1.22 from InpStartBefore (120 since    |
+//| 1.23, 60 in 1.22) minutes before the London open to InpStopBefore |
+//| (60, 1.17) minutes before the London close, in London time with   |
+//| its daylight saving                                               |
 //| (IndexSessions' ZoneOffsetSec: GMT+0 / +1). 1.08-1.21 opened at   |
 //| the Tokyo open. Worked out in GMT from this PC's clock, so the    |
 //| broker's own DST change doesn't move it. The window of date `day` |
@@ -1120,7 +1122,7 @@ datetime PcTime(const datetime gmt)
   }
 
 //+------------------------------------------------------------------+
-// the current or next window on this PC's clock, e.g. "now Mon 11:00-19:00"
+// the current or next window on this PC's clock, e.g. "now Mon 10:00-19:00"
 string WindowText()
   {
    datetime now = TimeGMT(), o, c;
@@ -1130,9 +1132,9 @@ string WindowText()
   }
 
 //+------------------------------------------------------------------+
-// "alerts till 19:00" inside the window, "quiet till 11:00" outside (PC
+// "alerts till 19:00" inside the window, "quiet till 10:00" outside (PC
 // clock), with the day when the next one is more than a day off: after
-// Friday's window "quiet till Mon 11:00"
+// Friday's window "quiet till Mon 10:00"
 string WindowState()
   {
    datetime now = TimeGMT(), o, c;
