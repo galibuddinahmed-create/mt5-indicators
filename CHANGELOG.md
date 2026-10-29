@@ -535,6 +535,17 @@ Versions match `#property version` in each `.mq5`.
 ### 2026-10-09
 - Added to the repo (2026-10-16). Strength engine shared by CurrencyStrengthMatrix and PairStrengthSpread: resolves the 28 pairs, ATR-normalized log-returns, z-score per bar, EMA across bars, H1 + H4 blend or chart timeframe. Values stay hidden until every pair has loaded (60 s timeout).
 
+## CandleFib
+
+### 1.00 (2026-10-29)
+- New (Galib's request: a fib drawn by hand over a candle lands slightly off its high and low). Hover the mouse over a candle and press F: Fibonacci levels from exactly its high to its low, as a normal MT5 Fibonacci object.
+  - **Levels:** 0, 23.6, 38.2, 50, 61.8, 78.6, 100, 138.2, 161.8, labelled `price level` (`0.83008 23.6`), yellow, with a red dashed line between the anchors. They run 10 bars right of the candle.
+  - **Direction:** 0 at the end where the candle opened, extensions the way it closed. Bearish: 0 at the high, 161.8 below the low; bullish: the mirror image.
+  - **Keys:** F on another candle moves the fib (one at a time); F on the same candle or Shift+F removes it. Keys typed into an edit box are ignored.
+  - **Live candle:** the fib follows its high and low until it closes.
+  - **Timeframes:** shown on the candle's own timeframe and the lower ones. Removing the indicator deletes the fib; a timeframe change keeps it.
+- Object prefix `CFIB_`.
+
 ## CandleCountdown
 
 ### 1.00 (2026-10-08)

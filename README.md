@@ -11,6 +11,7 @@ MetaTrader 5 indicators. Each `.mq5` is the source; the `.ex5` next to it is the
 | `StochDivergence.mq5` | Stochastic (5,3,3) with regular and hidden divergence: arrows in the indicator window, trendlines on price and oscillator. Non-repainting and light enough to load from a template without lag. |
 | `DailyPivots.mq5` | Today's daily pivot points (Fibonacci by default, or standard) as full-width lines, a bullish / bearish bias label with yesterday's H / L / C, and round-number lines (00 and 50 levels) spaced to suit each symbol. Needs `Include/RoundNumberStep.mqh`. |
 | `CandleCountdown.mq5` | Time left until the current candle closes, next to the candle (at the bid) and/or in a chart corner. Counts every second even without ticks, turns orange-red in the last 30 seconds, optional sound. |
+| `CandleFib.mq5` | Fibonacci levels on one candle with one key: hover the mouse over a candle and press F for levels from exactly its high to its low (0 at the end it opened, 138.2 / 161.8 extensions the way it closed). F on it again, or Shift+F anywhere, removes them. See [CandleFib](#candlefib). |
 | `CurrencyStrengthMatrix.mq5` | Ranks the 8 major currencies by strength (ATR-normalized log-return across all 28 pairs, z-scored, H1 + H4 blend or the chart's timeframe) with bars, a MARKET line (QUIET / NORMAL / ACTIVE: the 28 pairs' last-hour M15 candle size as a % of their usual over the past week, rollover hour left out), plus a POTENTIAL TRADES column: every pair whose strong currency is above 0, weak currency below 0 and gap at least the minimum, with the furthest daily Fibonacci pivot hit today in the trade direction (R1-R3 for buys, S1-S3 for sells, DailyPivots' levels), ADX, stretch and an OPEN button per row (new charts get the template `regular currency pair ltf (clean)`, Fusion only, set by an input). It publishes the POTENTIAL TRADES list for SmaEngulfScanner. Needs `Include/CurrencyStrengthCore.mqh`. |
 | `PairStrengthSpread.mq5` | Compact top-right panel for the chart's own pair: base and quote strength, and a status line with their gap and whether they're in opposite phases (POTENTIAL BUY / SELL, GAP < min, BOTH STRONG / WEAK). Same numbers as CurrencyStrengthMatrix. Needs `Include/CurrencyStrengthCore.mqh`. |
 | `IndexMomentumMatrix.mq5` | CurrencyStrengthMatrix for equity indices: per index a momentum value (14-bar return in ATR units, M15 + H1) and a move state (EARLY / RUN / PULL / EXT / RANGE), strongest up to strongest down, around the clock, with a dot while the cash session is open. See [IndexMomentumMatrix](#indexmomentummatrix). |
@@ -263,6 +264,31 @@ It moves a power of ten when the 60-day average daily range doesn't fit (USDMXN 
 **Setting your own distance per instrument:** under the bias there is a **Round lines every [ ]** box showing the current distance between lines and where it comes from (`auto`, `saved` or `chart input`). Type a distance in price and press Enter, e.g. `500` on US30 or `0.005` on EURUSD. It's saved for that instrument on every chart and in every MT5 terminal on this PC (file `%APPDATA%\MetaQuotes\Terminal\Common\Files\DailyPivots_RoundLines.csv`, one `symbol,distance` line each, editable in Notepad). Type `auto` or clear the box to go back to automatic. The input "Distance between round lines, this chart only" overrides both on a single chart.
 
 To see the spacing for every symbol at once, run the `RoundNumberAudit` script and open `MQL5\Files\RoundNumberAudit.csv`.
+
+## CandleFib
+
+Fibonacci levels on a candle, exactly on its high and low, without drawing them by hand. Attach it to the chart (or to your template) and leave it there.
+
+- **F** with the mouse over a candle (anywhere in its column, at any height): levels from its high to its low. Each label shows the price and the level, e.g. `0.83008 23.6`.
+- **F** over another candle moves them there; there is one fib at a time. **F** over the same candle, or **Shift+F** anywhere, removes them. They are an ordinary MT5 Fibonacci object, so you can also click them and press Delete.
+- **Direction:** 0 is at the end where the candle opened, and the extensions run the way it closed.
+  - Bearish candle: 0 at the high, 100 at the low, 138.2 / 161.8 below the low.
+  - Bullish candle: 0 at the low, 100 at the high, 138.2 / 161.8 above the high.
+- On the candle that is still forming, the levels follow its high and low until it closes.
+- They show on the candle's own timeframe and the lower ones: an M15 candle's levels stay on M5, but not on H4. Switching timeframe keeps them; removing the indicator deletes them.
+- Keys typed into an edit box (DailyPivots' box, QuickLot Panel's fields) are ignored.
+- To have it on every chart, add it to a chart and save the template over the old one (right-click > Templates > Save Template).
+
+| Input | Default | |
+|---|---|---|
+| Key | F | any letter or digit; Shift + the key removes the fib |
+| Levels (%) | 0,23.6,38.2,50,61.8,78.6,100,138.2,161.8 | comma-separated |
+| Level lines run this many bars right of the candle | 10 | |
+| Run the level lines to the chart's right edge instead | off | |
+| Level color / style / width | yellow / solid / 1 | |
+| Line between the high and the low | red | the dashed diagonal between the two anchors |
+| Also show it on lower timeframes | on | off = only on the candle's own timeframe |
+| Reverse: 0 at the close end | off | on = 0 at the end where the candle closed, extensions the other way |
 
 ## IndexMomentumMatrix
 
