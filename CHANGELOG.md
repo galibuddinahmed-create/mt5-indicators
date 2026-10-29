@@ -631,6 +631,11 @@ Versions match `#property version` in each `.mq5`.
 
 ## EngulfingOutsideScanner
 
+### 2.91 (2026-10-29)
+- **Stochastic levels 50 / 50** (Galib's request): a bearish pattern is listed only right after the blue line was above 50, and a bullish one right after it was below 50. 2.90 used SmaEngulfScanner's 80 / 20. The window (the pattern candle or the 2 before it) is unchanged, and exactly 50 doesn't count.
+- The inputs are renamed `InpStochBearAbove` / `InpStochBullBelow` (were `InpStochHigh` / `InpStochLow`), so a chart that saved 2.90's 80 / 20 loads 50. Each level can be set from 0 to 100 on its own.
+- **Longer list:** on Fusion's history for the 28 pairs (Oct 2025 – Oct 2026), 61% of engulfings pass instead of 22%, and the panel holds about 16 rows at a time instead of 6. Details are in [docs/EngulfingOutsideScanner.md](docs/EngulfingOutsideScanner.md#291-levels-50--50).
+
 ### 2.90 (2026-10-29)
 - **Stochastic filter**, as in SmaEngulfScanner (Galib's request). A bearish pattern is listed only right after StochDivergence's blue line (Sto Main, 5,3,3) was above 80, and a bullish one right after it was below 20.
   - "Right after" means on the pattern candle or one of the 2 before it. For a 3- / 4-candle engulfing, the window covers the whole pattern.
