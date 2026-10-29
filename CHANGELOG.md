@@ -622,13 +622,17 @@ Versions match `#property version` in each `.mq5`.
 
 ## EngulfingOutsideScanner
 
+### 2.81 (2026-10-29)
+- `EB_PrevOppColor` is on by default: an engulfing must follow a candle of the opposite colour (Galib's choice for this scanner; SmaEngulfScanner keeps it off). In 2.80, 23% of engulfings followed a same-colour candle.
+- On Fusion's history (28 pairs, Oct 2025 – Oct 2026), the panel holds about 47 rows at a time: 52 in 2.80, 67 in 2.72. 3- / 4-candle engulfings show up more often (H2: 424 vs 66), because a candle that covers a same-colour candle is now checked as one. Details are in [docs/EngulfingOutsideScanner.md](docs/EngulfingOutsideScanner.md#272-vs-280--281-on-fusions-history).
+
 ### 2.80 (2026-10-29)
 - Engulfings now follow SmaEngulfScanner's rules (CandleSetups 3.10's), with the same input names and defaults. Galib asked for SmaEngulfScanner's pattern parts. The code is copied from SmaEngulfScanner, not shared, because its rules are frozen for the forward test.
   - **`EngulfRule`** replaces `Engulfing rule`. The default is CandleSetups' **Original**: full body cover (2-pip tolerance) and a close in the top / bottom 40%. Close beyond previous open (the old default), Strict and Either remain options. Charts that run the scanner load the new default, because the input was renamed.
   - **3- and 4-candle engulfing:** an engulfing of the candle 1 or 2 further back when the candles between are pin bars or hanging men (`InpMaxMiddle` 2, `PB_*` / `HM_*`). The panel shows `Engulfing 3c` / `4c`.
   - **Close in its range:** an engulfing must close at or beyond the 78.6% fib of its own range (`InpCloseFib`, 0 = off).
 - Outside bars are unchanged.
-- **The list gets shorter:** on Fusion's history for the 28 pairs (Oct 2025 – Oct 2026), about 52 rows at a time instead of 67. On D1, engulfings fall from 24% to 12% of candles. Details are in [docs/EngulfingOutsideScanner.md](docs/EngulfingOutsideScanner.md#272-vs-280-on-fusions-history).
+- **The list gets shorter:** on Fusion's history for the 28 pairs (Oct 2025 – Oct 2026), about 52 rows at a time instead of 67. On D1, engulfings fall from 24% to 12% of candles. Details are in [docs/EngulfingOutsideScanner.md](docs/EngulfingOutsideScanner.md#272-vs-280--281-on-fusions-history).
 - **Bars read:** 9 closed bars per symbol and timeframe (was 2). The Pattern column is 2 characters wider. The row tooltip names the pattern in full with its close %.
 - TrendPatternScanner keeps the old engulfing rules (Galib's choice).
 

@@ -7,7 +7,7 @@
 //|  candle and lists the results in a panel on the chart.           |
 //+------------------------------------------------------------------+
 #property copyright   "EngulfingOutsideScanner"
-#property version     "2.80"
+#property version     "2.81"
 #property description "Scans all Market Watch symbols on H2 to W1 for bullish and bearish"
 #property description "engulfing (CandleSetups' rules, as SmaEngulfScanner) and outside bars on the last closed candle."
 #property description "Click a row in the panel to open that symbol / timeframe."
@@ -49,7 +49,7 @@ input double EB_MaxBodyPct       = 100.0;
 input int    EB_SizeRatioPct     = 100;
 input double EB_TolerancePips    = 2.0;
 input bool   EB_MustBreak        = false;    // Close beyond previous bar's high/low
-input bool   EB_PrevOppColor     = false;    // Previous bar must be opposite color
+input bool   EB_PrevOppColor     = true;     // Previous bar must be opposite color (on since 2.81; SmaEngulfScanner: off)
 
 input group "Engulfing after indecision candles (CandleSetups' pin bars and hanging men)"
 input int    InpMaxMiddle        = 2;        // Up to this many pin bars / hanging men between the engulfed candle and the engulfing (0-2)

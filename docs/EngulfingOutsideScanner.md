@@ -7,7 +7,7 @@ An MT5 indicator that you attach to **one chart**. It scans **every symbol in Ma
 - Install / update: [`deploy.ps1`](../deploy.ps1)
 - History: [`CHANGELOG.md`](../CHANGELOG.md)
 
-Current version: **2.80**
+Current version: **2.81**
 
 ---
 
@@ -51,7 +51,9 @@ A doji (close == open) is neither bullish nor bearish, so it is never reported. 
 
 ### Engulfing (SmaEngulfScanner's rules since 2.80)
 
-Since 2.80 the engulfing rules are a copy of SmaEngulfScanner's, which ports CandleSetups 3.10's `Detect()` (separate repo `galibuddinahmed-create/CandleSetups`). The input names, labels and defaults are the same as in SmaEngulfScanner. `EB_SkipIfOutside` is the one exception: it is not here, because a candle that is both patterns is listed as `Engulf + Outside`. The details are in [SmaEngulfScanner.md](SmaEngulfScanner.md#triggers-candlesetups-rules-patternsat-bodypct-inbody-closetop-closebot).
+Since 2.80 the engulfing rules are a copy of SmaEngulfScanner's, which ports CandleSetups 3.10's `Detect()` (separate repo `galibuddinahmed-create/CandleSetups`). The input names, labels and defaults are the same as in SmaEngulfScanner, with two exceptions:
+- `EB_SkipIfOutside` is not here, because a candle that is both patterns is listed as `Engulf + Outside`.
+- `EB_PrevOppColor` is **on** since 2.81 (Galib's choice for this scanner). SmaEngulfScanner and CandleSetups have it off. The details are in [SmaEngulfScanner.md](SmaEngulfScanner.md#triggers-candlesetups-rules-patternsat-bodypct-inbody-closetop-closebot).
 
 A bullish engulfing needs all three of these (bearish is the mirror):
 
@@ -59,7 +61,7 @@ A bullish engulfing needs all three of these (bearish is the mirror):
 
    | `EngulfRule` | Bullish engulfing (bearish is the mirror) |
    |---|---|
-   | **Original** (default) | A bullish candle whose body is at least `EB_SizeRatioPct` % (100) of the previous body. Its body top ≥ the previous body top − tol and its body bottom ≤ the previous body bottom + tol, where tol = `EB_TolerancePips` (2 pips). Its body is `EB_MinBodyPct`…`EB_MaxBodyPct` % of its range. It closes in the top `EB_CloseWithinXpct` % (40) of its range. Options: `EB_MustBreak` (close above the previous high) and `EB_PrevOppColor` (the previous candle must be bearish). The previous candle may be either colour. |
+   | **Original** (default) | A bullish candle whose body is at least `EB_SizeRatioPct` % (100) of the previous body. Its body top ≥ the previous body top − tol and its body bottom ≤ the previous body bottom + tol, where tol = `EB_TolerancePips` (2 pips). Its body is `EB_MinBodyPct`…`EB_MaxBodyPct` % of its range. It closes in the top `EB_CloseWithinXpct` % (40) of its range. With `EB_PrevOppColor` (on since 2.81), the previous candle must be bearish. Option: `EB_MustBreak` (close above the previous high). |
    | Close beyond previous open | The previous candle is bearish, this one bullish, and close > the previous open. This was the default until 2.72. |
    | Strict | The previous candle is bearish, open ≤ the previous close, close ≥ the previous open, and the bodies are not identical. |
    | Either | Close OR Original. |
@@ -86,27 +88,27 @@ A bullish engulfing needs all three of these (bearish is the mirror):
 - The direction comes from the current candle: `close > open` means bullish, `close < open` means bearish.
 - Unchanged in 2.80. The close-in-range filter doesn't apply to it. So a candle whose engulfing fails the filter can still be listed as an outside bar.
 
-### 2.72 vs 2.80 on Fusion's history
+### 2.72 vs 2.80 / 2.81 on Fusion's history
 
-The test replayed both rule sets on Fusion's H2–W1 cache files: the 28 FX pairs, candles from 1 Oct 2025 to 29 Oct 2026, with a JavaScript copy of the rules (read-only, not in the repo). Each closed candle was treated as the last closed candle.
+The test replayed the rule sets on Fusion's H2–W1 cache files: the 28 FX pairs, candles from 1 Oct 2025 to 29 Oct 2026, with a JavaScript copy of the rules (read-only, not in the repo). Each closed candle was treated as the last closed candle. 2.80 had `EB_PrevOppColor` off; 2.81 has it on.
 
-| TF | Engulfing 2.72 | Engulfing 2.80 | 3c / 4c | Listed 2.72 → 2.80 |
-|---|---|---|---|---|
-| H2 | 23.6% | 18.7% | 66 / 21 | 30.1% → 26.2% |
-| H4 | 23.8% | 17.1% | 25 / 11 | 31.3% → 26.1% |
-| H12 | 23.4% | 14.0% | 23 / 3 | 29.7% → 22.5% |
-| D1 | 24.1% | 11.8% | 20 / 2 | 29.3% → 19.8% |
-| W1 | 25.4% | 7.2% | 3 / 0 | 29.0% → 15.3% |
+| TF | Engulfing 2.72 | 2.80 | 2.81 | 2.81's 3c / 4c | Listed 2.72 → 2.81 |
+|---|---|---|---|---|---|
+| H2 | 23.6% | 18.7% | 14.4% | 424 / 32 | 30.1% → 23.1% |
+| H4 | 23.8% | 17.1% | 13.6% | 134 / 13 | 31.3% → 23.9% |
+| H12 | 23.4% | 14.0% | 11.4% | 62 / 6 | 29.7% → 20.8% |
+| D1 | 24.1% | 11.8% | 9.2% | 26 / 2 | 29.3% → 17.9% |
+| W1 | 25.4% | 7.2% | 6.5% | 3 / 0 | 29.0% → 14.7% |
 
 The percentages are shares of all pair-candles; "Listed" is engulfing or outside bar.
 
-- **Panel:** about 67 rows at a time on the 28 pairs × 8 timeframes before, about 52 after. The cut grows with the timeframe, because the 2-pip tolerance and the 78.6% close matter more on big candles.
-- **Which engulfings:**
-  - 35,225 were found by both rule sets.
+- **Panel:** about 67 rows at a time on the 28 pairs × 8 timeframes in 2.72, 52 in 2.80 and 47 in 2.81. The cut grows with the timeframe, because the 2-pip tolerance and the 78.6% close matter more on big candles.
+- **Which engulfings (2.81):**
+  - 35,225 were found by both 2.72 and 2.81.
   - 29,880 were only in 2.72. They are dropped, mostly by the full-body cover and the close filter.
-  - 12,042 are only in 2.80.
-- **Same-colour engulfed candle:** 23% of 2.80's engulfings follow a candle of the same colour. `EB_PrevOppColor` is off, as in CandleSetups and SmaEngulfScanner 1.19. Turn it on to drop them.
-- **3- / 4-candle engulfings** are rare on these timeframes: about 0.1% of candles.
+  - 2,080 are only in 2.81 (12,042 in 2.80).
+- **Same-colour engulfed candle:** 23% of 2.80's engulfings followed a candle of the same colour, because `EB_PrevOppColor` was off as in CandleSetups and SmaEngulfScanner 1.19. Galib turned it on for this scanner in 2.81, so there are none now.
+- **3- / 4-candle engulfings:** more in 2.81 than in 2.80 (H2: 424 vs 66). A candle that covers a same-colour candle is no longer a 2-candle engulfing, so the 3- / 4-candle check runs on it. Even so, they are under 0.5% of candles.
 
 ---
 
@@ -122,7 +124,7 @@ The percentages are shares of all pair-candles; "Listed" is engulfing or outside
 | | Engulfing must close at or beyond this fib % of its own range (`InpCloseFib`) | 78.6 | 0 = off. Engulfings only (2.80) |
 | Engulfing (CandleSetups 3.10's rule) | `EngulfRule` | Original | or Close beyond previous open, Strict, Either. Until 2.72 this was `Engulfing rule`, with the default Close |
 | | `EB_CloseWithinXpct`, `EB_MinBodyPct`, `EB_MaxBodyPct`, `EB_SizeRatioPct`, `EB_TolerancePips` | 40, 0, 100, 100, 2 | Original rule only |
-| | `EB_MustBreak`, `EB_PrevOppColor` | off, off | Original rule only |
+| | `EB_MustBreak`, `EB_PrevOppColor` | off, on | Original rule only. `EB_PrevOppColor` is on since 2.81 (SmaEngulfScanner: off) |
 | Engulfing after indecision candles | `InpMaxMiddle` | 2 | Up to this many pin bars / hanging men between the engulfed candle and the engulfing (0–2). 0 = 2-candle engulfing only |
 | | `PB_CloseWithinXpct`, `PB_MinOuterWickPct`, `PB_ClearBars`, `PB_ClearPips`, `PB_CheckColor` | 50, 50, 5, 0, off | Pin bars |
 | | `HM_CloseWithinXpct`, `HM_MinInnerWickPct`, `HM_MinTrendBars`, `HM_TolerancePips` | 50, 50, 5, 2 | Hanging men |
@@ -179,7 +181,7 @@ Then, in MT5: **Navigator → right-click Indicators → Refresh**. If an older 
 - Only **Market Watch** symbols are scanned. Add a pair there to include it.
 - Timeframes below H2 are not scanned.
 - With the **Strict** engulfing rule, a candle that opens even one tick inside the previous body is rejected. This was the cause of missed patterns before v2.70.
-- With the **Original** rule (default since 2.80), the engulfing body must cover the previous body to within `EB_TolerancePips` (2 pips). On H4–W1 that is a small allowance, so a candle that opens a few pips inside the previous body is rejected. The rule must also close in the top / bottom 40%, and the close filter needs 78.6%. Use `EngulfRule` = Either or `InpCloseFib` = 0 for a longer list.
+- With the **Original** rule (default since 2.80), the engulfing body must cover the previous body to within `EB_TolerancePips` (2 pips). On H4–W1 that is a small allowance, so a candle that opens a few pips inside the previous body is rejected. The rule must also close in the top / bottom 40%, and the close filter needs 78.6%. Use `EngulfRule` = Either, `InpCloseFib` = 0 or `EB_PrevOppColor` off for a longer list.
 - An engulfing that fails the close filter is still listed when the candle is also an outside bar, as `Outside Bar`.
 - On displays with Windows scaling above 100%, mouse-wheel hit-testing over the panel may be offset. The ▲ ▼ buttons and the track always work.
 - **Ago** keeps counting through weekends and market closures.
