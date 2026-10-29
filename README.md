@@ -148,7 +148,7 @@ GBPUSD  ▼ · ▼  ·       SELL 2  ·       ·       ▼ touch ·       ·
 - **Close rule:** the engulfing must close at or beyond the 78.6% Fibonacci level of its own range. For a BUY that's measured from its low to its high; for a SELL, from its high to its low. Its tooltip shows where it closed ("closed at 91% of its range"). The level is an input (0 = off).
 - **Touch tolerance:** price within 0.15 ATR(14) of the SMA counts as a touch. Your trades often turned a fraction of a pip before the middle band. Set it to 0 to require a real touch.
 - **The stochastic is StochDivergence's blue Sto Main line** (5, 3, 3), recomputed by the scanner, so StochDivergence doesn't have to be on any chart. It's strict: triggers whose stochastic didn't get past 20 / 80 aren't shown. "Stochastic filter" inputs: off switch, %K / slowing, levels, and the number of candles.
-- **How many alerts (1.19; hours 1.22):** replaying CSM's and FMM's lists on 13–23 October, the default "Both lists" mode gives about 43 signals a day across the 28 pairs, around the clock. About 28 of them fell in 1.17–1.21's alert hours (04:00–18:00 UAE then, UK summer time). **Since 1.22 (07:00–15:00 London) about 14 a day reach you** (15–23 October replay). "Either list" would give 76 (26 in your hours). Without the lists it would be 150.
+- **How many alerts (1.19):** replaying CSM's and FMM's lists on 13–23 October, the default "Both lists" mode gives about 43 signals a day across the 28 pairs, around the clock. **About 28 of them fall in your alert hours** (04:00–18:00 UAE then, UK summer time), so that's what reaches you. "Either list" would give 76 (46 in your hours). Without the lists it would be 150.
   - With the colour rule on (as in 1.18): 19 a day in your hours, 29 around the clock, 104 without the lists.
   - 1.11's numbers on 12–23 October: 29 in your hours, 44 around the clock, 153 without the lists. Without the EMA filter (1.10): 80 Either, 44 Both, 184 without the lists.
   - Before the R3 / S3 stop (1.08, 13–23 October) they were 113, 69 and 224.
@@ -180,12 +180,12 @@ GBPUSD  ▼ · ▼  ·       SELL 2  ·       ·       ▼ touch ·       ·
   - `RESTART MT5`: a newer scanner is installed than the one on this chart. Close and reopen MT5 to load it.
 
   Ledger shows the scanner in its sidebar the same way, and gets each alert about a second after it is sent. "Ledger link" turns this off.
-- **Alert hours:** popups and pushes only go out Monday to Friday, from an hour before the London open (07:00 London, since 1.22; the Tokyo open before) to an hour before the London close (15:00 London, since 1.17: no new trades in London's last hour).
-  - In UAE time that's 11:00–19:00 from 26 October to late March, and 10:00–18:00 while the UK is on summer time. The UK clock change is followed automatically.
-  - "Start alerts this many minutes before the London open" and "...stop them this many minutes before the London close" set the hours (0 = at the open / close).
-  - Outside those hours the grid still shows everything, and the info line says `quiet till 11:00`. After Friday's window it says `quiet till Mon 11:00`, and nothing reaches your phone at the weekend.
-  - On 15–23 October this kept about 14 of the ~37 "Both lists" alerts a day (23 with 1.17–1.21's hours). 30 of your 70 trades from 16 to 29 October were entered before 07:00 London and would get no alert now.
-  - Inputs set the times, or turn the window off.
+- **Alert hours:** popups and pushes only go out Monday to Friday, from the Tokyo open (09:00 Tokyo) to an hour before the London close (15:00 London, since 1.17: no new trades in London's last hour).
+  - In UAE time that's 04:00–19:00 from 26 October to late March, and 04:00–18:00 while the UK is on summer time. The UK clock change is followed automatically.
+  - "Stop alerts this many minutes before the London close" sets the hour (0 = at the close).
+  - Outside those hours the grid still shows everything, and the info line says `quiet till 04:00`. From Friday's London close it says `quiet till Mon 04:00`, and nothing reaches your phone at the weekend.
+  - On 12–23 October this kept about 29 of the ~44 "Both lists" alerts a day, and all of your trades.
+  - Inputs set both times, or turn the window off.
 - **On your phone:** each alert also goes to the MT5 app as a push, e.g. `SMA engulf: EURUSD M15 BUY (above PP, sto 14, CSM+FMM)`.
   - **Setup:** in the terminal that runs the scanner, Tools > Options > Notifications: tick "Enable Push notifications", enter the MetaQuotes ID shown in the MT5 app on your phone, press Test. Fusion already has this.
   - **Info line:** `push on` when it works. If it isn't set up, it shows `PUSH NOT SET UP` and one popup says how to fix it.
