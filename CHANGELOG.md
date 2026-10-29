@@ -651,6 +651,13 @@ Versions match `#property version` in each `.mq5`.
 
 ## EngulfingOutsideScanner
 
+### 2.93 (2026-10-29)
+- **Stochastic on the engulfing candle itself** (Galib's choice): a bullish pattern is listed only when the blue line is below 50 on the engulfing candle, a bearish one only when it is above 50 there. Until 2.92 it was enough for the line to get there on the engulfing candle or one of the 2 before it, so a bullish engulfing could be listed with the line above 50 at its close.
+  - **Why:** H12 USDMXN on 29 Oct (Fusion) was listed as `Bull Engulfing, stoch 46`. The 46 was two candles earlier; the engulfed candle was at 54.8 and the engulfing above 60.
+  - The input is renamed `InpStochCandles` (was `InpStochBars`), default 1 (was 3), so charts that saved 3 load 1. At 2 or more it works as before, the window stretching over a whole 3- / 4-candle engulfing.
+- **Shorter list:** on Fusion's history for the 28 pairs (Oct 2025 – Oct 2026), 43% of engulfings pass instead of 61%, and the panel holds about 11 rows at a time instead of 16. Details are in [docs/EngulfingOutsideScanner.md](docs/EngulfingOutsideScanner.md#293-the-engulfing-candle-only).
+- Rolled back to 2.92 and restored the same day (Galib's choice), unchanged.
+
 ### 2.92 (2026-10-29)
 - **Push notifications on by default** (Galib's request): each scan's new patterns go to the MT5 app on the phone in one push, through the MetaQuotes ID set in Tools > Options > Notifications. Until 2.91 push was off.
 - The input is renamed `InpPushNotify` (was `InpPush`), so a chart that saved 2.91's "off" turns push on.
