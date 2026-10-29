@@ -4,6 +4,15 @@ Versions match `#property version` in each `.mq5`.
 
 ## SmaEngulfScanner
 
+### 1.22 (2026-10-29)
+- **Alerts start an hour before the London open** (Galib's request), at 07:00 London time instead of the Tokyo open (09:00 Tokyo). They still end an hour before the London close (15:00 London, 1.17).
+  - **In UAE time:** 11:00–19:00 while the UK is on winter time (now, until 28 March 2027), 10:00–18:00 in UK summer time. Daylight saving is followed, as before.
+  - **Inputs:** new "London open" (`InpLondonOpen`, 08:00 London) and "Start alerts this many minutes before the London open" (`InpStartBefore`, 60); "Tokyo open" is gone.
+  - **Checked** with the JavaScript copy of the window: on 29 Oct `quiet till 11:00` at 10:00 and `alerts till 19:00` at 14:00; after Friday 30 Oct `quiet till Mon 11:00`; on 29 Mar 2027 10:00–18:00.
+- **Replay** (15–23 Oct, UK summer time, so 10:00–18:00 UAE): "Both lists" alerts 23.4 → 14.0 a day, "Either list" 42.8 → 26.2.
+- **Galib's trades:** 30 of the 70 in Ledger since 16 Oct were entered before 07:00 London; those would get no alert now. None were after 15:00 London.
+- Alerts, the log and the Ledger link are otherwise unchanged. Charts keep the old window until MT5 reloads the indicator.
+
 ### 1.21 (2026-10-28)
 - **Ledger link** (Galib's request: the scanner and Ledger talk to each other constantly). A heartbeat for Ledger every 10 s and right after each alert, `Common\Files\SmaEngulfScanner\<trade server>_scanner.json` (version, terminal, last alert, alert log on). Ledger's own heartbeat, `ledger.txt` (Ledger 1.10+), is read back every 10 s.
 - **The info line** ends with Ledger's state: `Ledger OK`, or in the warning colour `LEDGER OFF` (no word from Ledger for a minute), `LEDGER BEHIND` (the last alert isn't in Ledger after 30 s) or `RESTART MT5` (Ledger found a newer scanner installed than the one running). The tooltip says what to do.
