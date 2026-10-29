@@ -4,12 +4,14 @@
 //|  W1                                                              |
 //|  for bullish / bearish engulfing (CandleSetups' rules, also the  |
 //|  3- and 4-candle engulfing) and outside bars on the last closed  |
-//|  candle and lists the results in a panel on the chart.           |
+//|  candle, right after StochDivergence's blue line was below 20 /  |
+//|  above 80, and lists the results in a panel on the chart.        |
 //+------------------------------------------------------------------+
 #property copyright   "EngulfingOutsideScanner"
-#property version     "2.81"
+#property version     "2.90"
 #property description "Scans all Market Watch symbols on H2 to W1 for bullish and bearish"
-#property description "engulfing (CandleSetups' rules, as SmaEngulfScanner) and outside bars on the last closed candle."
+#property description "engulfing (CandleSetups' rules, as SmaEngulfScanner) on the last closed candle, right after"
+#property description "StochDivergence's blue line was below 20 (bullish) / above 80 (bearish)."
 #property description "Click a row in the panel to open that symbol / timeframe."
 #property indicator_chart_window
 #property indicator_plots 0
@@ -38,8 +40,16 @@ input group "Patterns"
 input bool  InpBullish   = true;           // Show bullish patterns
 input bool  InpBearish   = true;           // Show bearish patterns
 input bool  InpEngulfing = true;           // Engulfing
-input bool  InpOutside   = true;           // Outside bar (higher high + lower low)
+input bool  InpOutside   = false;          // Outside bar (higher high + lower low; off since 2.90)
 input double InpCloseFib = 78.6;           // Engulfing must close at or beyond this fib % of its own range (0 = off)
+
+input group "Stochastic filter (StochDivergence's blue Sto Main line, as SmaEngulfScanner)"
+input bool   InpStochFilter  = true;       // Bullish only after the line was below the low level, bearish above the high level
+input int    InpStochK       = 5;          // %K period (StochDivergence's KPeriod)
+input int    InpStochSlowing = 3;          // Slowing (StochDivergence's Slowing)
+input double InpStochHigh    = 80.0;       // Bearish: the line above this
+input double InpStochLow     = 20.0;       // Bullish: the line below this
+input int    InpStochBars    = 3;          // ... on the pattern candle or the N-1 before it
 
 input group "Engulfing (CandleSetups 3.10's rule, as SmaEngulfScanner)"
 input EEngulfRule EngulfRule     = EB_RULE_TUNED;
@@ -103,6 +113,7 @@ struct Hit
    datetime          barTime;
    int               mid;       // indecision candles in a 3- / 4-candle engulfing (0 = 2-candle)
    double            closePct;  // where the candle closed in its range, % (ClosePct)
+   double            sto;       // the stochastic's low (bullish) / high (bearish) in the pattern's window
   };
 
 //--- state
@@ -149,6 +160,12 @@ int OnInit()
       || HM_MinTrendBars < 1)
      {
       Print("EngulfingOutsideScanner: close fib level 0 to 100, indecision candles 0 to 2, PB_ClearBars >= 0, HM_MinTrendBars >= 1.");
+      return(INIT_PARAMETERS_INCORRECT);
+     }
+   if(InpStochK < 1 || InpStochSlowing < 1 || InpStochBars < 1
+      || InpStochLow < 0.0 || InpStochHigh > 100.0 || InpStochLow >= InpStochHigh)
+     {
+      Print("EngulfingOutsideScanner: stochastic %K, slowing and candles >= 1, and 0 <= low level < high level <= 100.");
       return(INIT_PARAMETERS_INCORRECT);
      }
 
@@ -368,7 +385,8 @@ void Scan()
          bool   bullish  = false;
          int    mid      = 0;
          double closePct = 0.0;
-         int    pat      = DetectPattern(r, last, pip, bullish, mid, closePct);
+         double sto      = 0.0;
+         int    pat      = DetectPattern(r, last, pip, bullish, mid, closePct, sto);
          if(pat == 0)
             continue;
 
@@ -381,6 +399,7 @@ void Scan()
          g_hits[n].barTime  = r[last].time;
          g_hits[n].mid      = mid;
          g_hits[n].closePct = closePct;
+         g_hits[n].sto      = sto;
 
          CheckNew(g_hits[n]);
         }
@@ -398,23 +417,36 @@ void Scan()
   }
 
 //+------------------------------------------------------------------+
-// closed bars copied per symbol / TF: the longest engulfing (InpMaxMiddle + 2
-// candles) and the look-back of its oldest indecision candle
+//| Closed bars copied per symbol / TF, the larger of:                |
+//|  - the longest engulfing (InpMaxMiddle + 2 candles) and the       |
+//|    look-back of its oldest indecision candle;                     |
+//|  - the stochastic window (InpStochBars, stretched to the longest  |
+//|    pattern), whose oldest value needs InpStochK + InpStochSlowing |
+//|    - 1 bars.                                                      |
+//+------------------------------------------------------------------+
 int BarsNeeded()
   {
-   return(MathMax(PB_ClearBars, HM_MinTrendBars) + InpMaxMiddle + 2);
+   int pat = MathMax(PB_ClearBars, HM_MinTrendBars) + InpMaxMiddle + 2;
+   int sto = MathMax(InpStochBars, InpMaxMiddle + 2) + InpStochK + InpStochSlowing - 2;
+   return(MathMax(pat, sto));
   }
 
 //+------------------------------------------------------------------+
 //| Patterns of the last closed candle r[i], as PAT_* bits:           |
 //|  - engulfing (EngulfAt) that closes at or beyond InpCloseFib % of |
 //|    its range; mid = indecision candles in it;                     |
-//|  - outside bar of r[i-1], direction = candle colour.              |
+//|  - outside bar of r[i-1], direction = candle colour;              |
+//| then (InpStochFilter) the stochastic below InpStochLow (bullish) /|
+//| above InpStochHigh (bearish) on r[i] or the InpStochBars - 1      |
+//| before it, the window stretched to cover the whole engulfing.     |
+//| stoX = its low / high there.                                      |
 //+------------------------------------------------------------------+
-int DetectPattern(const MqlRates &r[], const int i, const double pip, bool &bullish, int &mid, double &closePct)
+int DetectPattern(const MqlRates &r[], const int i, const double pip, bool &bullish, int &mid, double &closePct,
+                  double &stoX)
   {
    mid      = 0;
    closePct = 0.0;
+   stoX     = 0.0;
    if(r[i].close == r[i].open)               // doji: neither direction
       return(0);
 
@@ -439,7 +471,69 @@ int DetectPattern(const MqlRates &r[], const int i, const double pip, bool &bull
       && r[i].low  < r[i - 1].low)
       pat |= PAT_OUTSIDE;
 
+   if(pat == 0)
+      return(0);
+   double sto[];
+   StochLine(r, i + 1, sto);
+   int window = ((pat & PAT_ENGULF) != 0) ? MathMax(InpStochBars, mid + 2) : InpStochBars;
+   if(!StochReached(sto, i, dir, window, stoX))
+     {
+      mid = 0;
+      return(0);
+     }
    return(pat);
+  }
+
+//+------------------------------------------------------------------+
+// StochDivergence's Sto Main (its blue line), as SmaEngulfScanner's EvalCell:
+// MT5's Stochastic on Low/High, %K over InpStochK bars smoothed over
+// InpStochSlowing bars; 50 where there aren't enough bars yet
+void StochLine(const MqlRates &r[], const int n, double &sto[])
+  {
+   double hh[], ll[];
+   ArrayResize(hh, n);
+   ArrayResize(ll, n);
+   ArrayResize(sto, n);
+   for(int i = 0; i < n; i++)
+     {
+      hh[i]  = 0.0;
+      ll[i]  = 0.0;
+      sto[i] = 50.0;
+      if(i < InpStochK - 1)
+         continue;
+      double hi = -DBL_MAX, lo = DBL_MAX;
+      for(int k = i - InpStochK + 1; k <= i; k++)
+        {
+         hi = MathMax(hi, r[k].high);
+         lo = MathMin(lo, r[k].low);
+        }
+      hh[i] = hi;
+      ll[i] = lo;
+      if(i < InpStochK + InpStochSlowing - 2)
+         continue;
+      double sumLow = 0.0, sumHigh = 0.0;
+      for(int k = i - InpStochSlowing + 1; k <= i; k++)
+        {
+         sumLow  += r[k].close - ll[k];
+         sumHigh += hh[k] - ll[k];
+        }
+      sto[i] = (sumHigh == 0.0) ? 100.0 : 100.0 * sumLow / sumHigh;
+     }
+  }
+
+//+------------------------------------------------------------------+
+// SmaEngulfScanner's StochReached: the stochastic went below InpStochLow
+// (bullish, dir +1) / above InpStochHigh (bearish) on bar i or the bars-1
+// before it; extreme = its lowest / highest value there. Always true with
+// the filter off.
+bool StochReached(const double &sto[], const int i, const int dir, const int bars, double &extreme)
+  {
+   extreme = sto[i];
+   for(int j = i; j > i - bars; j--)
+      extreme = (dir > 0) ? MathMin(extreme, sto[j]) : MathMax(extreme, sto[j]);
+   if(!InpStochFilter)
+      return(true);
+   return(dir > 0 ? extreme < InpStochLow : extreme > InpStochHigh);
   }
 
 //+------------------------------------------------------------------+
@@ -646,7 +740,16 @@ void CheckNew(const Hit &h)
 
    int n = ArraySize(g_newMsgs);
    ArrayResize(g_newMsgs, n + 1);
-   g_newMsgs[n] = TfName(h.tf) + " " + h.symbol + " " + PatternName(h);
+   g_newMsgs[n] = TfName(h.tf) + " " + h.symbol + " " + PatternName(h) + StochText(h);
+  }
+
+//+------------------------------------------------------------------+
+// ", stoch 86": the stochastic's extreme in the pattern's window (filter on)
+string StochText(const Hit &h)
+  {
+   if(!InpStochFilter)
+      return("");
+   return(StringFormat(", stoch %.0f", h.sto));
   }
 
 //+------------------------------------------------------------------+
@@ -731,8 +834,9 @@ void DrawPanel()
    color  colors[];
    string names[];
 
-   string header = StringFormat("PATTERN SCANNER  |  %d symbols x %d TF  |  %d bull  %d bear",
-                                g_symbolCount, ArraySize(g_tfs), bulls, total - bulls);
+   string sto    = InpStochFilter ? StringFormat(" + STO %.0f/%.0f", InpStochLow, InpStochHigh) : "";
+   string header = StringFormat("PATTERN SCANNER%s  |  %d symbols x %d TF  |  %d bull  %d bear",
+                                sto, g_symbolCount, ArraySize(g_tfs), bulls, total - bulls);
    string info;
    if(g_lastScan == 0)
       info = "Scanning...";
@@ -747,7 +851,8 @@ void DrawPanel()
             InpInfoColor, PREFIX + "cols");
 
    if(g_lastScan != 0 && total == 0)
-      PushLine(lines, colors, names, "No engulfing / outside bars right now.", InpInfoColor, PREFIX + "none");
+      PushLine(lines, colors, names, InpOutside ? "No engulfing / outside bars right now." : "No engulfing right now.",
+               InpInfoColor, PREFIX + "none");
 
    // rows are named by screen slot, so scrolling only changes their text and colour
    int listStart = ArraySize(lines);
@@ -1075,7 +1180,7 @@ string PatternDetail(const Hit &h)
       if((h.pattern & PAT_OUTSIDE) != 0)
          s += " + outside bar";
      }
-   return(s + StringFormat(", close %.0f%%", h.closePct));
+   return(s + StringFormat(", close %.0f%%", h.closePct) + StochText(h));
   }
 
 //+------------------------------------------------------------------+

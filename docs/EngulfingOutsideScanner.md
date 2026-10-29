@@ -1,29 +1,34 @@
 # EngulfingOutsideScanner (MT5)
 
-An MT5 indicator that you attach to **one chart**. It scans **every symbol in Market Watch** on **H2, H3, H4, H6, H8, H12, D1 and W1** for **bullish and bearish engulfing** candles and **outside bars**, then lists what it finds in a scrollable panel on that chart. Since 2.80 the engulfing rules are SmaEngulfScanner's (CandleSetups 3.10's), including the 3- and 4-candle engulfing.
+An MT5 indicator that you attach to **one chart**. It scans **every symbol in Market Watch** on **H2, H3, H4, H6, H8, H12, D1 and W1** for **bullish and bearish engulfing** candles and **outside bars**, then lists what it finds in a scrollable panel on that chart.
+
+- **Engulfing rules (2.80):** SmaEngulfScanner's (CandleSetups 3.10's), including the 3- and 4-candle engulfing.
+- **Stochastic filter (2.90):** a pattern is listed only right after StochDivergence's blue line was above 80 (bearish) or below 20 (bullish), as in SmaEngulfScanner.
+- **Outside bars:** off by default since 2.90.
 
 - Source: [`EngulfingOutsideScanner.mq5`](../EngulfingOutsideScanner.mq5)
 - Compiled build: [`EngulfingOutsideScanner.ex5`](../EngulfingOutsideScanner.ex5)
 - Install / update: [`deploy.ps1`](../deploy.ps1)
 - History: [`CHANGELOG.md`](../CHANGELOG.md)
 
-Current version: **2.81**
+Current version: **2.90**
 
 ---
 
 ## What the panel shows
 
 ```
-PATTERN SCANNER  |  28 symbols x 8 TF  |  5 bull  4 bear
+PATTERN SCANNER + STO 20/80  |  28 symbols x 8 TF  |  2 bull  3 bear
 Last scan 14:32:05  |  click a row to open
 TF   Symbol       Pattern                  Candle           Ago
 H2   EURUSD       Bull Engulfing           2026.10.09 12:00 35m
-H4   XAUUSD       Bear Outside Bar         2026.10.09 08:00 3h 35m
 H4   AUDCAD       Bull Engulfing 3c        2026.10.09 08:00 3h 35m
-D1   GBPJPY       Bear Engulf + Outside    2026.10.08       1d 2h
-...
-Rows 1-20 of 57  |  mouse wheel or arrows to scroll
+H6   XAUUSD       Bear Engulfing           2026.10.09 06:00 5h 35m
+D1   GBPJPY       Bear Engulfing           2026.10.08       1d 2h
+W1   NZDCHF       Bear Engulfing           2026.10.04       5d 2h
 ```
+
+With outside bars turned on, the list can also show `Outside Bar` and `Engulf + Outside` rows.
 
 | Column  | Meaning |
 |---------|---------|
@@ -33,13 +38,14 @@ Rows 1-20 of 57  |  mouse wheel or arrows to scroll
 | Candle  | **Open** time of the pattern candle (date only for D1/W1), as shown on the chart |
 | Ago     | Time since the pattern candle **closed** (the moment the pattern was confirmed), in broker server time |
 
-- **Row tooltip (2.80):** names the pattern in full and where the candle closed in its range, e.g. `Click to open AUDCAD H4 | engulfing after 1 indecision candle, close 86%`.
+- **Row tooltip (2.80):** names the pattern in full, where the candle closed in its range and (2.90) the stochastic's low / high in the pattern's window, e.g. `Click to open AUDCAD H4 | engulfing after 1 indecision candle, close 86%, stoch 14`.
 
 - **Order:** newest first, by candle close time. When several candles close at the same time, the lower timeframe comes first, then symbols A to Z.
 - **Colours:** green rows are bullish and red rows are bearish. A brighter shade means the candle is both an engulfing and an outside bar.
 - **Clicking a row** opens that symbol and timeframe in a **new chart window** with your template applied (input "Template for charts opened from the list", default `regular currency pair`). If that chart is already open, it's brought to the front instead and left as it is.
 - **Scrolling:** use the mouse wheel over the panel (3 rows per notch), the ▲ ▼ buttons (1 row), or click the scrollbar track above or below the thumb (1 page). While the pointer is over the panel, the chart underneath does not scroll.
-- **Header:** shows the symbol count, timeframe count, and bullish/bearish totals. While MT5 is still downloading history for some symbol/timeframe pairs, it also shows `loading history: N`.
+- **Header:** shows `+ STO 20/80` while the stochastic filter is on, then the symbol count, timeframe count, and bullish/bearish totals. While MT5 is still downloading history for some symbol/timeframe pairs, it also shows `loading history: N`.
+- **Alerts (2.90):** the popup and push end with the stochastic's low / high, e.g. `Pattern scanner: H4 EURUSD Bear Engulfing, stoch 86`.
 
 ---
 
@@ -53,7 +59,9 @@ A doji (close == open) is neither bullish nor bearish, so it is never reported. 
 
 Since 2.80 the engulfing rules are a copy of SmaEngulfScanner's, which ports CandleSetups 3.10's `Detect()` (separate repo `galibuddinahmed-create/CandleSetups`). The input names, labels and defaults are the same as in SmaEngulfScanner, with two exceptions:
 - `EB_SkipIfOutside` is not here, because a candle that is both patterns is listed as `Engulf + Outside`.
-- `EB_PrevOppColor` is **on** since 2.81 (Galib's choice for this scanner). SmaEngulfScanner and CandleSetups have it off. The details are in [SmaEngulfScanner.md](SmaEngulfScanner.md#triggers-candlesetups-rules-patternsat-bodypct-inbody-closetop-closebot).
+- `EB_PrevOppColor` is **on** since 2.81 (Galib's choice for this scanner). SmaEngulfScanner and CandleSetups have it off.
+
+The details are in [SmaEngulfScanner.md](SmaEngulfScanner.md#triggers-candlesetups-rules-patternsat-bodypct-inbody-closetop-closebot).
 
 A bullish engulfing needs all three of these (bearish is the mirror):
 
@@ -82,11 +90,26 @@ A bullish engulfing needs all three of these (bearish is the mirror):
 
 **Pip:** worked out per symbol: `SYMBOL_POINT` × 10 on 3- and 5-digit symbols, else one point (CandleSetups' rule). On indices and some metals one pip is one point.
 
-### Outside bar
+### Stochastic filter (2.90)
+
+Galib's request: a bearish engulfing right after the stochastic was above 80, and a bullish one right after it was below 20, as in SmaEngulfScanner. With `InpStochFilter` (on), every pattern must pass this check.
+
+- **The line:** StochDivergence's **Sto Main**, the blue line in Galib's templates, with its default settings (5, 3, 3). It is worked out here with StochDivergence's formula (`StochLine`, copied from SmaEngulfScanner's `EvalCell`), which is the same as MT5's built-in Stochastic on Low/High:
+  - `HH` / `LL` = the highest high / lowest low of the last `InpStochK` (5) bars;
+  - main = 100 × Σ(close − LL) / Σ(HH − LL) over the last `InpStochSlowing` (3) bars, or 100 when the range is 0.
+- **When:** on the pattern's own timeframe, the line must be below `InpStochLow` (20) for a bullish pattern, or above `InpStochHigh` (80) for a bearish one. It must get there on the pattern candle or one of the `InpStochBars − 1` (2) candles before it (`StochReached`, copied from SmaEngulfScanner).
+  - With a 3- / 4-candle engulfing, the window stretches to cover the whole pattern, from the engulfed candle to the engulfing.
+  - The check is strict, as in SmaEngulfScanner: exactly 20 or 80 doesn't count.
+- **Shown:** the qualifying low (bullish) or high (bearish) appears in the alert and the row tooltip as `stoch 86`.
+- **Off:** with `InpStochFilter` off, patterns are listed whatever the stochastic does, and the header and alerts leave the stochastic out.
+- **Matching the chart:** use StochDivergence with the same %K and slowing on the clicked chart. If yours uses other settings, set `InpStochK` / `InpStochSlowing` to them.
+
+### Outside bar (off by default since 2.90)
 
 - `high > previous high` **and** `low < previous low`.
 - The direction comes from the current candle: `close > open` means bullish, `close < open` means bearish.
-- Unchanged in 2.80. The close-in-range filter doesn't apply to it. So a candle whose engulfing fails the filter can still be listed as an outside bar.
+- Off by default since 2.90 (Galib's choice). Turn on `Outside bar` to list outside bars again. The rule is the same as before, and the stochastic filter applies to them too.
+- The close-in-range filter doesn't apply to outside bars. So a candle whose engulfing fails the filter can still be listed as an outside bar.
 
 ### 2.72 vs 2.80 / 2.81 on Fusion's history
 
@@ -110,6 +133,24 @@ The percentages are shares of all pair-candles; "Listed" is engulfing or outside
 - **Same-colour engulfed candle:** 23% of 2.80's engulfings followed a candle of the same colour, because `EB_PrevOppColor` was off as in CandleSetups and SmaEngulfScanner 1.19. Galib turned it on for this scanner in 2.81, so there are none now.
 - **3- / 4-candle engulfings:** more in 2.81 than in 2.80 (H2: 424 vs 66). A candle that covers a same-colour candle is no longer a 2-candle engulfing, so the 3- / 4-candle check runs on it. Even so, they are under 0.5% of candles.
 
+### 2.90: the stochastic filter, outside bars off
+
+The same 28 pairs, candles and JavaScript copy, plus the stochastic (5, 3, 3; below 20 / above 80 on the candle or the 2 before it, stretched to the whole pattern).
+
+| TF | Engulfing 2.81 | + stochastic 2.90 | 2.90's 3c / 4c | Bull / bear | Rows at a time 2.81 → 2.90 |
+|---|---|---|---|---|---|
+| H2 | 14.4% | 3.2% | 172 / 16 | 1,248 / 1,683 | 6.5 → 0.9 |
+| H4 | 13.6% | 3.1% | 53 / 6 | 682 / 740 | 6.7 → 0.9 |
+| H12 | 11.4% | 2.5% | 23 / 3 | 188 / 195 | 5.8 → 0.7 |
+| D1 | 9.2% | 1.7% | 11 / 0 | 85 / 47 | 5.0 → 0.5 |
+| W1 | 6.5% | 1.0% | 1 / 0 | 8 / 7 | 4.1 → 0.3 |
+
+"Rows at a time 2.81" counts engulfings and outside bars.
+
+- **Engulfings:** 22% pass the stochastic (8,277 of 37,305).
+- **Panel:** about 6 rows at a time on the 28 pairs × 8 timeframes, instead of 47 in 2.81. Market Watch symbols beyond the 28 pairs add to that.
+- **Higher timeframes** pass a little less often: 18% of D1 engulfings against 22% on H2.
+
 ---
 
 ## Inputs
@@ -120,8 +161,12 @@ The percentages are shares of all pair-candles; "Listed" is engulfing or outside
 | Patterns | Show bullish patterns | on | |
 | | Show bearish patterns | on | |
 | | Engulfing | on | |
-| | Outside bar | on | |
+| | Outside bar | off | Off since 2.90 (on until 2.81) |
 | | Engulfing must close at or beyond this fib % of its own range (`InpCloseFib`) | 78.6 | 0 = off. Engulfings only (2.80) |
+| Stochastic filter (2.90) | `InpStochFilter` | on | Bullish only after the blue line was below the low level, bearish only after it was above the high level |
+| | `InpStochK`, `InpStochSlowing` | 5, 3 | StochDivergence's %K and slowing |
+| | `InpStochHigh`, `InpStochLow` | 80, 20 | Strictly above / below |
+| | `InpStochBars` | 3 | On the pattern candle or the N − 1 before it; a 3- / 4-candle engulfing stretches it to the whole pattern |
 | Engulfing (CandleSetups 3.10's rule) | `EngulfRule` | Original | or Close beyond previous open, Strict, Either. Until 2.72 this was `Engulfing rule`, with the default Close |
 | | `EB_CloseWithinXpct`, `EB_MinBodyPct`, `EB_MaxBodyPct`, `EB_SizeRatioPct`, `EB_TolerancePips` | 40, 0, 100, 100, 2 | Original rule only |
 | | `EB_MustBreak`, `EB_PrevOppColor` | off, on | Original rule only. `EB_PrevOppColor` is on since 2.81 (SmaEngulfScanner: off) |
@@ -158,7 +203,10 @@ Then, in MT5: **Navigator → right-click Indicators → Refresh**. If an older 
 
 - **No buffers or plots** (`indicator_plots 0`). All work happens in `OnTimer()`, not `OnCalculate()`, so the scan doesn't depend on ticks arriving on the host chart.
 - **Scan loop:** for each `SymbolName(i, true)` (Market Watch) × each enabled timeframe, it calls `CopyRates(sym, tf, 1, BarsNeeded(), rates)`. With a non-series array, the last element is bar 1 (the last closed candle) and the one before it is bar 2.
-- **Bars copied (2.80):** `BarsNeeded()` = `max(PB_ClearBars, HM_MinTrendBars) + InpMaxMiddle + 2`, which is 9 with the defaults (2 until 2.72). That covers the 4-candle engulfing and the look-back of its oldest indecision candle. It is the same count SmaEngulfScanner uses for its last closed candle.
+- **Bars copied:** `BarsNeeded()` is the larger of two counts, 10 with the defaults (9 in 2.80–2.81, 2 until 2.72):
+  - the pattern: `max(PB_ClearBars, HM_MinTrendBars) + InpMaxMiddle + 2` (9), for the 4-candle engulfing and the look-back of its oldest indecision candle;
+  - the stochastic (2.90): `max(InpStochBars, InpMaxMiddle + 2) + InpStochK + InpStochSlowing − 2` (10). The oldest value in the window needs `InpStochK + InpStochSlowing − 1` bars.
+- **Stochastic (2.90):** `StochLine` and `StochReached` are copied from SmaEngulfScanner. `DetectPattern` works out the line only for a candle that has a pattern. `Hit.sto` holds the low / high for the tooltip and alerts (`StochText`).
 - **Pattern code (2.80):**
   - `DetectPattern` → `EngulfAt` (SmaEngulfScanner's `TriggerAt` without the outside bar) → `EngulfOf` / `IndecisionAt`. The outside-bar test is in `DetectPattern`.
   - `ClosePct`, `BodyPct`, `InBody`, `CloseTop`, `CloseBot`, `EngulfOf` and `IndecisionAt` are copied verbatim from `SmaEngulfScanner.mq5`, not shared through an include. SmaEngulfScanner's rules are frozen for Galib's forward test, so it shouldn't be edited or recompiled for this.
@@ -182,6 +230,7 @@ Then, in MT5: **Navigator → right-click Indicators → Refresh**. If an older 
 - Timeframes below H2 are not scanned.
 - With the **Strict** engulfing rule, a candle that opens even one tick inside the previous body is rejected. This was the cause of missed patterns before v2.70.
 - With the **Original** rule (default since 2.80), the engulfing body must cover the previous body to within `EB_TolerancePips` (2 pips). On H4–W1 that is a small allowance, so a candle that opens a few pips inside the previous body is rejected. The rule must also close in the top / bottom 40%, and the close filter needs 78.6%. Use `EngulfRule` = Either, `InpCloseFib` = 0 or `EB_PrevOppColor` off for a longer list.
-- An engulfing that fails the close filter is still listed when the candle is also an outside bar, as `Outside Bar`.
+- An engulfing that fails the close filter is still listed when the candle is also an outside bar, as `Outside Bar` (outside bars on).
+- **Stochastic (2.90):** a pattern is dropped when the blue line didn't get beyond 20 / 80 on the candle or the 2 before it. Near misses (20.5, 79.6) don't count. Check the line on the pattern's own timeframe. Turn `InpStochFilter` off to see every engulfing.
 - On displays with Windows scaling above 100%, mouse-wheel hit-testing over the panel may be offset. The ▲ ▼ buttons and the track always work.
 - **Ago** keeps counting through weekends and market closures.

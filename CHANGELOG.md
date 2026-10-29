@@ -622,6 +622,16 @@ Versions match `#property version` in each `.mq5`.
 
 ## EngulfingOutsideScanner
 
+### 2.90 (2026-10-29)
+- **Stochastic filter**, as in SmaEngulfScanner (Galib's request). A bearish pattern is listed only right after StochDivergence's blue line (Sto Main, 5,3,3) was above 80, and a bullish one right after it was below 20.
+  - "Right after" means on the pattern candle or one of the 2 before it. For a 3- / 4-candle engulfing, the window covers the whole pattern.
+  - New inputs `InpStochFilter` (on), `InpStochK`, `InpStochSlowing`, `InpStochHigh`, `InpStochLow` and `InpStochBars`, with SmaEngulfScanner's names and defaults. `StochLine` and `StochReached` are copied from it.
+  - The header shows `+ STO 20/80`. Alerts and the row tooltip give the line's low / high (`stoch 86`).
+- **Outside bars off** by default (Galib's choice). They can still be turned on, and the stochastic filter applies to them too.
+- **Much shorter list:** on Fusion's history for the 28 pairs (Oct 2025 – Oct 2026), 22% of engulfings pass the stochastic, and the panel holds about 6 rows at a time instead of 47.
+- **Bars read:** 10 closed bars per symbol and timeframe (was 9).
+- **Existing charts:** a chart that already runs the scanner keeps its saved `Outside bar` = on. Turn it off in the inputs, or remove the scanner and add it again.
+
 ### 2.81 (2026-10-29)
 - `EB_PrevOppColor` is on by default: an engulfing must follow a candle of the opposite colour (Galib's choice for this scanner; SmaEngulfScanner keeps it off). In 2.80, 23% of engulfings followed a same-colour candle.
 - On Fusion's history (28 pairs, Oct 2025 – Oct 2026), the panel holds about 47 rows at a time: 52 in 2.80, 67 in 2.72. 3- / 4-candle engulfings show up more often (H2: 424 vs 66), because a candle that covers a same-colour candle is now checked as one. Details are in [docs/EngulfingOutsideScanner.md](docs/EngulfingOutsideScanner.md#272-vs-280--281-on-fusions-history).
