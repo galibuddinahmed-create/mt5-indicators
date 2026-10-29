@@ -1,13 +1,13 @@
 # EngulfingOutsideScanner (MT5)
 
-An MT5 indicator that you attach to **one chart**. It scans **every symbol in Market Watch** on **H2, H3, H4, H6, H8, H12, D1 and W1** for **bullish and bearish engulfing** candles and **outside bars**, then lists what it finds in a scrollable panel on that chart.
+An MT5 indicator that you attach to **one chart**. It scans **every symbol in Market Watch** on **H2, H3, H4, H6, H8, H12, D1 and W1** for **bullish and bearish engulfing** candles and **outside bars**, then lists what it finds in a scrollable panel on that chart. Since 2.80 the engulfing rules are SmaEngulfScanner's (CandleSetups 3.10's), including the 3- and 4-candle engulfing.
 
 - Source: [`EngulfingOutsideScanner.mq5`](../EngulfingOutsideScanner.mq5)
 - Compiled build: [`EngulfingOutsideScanner.ex5`](../EngulfingOutsideScanner.ex5)
 - Install / update: [`deploy.ps1`](../deploy.ps1)
 - History: [`CHANGELOG.md`](../CHANGELOG.md)
 
-Current version: **2.72**
+Current version: **2.80**
 
 ---
 
@@ -16,10 +16,11 @@ Current version: **2.72**
 ```
 PATTERN SCANNER  |  28 symbols x 8 TF  |  5 bull  4 bear
 Last scan 14:32:05  |  click a row to open
-TF   Symbol       Pattern                Candle           Ago
-H2   EURUSD       Bull Engulfing         2026.10.09 12:00 35m
-H4   XAUUSD       Bear Outside Bar       2026.10.09 08:00 3h 35m
-D1   GBPJPY       Bear Engulf + Outside  2026.10.08       1d 2h
+TF   Symbol       Pattern                  Candle           Ago
+H2   EURUSD       Bull Engulfing           2026.10.09 12:00 35m
+H4   XAUUSD       Bear Outside Bar         2026.10.09 08:00 3h 35m
+H4   AUDCAD       Bull Engulfing 3c        2026.10.09 08:00 3h 35m
+D1   GBPJPY       Bear Engulf + Outside    2026.10.08       1d 2h
 ...
 Rows 1-20 of 57  |  mouse wheel or arrows to scroll
 ```
@@ -28,9 +29,11 @@ Rows 1-20 of 57  |  mouse wheel or arrows to scroll
 |---------|---------|
 | TF      | Timeframe where the pattern formed |
 | Symbol  | Market Watch symbol |
-| Pattern | `Bull`/`Bear` + `Engulfing`, `Outside Bar`, or `Engulf + Outside` when the candle is both |
+| Pattern | `Bull`/`Bear` + `Engulfing`, `Outside Bar`, or `Engulf + Outside` when the candle is both. `3c` / `4c` marks a 3- or 4-candle engulfing (2.80), e.g. `Bull Engulfing 3c`, `Bear Engulf 4c + Outside` |
 | Candle  | **Open** time of the pattern candle (date only for D1/W1), as shown on the chart |
 | Ago     | Time since the pattern candle **closed** (the moment the pattern was confirmed), in broker server time |
+
+- **Row tooltip (2.80):** names the pattern in full and where the candle closed in its range, e.g. `Click to open AUDCAD H4 | engulfing after 1 indecision candle, close 86%`.
 
 - **Order:** newest first, by candle close time. When several candles close at the same time, the lower timeframe comes first, then symbols A to Z.
 - **Colours:** green rows are bullish and red rows are bearish. A brighter shade means the candle is both an engulfing and an outside bar.
@@ -44,23 +47,66 @@ Rows 1-20 of 57  |  mouse wheel or arrows to scroll
 
 All patterns are checked on the **last closed candle** (bar 1) against the candle before it (bar 2). The candle that is still forming is never used. Once the next candle closes, a pattern drops off the list.
 
-A doji (close == open) is neither bullish nor bearish, so it is never reported.
+A doji (close == open) is neither bullish nor bearish, so it is never reported. The direction of every pattern is the candle's colour.
 
-### Engulfing: rule set by the `Engulfing rule` input
+### Engulfing (SmaEngulfScanner's rules since 2.80)
 
-**`Close beyond previous candle's open` (default)**
-- Bearish: the previous candle is bullish **and** the current candle is bearish **and** `close < previous open`.
-- Bullish: the previous candle is bearish **and** the current candle is bullish **and** `close > previous open`.
-- Where the current candle opened does not matter, so it may open slightly inside the previous body. This catches the common forex case where the new candle opens a tick or two away from the previous close.
+Since 2.80 the engulfing rules are a copy of SmaEngulfScanner's, which ports CandleSetups 3.10's `Detect()` (separate repo `galibuddinahmed-create/CandleSetups`). The input names, labels and defaults are the same as in SmaEngulfScanner. `EB_SkipIfOutside` is the one exception: it is not here, because a candle that is both patterns is listed as `Engulf + Outside`. The details are in [SmaEngulfScanner.md](SmaEngulfScanner.md#triggers-candlesetups-rules-patternsat-bodypct-inbody-closetop-closebot).
 
-**`Strict: body engulfs previous body`**
-- Bearish: previous bullish, current bearish, `open >= previous close` **and** `close <= previous open`, and the bodies are not identical.
-- Bullish: the mirror image.
+A bullish engulfing needs all three of these (bearish is the mirror):
+
+1. **The engulfing**, by `EngulfRule`:
+
+   | `EngulfRule` | Bullish engulfing (bearish is the mirror) |
+   |---|---|
+   | **Original** (default) | A bullish candle whose body is at least `EB_SizeRatioPct` % (100) of the previous body. Its body top ≥ the previous body top − tol and its body bottom ≤ the previous body bottom + tol, where tol = `EB_TolerancePips` (2 pips). Its body is `EB_MinBodyPct`…`EB_MaxBodyPct` % of its range. It closes in the top `EB_CloseWithinXpct` % (40) of its range. Options: `EB_MustBreak` (close above the previous high) and `EB_PrevOppColor` (the previous candle must be bearish). The previous candle may be either colour. |
+   | Close beyond previous open | The previous candle is bearish, this one bullish, and close > the previous open. This was the default until 2.72. |
+   | Strict | The previous candle is bearish, open ≤ the previous close, close ≥ the previous open, and the bodies are not identical. |
+   | Either | Close OR Original. |
+
+2. **Or a 3- or 4-candle engulfing:** when the candle doesn't engulf the one before it, the candle 1 or 2 further back (up to `InpMaxMiddle`, 0–2) counts as the engulfed candle when:
+   - it is the opposite colour;
+   - every candle between is a CandleSetups pin bar or hanging man, pointing either way;
+   - the engulfing candle engulfs it by `EngulfRule`.
+
+   The 2-candle engulfing is tried first, then 1 candle between, then 2. The panel shows `3c` / `4c`.
+
+   | Pattern | Rule (either way; CandleSetups' defaults) |
+   |---|---|
+   | Pin bar | The outer wick is at least `PB_MinOuterWickPct` (50) % of the range, and the close is in the other `PB_CloseWithinXpct` (50) %. The tip goes beyond the lowest low / highest high of the `PB_ClearBars` (5) candles before it, by `PB_ClearPips`. **`PB_ClearPips` is 0** (SmaEngulfScanner's choice; CandleSetups uses 10). `PB_CheckColor` is off. |
+   | Hanging man | The inner wick is at least `HM_MinInnerWickPct` (50) % of the range, and the close is in the `HM_CloseWithinXpct` (50) % at that end. The candle is at the extreme of the `HM_MinTrendBars` (5) candles before it (within `HM_TolerancePips`, 2). The close before it is above / below the close 5 candles back. |
+
+3. **The close in its range:** with `InpCloseFib` (78.6), the engulfing candle closes at or beyond that fib level of its own range. For a bullish candle that is `close ≥ low + 0.786 × (high − low)`, and for a bearish one `close ≤ high − 0.786 × (high − low)`. 0 = off. This is stricter than the Original rule's own "top 40%". It applies to engulfings only, not to outside bars.
+
+**Pip:** worked out per symbol: `SYMBOL_POINT` × 10 on 3- and 5-digit symbols, else one point (CandleSetups' rule). On indices and some metals one pip is one point.
 
 ### Outside bar
 
 - `high > previous high` **and** `low < previous low`.
 - The direction comes from the current candle: `close > open` means bullish, `close < open` means bearish.
+- Unchanged in 2.80. The close-in-range filter doesn't apply to it. So a candle whose engulfing fails the filter can still be listed as an outside bar.
+
+### 2.72 vs 2.80 on Fusion's history
+
+The test replayed both rule sets on Fusion's H2–W1 cache files: the 28 FX pairs, candles from 1 Oct 2025 to 29 Oct 2026, with a JavaScript copy of the rules (read-only, not in the repo). Each closed candle was treated as the last closed candle.
+
+| TF | Engulfing 2.72 | Engulfing 2.80 | 3c / 4c | Listed 2.72 → 2.80 |
+|---|---|---|---|---|
+| H2 | 23.6% | 18.7% | 66 / 21 | 30.1% → 26.2% |
+| H4 | 23.8% | 17.1% | 25 / 11 | 31.3% → 26.1% |
+| H12 | 23.4% | 14.0% | 23 / 3 | 29.7% → 22.5% |
+| D1 | 24.1% | 11.8% | 20 / 2 | 29.3% → 19.8% |
+| W1 | 25.4% | 7.2% | 3 / 0 | 29.0% → 15.3% |
+
+The percentages are shares of all pair-candles; "Listed" is engulfing or outside bar.
+
+- **Panel:** about 67 rows at a time on the 28 pairs × 8 timeframes before, about 52 after. The cut grows with the timeframe, because the 2-pip tolerance and the 78.6% close matter more on big candles.
+- **Which engulfings:**
+  - 35,225 were found by both rule sets.
+  - 29,880 were only in 2.72. They are dropped, mostly by the full-body cover and the close filter.
+  - 12,042 are only in 2.80.
+- **Same-colour engulfed candle:** 23% of 2.80's engulfings follow a candle of the same colour. `EB_PrevOppColor` is off, as in CandleSetups and SmaEngulfScanner 1.19. Turn it on to drop them.
+- **3- / 4-candle engulfings** are rare on these timeframes: about 0.1% of candles.
 
 ---
 
@@ -72,8 +118,14 @@ A doji (close == open) is neither bullish nor bearish, so it is never reported.
 | Patterns | Show bullish patterns | on | |
 | | Show bearish patterns | on | |
 | | Engulfing | on | |
-| | Engulfing rule | Close beyond previous candle's open | or Strict body engulfing |
 | | Outside bar | on | |
+| | Engulfing must close at or beyond this fib % of its own range (`InpCloseFib`) | 78.6 | 0 = off. Engulfings only (2.80) |
+| Engulfing (CandleSetups 3.10's rule) | `EngulfRule` | Original | or Close beyond previous open, Strict, Either. Until 2.72 this was `Engulfing rule`, with the default Close |
+| | `EB_CloseWithinXpct`, `EB_MinBodyPct`, `EB_MaxBodyPct`, `EB_SizeRatioPct`, `EB_TolerancePips` | 40, 0, 100, 100, 2 | Original rule only |
+| | `EB_MustBreak`, `EB_PrevOppColor` | off, off | Original rule only |
+| Engulfing after indecision candles | `InpMaxMiddle` | 2 | Up to this many pin bars / hanging men between the engulfed candle and the engulfing (0–2). 0 = 2-candle engulfing only |
+| | `PB_CloseWithinXpct`, `PB_MinOuterWickPct`, `PB_ClearBars`, `PB_ClearPips`, `PB_CheckColor` | 50, 50, 5, 0, off | Pin bars |
+| | `HM_CloseWithinXpct`, `HM_MinInnerWickPct`, `HM_MinTrendBars`, `HM_TolerancePips` | 50, 50, 5, 2 | Hanging men |
 | Scanning & alerts | Rescan every N seconds | 60 | Minimum 5. Retries every 5 s while history is loading (up to 12 times) |
 | | Popup alert when a new pattern appears | on | One `Alert()` per new pattern |
 | | Push notification when a new pattern appears | off | One combined push per scan (max 255 chars, because MT5 limits push rate) |
@@ -103,8 +155,14 @@ Then, in MT5: **Navigator → right-click Indicators → Refresh**. If an older 
 ## How it works (for developers)
 
 - **No buffers or plots** (`indicator_plots 0`). All work happens in `OnTimer()`, not `OnCalculate()`, so the scan doesn't depend on ticks arriving on the host chart.
-- **Scan loop:** for each `SymbolName(i, true)` (Market Watch) × each enabled timeframe, it calls `CopyRates(sym, tf, 1, 2, rates)`. With a non-series array, `rates[0]` is bar 2 (the previous candle) and `rates[1]` is bar 1 (the last closed candle).
-- **History not ready:** `CopyRates` returns fewer than 2 bars while MT5 downloads data for another symbol or timeframe. Those pairs are counted as *pending*, and the timer drops to 5 s (up to 12 retries) before returning to the normal interval.
+- **Scan loop:** for each `SymbolName(i, true)` (Market Watch) × each enabled timeframe, it calls `CopyRates(sym, tf, 1, BarsNeeded(), rates)`. With a non-series array, the last element is bar 1 (the last closed candle) and the one before it is bar 2.
+- **Bars copied (2.80):** `BarsNeeded()` = `max(PB_ClearBars, HM_MinTrendBars) + InpMaxMiddle + 2`, which is 9 with the defaults (2 until 2.72). That covers the 4-candle engulfing and the look-back of its oldest indecision candle. It is the same count SmaEngulfScanner uses for its last closed candle.
+- **Pattern code (2.80):**
+  - `DetectPattern` → `EngulfAt` (SmaEngulfScanner's `TriggerAt` without the outside bar) → `EngulfOf` / `IndecisionAt`. The outside-bar test is in `DetectPattern`.
+  - `ClosePct`, `BodyPct`, `InBody`, `CloseTop`, `CloseBot`, `EngulfOf` and `IndecisionAt` are copied verbatim from `SmaEngulfScanner.mq5`, not shared through an include. SmaEngulfScanner's rules are frozen for Galib's forward test, so it shouldn't be edited or recompiled for this.
+  - If SmaEngulfScanner's (CandleSetups') engulfing rules change, port the change here by hand.
+  - `Hit.mid` and `Hit.closePct` feed `PatternName` (`3c` / `4c`) and the row tooltip (`PatternDetail`).
+- **History not ready:** `CopyRates` returns fewer bars than asked while MT5 downloads data for another symbol or timeframe. Those pairs are counted as *pending*, and the timer drops to 5 s (up to 12 retries) before returning to the normal interval.
 - **Sorting:** insertion sort by candle close time (`barTime + PeriodSeconds(tf)`) descending, then timeframe ascending, then symbol.
 - **Panel:** built from `OBJ_RECTANGLE_LABEL`, `OBJ_LABEL` and `OBJ_BUTTON` objects, all prefixed `EOS_`. Objects are **updated in place**, never deleted and recreated, so scrolling doesn't flicker. Row labels are named by screen slot (`EOS_row_0..N`), and `g_slotHit[]` maps each slot to its index in `g_hits[]`. Unused objects are removed after each draw. Panel width is measured with `TextGetSize()` over all rows, so it doesn't change while scrolling.
 - **Mouse:** turns on `CHART_EVENT_MOUSE_MOVE` and `CHART_EVENT_MOUSE_WHEEL`. While the cursor is over the panel, it turns off `CHART_MOUSE_SCROLL` and `CHART_KEYBOARD_CONTROL`. The original values are restored in `OnDeinit`.
@@ -121,5 +179,7 @@ Then, in MT5: **Navigator → right-click Indicators → Refresh**. If an older 
 - Only **Market Watch** symbols are scanned. Add a pair there to include it.
 - Timeframes below H2 are not scanned.
 - With the **Strict** engulfing rule, a candle that opens even one tick inside the previous body is rejected. This was the cause of missed patterns before v2.70.
+- With the **Original** rule (default since 2.80), the engulfing body must cover the previous body to within `EB_TolerancePips` (2 pips). On H4–W1 that is a small allowance, so a candle that opens a few pips inside the previous body is rejected. The rule must also close in the top / bottom 40%, and the close filter needs 78.6%. Use `EngulfRule` = Either or `InpCloseFib` = 0 for a longer list.
+- An engulfing that fails the close filter is still listed when the candle is also an outside bar, as `Outside Bar`.
 - On displays with Windows scaling above 100%, mouse-wheel hit-testing over the panel may be offset. The ▲ ▼ buttons and the track always work.
 - **Ago** keeps counting through weekends and market closures.

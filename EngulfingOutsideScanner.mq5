@@ -2,21 +2,25 @@
 //|                                      EngulfingOutsideScanner.mq5 |
 //|  Scans every Market Watch symbol on H2, H3, H4, H6, H8, H12, D1, |
 //|  W1                                                              |
-//|  for bullish / bearish engulfing and outside bars on the last    |
-//|  closed candle and lists the results in a panel on the chart.    |
+//|  for bullish / bearish engulfing (CandleSetups' rules, also the  |
+//|  3- and 4-candle engulfing) and outside bars on the last closed  |
+//|  candle and lists the results in a panel on the chart.           |
 //+------------------------------------------------------------------+
 #property copyright   "EngulfingOutsideScanner"
-#property version     "2.72"
+#property version     "2.80"
 #property description "Scans all Market Watch symbols on H2 to W1 for bullish and bearish"
-#property description "engulfing and outside bars on the last closed candle."
+#property description "engulfing (CandleSetups' rules, as SmaEngulfScanner) and outside bars on the last closed candle."
 #property description "Click a row in the panel to open that symbol / timeframe."
 #property indicator_chart_window
 #property indicator_plots 0
 
-enum ENUM_ENGULF_RULE
+//--- CandleSetups 3.10's rules, as SmaEngulfScanner: same values and labels
+enum EEngulfRule
   {
-   ENGULF_CLOSE = 0,   // Close beyond previous candle's open
-   ENGULF_BODY  = 1    // Strict: body engulfs previous body
+   EB_RULE_ANY   = 3,   // Either: scanner rule OR original rule (most signals)
+   EB_RULE_CLOSE = 0,   // Close beyond previous open (same as scanner)
+   EB_RULE_BODY  = 1,   // Strict: body engulfs previous body (scanner strict)
+   EB_RULE_TUNED = 2    // Original: full body cover, uses the EB_ settings below
   };
 
 //--- inputs
@@ -34,8 +38,30 @@ input group "Patterns"
 input bool  InpBullish   = true;           // Show bullish patterns
 input bool  InpBearish   = true;           // Show bearish patterns
 input bool  InpEngulfing = true;           // Engulfing
-input ENUM_ENGULF_RULE InpEngulfRule = ENGULF_CLOSE; // Engulfing rule
 input bool  InpOutside   = true;           // Outside bar (higher high + lower low)
+input double InpCloseFib = 78.6;           // Engulfing must close at or beyond this fib % of its own range (0 = off)
+
+input group "Engulfing (CandleSetups 3.10's rule, as SmaEngulfScanner)"
+input EEngulfRule EngulfRule     = EB_RULE_TUNED;
+input double EB_CloseWithinXpct  = 40.0;
+input double EB_MinBodyPct       = 0.0;
+input double EB_MaxBodyPct       = 100.0;
+input int    EB_SizeRatioPct     = 100;
+input double EB_TolerancePips    = 2.0;
+input bool   EB_MustBreak        = false;    // Close beyond previous bar's high/low
+input bool   EB_PrevOppColor     = false;    // Previous bar must be opposite color
+
+input group "Engulfing after indecision candles (CandleSetups' pin bars and hanging men)"
+input int    InpMaxMiddle        = 2;        // Up to this many pin bars / hanging men between the engulfed candle and the engulfing (0-2)
+input double PB_CloseWithinXpct  = 50.0;
+input double PB_MinOuterWickPct  = 50.0;
+input int    PB_ClearBars        = 5;        // Nose must clear this many prior bars
+input int    PB_ClearPips        = 0;        // ...by at least this many pips (CandleSetups: 10)
+input bool   PB_CheckColor       = false;    // Body color must match direction
+input double HM_CloseWithinXpct  = 50.0;
+input double HM_MinInnerWickPct  = 50.0;
+input int    HM_MinTrendBars     = 5;
+input double HM_TolerancePips    = 2.0;
 
 input group "Scanning & alerts"
 input int   InpRescanSeconds   = 60;       // Rescan every N seconds
@@ -75,6 +101,8 @@ struct Hit
    int               pattern;   // PAT_ENGULF | PAT_OUTSIDE
    bool              bullish;
    datetime          barTime;
+   int               mid;       // indecision candles in a 3- / 4-candle engulfing (0 = 2-candle)
+   double            closePct;  // where the candle closed in its range, % (ClosePct)
   };
 
 //--- state
@@ -115,6 +143,12 @@ int OnInit()
    if(ArraySize(g_tfs) == 0 || (!InpEngulfing && !InpOutside) || (!InpBullish && !InpBearish))
      {
       Print("EngulfingOutsideScanner: enable at least one timeframe, one pattern and one direction.");
+      return(INIT_PARAMETERS_INCORRECT);
+     }
+   if(InpCloseFib < 0.0 || InpCloseFib > 100.0 || InpMaxMiddle < 0 || InpMaxMiddle > 2 || PB_ClearBars < 0
+      || HM_MinTrendBars < 1)
+     {
+      Print("EngulfingOutsideScanner: close fib level 0 to 100, indecision candles 0 to 2, PB_ClearBars >= 0, HM_MinTrendBars >= 1.");
       return(INIT_PARAMETERS_INCORRECT);
      }
 
@@ -297,6 +331,8 @@ void Scan()
    MqlRates r[];
    ArraySetAsSeries(r, false);
    string   syms[];
+   int      bars = BarsNeeded();
+   int      last = bars - 1;
 
    for(int s = 0; s < g_symbolCount; s++)
      {
@@ -313,29 +349,38 @@ void Scan()
       if(g_lastScan != 0 && !InList(g_prevSyms, sym))
          continue;
 
+      // CandleSetups' pip: 10 points on 3- and 5-digit symbols
+      int    digits = (int)SymbolInfoInteger(sym, SYMBOL_DIGITS);
+      double point  = SymbolInfoDouble(sym, SYMBOL_POINT);
+      double pip    = (digits == 3 || digits == 5) ? point * 10.0 : point;
+
       for(int t = 0; t < ArraySize(g_tfs); t++)
         {
          ENUM_TIMEFRAMES tf = g_tfs[t];
 
-         // bars 1 and 2: r[0] = candle before, r[1] = last closed candle
-         if(CopyRates(sym, tf, 1, 2, r) != 2)
+         // closed bars from shift 1: r[last] = last closed candle, r[last - 1] = candle before
+         if(CopyRates(sym, tf, 1, bars, r) != bars)
            {
             g_pending++;     // history not ready yet, retried on next timer
             continue;
            }
 
-         bool bullish = false;
-         int  pat     = DetectPattern(r[0], r[1], bullish);
+         bool   bullish  = false;
+         int    mid      = 0;
+         double closePct = 0.0;
+         int    pat      = DetectPattern(r, last, pip, bullish, mid, closePct);
          if(pat == 0)
             continue;
 
          int n = ArraySize(g_hits);
          ArrayResize(g_hits, n + 1);
-         g_hits[n].symbol  = sym;
-         g_hits[n].tf      = tf;
-         g_hits[n].pattern = pat;
-         g_hits[n].bullish = bullish;
-         g_hits[n].barTime = r[1].time;
+         g_hits[n].symbol   = sym;
+         g_hits[n].tf       = tf;
+         g_hits[n].pattern  = pat;
+         g_hits[n].bullish  = bullish;
+         g_hits[n].barTime  = r[last].time;
+         g_hits[n].mid      = mid;
+         g_hits[n].closePct = closePct;
 
          CheckNew(g_hits[n]);
         }
@@ -353,52 +398,228 @@ void Scan()
   }
 
 //+------------------------------------------------------------------+
-int DetectPattern(const MqlRates &prev, const MqlRates &cur, bool &bullish)
+// closed bars copied per symbol / TF: the longest engulfing (InpMaxMiddle + 2
+// candles) and the look-back of its oldest indecision candle
+int BarsNeeded()
   {
-   if(cur.close == cur.open)                 // doji: neither direction
+   return(MathMax(PB_ClearBars, HM_MinTrendBars) + InpMaxMiddle + 2);
+  }
+
+//+------------------------------------------------------------------+
+//| Patterns of the last closed candle r[i], as PAT_* bits:           |
+//|  - engulfing (EngulfAt) that closes at or beyond InpCloseFib % of |
+//|    its range; mid = indecision candles in it;                     |
+//|  - outside bar of r[i-1], direction = candle colour.              |
+//+------------------------------------------------------------------+
+int DetectPattern(const MqlRates &r[], const int i, const double pip, bool &bullish, int &mid, double &closePct)
+  {
+   mid      = 0;
+   closePct = 0.0;
+   if(r[i].close == r[i].open)               // doji: neither direction
       return(0);
 
-   bullish = cur.close > cur.open;
+   bullish = r[i].close > r[i].open;
    if(bullish && !InpBullish)
       return(0);
    if(!bullish && !InpBearish)
       return(0);
 
+   int dir = bullish ? 1 : -1;
    int pat = 0;
+   closePct = ClosePct(r[i], dir);
 
-   if(InpEngulfing && InpEngulfRule == ENGULF_CLOSE)
-     {
-      // opposite-colour previous candle, current close beyond its open (the open may gap inside its body)
-      if(bullish && prev.close < prev.open && cur.close > prev.open)
-         pat |= PAT_ENGULF;
-
-      if(!bullish && prev.close > prev.open && cur.close < prev.open)
-         pat |= PAT_ENGULF;
-     }
-
-   if(InpEngulfing && InpEngulfRule == ENGULF_BODY)
-     {
-      if(bullish
-         && prev.close < prev.open             // previous candle bearish
-         && cur.open  <= prev.close
-         && cur.close >= prev.open
-         && (cur.open < prev.close || cur.close > prev.open))
-         pat |= PAT_ENGULF;
-
-      if(!bullish
-         && prev.close > prev.open             // previous candle bullish
-         && cur.open  >= prev.close
-         && cur.close <= prev.open
-         && (cur.open > prev.close || cur.close < prev.open))
-         pat |= PAT_ENGULF;
-     }
+   if(InpEngulfing && EngulfAt(r, i, dir, pip, mid)
+      && (InpCloseFib <= 0.0 || closePct >= InpCloseFib - 1e-9))
+      pat |= PAT_ENGULF;
+   else
+      mid = 0;
 
    if(InpOutside
-      && cur.high > prev.high
-      && cur.low  < prev.low)
+      && r[i].high > r[i - 1].high
+      && r[i].low  < r[i - 1].low)
       pat |= PAT_OUTSIDE;
 
    return(pat);
+  }
+
+//+------------------------------------------------------------------+
+//| SmaEngulfScanner's TriggerAt without the outside bar: bar i in    |
+//| direction dir is                                                  |
+//|  - CandleSetups' engulfing of bar i-1 (EngulfRule), mid = 0;      |
+//|  - else an engulfing of the opposite-colour candle 1 or 2         |
+//|    (InpMaxMiddle) candles further back, when every candle in      |
+//|    between is a pin bar or hanging man (IndecisionAt), mid = their|
+//|    count (Galib's 3- and 4-candle engulfing).                     |
+//+------------------------------------------------------------------+
+bool EngulfAt(const MqlRates &r[], const int i, const int dir, const double pip, int &mid)
+  {
+   mid = 0;
+   bool eBull = false, eBear = false;
+   EngulfOf(r[i], r[i - 1], pip, eBull, eBear);
+   if(dir > 0 ? eBull : eBear)
+      return(true);
+
+   for(int m = 1; m <= InpMaxMiddle; m++)
+     {
+      int b = i - m - 1;                     // the engulfed candle
+      if(b < 1)
+         break;
+      if(!(dir > 0 ? r[b].close < r[b].open : r[b].close > r[b].open))
+         continue;                           // must be the opposite colour
+      bool ok = true;
+      for(int j = i - m; j < i && ok; j++)
+         ok = IndecisionAt(r, j, pip);
+      if(!ok)
+         continue;
+      EngulfOf(r[i], r[b], pip, eBull, eBear);
+      if(dir > 0 ? eBull : eBear)
+        {
+         mid = m;
+         return(true);
+        }
+     }
+   return(false);
+  }
+
+//+------------------------------------------------------------------+
+//| Engulfing and indecision candles: copied from SmaEngulfScanner    |
+//| (its port of CandleSetups 3.10's Detect). Port changes from there.|
+//+------------------------------------------------------------------+
+// where a candle closed in its own range, in %: a fib drawn from its low
+// to its high for a BUY (dir +1), from its high to its low for a SELL.
+// 100 = closed at the high (BUY) / low (SELL); 0 for a candle with no range
+double ClosePct(const MqlRates &b, const int dir)
+  {
+   double rng = b.high - b.low;
+   if(rng <= 0.0)
+      return(0.0);
+   return(dir > 0 ? (b.close - b.low) / rng * 100.0 : (b.high - b.close) / rng * 100.0);
+  }
+
+//+------------------------------------------------------------------+
+double BodyPct(const MqlRates &b)
+  {
+   double rng = b.high - b.low;
+   return(rng > 0.0 ? MathAbs(b.close - b.open) / rng * 100.0 : 0.0);
+  }
+
+//+------------------------------------------------------------------+
+bool InBody(const double bp, const double mn, const double mx)
+  {
+   return(bp >= mn && bp <= mx);
+  }
+
+//+------------------------------------------------------------------+
+bool CloseTop(const MqlRates &b, const double pct)
+  {
+   double rng = b.high - b.low;
+   return(rng > 0.0 && (b.high - b.close) <= pct / 100.0 * rng);
+  }
+
+//+------------------------------------------------------------------+
+bool CloseBot(const MqlRates &b, const double pct)
+  {
+   double rng = b.high - b.low;
+   return(rng > 0.0 && (b.close - b.low) <= pct / 100.0 * rng);
+  }
+
+//+------------------------------------------------------------------+
+//| Candle b engulfs candle q by EngulfRule (CandleSetups' engulfing  |
+//| rules, with q in the place of its previous bar): eBull / eBear.   |
+//+------------------------------------------------------------------+
+void EngulfOf(const MqlRates &b, const MqlRates &q, const double pip, bool &eBull, bool &eBear)
+  {
+   eBull = false;
+   eBear = false;
+   if(b.high - b.low <= 0.0)
+      return;
+   double bp   = BodyPct(b);
+   double bTop = MathMax(b.open, b.close), bBot = MathMin(b.open, b.close);
+   double pTop = MathMax(q.open, q.close), pBot = MathMin(q.open, q.close);
+   bool   up   = b.close > b.open,         dn   = b.close < b.open;
+   bool   pUp  = q.close > q.open,         pDn  = q.close < q.open;
+
+   // scanner "Close" rule: opposite-colour previous candle, close beyond its open
+   // (the open may gap inside its body)
+   bool closeBull = up && pDn && b.close > q.open;
+   bool closeBear = dn && pUp && b.close < q.open;
+
+   // scanner "Strict" rule: body engulfs previous body
+   bool bodyBull = up && pDn && b.open <= q.close && b.close >= q.open
+                   && (b.open < q.close || b.close > q.open);
+   bool bodyBear = dn && pUp && b.open >= q.close && b.close <= q.open
+                   && (b.open > q.close || b.close < q.open);
+
+   // tuned rule (CandleSetups' "Original"): driven by the EB_ settings
+   bool   tunedBull = false, tunedBear = false;
+   double tol = EB_TolerancePips * pip;
+   double bs  = bTop - bBot, ps = pTop - pBot;
+   if(InBody(bp, EB_MinBodyPct, EB_MaxBodyPct) && bs > 0.0 && bTop >= pTop - tol && bBot <= pBot + tol
+      && bs >= ps * EB_SizeRatioPct / 100.0)
+     {
+      tunedBull = up && CloseTop(b, EB_CloseWithinXpct) && (!EB_MustBreak || b.close > q.high)
+                  && (!EB_PrevOppColor || pDn);
+      tunedBear = dn && CloseBot(b, EB_CloseWithinXpct) && (!EB_MustBreak || b.close < q.low)
+                  && (!EB_PrevOppColor || pUp);
+     }
+
+   switch(EngulfRule)
+     {
+      case EB_RULE_CLOSE: eBull = closeBull; eBear = closeBear; break;
+      case EB_RULE_BODY:  eBull = bodyBull;  eBear = bodyBear;  break;
+      case EB_RULE_TUNED: eBull = tunedBull; eBear = tunedBear; break;
+      default:            eBull = closeBull || tunedBull; eBear = closeBear || tunedBear; break;
+     }
+  }
+
+//+------------------------------------------------------------------+
+//| Bar j is a pin bar or a hanging man, either way: CandleSetups'    |
+//| PB and HM rules (Detect), with its input names. Galib's           |
+//| "indecision / rejection" candles between the engulfed candle and  |
+//| the engulfing.                                                    |
+//+------------------------------------------------------------------+
+bool IndecisionAt(const MqlRates &r[], const int j, const double pip)
+  {
+   double rng = r[j].high - r[j].low;
+   if(rng <= 0.0 || j <= MathMax(PB_ClearBars, HM_MinTrendBars))
+      return(false);
+   double bTop = MathMax(r[j].open, r[j].close), bBot = MathMin(r[j].open, r[j].close);
+   bool   up   = r[j].close > r[j].open,         dn   = r[j].close < r[j].open;
+
+   //--- pin bars: a long OUTER wick that clears the PB_ClearBars before it
+   double lo = DBL_MAX, hi = -DBL_MAX;
+   for(int k = 1; k <= PB_ClearBars; k++)
+     {
+      lo = MathMin(lo, r[j - k].low);
+      hi = MathMax(hi, r[j - k].high);
+     }
+   double clear = PB_ClearPips * pip;
+   if((bBot - r[j].low) >= PB_MinOuterWickPct / 100.0 * rng && CloseTop(r[j], PB_CloseWithinXpct)
+      && r[j].low <= lo - clear && (!PB_CheckColor || !dn))
+      return(true);
+   if((r[j].high - bTop) >= PB_MinOuterWickPct / 100.0 * rng && CloseBot(r[j], PB_CloseWithinXpct)
+      && r[j].high >= hi + clear && (!PB_CheckColor || !up))
+      return(true);
+
+   //--- hanging men: a long INNER wick at the end of a run
+   int    n   = HM_MinTrendBars;
+   double tol = HM_TolerancePips * pip;
+   lo = DBL_MAX;
+   hi = -DBL_MAX;
+   for(int k = 1; k <= n; k++)
+     {
+      lo = MathMin(lo, r[j - k].low);
+      hi = MathMax(hi, r[j - k].high);
+     }
+   // bottom of a down-run, long upper wick, close near the low
+   if((r[j].high - bTop) >= HM_MinInnerWickPct / 100.0 * rng && CloseBot(r[j], HM_CloseWithinXpct)
+      && r[j].low <= lo + tol && r[j - 1].close < r[j - n].close)
+      return(true);
+   // top of an up-run, long lower wick, close near the high
+   if((bBot - r[j].low) >= HM_MinInnerWickPct / 100.0 * rng && CloseTop(r[j], HM_CloseWithinXpct)
+      && r[j].high >= hi - tol && r[j - 1].close > r[j - n].close)
+      return(true);
+   return(false);
   }
 
 //+------------------------------------------------------------------+
@@ -522,7 +743,7 @@ void DrawPanel()
 
    PushLine(lines, colors, names, header, InpHeaderColor, PREFIX + "hdr");
    PushLine(lines, colors, names, info, InpInfoColor, PREFIX + "info");
-   PushLine(lines, colors, names, StringFormat("%-4s %-12s %-22s %-16s %s", "TF", "Symbol", "Pattern", "Candle", "Ago"),
+   PushLine(lines, colors, names, StringFormat("%-4s %-12s %-24s %-16s %s", "TF", "Symbol", "Pattern", "Candle", "Ago"),
             InpInfoColor, PREFIX + "cols");
 
    if(g_lastScan != 0 && total == 0)
@@ -577,7 +798,12 @@ void DrawPanel()
      {
       int    slot    = i - listStart;
       bool   isRow   = slot >= 0 && slot < shown;
-      string tooltip = isRow ? "Click to open " + g_hits[g_slotHit[slot]].symbol + " " + TfName(g_hits[g_slotHit[slot]].tf) : "";
+      string tooltip = "";
+      if(isRow)
+        {
+         Hit hit = g_hits[g_slotHit[slot]];
+         tooltip = "Click to open " + hit.symbol + " " + TfName(hit.tf) + " | " + PatternDetail(hit);
+        }
       CreateLabel(names[i], InpX + pad, y, lines[i], colors[i], tooltip);
       y += lineH;
      }
@@ -793,7 +1019,7 @@ bool HitLess(const Hit &a, const Hit &b)
 string RowText(const Hit &h, const bool withAgo = true)
   {
    int    flags = (h.tf >= PERIOD_D1) ? TIME_DATE : TIME_DATE | TIME_MINUTES;
-   string row   = StringFormat("%-4s %-12s %-22s %-16s", TfName(h.tf), h.symbol, PatternName(h), TimeToString(h.barTime, flags));
+   string row   = StringFormat("%-4s %-12s %-24s %-16s", TfName(h.tf), h.symbol, PatternName(h), TimeToString(h.barTime, flags));
    return(withAgo ? row + " " + StringFormat("%-8s", AgoText(h)) : row);   // fixed width keeps the panel steady
   }
 
@@ -826,12 +1052,30 @@ color RowColor(const Hit &h)
   }
 
 //+------------------------------------------------------------------+
+// "Bull Engulfing", "Bear Engulfing 3c" (3- / 4-candle), "Bull Outside Bar",
+// "Bear Engulf 4c + Outside"
 string PatternName(const Hit &h)
   {
    string dir = h.bullish ? "Bull " : "Bear ";
+   string len = (h.mid > 0) ? StringFormat(" %dc", h.mid + 2) : "";
    if(h.pattern == (PAT_ENGULF | PAT_OUTSIDE))
-      return(dir + "Engulf + Outside");
-   return(dir + (h.pattern == PAT_ENGULF ? "Engulfing" : "Outside Bar"));
+      return(dir + "Engulf" + len + " + Outside");
+   return(dir + (h.pattern == PAT_ENGULF ? "Engulfing" + len : "Outside Bar"));
+  }
+
+//+------------------------------------------------------------------+
+// for the row tooltip, as SmaEngulfScanner's TriggerText:
+// "engulfing after 1 indecision candle + outside bar, close 86%"
+string PatternDetail(const Hit &h)
+  {
+   string s = "outside bar";
+   if((h.pattern & PAT_ENGULF) != 0)
+     {
+      s = (h.mid > 0) ? StringFormat("engulfing after %d indecision candle%s", h.mid, h.mid == 1 ? "" : "s") : "engulfing";
+      if((h.pattern & PAT_OUTSIDE) != 0)
+         s += " + outside bar";
+     }
+   return(s + StringFormat(", close %.0f%%", h.closePct));
   }
 
 //+------------------------------------------------------------------+

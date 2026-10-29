@@ -8,7 +8,7 @@ Current version: **1.12** (`#property version` in `TrendPatternScanner.mq5`).
 
 One panel that lists engulfing and outside bars that point the same way as the trend:
 
-- **Patterns:** bullish / bearish engulfing and outside bars on the last closed candle, taken from `EngulfingOutsideScanner.mq5`.
+- **Patterns:** bullish / bearish engulfing and outside bars on the last closed candle, taken from `EngulfingOutsideScanner.mq5` 2.72. EngulfingOutsideScanner 2.80 moved to SmaEngulfScanner's engulfing rules; this scanner kept the old ones.
 - **Trend:** the TSMomentum v4 trend state (UPTREND / DOWNTREND / NO TREND), taken from `TSMomentum_v4.mq5`.
 - **Rule:** a bull pattern is listed when the trend on that symbol and timeframe is UPTREND; a bear pattern when it is DOWNTREND.
 - **Where:** every symbol in Market Watch, on every MT5 timeframe from M5 to H1: M5, M6, M10, M12, M15, M20, M30, H1. The original scanner covers H2 to W1; the two are meant to run side by side.
@@ -226,10 +226,11 @@ Data: `Hit` (one listed pattern: symbol, timeframe, pattern bits, direction, can
 
 TSM's Baz conviction, volatility sizing and BUY / SELL signal are not ported: they don't affect the trend state.
 
-**With `EngulfingOutsideScanner.mq5`:** the two share the pattern rules, the panel, the scrolling and the alert rules. A fix to one usually belongs in both. Differences:
+**With `EngulfingOutsideScanner.mq5`:** the two share the outside-bar rule, the panel, the scrolling and the alert rules. A fix to one of those usually belongs in both. They shared the engulfing rules too, until EngulfingOutsideScanner 2.80 (Galib's choice: that scanner only). Differences:
 
 | | EngulfingOutsideScanner | TrendPatternScanner |
 |---|---|---|
+| Engulfing | SmaEngulfScanner's (CandleSetups' Original by default, 3- / 4-candle engulfing, close at or beyond 78.6% of the range), since 2.80 | Close beyond previous open (default) or Strict, EngulfingOutsideScanner 2.72's |
 | Timeframes | H2, H3, H4, H6, H8, H12, D1, W1 | M5, M6, M10, M12, M15, M20, M30, H1 |
 | Trend filter | none | TSM trend |
 | Columns | TF, Symbol, Pattern, Candle (date + time), Ago | TF, Symbol, Pattern, Time, Ago, Trend |
