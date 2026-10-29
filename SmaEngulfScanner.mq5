@@ -30,10 +30,10 @@
 //|  EMA filter (1.11): a BUY's trigger closes above the M30 EMA 200 |
 //|  (the templates' white line, on Galib's M30 chart), a SELL's     |
 //|  below it.                                                       |
-//|  Alert window (1.08): popups and pushes only from the Tokyo open |
-//|  (09:00 Tokyo) to the London close (16:00 London; an hour before  |
-//|  it since 1.17), DST followed,                                    |
-//|  Monday to Friday (1.10).                                        |
+//|  Alert window (1.08): popups and pushes only from an hour before |
+//|  the London open (07:00 London since 1.22; the Tokyo open, 09:00 |
+//|  Tokyo, before) to an hour before the London close (15:00 London |
+//|  since 1.17), DST followed, Monday to Friday (1.10).             |
 //|  1.10: a list that stops updating gets a minute to come back     |
 //|  (the PC waking up, the indicator reloading) before it is off.   |
 //|  Alert log (1.13; alerts only since 1.20): every alert, with an   |
@@ -52,8 +52,8 @@
 //|  Design notes: docs/SmaEngulfScanner.md.                         |
 //+------------------------------------------------------------------+
 #property copyright   "Galib"
-#property version     "1.21"
-#define   SES_VERSION   "1.21"   // keep equal to #property version: the heartbeat tells Ledger which copy runs
+#property version     "1.22"
+#define   SES_VERSION   "1.22"   // keep equal to #property version: the heartbeat tells Ledger which copy runs
 #property description "The 28 FX pairs on the timeframes you pick: pullbacks to the SMA 20, then an engulfing or outside bar"
 #property description "in the daily bias' direction (CandleSetups' rules), with StochDivergence's blue line below 20 (BUY) /"
 #property description "above 80 (SELL). Alerts on a new one, optionally"
@@ -188,10 +188,11 @@ input bool  InpPush            = true;     // Push to your phone (MT5 app; MetaQ
 input bool  InpPrintToLog      = true;     // Print the signals to the Experts log when they change
 input bool  InpLogSignals      = true;     // Alert log: every alert to a CSV (Common\Files\SmaEngulfScanner\<server>_alerts.csv)
 input bool  InpLedgerLink      = true;     // Ledger link: a heartbeat for Ledger, and Ledger's status on the info line
-input bool   InpAlertWindow    = true;     // Alerts only Monday to Friday, from the Tokyo open to the London close (daylight saving followed)
-input string InpTokyoOpen      = "09:00";  // Tokyo open, Tokyo time
+input bool   InpAlertWindow    = true;     // Alerts only Monday to Friday, around the London session (daylight saving followed)
+input string InpLondonOpen     = "08:00";  // London open, London time
 input string InpLondonClose    = "16:00";  // London close, London time
-input int    InpStopBefore     = 60;       // ...but stop alerts this many minutes before the London close (no new trades then)
+input int    InpStartBefore    = 60;       // Start alerts this many minutes before the London open
+input int    InpStopBefore     = 60;       // ...and stop them this many minutes before the London close (no new trades then)
 input int    InpAlertWithin    = 15;       // Alert only within N seconds of the candle close; later ones are logged as late (0 = no limit)
 
 input group "Panel"
@@ -347,7 +348,7 @@ string          g_pushQueue[];           // phone messages waiting to be sent, o
 datetime        g_lastPush     = 0;      // local time of the last push attempt
 int             g_pushState    = PUSH_OK; // PUSH_*, checked every scan while push is on
 bool            g_pushWarned   = false;  // the "not set up" popup has been shown
-int             g_tkyOpenMin   = 540;    // InpTokyoOpen, minutes after midnight Tokyo time
+int             g_lonOpenMin   = 420;    // when alerts start: InpLondonOpen - InpStartBefore, minutes after midnight London time
 int             g_lonCloseMin  = 900;    // when alerts end: InpLondonClose - InpStopBefore, minutes after midnight London time
 datetime        g_started      = 0;      // Ledger link (1.21): TimeGMT() at start-up
 datetime        g_lastBeat     = 0;      // local time of the last heartbeat
@@ -416,17 +417,18 @@ int OnInit()
                   "Bollinger deviation > 0, and BUY / SELL kept for 1 to %d candles.", MAX_SHOW);
       return(INIT_PARAMETERS_INCORRECT);
      }
-   g_tkyOpenMin  = ParseHHMM(InpTokyoOpen);
+   g_lonOpenMin  = ParseHHMM(InpLondonOpen);
    g_lonCloseMin = ParseHHMM(InpLondonClose);
-   if(InpAlertWindow && (g_tkyOpenMin < 0 || g_tkyOpenMin >= 1440 || g_lonCloseMin < 0 || g_lonCloseMin >= 1440))
+   if(InpAlertWindow && (g_lonOpenMin < 0 || g_lonOpenMin >= 1440 || g_lonCloseMin < 0 || g_lonCloseMin >= 1440))
      {
-      Print("SmaEngulfScanner: Tokyo open and London close must be times like 09:00 and 16:00.");
+      Print("SmaEngulfScanner: London open and London close must be times like 08:00 and 16:00.");
       return(INIT_PARAMETERS_INCORRECT);
      }
+   g_lonOpenMin  -= InpStartBefore;          // 1.22: alerts from an hour before the London open
    g_lonCloseMin -= InpStopBefore;           // 1.17: no new trades in the London session's last hour
-   if(InpAlertWindow && (InpStopBefore < 0 || g_lonCloseMin < 0))
+   if(InpAlertWindow && (InpStartBefore < 0 || InpStopBefore < 0 || g_lonOpenMin < 0 || g_lonCloseMin < 0))
      {
-      Print("SmaEngulfScanner: stop alerts 0 or more minutes before the London close, and not before midnight London time.");
+      Print("SmaEngulfScanner: start and stop alerts 0 or more minutes before the London open and close, and not before midnight London time.");
       return(INIT_PARAMETERS_INCORRECT);
      }
    if(InpAlertWithin < 0)
@@ -1053,19 +1055,19 @@ string MissingText()
   }
 
 //+------------------------------------------------------------------+
-//| Alert window (1.08): from the Tokyo open to the London close,     |
-//| each in its own local time with its daylight saving               |
-//| (IndexSessions' ZoneOffsetSec: Tokyo GMT+9, London GMT+0 / +1).   |
-//| Worked out in GMT from this PC's clock, so the broker's own DST   |
-//| change doesn't move it. The window of date `day` in GMT:          |
-//| [day + Tokyo open - Tokyo offset, day + London close - London     |
-//| offset), a day longer if the close comes first. Monday to Friday  |
-//| only (1.10): `day` is also the window's date in Tokyo. Since 1.17 |
-//| it ends InpStopBefore (60) minutes before the London close.       |
+//| Alert window (1.08): since 1.22 from InpStartBefore (60) minutes  |
+//| before the London open to InpStopBefore (60, 1.17) minutes before |
+//| the London close, in London time with its daylight saving         |
+//| (IndexSessions' ZoneOffsetSec: GMT+0 / +1). 1.08-1.21 opened at   |
+//| the Tokyo open. Worked out in GMT from this PC's clock, so the    |
+//| broker's own DST change doesn't move it. The window of date `day` |
+//| in GMT: [day + start - London offset, day + end - London offset), |
+//| a day longer if the end comes first. Monday to Friday only        |
+//| (1.10): `day` is also the window's date in London.                |
 //+------------------------------------------------------------------+
 void WindowOn(const datetime day, datetime &o, datetime &c)
   {
-   o = (datetime)((long)day + g_tkyOpenMin * 60 - ZoneOffsetSec(Z_TKY, day));
+   o = (datetime)((long)day + g_lonOpenMin * 60 - ZoneOffsetSec(Z_LON, day));
    c = (datetime)((long)day + g_lonCloseMin * 60 - ZoneOffsetSec(Z_LON, day));
    if(c <= o)
       c += 86400;
@@ -1118,7 +1120,7 @@ datetime PcTime(const datetime gmt)
   }
 
 //+------------------------------------------------------------------+
-// the current or next window on this PC's clock, e.g. "now Mon 04:00-19:00"
+// the current or next window on this PC's clock, e.g. "now Mon 11:00-19:00"
 string WindowText()
   {
    datetime now = TimeGMT(), o, c;
@@ -1128,9 +1130,9 @@ string WindowText()
   }
 
 //+------------------------------------------------------------------+
-// "alerts till 19:00" inside the window, "quiet till 04:00" outside (PC
+// "alerts till 19:00" inside the window, "quiet till 11:00" outside (PC
 // clock), with the day when the next one is more than a day off: after
-// Friday's London close "quiet till Mon 04:00"
+// Friday's window "quiet till Mon 11:00"
 string WindowState()
   {
    datetime now = TimeGMT(), o, c;
@@ -2481,7 +2483,8 @@ void DrawPanel()
                        : "BUY / SELL alerts also go to the MT5 app on your phone (MetaQuotes ID in Tools > Options > Notifications). "
                          "At most 10 pushes a minute; several signals share one push.");
    if(InpAlertWindow)
-      infoTip += " Alerts run Monday to Friday from the Tokyo open (" + InpTokyoOpen + " Tokyo) to "
+      infoTip += " Alerts run Monday to Friday from "
+                 + (InpStartBefore > 0 ? StringFormat("%d min before ", InpStartBefore) : "") + "the London open (" + InpLondonOpen + " London) to "
                  + (InpStopBefore > 0 ? StringFormat("%d min before ", InpStopBefore) : "") + "the London close (" + InpLondonClose
                  + " London), " + WindowText() + " on this PC's clock; daylight saving is followed. "
                  "Outside it the grid still shows every signal, but there's no popup or push.";
