@@ -640,6 +640,12 @@ Versions match `#property version` in each `.mq5`.
 
 ## EngulfingOutsideScanner
 
+### 2.92 (2026-10-29)
+- **Push notifications on by default** (Galib's request): each scan's new patterns go to the MT5 app on the phone in one push, through the MetaQuotes ID set in Tools > Options > Notifications. Until 2.91 push was off.
+- The input is renamed `InpPushNotify` (was `InpPush`), so a chart that saved 2.91's "off" turns push on.
+- **Not set up:** if MT5 has push turned off or no MetaQuotes ID, one popup at start-up says how to set it up. `SendNotification()` fails without a word otherwise.
+- Patterns in one push are separated by `; ` instead of `, `, which the `, stoch 64` part also uses.
+
 ### 2.91 (2026-10-29)
 - **Stochastic levels 50 / 50** (Galib's request): a bearish pattern is listed only right after the blue line was above 50, and a bullish one right after it was below 50. 2.90 used SmaEngulfScanner's 80 / 20. The window (the pattern candle or the 2 before it) is unchanged, and exactly 50 doesn't count.
 - The inputs are renamed `InpStochBearAbove` / `InpStochBullBelow` (were `InpStochHigh` / `InpStochLow`), so a chart that saved 2.90's 80 / 20 loads 50. Each level can be set from 0 to 100 on its own.

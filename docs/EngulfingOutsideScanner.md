@@ -11,7 +11,7 @@ An MT5 indicator that you attach to **one chart**. It scans **every symbol in Ma
 - Install / update: [`deploy.ps1`](../deploy.ps1)
 - History: [`CHANGELOG.md`](../CHANGELOG.md)
 
-Current version: **2.91**
+Current version: **2.92**
 
 ---
 
@@ -46,6 +46,10 @@ With outside bars turned on, the list can also show `Outside Bar` and `Engulf + 
 - **Scrolling:** use the mouse wheel over the panel (3 rows per notch), the ▲ ▼ buttons (1 row), or click the scrollbar track above or below the thumb (1 page). While the pointer is over the panel, the chart underneath does not scroll.
 - **Header:** shows `+ STO 50/50` (bullish level / bearish level) while the stochastic filter is on, then the symbol count, timeframe count, and bullish/bearish totals. While MT5 is still downloading history for some symbol/timeframe pairs, it also shows `loading history: N`.
 - **Alerts (2.90):** the popup and push end with the stochastic's low / high, e.g. `Pattern scanner: H4 EURUSD Bear Engulfing, stoch 64`.
+- **Push to your phone (on by default since 2.92):** each scan's new patterns go out in one push, separated by `; `, e.g. `Pattern scanner: H4 EURUSD Bear Engulfing, stoch 64; D1 AUDCAD Bull Engulfing 3c, stoch 38`.
+  - **Setup:** in the terminal running the scanner, Tools > Options > Notifications: tick "Enable Push notifications", enter the MetaQuotes ID shown in the MT5 app on your phone (Settings > Messages), and press Test. If that isn't done, one popup at start-up says so.
+  - **One terminal:** every terminal running the scanner sends its own pushes. Turn the input off in all but one to avoid duplicates.
+  - The PC and terminal must be running.
 
 ---
 
@@ -192,7 +196,7 @@ The same test with the levels at 50 (bullish below 50, bearish above 50), the re
 | | `HM_CloseWithinXpct`, `HM_MinInnerWickPct`, `HM_MinTrendBars`, `HM_TolerancePips` | 50, 50, 5, 2 | Hanging men |
 | Scanning & alerts | Rescan every N seconds | 60 | Minimum 5. Retries every 5 s while history is loading (up to 12 times) |
 | | Popup alert when a new pattern appears | on | One `Alert()` per new pattern |
-| | Push notification when a new pattern appears | off | One combined push per scan (max 255 chars, because MT5 limits push rate) |
+| | Push notification when a new pattern appears (`InpPushNotify`) | on | One combined push per scan (max 255 chars, because MT5 limits push rate). On since 2.92; until 2.91 `InpPush`, off |
 | | Print the list to the Experts log when it changes | on | Printed only when the set of patterns changes |
 | Panel | Panel X / Y offset | 10 / 25 | Pixels from the top-left corner |
 | | Font size | 9 | Uses the Consolas font (monospace) so the columns line up |
@@ -235,6 +239,7 @@ Then, in MT5: **Navigator → right-click Indicators → Refresh**. If an older 
 - **Mouse:** turns on `CHART_EVENT_MOUSE_MOVE` and `CHART_EVENT_MOUSE_WHEEL`. While the cursor is over the panel, it turns off `CHART_MOUSE_SCROLL` and `CHART_KEYBOARD_CONTROL`. The original values are restored in `OnDeinit`.
 - **Alert memory:** a terminal global variable `EOS_A_<symbol>_<tf>` stores the last bar time alerted, so reloading the indicator or switching charts never repeats an alert. The very first time a pair is seen (no global variable yet), the bar is recorded silently so attaching the indicator doesn't flood you with alerts.
 - **Alert rules (2.71):** a pattern alerts only while its candle is still the latest closed candle in real time (`IsFresh`); older ones (market closed, history that loaded late) are listed but never alerted. A symbol is scanned only once it was in Market Watch at the previous scan too (`g_prevSyms`), so scripts that add every broker symbol for a moment (RoundNumberAudit) don't cause alerts. Same rules as TrendPatternScanner 1.11.
+- **Push check (2.92):** `SendNotification()` fails without a word when MT5 can't push, so `OnInit` checks `PushReady()` (`TERMINAL_NOTIFICATIONS_ENABLED` and `TERMINAL_MQID`, as SmaEngulfScanner's `PushState`) and shows one `Alert()` if push is on but not set up.
 - **Scroll memory:** a temporary global variable `EOS_S_<chartId>` keeps the scroll position across re-initialisation. It is deleted when the indicator is removed.
 - **Opening charts:** `ChartFirst`/`ChartNext` look for an existing chart with the same symbol and timeframe (`CHART_BRING_TO_TOP`). Otherwise it calls `ChartOpen`, then `ChartApplyTemplate` on the new chart with `TemplatePath()` (`\Profiles\Templates\<name>.tpl`; the leading backslash makes MT5 look relative to the terminal's `MQL5` folder). Existing charts are never re-templated, so drawings on them survive (2.72).
 

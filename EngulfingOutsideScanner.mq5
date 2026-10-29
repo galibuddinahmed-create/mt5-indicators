@@ -8,7 +8,7 @@
 //|  above 50, and lists the results in a panel on the chart.        |
 //+------------------------------------------------------------------+
 #property copyright   "EngulfingOutsideScanner"
-#property version     "2.91"
+#property version     "2.92"
 #property description "Scans all Market Watch symbols on H2 to W1 for bullish and bearish"
 #property description "engulfing (CandleSetups' rules, as SmaEngulfScanner) on the last closed candle, right after"
 #property description "StochDivergence's blue line was below 50 (bullish) / above 50 (bearish)."
@@ -76,7 +76,7 @@ input double HM_TolerancePips    = 2.0;
 input group "Scanning & alerts"
 input int   InpRescanSeconds   = 60;       // Rescan every N seconds
 input bool  InpAlerts          = true;     // Popup alert when a new pattern appears
-input bool  InpPush            = false;    // Push notification when a new pattern appears
+input bool  InpPushNotify      = true;     // Push notification when a new pattern appears (on since 2.92)
 input bool  InpPrintToLog      = true;     // Print the list to the Experts log when it changes
 
 input group "Panel"
@@ -168,6 +168,11 @@ int OnInit()
       Print("EngulfingOutsideScanner: stochastic %K, slowing and candles >= 1, and both levels 0 to 100.");
       return(INIT_PARAMETERS_INCORRECT);
      }
+   // SendNotification fails silently when MT5 isn't set up to push, so say so once
+   if(InpPushNotify && !PushReady())
+      Alert("Pattern scanner: push notifications are on, but MT5 can't send them. Tools > Options > Notifications: "
+            "tick \"Enable Push notifications\" and enter the MetaQuotes ID from the MT5 app on your phone, "
+            "or turn off the input \"Push notification when a new pattern appears\".");
 
    IndicatorSetString(INDICATOR_SHORTNAME, "EngulfingOutsideScanner");
 
@@ -723,7 +728,7 @@ bool IndecisionAt(const MqlRates &r[], const int j, const double pip)
 //+------------------------------------------------------------------+
 void CheckNew(const Hit &h)
   {
-   if(!InpAlerts && !InpPush)
+   if(!InpAlerts && !InpPushNotify)
       return;
    if(!IsFresh(h))
       return;
@@ -782,16 +787,24 @@ void SendAlerts()
       for(int i = 0; i < n; i++)
          Alert("Pattern scanner: ", g_newMsgs[i]);
 
-   if(InpPush)
+   if(InpPushNotify)
      {
       // one combined push (MT5 limits push rate; max 255 chars)
       string msg = "Pattern scanner: ";
       for(int i = 0; i < n; i++)
-         msg += (i > 0 ? ", " : "") + g_newMsgs[i];
+         msg += (i > 0 ? "; " : "") + g_newMsgs[i];
       if(StringLen(msg) > 255)
          msg = StringSubstr(msg, 0, 252) + "...";
       SendNotification(msg);
      }
+  }
+
+//+------------------------------------------------------------------+
+// MT5 can push only with notifications on and a MetaQuotes ID entered
+// (Tools > Options > Notifications)
+bool PushReady()
+  {
+   return((bool)TerminalInfoInteger(TERMINAL_NOTIFICATIONS_ENABLED) && (bool)TerminalInfoInteger(TERMINAL_MQID));
   }
 
 //+------------------------------------------------------------------+
