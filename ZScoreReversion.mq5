@@ -7,12 +7,15 @@
 //|    - of the past candles with a z like now's (same side, within   |
 //|      InpBand), the % whose wick touched the SMA (the middle       |
 //|      Bollinger band) within InpWindow candles                     |
+//|    - the same % on a random walk: the same candles shuffled       |
+//|      RW_SHUFFLES times (1.10), and the gap to it in points        |
 //|   Insight only: no alerts, it never trades. Object prefix ZMR_.   |
 //+------------------------------------------------------------------+
 #property copyright   "Galib"
-#property version     "1.00"
-#property description "How far price is from its 20 SMA (z-score, +/-2 = Bollinger Bands 20, 2) and how often"
-#property description "this symbol's past candles with a z like now's touched the SMA within 10 candles."
+#property version     "1.10"
+#property description "How far price is from its 20 SMA (z-score, +/-2 = Bollinger Bands 20, 2), how often this"
+#property description "symbol's past candles with a z like now's touched the SMA within 10 candles, and how often"
+#property description "a random walk made from the same candles did."
 #property indicator_chart_window
 #property indicator_plots 0
 
@@ -43,6 +46,11 @@ input color           InpAccentColor = C'86,156,255';  // Accent (title bar)
 #define Z_FULL        2.5       // z colour full at +/- this
 #define PCT_HIGH      70.0      // % at or above: green
 #define PCT_MID       50.0      // % at or above: amber, below: red
+#define RW_SHUFFLES   20        // random walks pooled for the comparison
+#define EDGE_PTS      10.0      // gap to the random walk shown in colour from this many points
+
+const uint      LCG_A     = 1664525;      // shuffle's random numbers: s = s * A + C (mod 2^32)
+const uint      LCG_C     = 1013904223;
 
 string          g_prefix  = "ZMR_";
 ENUM_TIMEFRAMES g_tf      = PERIOD_H1;
@@ -51,6 +59,8 @@ int             g_window  = 10;
 //--- history, oldest first, closed candles only (rebuilt when a candle opens)
 double          g_z[];               // z of each candle, EMPTY_VALUE where the std dev is 0
 int             g_rev[];             // candles until a wick touched the SMA (1..window), 0 none, -1 not scored
+double          g_rwZ[];             // the same for the random walks, RW_SHUFFLES x g_count back to back
+int             g_rwRev[];
 int             g_count   = 0;       // closed candles in g_z / g_rev
 int             g_scored  = 0;       // of them, with a full window after them
 datetime        g_barTime = 0;       // forming candle's open time at the last build
@@ -64,6 +74,8 @@ double          g_close   = 0.0, g_mean = 0.0, g_sd = 0.0;
 int             g_n       = 0;       // similar past candles
 int             g_hits    = 0;       // of them, back at the SMA within the window
 int             g_median  = 0;       // median candles it took them
+int             g_rwN     = 0;       // random walks' similar candles (all shuffles)
+int             g_rwHits  = 0;       // of them, back at the SMA within the window
 
 //--- font metrics (measured each draw: fits any font size / display scaling)
 double g_cw  = 9.0;
@@ -127,7 +139,7 @@ void Calc()
    if(t != 0 && (t != g_barTime || (g_short && b != g_bars)))
       g_ready = BuildHistory();
    LiveZ();
-   g_n = 0; g_hits = 0; g_median = 0;
+   g_n = 0; g_hits = 0; g_median = 0; g_rwN = 0; g_rwHits = 0;
    if(g_ready && g_zOk && MathAbs(g_zNow) >= InpMinZ)
       Likelihood();
   }
@@ -145,11 +157,8 @@ void MeanSd(const double &c[], const int i, double &m, double &s)
    s = MathSqrt(sq / g_period);
   }
 //+------------------------------------------------------------------+
-//| z of every closed candle and whether a wick touched the SMA in    |
-//| the g_window candles after it: z > 0 when a low reached that      |
-//| candle's SMA, z < 0 when a high did. Candles without a full       |
-//| window of closed candles after them aren't scored, so the ones    |
-//| that already got back early don't lift the %.                     |
+//| The closed candles' z and outcomes (Score), and the same for      |
+//| RW_SHUFFLES random walks made from them (Shuffle).                |
 //+------------------------------------------------------------------+
 bool BuildHistory()
   {
@@ -158,45 +167,99 @@ bool BuildHistory()
    int want = InpHistory + g_period + g_window;
    int got  = CopyRates(_Symbol, g_tf, 0, want, r);
    if(got < g_period + g_window + 2) return(false);
-   int last = got - 1;                       // forming candle: not used here
+   int cnt = got - 1;                        // closed candles; r[cnt] is the forming one
 
-   double c[], mean[];
-   ArrayResize(c, got);
-   ArrayResize(mean, got);
-   ArrayResize(g_z, last);
-   ArrayResize(g_rev, last);
-   for(int i = 0; i < got; i++) c[i] = r[i].close;
-   for(int i = 0; i < last; i++)
+   double h[], l[], c[];
+   ArrayResize(h, cnt);
+   ArrayResize(l, cnt);
+   ArrayResize(c, cnt);
+   for(int i = 0; i < cnt; i++) { h[i] = r[i].high; l[i] = r[i].low; c[i] = r[i].close; }
+   ArrayResize(g_z, cnt);
+   ArrayResize(g_rev, cnt);
+   g_scored = Score(h, l, c, cnt, g_z, g_rev, 0);
+
+   ArrayResize(g_rwZ, RW_SHUFFLES * cnt);
+   ArrayResize(g_rwRev, RW_SHUFFLES * cnt);
+   for(int k = 0; k < RW_SHUFFLES; k++)
      {
-      g_z[i]   = EMPTY_VALUE;
-      g_rev[i] = -1;
-      mean[i]  = 0.0;
+      Shuffle(r, cnt, (uint)(1000 + k), h, l, c);
+      Score(h, l, c, cnt, g_rwZ, g_rwRev, k * cnt);
+     }
+
+   g_count   = cnt;
+   g_barTime = r[cnt].time;
+   g_bars    = Bars(_Symbol, g_tf);
+   g_short   = (got < want);
+   return(true);
+  }
+//+------------------------------------------------------------------+
+//| z of candles 0..cnt-1 into z[at..], and whether a wick touched    |
+//| the SMA in the g_window candles after each into rev[at..]: z > 0  |
+//| when a low reached that candle's SMA, z < 0 when a high did.      |
+//| Candles without a full window after them aren't scored (-1), so   |
+//| the ones that already got back early don't lift the %. Returns    |
+//| how many were scored.                                             |
+//+------------------------------------------------------------------+
+int Score(const double &h[], const double &l[], const double &c[], const int cnt,
+          double &z[], int &rev[], const int at)
+  {
+   double mean[];
+   ArrayResize(mean, cnt);
+   for(int i = 0; i < cnt; i++)
+     {
+      z[at + i]   = EMPTY_VALUE;
+      rev[at + i] = -1;
+      mean[i]     = 0.0;
       if(i < g_period - 1) continue;
       double m, s;
       MeanSd(c, i, m, s);
       mean[i] = m;
-      if(s > 0.0) g_z[i] = (c[i] - m) / s;
+      if(s > 0.0) z[at + i] = (c[i] - m) / s;
      }
 
-   g_scored = 0;
-   for(int i = g_period - 1; i + g_window <= last - 1; i++)
+   int scored = 0;
+   for(int i = g_period - 1; i + g_window <= cnt - 1; i++)
      {
-      if(g_z[i] == EMPTY_VALUE || g_z[i] == 0.0) continue;
-      g_rev[i] = 0;
-      g_scored++;
+      double zi = z[at + i];
+      if(zi == EMPTY_VALUE || zi == 0.0) continue;
+      rev[at + i] = 0;
+      scored++;
       for(int j = i + 1; j <= i + g_window; j++)
-         if((g_z[i] > 0.0) ? r[j].low <= mean[j] : r[j].high >= mean[j])
+         if((zi > 0.0) ? l[j] <= mean[j] : h[j] >= mean[j])
            {
-            g_rev[i] = j - i;
+            rev[at + i] = j - i;
             break;
            }
      }
-
-   g_count   = last;
-   g_barTime = r[last].time;
-   g_bars    = Bars(_Symbol, g_tf);
-   g_short   = (got < want);
-   return(true);
+   return(scored);
+  }
+//+------------------------------------------------------------------+
+//| A random walk with this symbol's candles: candles 0..cnt-1 in a   |
+//| shuffled order (Fisher-Yates, fixed seed), each opening at the    |
+//| previous one's close, with its own high / low / close relative to |
+//| its open. Same candle sizes, nothing pulling price back.          |
+//+------------------------------------------------------------------+
+void Shuffle(const MqlRates &r[], const int cnt, uint seed, double &h[], double &l[], double &c[])
+  {
+   int idx[];
+   ArrayResize(idx, cnt);
+   for(int i = 0; i < cnt; i++) idx[i] = i;
+   for(int i = cnt - 1; i > 0; i--)
+     {
+      seed = seed * LCG_A + LCG_C;
+      int j = (int)(seed / 4294967296.0 * (i + 1));
+      int t = idx[i]; idx[i] = idx[j]; idx[j] = t;
+     }
+   double px = r[0].open;
+   for(int k = 0; k < cnt; k++)
+     {
+      int    i = idx[k];
+      double o = r[i].open;
+      h[k] = px + r[i].high  - o;
+      l[k] = px + r[i].low   - o;
+      c[k] = px + r[i].close - o;
+      px   = c[k];
+     }
   }
 //+------------------------------------------------------------------+
 //| z on the forming candle.                                          |
@@ -214,26 +277,18 @@ void LiveZ()
    g_zOk   = true;
   }
 //+------------------------------------------------------------------+
-//| Scored past candles on the same side with z within InpBand of     |
-//| now's: how many, how many got back to the SMA, median candles.    |
+//| Similar past candles (Count) on this symbol and on the random     |
+//| walks, and the median candles this symbol's took.                 |
 //+------------------------------------------------------------------+
 void Likelihood()
   {
-   int took[];
+   int took[], rwTook[];
    ArrayResize(took, g_window + 1);
+   ArrayResize(rwTook, g_window + 1);
    ArrayInitialize(took, 0);
-   for(int i = 0; i < g_count; i++)
-     {
-      if(g_rev[i] < 0) continue;
-      double z = g_z[i];
-      if((z > 0.0) != (g_zNow > 0.0) || MathAbs(z - g_zNow) > InpBand) continue;
-      g_n++;
-      if(g_rev[i] > 0)
-        {
-         g_hits++;
-         took[g_rev[i]]++;
-        }
-     }
+   ArrayInitialize(rwTook, 0);
+   Count(g_z, g_rev, g_count, g_n, g_hits, took);
+   Count(g_rwZ, g_rwRev, RW_SHUFFLES * g_count, g_rwN, g_rwHits, rwTook);
    int sum = 0;
    for(int k = 1; k <= g_window && g_hits > 0; k++)
      {
@@ -242,6 +297,25 @@ void Likelihood()
         {
          g_median = k;
          break;
+        }
+     }
+  }
+//+------------------------------------------------------------------+
+//| Scored candles in z[0..total-1] on the same side as now with z    |
+//| within InpBand of now's: n, how many got back to the SMA (hits),  |
+//| and how many candles each took (took[1..g_window]).               |
+//+------------------------------------------------------------------+
+void Count(const double &z[], const int &rev[], const int total, int &n, int &hits, int &took[])
+  {
+   for(int i = 0; i < total; i++)
+     {
+      if(rev[i] < 0) continue;
+      if((z[i] > 0.0) != (g_zNow > 0.0) || MathAbs(z[i] - g_zNow) > InpBand) continue;
+      n++;
+      if(rev[i] > 0)
+        {
+         hits++;
+         took[rev[i]]++;
         }
      }
   }
@@ -354,6 +428,7 @@ void MakeRect(const string name,const int x,const int y,
 //|   title strip : symbol bold @0          TF + window small right@21|
 //|   z row       : z @0 value right@9       n @12 value right@21     |
 //|   status chip : arrow + TO MEAN bold @0.6    % bold right@20.6    |
+//|   random walk : "random walk %" small @0     gap small right@21   |
 //+------------------------------------------------------------------+
 void DrawPanel()
   {
@@ -479,6 +554,31 @@ void DrawPanel()
                 (atMean || few) ? FONT_MONO : FONT_BOLD, ANCHOR_LEFT_UPPER, tip);
       MakeLabel(P+"st_pv", right - CX(0.4), ty, pText, pCol, InpFontSize, FONT_BOLD, ANCHOR_RIGHT_UPPER, tip);
       y += chipH;
+
+      // random-walk line (small font): its % and this symbol's gap to it
+      if(atMean)
+         ObjectsDeleteAll(0, P+"st_rw");
+      else
+        {
+         double rwPct = (g_rwN > 0) ? 100.0 * g_rwHits / g_rwN : 0.0;
+         double edge  = pct - rwPct;
+         bool   eOk   = (!few && g_rwN > 0);
+         bool   big   = (eOk && MathAbs(edge) >= EDGE_PTS);
+         color  eCol  = !big ? CLR_MUTED : (edge > 0.0) ? CLR_POS : CLR_NEG;
+         string rwTip = StringFormat("A random walk made from this symbol's own %d %s candles, shuffled %d times "
+                                     "(same candle sizes, nothing pulling price back), touched the %d SMA within %d candles "
+                                     "from a z like now's %.0f%% of the time (n %d). ",
+                                     g_count, tf, RW_SHUFFLES, g_period, g_window, rwPct, g_rwN);
+         rwTip += eOk ? StringFormat("This symbol: %.0f%%, %+.0f points. A gap under %.0f points is noise; "
+                                     "the SMA moving toward price makes most of the %%.", pct, edge, EDGE_PTS)
+                      : "Too few of this symbol's own cases to compare.";
+         int ry = y + MathMax(2, gap / 2);
+         MakeLabel(P+"st_rwl", cx, ry, (g_rwN > 0) ? StringFormat("random walk %.0f%%", rwPct) : "random walk --",
+                   CLR_MUTED, g_fsS, FONT_MONO, ANCHOR_LEFT_UPPER, rwTip);
+         MakeLabel(P+"st_rwv", right, ry, eOk ? StringFormat("%+.0f pts", edge) : "--", eCol, g_fsS,
+                   big ? FONT_BOLD : FONT_MONO, ANCHOR_RIGHT_UPPER, rwTip);
+         y = ry + g_lhs;
+        }
      }
 
    ObjectSetInteger(0, P+"bg", OBJPROP_YSIZE, y + pad - y0);

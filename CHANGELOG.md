@@ -537,6 +537,15 @@ Versions match `#property version` in each `.mq5`.
 
 ## ZScoreReversion
 
+### 1.10 (2026-10-30)
+- **Random-walk line** (Galib's request), under the chip in small type: `random walk 55%   +9 pts`.
+  - **What it counts:** the same % on this symbol's own candles, shuffled 20 times (`RW_SHUFFLES`). Each candle opens at the previous close and keeps its own size, so nothing pulls price back. It's built when a candle opens, with a fixed seed.
+  - **The gap:** this symbol's % minus the random walk's, in points. Green / red from ±10 (`EDGE_PTS`), grey below, and grey under FEW CASES. Hidden at AT THE MEAN. Hover for both counts.
+- **Offline check** (`research/zmr_test/zmr_rules.js` now mirrors the .mq5's shuffle exactly), 9 symbols × M15 / H1 / H4:
+  - **Pooled:** random walk 46–67% against the real 50–68%; real prices are on average 1–3 points higher.
+  - **Gaps of 10+ points:** 33 of 162 cells.
+  - **Consistent across z:** EURGBP (H1, H4), NZDCAD H4 and AUDNZD H4 above the SMA are 12–23 points over their random walks. NAS100 H1 and gold H4 above the SMA are 7–16 under.
+
 ### 1.00 (2026-10-30)
 - New (Galib's request: a simple panel saying how likely price is to go back to the 20 SMA; he finds the trades with EngulfingOutsideScanner's engulfing at a stretch). Top-right panel, PairStrengthSpread's design:
   - **z:** (close − SMA 20) / population std dev of the same closes on the forming candle, MT5's Bollinger formula, so ±2 = the Bollinger Bands (20, 2).
