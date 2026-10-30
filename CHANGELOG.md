@@ -535,6 +535,19 @@ Versions match `#property version` in each `.mq5`.
 ### 2026-10-09
 - Added to the repo (2026-10-16). Strength engine shared by CurrencyStrengthMatrix and PairStrengthSpread: resolves the 28 pairs, ATR-normalized log-returns, z-score per bar, EMA across bars, H1 + H4 blend or chart timeframe. Values stay hidden until every pair has loaded (60 s timeout).
 
+## ZScoreReversion
+
+### 1.00 (2026-10-30)
+- New (Galib's request: a simple panel saying how likely price is to go back to the 20 SMA; he finds the trades with EngulfingOutsideScanner's engulfing at a stretch). Top-right panel, PairStrengthSpread's design:
+  - **z:** (close − SMA 20) / population std dev of the same closes on the forming candle, MT5's Bollinger formula, so ±2 = the Bollinger Bands (20, 2).
+  - **The %:** of the last 5000 closed candles on the chart's timeframe with z within 0.25 of now's (same side), how many had a wick touch the SMA within 10 candles. Only candles with 10 closed candles after them count. `n` shows how many; hover for the median candles taken.
+  - **States:** AT THE MEAN below |z| 1 (no %), FEW CASES under 30 similar candles (grey).
+  - **Placement:** sits under PairStrengthSpread / FxMomentumPanel / IndexMomentumPanel when one is on the chart (`InpMarginY` 0).
+- **Checked offline** (`research/zmr_test/`, not in git) on Fusion's cache files, 9 symbols × M15 / H1 / H4:
+  - **The %:** about 66% at z ±1.5, 56% at ±2, 50% at ±2.5, median about 5 candles.
+  - **Random walk:** one built from the same candles shuffled (20 shuffles) scored on average 1–3.5 points lower; real prices beat it in about 60% of cases. EURGBP is clearly above it, and NAS100, GER40 and gold above the SMA below it.
+- Object prefix `ZMR_`.
+
 ## CandleFib
 
 ### 1.00 (2026-10-29)

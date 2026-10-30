@@ -19,6 +19,7 @@ MetaTrader 5 indicators. Each `.mq5` is the source; the `.ex5` next to it is the
 | `FxMomentumMatrix_H1.mq5` | IndexMomentumMatrix for the 28 major FX pairs on H1 + H2, with thresholds tested on Fusion's and FTMO's FX data. Pairs moving up go under UPTRENDS and pairs moving down under DOWNTRENDS. Each shows its momentum value, move state and the furthest daily Fib pivot hit today (CurrencyStrengthMatrix's PIVOT), and a footer counts the pairs with no clear move. The panel sits top-left and scrolls when the pairs don't fit. Clicking a pair opens it with `regular currency pair ltf fx (clean)`. It publishes its UPTRENDS / DOWNTRENDS for SmaEngulfScanner. Need `Include/FxMomentumMatrix.mqh`, `Include/IndexMomentumCore.mqh`, `Include/IndexSessions.mqh` and `Include/DailyPivotHit.mqh`. See [FxMomentumMatrix](#fxmomentummatrix). |
 | `FxMomentumMatrix_HTF.mq5` | FxMomentumMatrix_H1 on H12 candles (a D1 blend is optional), for the higher-timeframe picture: the same panel without the PIVOT column (since 1.10), click-to-open and published list (`FMMHTF_L_*`), with thresholds from its own test (gate 0.75, ADX 23). Needs the same four include files. See [FxMomentumMatrix](#fxmomentummatrix). |
 | `FxMomentumPanel.mq5` | Compact top-right panel for the chart's own FX pair, PairStrengthSpread's design for FxMomentumMatrix_H1. It shows today's furthest daily pivot hit (R1–R3 / S1–S3), momentum on H1 and H2, and a status chip with the move state (↑ EARLY / RUN / PULL / EXT, RANGE, NO CLEAR MOVE) and the blended value. Same numbers as FxMomentumMatrix_H1. It's in `regular currency pair ltf fx (clean)`. Needs `Include/IndexMomentumCore.mqh` and `Include/DailyPivotHit.mqh`. |
+| `ZScoreReversion.mq5` | Compact top-right panel: how far price is from its 20 SMA as a z-score (±2 = the Bollinger Bands (20, 2)), and how often this symbol's past candles with a z like now's touched the SMA (the middle band) within 10 candles, with the number of cases. History, not a forecast. See [ZScoreReversion](#zscorereversion). |
 | `Scripts/RoundNumberAudit.mq5` | Script: writes the round-number spacing DailyPivots would use for every broker symbol to `MQL5\Files\RoundNumberAudit.csv`. |
 | `Scripts/OpenAllCharts.mq5` | Script: opens one chart per Market Watch symbol on a chosen timeframe (H4 by default) with a template on each, optionally closing every other chart first. See [OpenAllCharts](#openallcharts). |
 | `Scripts/IndexHistoryExport.mq5` | Script: loads the IndexMomentumMatrix indices' history from the broker (M15 from 2022 by default) and writes it to CSV for testing IMM outside MT5. See [IndexHistoryExport](#indexhistoryexport). |
@@ -289,6 +290,46 @@ Fibonacci levels on a candle, exactly on its high and low, without drawing them 
 | Line between the high and the low | red | the dashed diagonal between the two anchors |
 | Also show it on lower timeframes | on | off = only on the candle's own timeframe |
 | Reverse: 0 at the close end | off | on = 0 at the end where the candle closed, extensions the other way |
+
+## ZScoreReversion
+
+How far price has stretched from the 20 SMA, and how often it got back to it from there before. Attach it to any chart; it works on the chart's timeframe.
+
+```
+EURUSD        M15 · 10 bars
+z     +2.14   n        138
+↓ TO MEAN              64%
+```
+
+| Row | |
+|---|---|
+| `z` | (close − SMA 20) ÷ the standard deviation of the same 20 closes, on the forming candle. +2 / −2 is exactly the upper / lower Bollinger band (20, 2), 0 the middle band. Green above the SMA, red below. |
+| `n` | how many past candles on this symbol and timeframe (of the last 5000) had a z within 0.25 of now's, on the same side. Neighbouring candles overlap, so they aren't all independent cases. |
+| chip | ↓ / ↑ points to the SMA. The %: how many of those n candles had a wick touch the SMA within the next 10 candles. Green from 70%, amber 50–70%, red below 50%. Hover for the count and the median number of candles it took. |
+
+- **AT THE MEAN:** price is within 1 standard deviation of the SMA (z between −1 and +1); no % there.
+- **FEW CASES:** fewer than 30 similar past candles (a big stretch, or short history); the % is grey.
+- **What to expect** (Fusion's history, last 5000 candles, M15 / H1 / H4 of EURUSD, GBPJPY, AUDNZD, USDJPY, XAUUSD, EURGBP, NZDCAD, GER40, NAS100):
+  - about 66% at z ±1.5, 56% at ±2 and 50% at ±2.5, after a median of about 5 candles;
+  - single symbols range from 51–81% at ±1.5, 42–76% at ±2 and 35–70% at ±2.5.
+- **What the % isn't:** the SMA moves toward price, so price "gets back" often even when nothing pulls it back.
+  - **Random walk:** one built from the same candles, shuffled, scored on average only 1–3 points lower; real prices beat it in about 60% of cases.
+  - **Instruments differ:** EURGBP got back far more often than its random walk (H1 at z +2: 76% vs 56%). NAS100, GER40 and gold above the SMA got back less often, because they trended up.
+  - **Noise:** with overlapping candles, a gap under about 10 points is noise.
+  - **Use it** to compare distances and instruments alongside your own setup (e.g. EngulfingOutsideScanner's engulfing at the band), not as a signal on its own.
+- **Placement:** top-right, just under PairStrengthSpread, FxMomentumPanel or IndexMomentumPanel when one is on the chart. "Gap from chart's top edge" above 0 sets a fixed position instead.
+- To have it on every chart, add it to a chart and save the template over the old one (right-click > Templates > Save Template).
+
+| Input | Default | |
+|---|---|---|
+| Timeframe | chart's | |
+| SMA / std dev length | 20 | 20 = the middle Bollinger band |
+| Back at the mean = a wick touches the SMA within this many candles | 10 | |
+| Past candles to count from | 5000 | |
+| Similar past candles: z within +/- this of now's | 0.25 | |
+| Below this \|z\|: AT THE MEAN | 1.0 | |
+| Fewer similar candles than this: FEW CASES | 30 | |
+| Gap from chart's top edge | 0 | 0 = under the other top-right panel, else pixels |
 
 ## IndexMomentumMatrix
 
