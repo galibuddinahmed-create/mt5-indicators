@@ -39,7 +39,7 @@ MetaTrader 5 indicators. Each `.mq5` is the source; the `.ex5` next to it is the
 
 On this PC, run the deploy script (see below). It installs into every MT5 terminal at once.
 
-On another PC or a VPS, use **MT5 Kit Installer.exe**. It holds everything you added to Fusion: these indicators and scripts, your EAs (QuickLot Panel, TradeRelay, SpreadSentinel), services (LedgerBridge), include files and chart templates.
+On another PC or a VPS, use **MT5 Kit Installer.exe**. It holds everything you added to Fusion except TradeRelay: these indicators and scripts, your EAs (QuickLot Panel, SpreadSentinel), services (LedgerBridge), include files and chart templates.
 
 1. Here, run `deploy.ps1` first, then build the installer:
    ```

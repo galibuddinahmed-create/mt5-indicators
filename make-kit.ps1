@@ -10,7 +10,7 @@
 
     Indicators, Experts,   all except MetaQuotes's folders (Examples, Free
     Scripts, Services      Indicators, Free Robots, Advisors, UnitTests,
-                           Market) and compile logs
+                           Market), TradeRelay and compile logs
     Include                top-level .mqh files except MetaQuotes's own; its
                            subfolders are the standard library
     Profiles\Templates     *.tpl
@@ -98,8 +98,8 @@ if ($stale.Count -gt 0) {
     $stale | ForEach-Object { Write-Host "    $($_.Rel)" -ForegroundColor Yellow }
 }
 
-# 2. pick what you added, leave out what MetaQuotes ships
-$skipDirs    = 'Examples', 'Free Indicators', 'Free Robots', 'Advisors', 'UnitTests', 'Market'
+# 2. pick what you added, leave out what MetaQuotes ships and TradeRelay
+$skipDirs    = 'Examples', 'Free Indicators', 'Free Robots', 'Advisors', 'UnitTests', 'Market', 'TradeRelay'
 $stdIncludes = 'MovingAverages.mqh', 'Object.mqh', 'StdLibErr.mqh', 'VirtualKeys.mqh'
 
 $picked = @()
