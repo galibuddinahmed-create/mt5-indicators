@@ -31,9 +31,9 @@ MetaTrader 5 indicators. Each `.mq5` is the source; the `.ex5` next to it is the
 | `Include/FxMomentumMatrix.mqh` | Everything in FxMomentumMatrix_H1 and FxMomentumMatrix_HTF except the inputs: symbols, sections, panel. |
 | `Include/DailyPivotHit.mqh` | Which of today's daily Fibonacci pivots (DailyPivots' levels) a symbol has reached, CurrencyStrengthMatrix's rule. Shared by FxMomentumMatrix and FxMomentumPanel. |
 | `Include/IndexSessions.mqh` | Index names, broker aliases, cash sessions and DST rules, shared by IndexMomentumMatrix, IndexMomentumPanel and IndexHistoryExport. |
-| `Templates/regular currency pair ltf (clean).tpl` | Chart template that CurrencyStrengthMatrix's OPEN button applies: DailyPivots, StochDivergence, CandleCountdown and PairStrengthSpread, no saved drawings. Not deployed by `deploy.ps1`; to use it in another terminal, copy it to that terminal's `MQL5\Profiles\Templates`. |
+| `Templates/regular currency pair ltf (clean).tpl` | Chart template that CurrencyStrengthMatrix's OPEN button applies: DailyPivots, StochDivergence, CandleCountdown, PairStrengthSpread, CandleFib and ZScoreReversion, no saved drawings. Not deployed by `deploy.ps1`; to use it in another terminal, copy it to that terminal's `MQL5\Profiles\Templates`. |
 | `Templates/regular currency pair ltf fx (clean).tpl` | The same template with FxMomentumPanel in place of PairStrengthSpread, everything else unchanged. FxMomentumMatrix applies it when you click a pair. Fusion only; copy it to another terminal's `MQL5\Profiles\Templates` to use it there. |
-| `Templates/regular index template (clean).tpl` | Chart template that IndexMomentumMatrix applies when you click an index: Bollinger Bands, moving average, CandleCountdown, DailyPivots, StochDivergence and IndexMomentumPanel, no saved drawings. Not deployed by `deploy.ps1`; copy it to another terminal's `MQL5\Profiles\Templates` to use it there. |
+| `Templates/regular index template (clean).tpl` | Chart template that IndexMomentumMatrix applies when you click an index: Bollinger Bands, moving average, CandleCountdown, DailyPivots, StochDivergence, IndexMomentumPanel, CandleFib and ZScoreReversion, no saved drawings. Not deployed by `deploy.ps1`; copy it to another terminal's `MQL5\Profiles\Templates` to use it there. |
 
 ## Install
 
