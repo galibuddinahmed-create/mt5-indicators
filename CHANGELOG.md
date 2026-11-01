@@ -651,6 +651,10 @@ Versions match `#property version` in each `.mq5`.
 
 ## TrendPatternScanner
 
+### 1.13 (2026-11-01)
+- **A clicked row opens `regular currency pair (clean)`** (Galib's request), instead of `regular currency pair`. It has the same indicators without the 420 saved drawings, which were pasted onto every chart opened.
+- The input is renamed `InpOpenTemplate` (was `InpTemplate`), the name CSM, FMM and IMM use, so charts that saved the old template load the new default. A chart with another template typed in goes back to the default too.
+
 ### 1.12 (2026-10-14)
 - A chart opened by clicking a row gets a template: new input "Template for charts opened from the list", default `regular currency pair` ("" = none). Charts that are already open are only brought to the front, so their drawings stay.
 
@@ -672,6 +676,10 @@ Versions match `#property version` in each `.mq5`.
 - Rescans every 10 s.
 
 ## EngulfingOutsideScanner
+
+### 2.94 (2026-11-01)
+- **A clicked row opens `regular currency pair (clean)`** (Galib's request), instead of `regular currency pair`. It has the same indicators without the 420 saved drawings, which were pasted onto every chart opened.
+- The input is renamed `InpOpenTemplate` (was `InpTemplate`), the name CSM, FMM and IMM use, so charts that saved the old template load the new default. A chart with another template typed in goes back to the default too.
 
 ### 2.93 (2026-10-29)
 - **Stochastic on the engulfing candle itself** (Galib's choice): a bullish pattern is listed only when the blue line is below 50 on the engulfing candle, a bearish one only when it is above 50 there. Until 2.92 it was enough for the line to get there on the engulfing candle or one of the 2 before it, so a bullish engulfing could be listed with the line above 50 at its close.

@@ -2,7 +2,7 @@
 
 Everything needed to change this indicator safely: what it does, how each part works, why it works that way, and what to test. User-facing basics are in the [README](../README.md#trendpatternscanner); version history is in [CHANGELOG.md](../CHANGELOG.md).
 
-Current version: **1.12** (`#property version` in `TrendPatternScanner.mq5`).
+Current version: **1.13** (`#property version` in `TrendPatternScanner.mq5`).
 
 ## Purpose
 
@@ -187,7 +187,7 @@ Rows 1-20 of 45  |  mouse wheel or arrows to scroll
 | | Print the list to the Experts log | on | prints only when the list changes |
 | Panel | X / Y offset, font size | 10 / 25 / 9 | |
 | | Rows visible at once | 20 | minimum 5 |
-| | Template for charts opened from the list | `regular currency pair` | a template in `MQL5\Profiles\Templates`, with or without `.tpl`; "" = none. Only Fusion has this one; other terminals open the chart with MT5's default |
+| | Template for charts opened from the list (`InpOpenTemplate`) | `regular currency pair (clean)` | a template in `MQL5\Profiles\Templates`, with or without `.tpl`; "" = none. The setup kit installs this one; a terminal without it opens the chart with MT5's default. Until 1.12 `InpTemplate`, `regular currency pair` |
 | | Colours | | background, border, header, info, bull, bull both, bear, bear both, filtered, scrollbar track and thumb |
 
 The trend settings must match TSMomentum v4's defaults. If TSM's defaults change, change them here too.
@@ -258,6 +258,7 @@ TSM's Baz conviction, volatility sizing and BUY / SELL signal are not ported: th
 | New indicator, not a change to EngulfingOutsideScanner | The user keeps using the original on H2 to W1. Separate prefixes let both run together without blocking each other's alerts. |
 | Rescan every 10 s (60 s in the old scanner) | M5 candles close every 5 minutes; a pattern should appear within seconds. A scan reads only 2 candles per pair, so it is cheap. |
 | Time before Trend, compact labels | 150% display scaling cut off the right end of wider rows. |
+| Clean template by default, input renamed (1.13) | `regular currency pair` carries 420 saved drawings from the chart it was saved on, which would be pasted onto every chart opened. Renaming the input makes charts that saved the old template load the new default without being touched. |
 | Template only on charts the scanner opens (1.12) | The user asked for clicked charts to arrive set up. An already open chart is only brought to the front, so lines drawn on it aren't wiped. One template for every symbol (the user's choice), named by an input. The template must not contain a scanner, or every clicked chart would start another one. |
 | Alerts only for fresh candles (1.11) | Stops alerts on old candles found late: weekends, slow history downloads, symbols added for a moment. |
 | Two scans in Market Watch before scanning (1.11) | Stops scripts that briefly add every broker symbol from causing scans, downloads and alerts. |

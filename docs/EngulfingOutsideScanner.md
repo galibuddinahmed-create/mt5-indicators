@@ -11,7 +11,7 @@ An MT5 indicator that you attach to **one chart**. It scans **every symbol in Ma
 - Install / update: [`deploy.ps1`](../deploy.ps1)
 - History: [`CHANGELOG.md`](../CHANGELOG.md)
 
-Current version: **2.93**
+Current version: **2.94**
 
 ---
 
@@ -42,7 +42,7 @@ With outside bars turned on, the list can also show `Outside Bar` and `Engulf + 
 
 - **Order:** newest first, by candle close time. When several candles close at the same time, the lower timeframe comes first, then symbols A to Z.
 - **Colours:** green rows are bullish and red rows are bearish. A brighter shade means the candle is both an engulfing and an outside bar.
-- **Clicking a row** opens that symbol and timeframe in a **new chart window** with your template applied (input "Template for charts opened from the list", default `regular currency pair`). If that chart is already open, it's brought to the front instead and left as it is.
+- **Clicking a row** opens that symbol and timeframe in a **new chart window** with your template applied (input "Template for charts opened from the list", default `regular currency pair (clean)` since 2.94). If that chart is already open, it's brought to the front instead and left as it is.
 - **Scrolling:** use the mouse wheel over the panel (3 rows per notch), the ▲ ▼ buttons (1 row), or click the scrollbar track above or below the thumb (1 page). While the pointer is over the panel, the chart underneath does not scroll.
 - **Header:** shows `+ STO 50/50` (bullish level / bearish level) while the stochastic filter is on, then the symbol count, timeframe count, and bullish/bearish totals. While MT5 is still downloading history for some symbol/timeframe pairs, it also shows `loading history: N`.
 - **Alerts (2.90):** the popup and push end with the stochastic's low / high, e.g. `Pattern scanner: H4 EURUSD Bear Engulfing, stoch 64`.
@@ -219,7 +219,7 @@ The same test, rebuilt in `research/eos_test/eos_replay.js` (not in git; reads F
 | | Font size | 9 | Uses the Consolas font (monospace) so the columns line up |
 | | Rows visible at once | 20 | Minimum 5. Scroll to see the rest |
 | | Colours | | Background, border, header, info, bull, bull+both, bear, bear+both, scrollbar track, thumb |
-| | Template for charts opened from the list | `regular currency pair` | Name of a template in `MQL5\Profiles\Templates` (with or without `.tpl`). Applied only to charts the scanner opens, not to ones already open. Empty = no template. A terminal without that template opens the chart with MT5's default |
+| | Template for charts opened from the list (`InpOpenTemplate`) | `regular currency pair (clean)` | Name of a template in `MQL5\Profiles\Templates` (with or without `.tpl`). Applied only to charts the scanner opens, not to ones already open. Empty = no template. A terminal without that template opens the chart with MT5's default. Until 2.93 `InpTemplate`, `regular currency pair` |
 
 ---
 

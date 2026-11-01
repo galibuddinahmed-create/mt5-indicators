@@ -13,7 +13,8 @@
                            Market), TradeRelay and compile logs
     Include                top-level .mqh files except MetaQuotes's own; its
                            subfolders are the standard library
-    Profiles\Templates     *.tpl
+    Profiles\Templates     only the "(clean)" *.tpl files, which have no saved
+                           drawings
 
   Files (logs, per-chart panel settings), Libraries, chart profiles, symbol
   sets and Images are left out.
@@ -113,7 +114,7 @@ foreach ($kind in 'Indicators', 'Experts', 'Scripts', 'Services') {
 }
 $picked += @(Get-ChildItem (Join-Path $mql5 'Include') -File | Where-Object { $_.Extension -eq '.mqh' -and $stdIncludes -notcontains $_.Name })
 $templates = Join-Path $mql5 'Profiles\Templates'
-if (Test-Path $templates) { $picked += @(Get-ChildItem $templates -File | Where-Object { $_.Extension -eq '.tpl' }) }
+if (Test-Path $templates) { $picked += @(Get-ChildItem $templates -File | Where-Object { $_.Name -like '* (clean).tpl' }) }
 
 # 3. stage MQL5\... + kit.txt in a temp folder and zip it
 $stage = Join-Path ([IO.Path]::GetTempPath()) "MT5Kit_build_$PID"

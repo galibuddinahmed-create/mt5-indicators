@@ -31,6 +31,7 @@ MetaTrader 5 indicators. Each `.mq5` is the source; the `.ex5` next to it is the
 | `Include/FxMomentumMatrix.mqh` | Everything in FxMomentumMatrix_H1 and FxMomentumMatrix_HTF except the inputs: symbols, sections, panel. |
 | `Include/DailyPivotHit.mqh` | Which of today's daily Fibonacci pivots (DailyPivots' levels) a symbol has reached, CurrencyStrengthMatrix's rule. Shared by FxMomentumMatrix and FxMomentumPanel. |
 | `Include/IndexSessions.mqh` | Index names, broker aliases, cash sessions and DST rules, shared by IndexMomentumMatrix, IndexMomentumPanel and IndexHistoryExport. |
+| `Templates/regular currency pair (clean).tpl` | Chart template that TrendPatternScanner, EngulfingOutsideScanner and OpenAllCharts apply: Bollinger Bands, moving average, CandleCountdown, DailyPivots, StochDivergence, CandleFib and ZScoreReversion, no saved drawings. Not deployed by `deploy.ps1`; the setup kit installs it, or copy it to that terminal's `MQL5\Profiles\Templates`. |
 | `Templates/regular currency pair ltf (clean).tpl` | Chart template that CurrencyStrengthMatrix's OPEN button applies: DailyPivots, StochDivergence, CandleCountdown, PairStrengthSpread, CandleFib and ZScoreReversion, no saved drawings. Not deployed by `deploy.ps1`; to use it in another terminal, copy it to that terminal's `MQL5\Profiles\Templates`. |
 | `Templates/regular currency pair ltf fx (clean).tpl` | The same template with FxMomentumPanel in place of PairStrengthSpread, everything else unchanged. FxMomentumMatrix applies it when you click a pair. Fusion only; copy it to another terminal's `MQL5\Profiles\Templates` to use it there. |
 | `Templates/regular index template (clean).tpl` | Chart template that IndexMomentumMatrix applies when you click an index: Bollinger Bands, moving average, CandleCountdown, DailyPivots, StochDivergence, IndexMomentumPanel, CandleFib and ZScoreReversion, no saved drawings. Not deployed by `deploy.ps1`; copy it to another terminal's `MQL5\Profiles\Templates` to use it there. |
@@ -39,7 +40,7 @@ MetaTrader 5 indicators. Each `.mq5` is the source; the `.ex5` next to it is the
 
 On this PC, run the deploy script (see below). It installs into every MT5 terminal at once.
 
-On another PC or a VPS, use **MT5 Kit Installer.exe**. It holds everything you added to Fusion except TradeRelay: these indicators and scripts, your EAs (QuickLot Panel, SpreadSentinel), services (LedgerBridge), include files and chart templates.
+On another PC or a VPS, use **MT5 Kit Installer.exe**. It holds everything you added to Fusion except TradeRelay: these indicators and scripts, your EAs (QuickLot Panel, SpreadSentinel), services (LedgerBridge), include files and the 4 `(clean)` chart templates.
 
 1. Here, run `deploy.ps1` first, then build the installer:
    ```
@@ -95,7 +96,7 @@ M15  EURAUD     Bear Engulfing  Fri 23:30 6h 18m   DOWNTREND t-1.84
 M20  AUS200     Bull Outside    Fri 22:20 7h 23m   UPTREND t+2.39
 ```
 
-- Click a row to open that symbol and timeframe. A new chart gets your template (default `regular currency pair`); a chart that's already open is just brought to the front.
+- Click a row to open that symbol and timeframe. A new chart gets your template (default `regular currency pair (clean)`); a chart that's already open is just brought to the front.
 - Scroll with the mouse wheel or the arrows when the list is long.
 - Time is the candle's open time in broker server time.
 
@@ -114,7 +115,7 @@ A pattern is listed when the TSM trend on that symbol / timeframe is on (UPTREND
 | Trend settings | TSM v4 defaults | lookback and t-stat settings (trend on at 1.5, off below 1.0), identical to TSMomentum v4 |
 | Rescan every N seconds | 10 | |
 | Popup alert / Push notification | on / off | fires once per new trend-aligned pattern, only while its candle is the latest closed one |
-| Template for charts opened from the list | `regular currency pair` | applied to charts the scanner opens; "" = none (EngulfingOutsideScanner has the same input) |
+| Template for charts opened from the list | `regular currency pair (clean)` | applied to charts the scanner opens; "" = none (EngulfingOutsideScanner has the same input) |
 
 To check a row against TSM: click it, add `TSMomentum_v4` with default inputs to the chart that opens, and its headline (UPTREND / DOWNTREND / NO TREND) should match the Trend column.
 
@@ -492,4 +493,4 @@ Script that opens a chart for every symbol in Market Watch with your template on
 - It opens the first symbol and loads the template on it before closing anything. If the template can't be loaded, it stops with an alert and closes nothing.
 - MT5 allows at most 100 charts; extra symbols are skipped with an alert.
 - A summary line goes to the Experts tab.
-- The `(clean)` template only exists in the Fusion Markets terminal. It is `regular currency pair` with the saved indicator drawings (pivot lines, divergence lines, countdown label) removed, so a drawing saved on one pair isn't pasted onto every chart. In other terminals, save a template and type its name in the box.
+- The `(clean)` template is `regular currency pair` with the saved indicator drawings (pivot lines, divergence lines, countdown label) removed, so a drawing saved on one pair isn't pasted onto every chart. The setup kit installs it in other terminals.

@@ -8,7 +8,7 @@
 //|  that candle, and lists the results in a panel on the chart.     |
 //+------------------------------------------------------------------+
 #property copyright   "EngulfingOutsideScanner"
-#property version     "2.93"
+#property version     "2.94"
 #property description "Scans all Market Watch symbols on H2 to W1 for bullish and bearish"
 #property description "engulfing (CandleSetups' rules, as SmaEngulfScanner) on the last closed candle, with"
 #property description "StochDivergence's blue line below 50 (bullish) / above 50 (bearish) on that candle."
@@ -94,7 +94,7 @@ input color InpBearColor    = clrSalmon;   // Bearish row
 input color InpBearBothColor= clrTomato;   // Bearish engulfing + outside row
 input color InpTrackColor   = C'40,42,55'; // Scrollbar track
 input color InpThumbColor   = C'110,110,140'; // Scrollbar thumb
-input string InpTemplate    = "regular currency pair"; // Template for charts opened from the list ("" = none)
+input string InpOpenTemplate = "regular currency pair (clean)"; // Template for charts opened from the list ("" = none)
 
 //--- constants
 #define PREFIX      "EOS_"
@@ -329,7 +329,7 @@ void OpenChart(const string sym, const ENUM_TIMEFRAMES tf)
 // MQL5 folder (where MT5 keeps Profiles\Templates); "" when none is set
 string TemplatePath()
   {
-   string name = InpTemplate;
+   string name = InpOpenTemplate;
    StringTrimLeft(name);
    StringTrimRight(name);
    if(name == "")

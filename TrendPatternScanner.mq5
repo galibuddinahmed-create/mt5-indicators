@@ -12,7 +12,7 @@
 //|  symbol / TF pairs that have a pattern, once per closed candle.  |
 //+------------------------------------------------------------------+
 #property copyright   "TrendPatternScanner"
-#property version     "1.12"
+#property version     "1.13"
 #property description "Scans all Market Watch symbols on M5 to H1 for engulfing and outside bars"
 #property description "on the last closed candle that agree with the TSMomentum v4 trend."
 #property description "Click a row in the panel to open that symbol / timeframe."
@@ -96,7 +96,7 @@ input color InpBearBothColor= clrTomato;   // Bearish engulfing + outside row
 input color InpCounterColor = C'105,105,120'; // Filtered (against / no trend) row
 input color InpTrackColor   = C'40,42,55'; // Scrollbar track
 input color InpThumbColor   = C'110,110,140'; // Scrollbar thumb
-input string InpTemplate    = "regular currency pair"; // Template for charts opened from the list ("" = none)
+input string InpOpenTemplate = "regular currency pair (clean)"; // Template for charts opened from the list ("" = none)
 
 //--- constants
 #define PREFIX        "TPS_"
@@ -350,7 +350,7 @@ void OpenChart(const string sym, const ENUM_TIMEFRAMES tf)
 // MQL5 folder (where MT5 keeps Profiles\Templates); "" when none is set
 string TemplatePath()
   {
-   string name = InpTemplate;
+   string name = InpOpenTemplate;
    StringTrimLeft(name);
    StringTrimRight(name);
    if(name == "")
