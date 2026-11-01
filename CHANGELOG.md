@@ -4,6 +4,14 @@ Versions match `#property version` in each `.mq5`.
 
 ## SmaEngulfScanner
 
+### 1.25 (2026-11-01)
+- **No alerts on Mondays** (Galib's request): "No alerts on Mondays" (`InpNoMonday`), on by default. On a Monday in London time there is no popup, push or alert-log line, so Ledger doesn't record that day's setups. They don't fire on Tuesday either. "Alerts paused / resumed" is silent that day too.
+- **Still on:** the grid, tooltips, Experts log and Ledger heartbeat. A trade placed on a Monday is still recorded by Ledger as a trade.
+- **Panel:** `quiet till Tue 10:00` from Friday's close and all through Monday.
+- **Past records stay:** Ledger keeps the setups it has, including 15 from Monday 26 October (22 alerts in the log).
+- **Checked** with a JavaScript copy of the window logic at 17 times from 1 Nov 2026 to 30 Mar 2027, across the UK clock change and with the setting off.
+- A chart must reload the scanner to get 1.25.
+
 ### 1.24 (2026-11-01)
 - **Trendline break** (Galib's request): the panel and every alert now say whether the pattern closed through a trendline, and whether the break is weak or strong. The rule comes from the hand-drawn lines on his 112 Ledger screenshots: against the trade, from the swing's wick tip, as steep as it can be with every close on the far side and up to 2 wicks through.
   - **Panel:** `BUY+` strong, `BUY~` weak, `BUY` no break, with a new legend. The tooltip names the line's start, so it can be found on the chart.

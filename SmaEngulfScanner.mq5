@@ -37,7 +37,8 @@
 //|  before the London open (06:00 London since 1.23; 07:00 in 1.22; |
 //|  the Tokyo open, 09:00 Tokyo, before) to an hour before the      |
 //|  London close (15:00 London since 1.17), DST followed, Monday to |
-//|  Friday (1.10).                                                  |
+//|  Friday (1.10). Mondays off by default (1.25): no popup, push or |
+//|  alert-log line, so nothing reaches Ledger.                      |
 //|  1.10: a list that stops updating gets a minute to come back     |
 //|  (the PC waking up, the indicator reloading) before it is off.   |
 //|  Alert log (1.13; alerts only since 1.20): every alert, with an   |
@@ -56,8 +57,8 @@
 //|  Design notes: docs/SmaEngulfScanner.md.                         |
 //+------------------------------------------------------------------+
 #property copyright   "Galib"
-#property version     "1.24"
-#define   SES_VERSION   "1.24"   // keep equal to #property version: the heartbeat tells Ledger which copy runs
+#property version     "1.25"
+#define   SES_VERSION   "1.25"   // keep equal to #property version: the heartbeat tells Ledger which copy runs
 #property description "The 28 FX pairs on the timeframes you pick: pullbacks to the SMA 20, then an engulfing or outside bar"
 #property description "in the daily bias' direction (CandleSetups' rules), with StochDivergence's blue line below 20 (BUY) /"
 #property description "above 80 (SELL). Alerts on a new one, optionally"
@@ -203,6 +204,7 @@ input bool  InpPrintToLog      = true;     // Print the signals to the Experts l
 input bool  InpLogSignals      = true;     // Alert log: every alert to a CSV (Common\Files\SmaEngulfScanner\<server>_alerts.csv)
 input bool  InpLedgerLink      = true;     // Ledger link: a heartbeat for Ledger, and Ledger's status on the info line
 input bool   InpAlertWindow    = true;     // Alerts only Monday to Friday, around the London session (daylight saving followed)
+input bool   InpNoMonday       = true;     // No alerts on Mondays: no popup or push, nothing in the alert log, so nothing reaches Ledger
 input string InpLondonOpen     = "08:00";  // London open, London time
 input string InpLondonClose    = "16:00";  // London close, London time
 input int    InpStartBefore    = 120;      // Start alerts this many minutes before the London open
@@ -1101,12 +1103,24 @@ void WindowOn(const datetime day, datetime &o, datetime &c)
   }
 
 //+------------------------------------------------------------------+
-// GMT date `day` has a window: Monday to Friday (1.10)
+// GMT date `day` has a window: Monday to Friday (1.10), Tuesday to Friday with InpNoMonday (1.25)
 bool WindowDay(const datetime day)
   {
    MqlDateTime dt;
    TimeToStruct(day, dt);
-   return(dt.day_of_week >= 1 && dt.day_of_week <= 5);
+   return(dt.day_of_week >= (InpNoMonday ? 2 : 1) && dt.day_of_week <= 5);
+  }
+
+//+------------------------------------------------------------------+
+// Mondays are off and it is Monday in London now (1.25): also with InpAlertWindow off
+bool MondayOff()
+  {
+   if(!InpNoMonday)
+      return(false);
+   datetime    now = TimeGMT();
+   MqlDateTime dt;
+   TimeToStruct((datetime)((long)now + ZoneOffsetSec(Z_LON, DayStart(now))), dt);
+   return(dt.day_of_week == 1);
   }
 
 //+------------------------------------------------------------------+
@@ -1128,11 +1142,11 @@ bool NextWindow(const datetime now, datetime &o, datetime &c)
   }
 
 //+------------------------------------------------------------------+
-// alerts may go out now (always, with InpAlertWindow off)
+// alerts may go out now (with InpAlertWindow off: always, except on a Monday that is off)
 bool InAlertWindow()
   {
    if(!InpAlertWindow)
-      return(true);
+      return(!MondayOff());
    datetime now = TimeGMT(), o, c;
    return(NextWindow(now, o, c) && now >= o);
   }
@@ -1159,7 +1173,8 @@ string WindowText()
 //+------------------------------------------------------------------+
 // "alerts till 19:00" inside the window, "quiet till 10:00" outside (PC
 // clock), with the day when the next one is more than a day off: after
-// Friday's window "quiet till Mon 10:00"
+// Friday's window "quiet till Mon 10:00" ("Tue" with InpNoMonday, and
+// all through a Monday that is off)
 string WindowState()
   {
    datetime now = TimeGMT(), o, c;
@@ -1167,14 +1182,15 @@ string WindowState()
       return("quiet");
    if(now >= o)
       return("alerts till " + TimeToString(PcTime(c), TIME_MINUTES));
-   return("quiet till " + (o - now > 86400 ? CandleTime(PcTime(o)) : TimeToString(PcTime(o), TIME_MINUTES)));
+   return("quiet till " + (o - now > 86400 || MondayOff() ? CandleTime(PcTime(o)) : TimeToString(PcTime(o), TIME_MINUTES)));
   }
 
 //+------------------------------------------------------------------+
-// one popup (and push) when list mode has no list left, one when it's back
+// one popup (and push) when list mode has no list left, one when it's back;
+// silent on a Monday that is off (1.25): a state that lasts is told on Tuesday
 void CheckPause()
   {
-   if(InpPairSource == SRC_ALL || (!InpAlerts && !InpPush))
+   if(InpPairSource == SRC_ALL || (!InpAlerts && !InpPush) || MondayOff())
       return;
    bool paused = ListsPaused();
    if(paused && !g_pauseShown)
@@ -2627,7 +2643,7 @@ void DrawPanel()
       info = "Scan " + TimeToString(g_lastScan, TIME_MINUTES | TIME_SECONDS)
              + (g_pending > 0 ? StringFormat("  |  loading: %d", g_pending) : "")
              + (!InpPush ? "" : (g_pushState == PUSH_OK ? "  |  push on" : "  |  PUSH NOT SET UP"))
-             + (InpAlertWindow ? "  |  " + WindowState() : "  |  click a cell to open")
+             + (InpAlertWindow ? "  |  " + WindowState() : (MondayOff() ? "  |  no alerts on Mondays" : "  |  click a cell to open"))
              + (InpLedgerLink ? "  |  " + LedgerText() : "");
    bool pushWarn   = InpPush && g_pushState != PUSH_OK;
    bool ledgerWarn = InpLedgerLink && g_ledgerState != LEDGER_OK;
@@ -2636,11 +2652,13 @@ void DrawPanel()
                        : "BUY / SELL alerts also go to the MT5 app on your phone (MetaQuotes ID in Tools > Options > Notifications). "
                          "At most 10 pushes a minute; several signals share one push.");
    if(InpAlertWindow)
-      infoTip += " Alerts run Monday to Friday from "
+      infoTip += " Alerts run " + (InpNoMonday ? "Tuesday" : "Monday") + " to Friday from "
                  + (InpStartBefore > 0 ? StringFormat("%d min before ", InpStartBefore) : "") + "the London open (" + InpLondonOpen + " London) to "
                  + (InpStopBefore > 0 ? StringFormat("%d min before ", InpStopBefore) : "") + "the London close (" + InpLondonClose
                  + " London), " + WindowText() + " on this PC's clock; daylight saving is followed. "
                  "Outside it the grid still shows every signal, but there's no popup or push.";
+   if(InpNoMonday)
+      infoTip += " On Mondays (London time) the grid still shows every signal, but nothing alerts or goes to the alert log, so Ledger doesn't record them.";
    if(InpLedgerLink)
       infoTip += LedgerTip();
    string legend = StringFormat("+ strong ~ weak TL break | n candles ago | touch: SMA%d | D C F", InpMAPeriod);

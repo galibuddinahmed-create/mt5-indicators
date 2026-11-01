@@ -2,7 +2,7 @@
 
 Everything needed to change this indicator safely: what it does, how each part works, why it works that way, and what to test. User-facing basics are in the [README](../README.md#smaengulfscanner). Version history is in [CHANGELOG.md](../CHANGELOG.md).
 
-Current version: **1.24** (`#property version` in `SmaEngulfScanner.mq5`). Object prefix `SES_`.
+Current version: **1.25** (`#property version` in `SmaEngulfScanner.mq5`). Object prefix `SES_`.
 ## Purpose
 
 Galib trades pullbacks in the direction of the bigger picture. On the BUY side of the daily bias (price above today's pivot point), price pulls back to the 20 SMA (or within a hair of it) and StochDivergence's blue line goes below 20. Then a bullish engulfing closes at or beyond the 78.6% fib level of its own range. The SELL side is the mirror case, with the blue line above 80. The trigger also closes on the trade side of the M30 EMA 200: above it for a BUY, below for a SELL. Once the day has reached DailyPivots' R3 or S3, nothing more on that pair until the next day. The scanner watches for that on the 28 FX pairs:
@@ -25,6 +25,7 @@ Decisions Galib made (2026-10-23):
 | Windows with a longer pattern (1.07) | the SMA touch and the stochastic may be anywhere in the pattern, from the engulfed candle to the trigger |
 | Close side (Galib's clarification, 1.07) | a SELL's trigger closes below the 20 SMA, a BUY's above: `InpCloseTrendSide`, on since 1.00 |
 | Alert window (1.08) | popups and pushes only from two hours before the London open (06:00 London since 1.23; 07:00 in 1.22; the Asian (Tokyo) open, 09:00 Tokyo, before) to an hour before the London close (15:00 London since 1.17; the close itself, 16:00 London, before), following the clock changes. Monday to Friday only since 1.10. |
+| No Mondays (1.25) | on by default: on Mondays nothing alerts and nothing goes to the alert log, so Ledger doesn't record that day's setups (Galib's request). The grid still shows them. |
 | Forward test, not backtest (1.13) | the system is discretionary, so Galib judges it on live trading only. The scanner logs every alert (1.20; every signal in 1.13–1.19), and Ledger records each as an accepted or a rejected trade. |
 | Lists going missing (1.10) | a list counts as off only after a minute without updates, so the PC waking up or CSM / FMM reloading gives no "paused / resumed" notice |
 | Pivot stop (1.09) | no signal on a pair once its day's high has reached DailyPivots' Fibonacci R3 or its low S3, in either direction, until the next day (Galib's rule) |
@@ -343,7 +344,7 @@ A signal alerts only when **all** of these hold:
 3. **The candle is fresh:** it closed less than one bar ago in server time (TrendPatternScanner's `IsFresh`). Weekend and late-loaded candles are shown but never alerted.
 4. **It hasn't alerted before:** `SES_A_<symbol>_<tf>` stores the open time of the last candle alerted for that pair and timeframe.
 5. **Not start-up silence:** the first time a pair / timeframe is ever seen on a terminal (no global variable yet), during start-up, it is recorded silently. Start-up ends when a scan finishes with nothing pending, or after 12 retries.
-6. **Inside the alert window** (1.08, Monday to Friday since 1.10, [below](#alert-window-inalertwindow-108)). A signal outside it is recorded as alerted, so it doesn't fire when the window opens.
+6. **Inside the alert window** (1.08, Monday to Friday since 1.10, no Mondays by default since 1.25, [below](#alert-window-inalertwindow-108)). A signal outside it is recorded as alerted, so it doesn't fire when the window opens.
 7. **Within 15 seconds of the close** (1.15, Galib's choice; 60 s in 1.15, 15 s since 1.16): `InpAlertWithin` seconds after the candle closed, by `TimeTradeServer`.
    - **Later:** a pair that joined the lists after the close, or a scanner that has just started or woken. The signal is recorded as alerted and logged with the fate `late`, without a popup or push.
    - **Why:** Galib enters at the next candle's open, so an alert minutes after the close can't be taken as his setup.
@@ -379,6 +380,14 @@ Popups and pushes go out only from **two hours before the London open** (`InpLon
 - **Clock changes:** both ends are in London time; `ZoneOffsetSec` comes from IndexSessions.
   - London is GMT+1 from the last Sunday of March to the last Sunday of October, GMT+0 otherwise. (1.08–1.21's start was in Tokyo time, GMT+9 all year.)
   - The window is worked out in GMT from the PC's clock (`TimeGMT`), so the broker's own switch (Fusion GMT+3 → GMT+2 on 1 November) doesn't move it.
+- **No Mondays (1.25, `InpNoMonday`, on; `WindowDay`, `MondayOff`):** Galib's request: no notifications on Mondays, and Ledger shouldn't record that day's setups.
+  - **How:** Monday has no window, so `CheckNew` treats its signals like quiet hours: recorded as alerted, no popup, push or `LogAlert` line. Ledger's setups come only from that log, so none appear. They don't fire on Tuesday either.
+  - **Still on:** the grid, the tooltips, the Experts log and the Ledger heartbeat. A trade Galib places on a Monday is still recorded by Ledger as a trade, through its own bridge.
+  - **"Alerts paused / resumed":** silent all Monday (`CheckPause` returns early). A pause that lasts is told once Monday ends in London.
+  - **Which Monday:** the London date, like the window. With the default hours that's Monday 10:00–19:00 UAE in UK winter time; alerts resume Tuesday 10:00. With `InpAlertWindow` off, the same London date is off, and the info line says `no alerts on Mondays`.
+  - **Panel:** `quiet till Tue 10:00` from Friday's close and all through Monday. The info tooltip says "Tuesday to Friday".
+  - **Past records:** Ledger keeps the setups it already has, including 15 from Monday 26 October (22 alerts in the log).
+  - **Checked** with a JavaScript copy of `WindowDay` / `NextWindow` / `WindowState` / `MondayOff` at 17 times from 1 Nov 2026 to 30 Mar 2027, across the UK clock change and with the setting off.
 - **Monday to Friday (1.10, `WindowDay`):** there is no window on Saturday or Sunday. A window belongs to its London date, which is also its GMT date (`WindowOn`'s `day`; its Tokyo date in 1.10–1.21). So the week's alerts run from Monday 07:00 to Friday 15:00 London time.
   - **Why:** BUY / SELL alerts can't fire at the weekend anyway, because Friday's last candles are never fresh. But before 1.10 the "alerts paused / resumed" notice could still be pushed on Saturday or Sunday between 04:00 and 19:00 UAE.
   - **Holidays** (Christmas, New Year) aren't known. With no new candles nothing can alert then either.
@@ -415,7 +424,7 @@ Galib's system is discretionary, so he tests it forward, not on history. With `I
   | `csm`, `fmm` | each list for the pair: `+1` buy / uptrend, `-1` sell / downtrend, `0` not listed, `?` not live |
   | `list_mode` | the mode then, e.g. `CSM and FMM lists` |
 
-- **Not logged:** signals that didn't alert (not on the lists, quiet hours, late, start-up, alerts off), signals older than a candle, touches.
+- **Not logged:** signals that didn't alert (not on the lists, no trendline break with `InpTlOnly` on, quiet hours, Mondays with `InpNoMonday` on, late, start-up, alerts off), signals older than a candle, touches.
 - **27 October:** Fusion's MT5 had loaded the scanner at 07:44, before 1.20 was deployed (08:13). Deploying copies and compiles the files but doesn't reload a copy already on a chart, so the old copy wrote that day's 46 alerts to the old `FusionMarkets-Demo.csv`. Ledger 1.10 reads the old file's "alert" rows too (same ids), and 1.21's link shows a stale copy on both sides.
 
 ### Ledger link (`LinkTick`, `WriteStatus`, `ReadLedger`, 1.21)
@@ -544,6 +553,7 @@ CSM and FMM open charts with different templates, and the scanner follows the li
 | | Alert log: every alert to a CSV (1.13; alerts only since 1.20) | on | `Common\Files\SmaEngulfScanner\<server>_alerts.csv` |
 | | Ledger link: a heartbeat for Ledger, and Ledger's status on the info line (1.21) | on | [Ledger link](#ledger-link-linktick-writestatus-readledger-121) |
 | | Alerts only Monday to Friday, around the London session (1.08) | on | daylight saving followed; Monday to Friday since 1.10 |
+| | No alerts on Mondays (1.25) | on | no popup, push or alert-log line, so nothing reaches Ledger; `InpNoMonday` |
 | | London open / London close, London time (1.22; "Tokyo open" 09:00 Tokyo before) | 08:00 / 16:00 | `HH:MM` |
 | | Start alerts this many minutes before the London open (1.22) | 120 (60 in 1.22) | alerts start 06:00 London; 0 = at the open |
 | | ...and stop them this many minutes before the London close (1.17) | 60 | alerts end 15:00 London; 0 = at the close |
@@ -587,7 +597,7 @@ These don't collide with any other indicator in this repo, so all can run on one
 | Alert log (1.13; alerts only since 1.20) | `LogAlert` (was `LogSignal`), `IsoTime`, `LogServer`, `LogList` |
 | Ledger link (1.21) | `LinkTick`, `CountToday`, `WriteStatus`, `TerminalId`, `ReadLedger`, `LedgerState`, `VersionNewer`, `LedgerText`, `LedgerTip` |
 | Phone (1.04) | `QueuePush`, `PushState`, `PushProblem`, `PushHowTo`, `SendPushes` |
-| Alert window (1.08) | `WindowOn`, `WindowDay` (1.10), `NextWindow` (1.10), `InAlertWindow`, `PcTime`, `WindowText`, `WindowState`; `CandleTime` for the day; `ZoneOffsetSec`, `DayStart`, `ParseHHMM` from `Include/IndexSessions.mqh` |
+| Alert window (1.08) | `WindowOn`, `WindowDay` (1.10), `MondayOff` (1.25), `NextWindow` (1.10), `InAlertWindow`, `PcTime`, `WindowText`, `WindowState`; `CandleTime` for the day; `ZoneOffsetSec`, `DayStart`, `ParseHHMM` from `Include/IndexSessions.mqh` |
 | Panel | `DrawPanel`, `MeasureFont`, `CX`, `EnsureObject`, `IsUsed`, `CreateRect`, `CreateButton`, `CreateLabel` |
 | Helpers | `AddTf`, `ScrollBy`, `InPanel`, `ScrollGv`, `SetTimer`, `CloseSeconds` (1.14), `DirRuleText`, `BiasMark`, `BiasColor`, `BiasTip`, `ListsLine`, `ListsTip`, `ListMark`, `ListColor`, `ListTip`, `PairTip`, `CellText`, `CellColor`, `CellTip`, `CandleTime`, `TfName` |
 
@@ -732,6 +742,7 @@ These are 1.11's rules on 12–23 October (9.5 trading days).
 
 | Decision | Why |
 |---|---|
+| Mondays off through the alert window, not in Ledger (1.25, Galib's request) | Ledger's setups come only from the alert log, so not writing the line keeps Monday out of Ledger with no change there. Using the window's rule means a Monday signal is also never sent late on Tuesday. |
 | Trendline break inside the scanner, off as a filter by default (1.24, Galib's choice) | He wants it on the dashboard and in the notifications he already reads, not on a separate indicator. Off by default keeps the same signals alerting during the forward test. |
 | Trendline rule read from his own charts (1.24) | The settings were chosen on hand lines read from his screenshots and checked once on later ones, never on trade outcomes, so strong / weak describes the break without claiming to predict the result. |
 | New indicator, not a mode of TrendPatternScanner | Different symbols (a fixed 28-pair list, not Market Watch), a different trend (here the daily bias, not TSM), the SMA touch, and a grid instead of a hit list. Separate prefixes let both run together. |

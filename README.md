@@ -189,7 +189,8 @@ GBPUSD  ▼ · ▼  ·       SELL~ 2 ·       ·       ▼ touch ·       ·
   - `RESTART MT5`: a newer scanner is installed than the one on this chart. Close and reopen MT5 to load it.
 
   Ledger shows the scanner in its sidebar the same way, and gets each alert about a second after it is sent. "Ledger link" turns this off.
-- **Alert hours:** popups and pushes only go out Monday to Friday, from two hours before the London open (06:00 London, since 1.23; an hour before in 1.22, the Tokyo open before that) to an hour before the London close (15:00 London, since 1.17: no new trades in London's last hour).
+- **No Mondays (1.25, on by default):** on Mondays (London time) nothing alerts and nothing goes to the alert log, so Ledger doesn't record that day's setups. The grid still shows them, and they don't fire on Tuesday. The info line says `quiet till Tue 10:00`. A trade you place on a Monday is still recorded by Ledger as a trade, and past Monday setups stay in Ledger. "No alerts on Mondays" turns it off.
+- **Alert hours:** popups and pushes only go out Monday to Friday (Tuesday to Friday with Mondays off), from two hours before the London open (06:00 London, since 1.23; an hour before in 1.22, the Tokyo open before that) to an hour before the London close (15:00 London, since 1.17: no new trades in London's last hour).
   - In UAE time that's 10:00–19:00 from 26 October to late March, and 09:00–18:00 while the UK is on summer time. The UK clock change is followed automatically.
   - "Start alerts this many minutes before the London open" and "...stop them this many minutes before the London close" set the hours (0 = at the open / close).
   - Outside those hours the grid still shows everything, and the info line says `quiet till 10:00`. After Friday's window it says `quiet till Mon 10:00`, and nothing reaches your phone at the weekend.
