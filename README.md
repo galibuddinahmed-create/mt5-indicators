@@ -130,8 +130,8 @@ SMA20 ENGULF + STO 20/80  |  28 pairs x 7 TF  |  2 buy  1 sell
 Alerts: CSM and FMM lists  |  CSM live  |  FMM live
 Scan 09:41:05  |  push on  |  alerts till 19:00  |  Ledger OK
 PAIR    D C F  M5      M6      M10     M12     M15     M20     M30
-EURUSD  ▲ ▲ ▲  BUY     ·       ▲ touch ·       ·       ·       ·
-GBPUSD  ▼ · ▼  ·       SELL 2  ·       ·       ▼ touch ·       ·
+EURUSD  ▲ ▲ ▲  BUY+    ·       ▲ touch ·       ·       ·       ·
+GBPUSD  ▼ · ▼  ·       SELL~ 2 ·       ·       ▼ touch ·       ·
 ```
 
 | Column / cell | Means |
@@ -140,7 +140,8 @@ GBPUSD  ▼ · ▼  ·       SELL 2  ·       ·       ▼ touch ·       ·
 | `·` | no setup on that timeframe |
 | `▲ touch` | BUY side, price reached the SMA (within 0.15 ATR) and the blue line went below 20, in the last 2 closed candles or on the current one: an engulfing now would count |
 | `BUY` / `SELL 2` | a bullish / bearish engulfing on the BUY / SELL side of the PP. It closes on that side of the SMA and at or beyond the 78.6% fib level of its own range, after price touched the SMA and the blue line went below 20 / above 80 on it or the 2 candles before. The number is candles closed since (none = the last closed candle). |
-| grey | not on the lists (below): no alert |
+| `BUY+` / `BUY~` | the pattern broke a trendline: `+` strong, `~` weak. No mark = no break. |
+| grey | not on the lists (below), or no trendline break with "Alert only when the pattern broke a trendline" on: no alert |
 
 - **Direction:** the daily bias of the trigger candle's own day, its close against that day's PP. Your 37 trend continuation trades from 16–23 October all went that way. "BUY / SELL direction from" can switch back to the 20 SMA's slope (1.00–1.01) or require both.
 - **The trigger is CandleSetups' engulfing** (Original, same inputs and defaults). An engulfing that is also an outside bar counts too (`EB_SkipIfOutside` off). The engulfed candle may be either colour (`EB_PrevOppColor` off, CandleSetups' default). 1.18 required the opposite colour, but that lost your EURCAD M6 winner of 23 October, so 1.19 turned it off again. Turn it on to require a bullish candle before a bearish engulfing (and the reverse). Outside bars on their own are off by default; "Outside bars count as triggers too" turns them on.
@@ -148,6 +149,11 @@ GBPUSD  ▼ · ▼  ·       SELL 2  ·       ·       ▼ touch ·       ·
 - **Bollinger rule:** a trigger that touches the middle band and the upper or lower band is invalid.
 - **M30 EMA 200:** a BUY's trigger must close above the 200 EMA of the M30 chart, a SELL's below it. That's the white Moving Average in your templates (200, Exponential, Close) as it shows on M30. On an M5 chart the white line is the M5 EMA, a different line. Hover `D` for the EMA now; the `D` mark goes grey while price is on the wrong side for the bias. "BUY only if the trigger closes above the EMA..." turns it off; the period and timeframe are inputs.
 - **R3 / S3 stop:** once a pair's day has reached DailyPivots' R3 or S3 (Fibonacci), no new BUY / SELL or `touch` on it until the next day, in either direction. Signals from before the hit stay. The `D` mark goes grey and its tooltip says so. On 13–22 October that happened on 38% of pair-days. "No signals once the day's high reached R3..." turns it off.
+- **Trendline break (1.24):** every signal says whether its pattern closed through a trendline drawn the way you draw them: against the trade, from the swing's wick tip, as steep as it can be with every close on the far side and up to 2 wicks through.
+  - **Strong or weak:** strong has at least half the body past the line and a body at least 1.2x the last 5 candles' average. Any other break is weak.
+  - **Where it shows:** the cell's `+` or `~`, the popup (`trendline STRONG`, `trendline weak`, `no trendline break`) and the push (`TL strong`, `TL weak`, `no TL`). The tooltip names where the line starts, so you can find it on the chart.
+  - **Only breaks:** "Alert only when the pattern broke a trendline" is off by default, so the same signals alert as before. On, a signal with no break stays grey with no alert. On the 91 alerts from 26–30 October it would have removed 17.
+  - **Tested on your lines:** it found the break on the same candle on 30 of 35 hand-drawn lines from 26–30 October. Strong describes how the break looks; on your setups it doesn't show better what-if R than weak.
 - **Close rule:** the engulfing must close at or beyond the 78.6% Fibonacci level of its own range. For a BUY that's measured from its low to its high; for a SELL, from its high to its low. Its tooltip shows where it closed ("closed at 91% of its range"). The level is an input (0 = off).
 - **Touch tolerance:** price within 0.15 ATR(14) of the SMA counts as a touch. Your trades often turned a fraction of a pip before the middle band. Set it to 0 to require a real touch.
 - **The stochastic is StochDivergence's blue Sto Main line** (5, 3, 3), recomputed by the scanner, so StochDivergence doesn't have to be on any chart. It's strict: triggers whose stochastic didn't get past 20 / 80 aren't shown. "Stochastic filter" inputs: off switch, %K / slowing, levels, and the number of candles.
@@ -189,7 +195,7 @@ GBPUSD  ▼ · ▼  ·       SELL 2  ·       ·       ▼ touch ·       ·
   - Outside those hours the grid still shows everything, and the info line says `quiet till 10:00`. After Friday's window it says `quiet till Mon 10:00`, and nothing reaches your phone at the weekend.
   - On 15–23 October this kept about 15 of the ~37 "Both lists" alerts a day (14 with 1.22's hours, 23 with 1.17–1.21's). 26 of your 70 trades from 16 to 29 October were entered before 06:00 London and would get no alert now.
   - Inputs set the times, or turn the window off.
-- **On your phone:** each alert also goes to the MT5 app as a push, e.g. `SMA engulf: EURUSD M15 BUY (above PP, sto 14, CSM+FMM)`.
+- **On your phone:** each alert also goes to the MT5 app as a push, e.g. `SMA engulf: EURUSD M15 BUY (above PP, sto 14, TL strong, CSM+FMM)`.
   - **Setup:** in the terminal that runs the scanner, Tools > Options > Notifications: tick "Enable Push notifications", enter the MetaQuotes ID shown in the MT5 app on your phone, press Test. Fusion already has this.
   - **Info line:** `push on` when it works. If it isn't set up, it shows `PUSH NOT SET UP` and one popup says how to fix it.
   - **Limits:** MT5 allows 10 pushes a minute, so busy moments share pushes. The PC and terminal must be running.

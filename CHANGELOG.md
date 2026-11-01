@@ -4,6 +4,15 @@ Versions match `#property version` in each `.mq5`.
 
 ## SmaEngulfScanner
 
+### 1.24 (2026-11-01)
+- **Trendline break** (Galib's request): the panel and every alert now say whether the pattern closed through a trendline, and whether the break is weak or strong. The rule comes from the hand-drawn lines on his 112 Ledger screenshots: against the trade, from the swing's wick tip, as steep as it can be with every close on the far side and up to 2 wicks through.
+  - **Panel:** `BUY+` strong, `BUY~` weak, `BUY` no break, with a new legend. The tooltip names the line's start, so it can be found on the chart.
+  - **Popup:** `... | trendline STRONG | ...`, `trendline weak` or `no trendline break`. **Push:** `TL strong`, `TL weak` or `no TL`. The Experts log says the same.
+- **"Alert only when the pattern broke a trendline"** (`InpTlOnly`), off by default, so the same signals alert as in 1.23. On, a signal with no break gets no popup, push or log line, and its cell turns grey.
+- **Tested on his lines:** a break on the same candle on 23 of 29 lines from 15–23 Oct, used to choose the settings, and 30 of 35 from 26–30 Oct, checked once. It fires on 42% of engulfing candles.
+- **On the 91 alerts in the log (26–30 Oct):** 60% strong, 21% weak, 19% none, so the setting would have removed 17. Strong doesn't show better what-if R than weak (n=53, +0.002R, range −0.344 to +0.359; n=31, +0.041R, range −0.394 to +0.482). No break is not enough data (n=15).
+- The alert log's columns are unchanged, and a chart must reload the scanner to get 1.24.
+
 ### 1.23 (2026-10-29)
 - **Alerts start two hours before the London open** (Galib's request): "Start alerts this many minutes before the London open" (`InpStartBefore`) defaults to 120 instead of 60, so the window is 06:00–15:00 London time.
   - **In UAE time:** 10:00–19:00 while the UK is on winter time (now, until 28 March 2027), 09:00–18:00 in UK summer time.

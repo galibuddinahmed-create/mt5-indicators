@@ -2,7 +2,7 @@
 
 Everything needed to change this indicator safely: what it does, how each part works, why it works that way, and what to test. User-facing basics are in the [README](../README.md#smaengulfscanner). Version history is in [CHANGELOG.md](../CHANGELOG.md).
 
-Current version: **1.20** (`#property version` in `SmaEngulfScanner.mq5`). Object prefix `SES_`.
+Current version: **1.24** (`#property version` in `SmaEngulfScanner.mq5`). Object prefix `SES_`.
 ## Purpose
 
 Galib trades pullbacks in the direction of the bigger picture. On the BUY side of the daily bias (price above today's pivot point), price pulls back to the 20 SMA (or within a hair of it) and StochDivergence's blue line goes below 20. Then a bullish engulfing closes at or beyond the 78.6% fib level of its own range. The SELL side is the mirror case, with the blue line above 80. The trigger also closes on the trade side of the M30 EMA 200: above it for a BUY, below for a SELL. Once the day has reached DailyPivots' R3 or S3, nothing more on that pair until the next day. The scanner watches for that on the 28 FX pairs:
@@ -29,6 +29,7 @@ Decisions Galib made (2026-10-23):
 | Lists going missing (1.10) | a list counts as off only after a minute without updates, so the PC waking up or CSM / FMM reloading gives no "paused / resumed" notice |
 | Pivot stop (1.09) | no signal on a pair once its day's high has reached DailyPivots' Fibonacci R3 or its low S3, in either direction, until the next day (Galib's rule) |
 | EMA filter (1.11) | a BUY only if the trigger closes above the 200 EMA of the M30 chart, a SELL only below it (Galib's filter). The templates' white Moving Average is that line: 200, Exponential, Close. |
+| Trendline break (1.24) | the panel and every alert say whether the pattern closed through a trendline, weak or strong. "Alert only when the pattern broke a trendline" is off by default, so the same signals alert as before and the forward test stays comparable. |
 | Panel | grid of all 28 pairs × the timeframes turned on |
 | Default timeframes | every MT5 timeframe from M5 to M30: M5, M6, M10, M12, M15, M20, M30 |
 | Trigger | CandleSetups' engulfing rule (GitHub `galibuddinahmed-create/CandleSetups`, 3.10) with its defaults. Its outside-bar rule is an option (1.02), off by default since 1.03. |
@@ -54,8 +55,8 @@ OnTimer ─> Scan() ─> DrawPanel() ─> set next timer
              │    ├─ UpdateEma()                       M30 EMA200, recomputed when an M30 bar closes
              │    └─ for each timeframe turned on
              │         ├─ CopyRates(shift 0 .. BarsNeeded-1)
-             │         ├─ EvalCell()                   PP, SMA, stochastic, direction, R3 / S3 hit, newest signal, touch
-             │         ├─ CheckNew()                   signal on the last closed candle, allowed by the lists
+             │         ├─ EvalCell()                   PP, SMA, stochastic, direction, R3 / S3 hit, newest signal, its trendline break, touch
+             │         ├─ CheckNew()                   signal on the last closed candle, allowed by the lists (and the trendline setting)
              │         └─ LogAlert()                   each alert to the alert CSV, for Ledger (1.20)
              ├─ CheckPause()                           popup when list mode has had no list for a minute
              ├─ SendAlerts()                           popup per signal, one combined push
@@ -121,7 +122,7 @@ What each cell shows (`EvalCell`), the first match wins:
 
 | State | Text | When |
 |---|---|---|
-| `CELL_SIGNAL` | `BUY` / `SELL`, with `n` from the second candle on (`BUY 3`) | the newest signal among the last `InpShowBars` (5) closed candles; `n` = candles closed since. A trigger that fails any rule, the stochastic included, isn't a signal and isn't shown. |
+| `CELL_SIGNAL` | `BUY` / `SELL`, with `+` for a strong trendline break or `~` for a weak one (1.24), and `n` from the second candle on (`BUY+ 3`) | the newest signal among the last `InpShowBars` (5) closed candles; `n` = candles closed since. A trigger that fails any rule, the stochastic included, isn't a signal and isn't shown. |
 | `CELL_TOUCH` | `▲ touch` / `▼ touch` | everything but the trigger is in place. The direction is on (last closed candle). Price is at the SMA on the forming candle or within the last `InpTouchBars − 1` closed candles. The stochastic is beyond its level on the forming candle or within the last `InpStochBars − 1` closed ones. A trigger closing now would count. Today hasn't reached R3 / S3 (1.09). The forming candle is on the trade side of the M30 EMA 200 (1.11). The forming candle is used only for this display, never for a signal. |
 | `CELL_TREND` | `·` with the daily bias; `▲` / `▼` / `─` with the SMA slope or both | no setup. With the daily bias the direction is the same on every timeframe, so it's in the `D` column instead. Once today reached R3 / S3, the tooltip says so (1.09). |
 | `CELL_LOADING` | `··` | no history yet |
@@ -177,6 +178,59 @@ Galib takes a bullish pattern only above the 200 EMA of the M30 chart and a bear
   - **Raw signals:** 184 → 153 a day with the lists ignored (−17%).
   - **Alerts:** "Either list" 80 → 78 a day; inside the alert hours 50 → 48.
   - **Why so few alerts go:** a pair on CSM's or FMM's list in a direction is mostly already on that side of the M30 EMA 200, so the filter mainly cuts signals the lists were already holding back.
+
+### Trendline break (`TlBreakAt`, 1.24)
+
+Galib tags "short term trendline break" on 92 of his 119 decisions. The scanner now reports it for each signal. It never makes or removes a signal; only `InpTlOnly` affects whether one alerts.
+
+**How he draws them.** From all 112 Ledger screenshots on 1 November (66 distinct charts show a hand line; bar counts by eye, about ±1):
+
+- **Against the trade:** rising lines with sells, falling lines with buys, covering only the latest counter-move.
+- **Anchor:** the wick tip of that move's extreme on most lines. On about 1 in 6 he skips an older, more extreme wick for a newer swing.
+- **Length:** usually 3–11 candles from anchor to break, median 5–6.
+- **Angle:** steep, touching only 0–3 candles, with up to 5 wicks through. Almost no candle closes through before the break.
+- **Reversal and continuation:** built the same way, so the rule doesn't separate them. There are only 4 hand-drawn reversal lines: not enough data to say they behave differently.
+- **Caveat:** the selected dots suggest some lines were adjusted around the entry, so a few may be fitted with hindsight.
+
+**The rule, for a SELL (a BUY is the mirror):**
+
+| Step | Rule |
+|---|---|
+| Candles checked | the pattern, from the first candle after the engulfed one to the trigger, oldest first (`EvalCell`). The first to break a line counts. It must close the trade's way. |
+| Anchor | a swing low `InpTlMinBars` (3) to `InpTlMaxBars` (11) candles back: at or below the 2 candles before it, with no later candle at or below it |
+| Size | the highest high since is at least `InpTlMinMoveAtr` (2.0) × ATR(14) above the anchor |
+| Line | from the anchor's wick tip, the steepest line with every close above it and at most `InpTlMaxPierce` (2) wicks under |
+| Which anchor | the oldest one whose line this candle breaks |
+| Break | the close is below the line, with at least `InpTlMinPastPct` (10) % of the body past it |
+| Strong | at least `InpTlStrongPct` (50) % of the body past the line, and a body at least `InpTlLargeBody` (1.2) × the average of the 5 candles before. Anything else is weak. |
+
+- **Engulfing isn't a strength test,** because every scanner trigger already engulfs.
+- **Cost:** it runs only on a signal candle. `BarsNeeded` covers the lookback and stays at 30 bars with the defaults.
+- **Not drawn:** the scanner has no chart overlay. The tooltip gives the anchor's time and price so the line can be found.
+- **Not in the alert log:** the CSV is unchanged, because Ledger reads it and its parser isn't in this repo.
+
+**`InpTlOnly` (off by default):** a signal with no break gets no popup, push or log line, the same as a pair not on the lists (`Notifies`). Its cell turns grey, its tooltip says why, the header's count leaves it out, and the lists line reads `Alerts: CSM and FMM lists + TL`. Weak and strong both count.
+
+**Tested** (`research/tlb_test/`, not in git, on Fusion's cache files):
+
+| Test | Result |
+|---|---|
+| Hand lines, 15–23 Oct, used to choose the settings | a break on the same candle on 23 of 29 (79%); anchor within 1 candle on 22 of those 23; 15 strong |
+| Hand lines, 26–30 Oct, checked once, not tuned on | 30 of 35 (86%); anchor within 1 candle on 29 of those 30; 22 strong. Reversal lines: 2 of 4, not enough data. |
+| How often it fires, 15–23 Oct on the tuning pairs and timeframes | 36 of 100 candles; 42% of engulfing candles, by a simple body check |
+| The 91 alerts in the alert log, 26–30 Oct | 55 strong (60%), 19 weak (21%), 17 none (19%). `InpTlOnly` would have removed those 17. |
+| Ledger's 99 setups by whether taken, by the first alert's candle | taken: 22 strong, 4 weak, 3 none. Rejected: 22, 21, 9. Missed: 9, 6, 3. |
+
+What-if R on those 99 setups (the journal's per-setup figure; the group means and bootstrap ranges are worked out in `tl_alerts.js`, inference only):
+
+| Group | n | What-if R | 95% range |
+|---|---|---|---|
+| Strong | 53 | +0.002 | −0.344 to +0.359 |
+| Weak | 31 | +0.041 | −0.394 to +0.482 |
+| Any break | 84 | +0.016 | −0.248 to +0.300 |
+| No break | 15 | not enough data (−0.460) | −1.000 to +0.087 |
+
+Strong and weak describe how a break looks. On these setups strong doesn't show better results than weak. The settings were chosen on the hand lines, never on outcomes. If they change, change `research/tlb_test/tl_rules.js` too and rerun.
 
 ### 3- and 4-candle engulfing (`TriggerAt`, `IndecisionAt`, 1.07)
 
@@ -282,7 +336,7 @@ CSM (2.92+) and FMM (1.07+) publish their lists as temporary terminal global var
 A signal alerts only when **all** of these hold:
 
 1. **It's on the last closed candle** (`sigAge == 0`).
-2. **The list mode allows it** (`Allowed`), by lists worked out after the candle closed (1.14).
+2. **The list mode allows it** (`Allowed`, within `Notifies`, which with `InpTlOnly` on also needs a trendline break, 1.24), by lists worked out after the candle closed (1.14).
    - **Waiting for fresh lists:** the scanner notes when it first sees a signal's candle closed (`Cell.seenTime`, `seenAt`). It decides only once each live list the mode uses has a heartbeat newer than that (`ListsUpdatedSince`). With CSM 2.93 / FMM 1.11 that's a second or two; with older builds up to 5 s.
    - **Lists read:** at the start of each scan.
    - **Late joins:** a pair that joins a list later used to alert while the candle was fresh. Example: CADCHF M10 / M12 alerted at 15:15:32 on 26 October, 5 and 3 minutes after their candles closed, when CADCHF joined both lists. Since 1.15 that's item 7.
@@ -298,8 +352,9 @@ A signal alerts only when **all** of these hold:
 
 Output:
 
-- **Popup** (`InpAlerts`, on): `SMA engulf: M15 EURUSD BUY | engulfing after SMA20 touch, above PP, stoch 14 | CSM buy, FMM up`.
+- **Popup** (`InpAlerts`, on): `SMA engulf: M15 EURUSD BUY | engulfing after SMA20 touch, above PP, stoch 14 | trendline STRONG | CSM buy, FMM up`.
   - The trigger is `engulfing`, `outside bar` or `engulfing + outside bar`.
+  - The trendline part reads `trendline STRONG`, `trendline weak` or `no trendline break` (1.24, `TlText`).
   - The direction reads `above PP` / `below PP` (daily bias), `SMA rising` / `SMA falling` (slope), or both (`DirText`).
   - `stoch 14` is the blue line's low (BUY) / high (SELL) in the window; it's left out with the filter off.
   - The last part names the lists that have the pair this way; it's left out in "All pairs" mode.
@@ -386,7 +441,7 @@ Galib's request: the scanner and Ledger talk to each other constantly, and alert
 
 MT5's `SendNotification` sends a push to the MT5 app of the MetaQuotes ID entered in the terminal: **Tools > Options > Notifications**, "Enable Push notifications" ticked, the ID from the phone app's settings, **Test** to check. The indicator can't set this itself; only the terminal the scanner runs in needs it. On this PC, Fusion has it (checked 2026-10-23); the other four terminals don't.
 
-- **What goes out:** one short line per new BUY / SELL, e.g. `EURUSD M15 BUY (above PP, sto 14, CSM+FMM)`, under the same rules as the popup ([Alerts](#alerts-checknew-isfresh-sendalerts)). The "alerts paused / resumed" notices go out too.
+- **What goes out:** one short line per new BUY / SELL, e.g. `EURUSD M15 BUY (above PP, sto 14, TL strong, CSM+FMM)` (or `TL weak`, `no TL`; 1.24, `TlShort`), under the same rules as the popup ([Alerts](#alerts-checknew-isfresh-sendalerts)). The "alerts paused / resumed" notices go out too.
 - **Queue and limits:** MT5 allows at most 10 pushes a minute and 255 characters each. Lines queue up (`QueuePush`); every scan sends one push at most, at least 6 s (`PUSH_GAP`) after the last. Each push carries as many queued lines as fit, prefixed `SMA engulf:`.
   - If MT5 answers "too frequent" (`ERR_NOTIFICATION_TOO_FREQUENT`), the same lines go out next time.
   - Any other error is printed to the Experts log and those lines are dropped.
@@ -404,11 +459,11 @@ SMA20 ENGULF + STO 20/80  |  28 pairs x 7 TF  |  2 buy  1 sell
 Alerts: CSM and FMM lists  |  CSM live  |  FMM live
 Scan 09:41:05  |  push on  |  click a cell to open
 PAIR    D C F  M5      M6      M10     M12     M15     M20     M30
-EURUSD  ▲ ▲ ▲  BUY     ·       ▲ touch ·       ·       ·       ·
-GBPUSD  ▼ · ▼  ·       SELL 2  ·       ·       ▼ touch ·       ·
+EURUSD  ▲ ▲ ▲  BUY+    ·       ▲ touch ·       ·       ·       ·
+GBPUSD  ▼ · ▼  ·       SELL~ 2 ·       ·       ▼ touch ·       ·
 USDJPY  ▲ · ·  ·       ·       ·       ·       ·       ·       ·
 ...
-BUY/SELL n: n candles ago | touch: at SMA20 | D: bias  C F: lists
++ strong ~ weak TL break | n candles ago | touch: SMA20 | D C F
 ```
 
 | Part | Detail |
@@ -417,8 +472,8 @@ BUY/SELL n: n candles ago | touch: at SMA20 | D: bias  C F: lists
 | Lists line | the mode and each list's state, `live` / `wait` / `off` (1.10; amber when a list the mode needs is off); tooltip explains |
 | Info | last scan (local time), history still loading, `push on` / `PUSH NOT SET UP` (amber; tooltip: the fix), "click a cell to open" |
 | Columns | PAIR (8), D (2), C (2), F (3), one 8-character column per timeframe: 70 characters with 7 timeframes |
-| Colours | BUY lime on the last closed candle, sea green after; SELL tomato, then salmon; touch amber; D / C / F green ▲, red ▼; grey = not allowed by the lists, no setup, loading, and the D mark once today reached R3 / S3 (1.09) or while the bid is on the other side of the M30 EMA 200 from the bias (1.11). C / F `?`: grey while that list waits, amber when it's off. With the SMA slope rule, the arrows in the cells are dim green / red. |
-| Tooltips | pair: broker symbol (or the names tried); D: BULLISH / BEARISH, today's PP and R3 / S3, and whether they were hit, the M30 EMA 200 and which side the price is on; C / F: what the list says; cell: the state, the trigger, its day's PP, the SMA and its slope, the stochastic, the M30 EMA 200 at its close, the signal candle's time, whether it's on the lists |
+| Colours | BUY lime on the last closed candle, sea green after; SELL tomato, then salmon; touch amber; D / C / F green ▲, red ▼; grey = not allowed by the lists, no trendline break with `InpTlOnly` on, no setup, loading, and the D mark once today reached R3 / S3 (1.09) or while the bid is on the other side of the M30 EMA 200 from the bias (1.11). C / F `?`: grey while that list waits, amber when it's off. With the SMA slope rule, the arrows in the cells are dim green / red. |
+| Tooltips | pair: broker symbol (or the names tried); D: BULLISH / BEARISH, today's PP and R3 / S3, and whether they were hit, the M30 EMA 200 and which side the price is on; C / F: what the list says; cell: the state, the trigger, its day's PP, the SMA and its slope, the stochastic, the M30 EMA 200 at its close, the signal candle's time, the trendline break (`TlTip`), whether it's on the lists |
 | Click | a timeframe cell opens that pair / timeframe; the pair name (or D / C / F) opens the first timeframe. A chart that's already open is brought to the front, untouched. A new chart gets the template of the list the setup is on ([below](#which-template-a-new-chart-gets-templatefor-105)). TrendPatternScanner's `OpenChart` / `TemplatePath`. |
 | Fit and scroll | the panel stops `InpY` above the chart's bottom edge (FxMomentumMatrix 1.05's rule). Rows that don't fit scroll: wheel 3 rows, arrows 1, track a page; chart scrolling pauses while the mouse is over the panel. Redrawn on `CHARTEVENT_CHART_CHANGE`. |
 
@@ -477,6 +532,12 @@ CSM and FMM open charts with different templates, and the scanner follows the li
 | Daily pivots (1.09) | No signals once the day's high reached R3 or its low S3 (DailyPivots' Fibonacci) | on | either level stops both directions until the next day |
 | EMA filter (1.11) | BUY only if the trigger closes above the EMA, SELL only below it | on | |
 | | EMA period / EMA timeframe | 200 / M30 | MT5's Moving Average, Exponential, Close; period 2–1000 |
+| Trendline break (1.24) | Alert only when the pattern broke a trendline | off | weak or strong; `InpTlOnly` |
+| | The line starts at least / at most this many candles before the break | 3 / 11 | `InpTlMinBars`, `InpTlMaxBars` |
+| | Wicks that may go through the line before the break | 2 | `InpTlMaxPierce` |
+| | The move along the line is at least this many ATR(14) | 2.0 | `InpTlMinMoveAtr` |
+| | A break has at least this % of the candle's body past the line | 10 | `InpTlMinPastPct` |
+| | Strong: at least this % of the body past the line, and a body this many times the average of the 5 candles before | 50 / 1.2 | `InpTlStrongPct`, `InpTlLargeBody` |
 | Scanning & alerts | Rescan every N seconds | 5 | minimum 2 |
 | | Popup alert / Push to your phone | on / on | push on by default since 1.04; needs MT5's notification settings |
 | | Print the signals to the Experts log | on | |
@@ -521,6 +582,7 @@ These don't collide with any other indicator in this repo, so all can run on one
 | Scanning | `Scan` (daily bars, today's bias and R3 / S3), `BarsNeeded`, `DayPP`, `DayR3S3` (1.09), `PivotExtremeHit` (1.09), `UpdateEma`, `EmaAt`, `EmaSideOk`, `EmaName` (1.11), `EvalCell` (PP, SMA, stochastic and ATR per bar), `SignalAt`, `DirAt`, `StochReached`, `TrendAt`, `Touched` (with the tolerance), `ClosePct` |
 | Triggers (CandleSetups port) | `BodyPct`, `InBody`, `CloseTop`, `CloseBot`, `PatternsAt`, `EngulfOf`, `IndecisionAt` (1.07), `PatternText`, `TriggerText` (1.07), `DirText`, `TolText` |
 | Trigger and Bollinger rules (1.07) | `TriggerAt`, `BandInvalid` |
+| Trendline break (1.24) | `TlBreakAt`, `TlWick`, `TlMark`, `TlText`, `TlShort`, `TlTip`, `Notifies` |
 | Alerts | `CheckNew` (returns the fate since 1.13), `IsFresh`, `StochText`, `ListsAgree`, `ListsShort`, `SendAlerts`, `PrintSignals` |
 | Alert log (1.13; alerts only since 1.20) | `LogAlert` (was `LogSignal`), `IsoTime`, `LogServer`, `LogList` |
 | Ledger link (1.21) | `LinkTick`, `CountToday`, `WriteStatus`, `TerminalId`, `ReadLedger`, `LedgerState`, `VersionNewer`, `LedgerText`, `LedgerTip` |
@@ -531,7 +593,7 @@ These don't collide with any other indicator in this repo, so all can run on one
 
 Data:
 - `PairRow`: one pair: names, broker symbol, digits, pip, CSM / FMM list values, today's PP and bias, today's R3 / S3 and whether today reached one (`extHit`), and the EMA filter's line: the last 512 closed M30 bars' EMA (`emaVal`, `emaTime`, `emaN`, `emaLast`, `emaOk`) and the EMA and side now (`emaNow`, `emaSide`).
-- `Cell`: one pair × timeframe: state, direction, SMA slope, SMA, stochastic, and the signal's direction, age, time, trigger bits, stochastic extreme, PP, close position in its range, indecision candles (`sigMid`), the M30 EMA at its close (`sigEma`), the candle's close / high / low (`sigPx`, `sigHi`, `sigLo`) the last candle written to the log (`logged`), and when the age-0 signal candle was first seen closed (`seenTime`, `seenAt`, 1.14). Stored row-major in `g_cells`.
+- `Cell`: one pair × timeframe: state, direction, SMA slope, SMA, stochastic, and the signal's direction, age, time, trigger bits, stochastic extreme, PP, close position in its range, indecision candles (`sigMid`), the M30 EMA at its close (`sigEma`), the candle's close / high / low (`sigPx`, `sigHi`, `sigLo`), the trendline break (`tlState`, `tlBars`, `tlPast`, `tlSize`, `tlAnchor`, `tlAnchorAt`, `tlLine`, 1.24), the last candle written to the log (`logged`), and when the age-0 signal candle was first seen closed (`seenTime`, `seenAt`, 1.14). Stored row-major in `g_cells`.
 
 ## Keeping it in sync
 
@@ -543,6 +605,7 @@ Data:
 - **TrendPatternScanner:** the alert rules (`CheckNew`, `IsFresh`, start-up silence), `OpenChart` / `TemplatePath` and the scrollbar come from there. A fix to one usually belongs in both.
 - **FxMomentumMatrix:** the pair lookup is a copy of its `Include/FxMomentumMatrix.mqh` functions.
 - **The replay test** (`research/ses_test/`, not in git) repeats the rules in JavaScript. After a rule change, change it there too and rerun it ([below](#tested-on-galibs-trades-102111)).
+- **The trendline replay** (`research/tlb_test/`, not in git): `tl_rules.js` is a copy of `TlBreakAt`. After changing one, change the other and rerun `tl_replay.js` and `tl_alerts.js`.
 
 ## Tested on Galib's trades (1.02–1.11)
 
@@ -669,6 +732,8 @@ These are 1.11's rules on 12–23 October (9.5 trading days).
 
 | Decision | Why |
 |---|---|
+| Trendline break inside the scanner, off as a filter by default (1.24, Galib's choice) | He wants it on the dashboard and in the notifications he already reads, not on a separate indicator. Off by default keeps the same signals alerting during the forward test. |
+| Trendline rule read from his own charts (1.24) | The settings were chosen on hand lines read from his screenshots and checked once on later ones, never on trade outcomes, so strong / weak describes the break without claiming to predict the result. |
 | New indicator, not a mode of TrendPatternScanner | Different symbols (a fixed 28-pair list, not Market Watch), a different trend (here the daily bias, not TSM), the SMA touch, and a grid instead of a hit list. Separate prefixes let both run together. |
 | SMA computed from `CopyRates`, no `iMA` | 28 pairs × 7+ timeframes would be 196+ handles to wait on; 30 closes per cell is cheap and matches MT5's SMA exactly. |
 | Direction from the daily bias (1.02, Galib's choice after the Ledger review) | All 37 trend continuation trades followed it; the SMA slope turned against one of them on a deep pullback. The slope stays as an option (1.00–1.01's rule, Galib's first choice). |
