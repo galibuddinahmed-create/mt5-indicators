@@ -2,10 +2,10 @@
 
 Everything needed to change this indicator safely: what it does, how each part works, why it works that way, and what to test. User-facing basics are in the [README](../README.md#smaengulfscanner). Version history is in [CHANGELOG.md](../CHANGELOG.md).
 
-Current version: **1.25** (`#property version` in `SmaEngulfScanner.mq5`). Object prefix `SES_`.
+Current version: **1.26** (`#property version` in `SmaEngulfScanner.mq5`). Object prefix `SES_`.
 ## Purpose
 
-Galib trades pullbacks in the direction of the bigger picture. On the BUY side of the daily bias (price above today's pivot point), price pulls back to the 20 SMA (or within a hair of it) and StochDivergence's blue line goes below 20. Then a bullish engulfing closes at or beyond the 78.6% fib level of its own range. The SELL side is the mirror case, with the blue line above 80. The trigger also closes on the trade side of the M30 EMA 200: above it for a BUY, below for a SELL. Once the day has reached DailyPivots' R3 or S3, nothing more on that pair until the next day. The scanner watches for that on the 28 FX pairs:
+Galib trades pullbacks in the direction of the bigger picture. On the BUY side (price above today's pivot point and the 20 SMA higher than 5 candles ago, since 1.26), price pulls back to the 20 SMA (or within a hair of it) and StochDivergence's blue line goes below 20. Then a bullish engulfing closes at or beyond the 78.6% fib level of its own range. The SELL side is the mirror case, with the blue line above 80. The trigger also closes on the trade side of the M30 EMA 200: above it for a BUY, below for a SELL. Once the day has reached DailyPivots' R3 or S3, nothing more on that pair until the next day. The scanner watches for that on the 28 FX pairs:
 
 - **Panel:** a grid of every pair × every timeframe turned on. Each cell shows a pullback that's ready (`touch`) or a BUY / SELL. Each row also shows the daily bias and the CSM / FMM lists.
 - **Alert:** an MT5 popup when a BUY / SELL candle closes, and (since 1.04, on by default) a push to the MT5 app on Galib's phone.
@@ -15,7 +15,7 @@ Decisions Galib made (2026-10-23):
 
 | Decision | Choice |
 |---|---|
-| Direction (1.02) | the daily bias, DailyPivots' rule: close above today's PP = BUY side, below = SELL side. The SMA slope (1.00–1.01's trend) is an option. |
+| Direction (1.02, 1.26) | since 1.26, both must agree (Galib's choice): the daily bias, DailyPivots' rule (close above today's PP = BUY side, below = SELL side), and the SMA slope (higher / lower than 5 candles ago). 1.02–1.25 used the daily bias alone and 1.00–1.01 the slope alone; each stays an option. |
 | Touch | the trigger candle, the candle before it, or the one before that reached the SMA (the last 3 candles) |
 | Touch tolerance (1.03) | within 0.15 ATR(14) of the SMA counts as a touch; the stochastic stays strict (80 / 20) |
 | Close rule (1.06) | the trigger closes at or beyond the 78.6% fib level of its own range (Galib's trading rule) |
@@ -41,6 +41,10 @@ Decisions Galib made (2026-10-23):
 | Triggers that fail only the stochastic (1.01) | hidden: the cell shows the touch / nothing as if there were none |
 
 **Why the daily bias (1.02):** Galib's 37 "trend continuation" trades from 16 to 23 October (Ledger, one screenshot each) all went with DailyPivots' daily bias and with CSM's POTENTIAL BUY / SELL (FxMomentumPanel's arrow on 23 Oct). On a deep pullback the 20 SMA can flatten or turn with it, and the slope rule rejected one trade he took (NZDCAD M12, 19 Oct). See [Tested on Galib's trades](#tested-on-galibs-trades-102111).
+
+**Why both (1.26):** Galib's choice on 1 November, for fewer alerts: about 12 a day instead of about 15 on the replay ([below](#direction-rules-on-the-alerts-126)). The slope's one miss among Galib's 37 trades, NZDCAD M12, was already blocked by the lists, so the same 23 of them still alert.
+
+**The forward test splits here.** Alerts logged before 1.26 used the daily bias alone. Both only ever removes signals, so an earlier alert compares with later ones only if the SMA slope agreed at its candle (`research/ses_test/ses_dir_rule.js` lists the ones it didn't).
 
 The FX template `regular currency pair ltf fx (clean)` has Bollinger Bands (20, 2) and DailyPivots. The Bollinger middle line is the 20 SMA on close, the line this scanner uses, and DailyPivots' corner label shows the same daily bias as the `D` column.
 
@@ -108,7 +112,7 @@ For a closed candle `i`:
 | Part | Rule |
 |---|---|
 | SMA | the plain average of the last `InpMAPeriod` closes (20), as MT5's Moving Average (Simple, Close) and the Bollinger middle line. No `iMA` handles. |
-| Direction (1.02) | `InpDirRule`, below (`DirAt`). Default: the daily bias of candle `i`. |
+| Direction (1.02) | `InpDirFrom`, below (`DirAt`). Default since 1.26: the daily bias and the SMA slope of candle `i` agree. |
 | Trigger | CandleSetups' engulfing in the direction, or its outside bar if `InpOutsideTrigger` is on (`PatternsAt`, below). Since 1.07 also a 3- or 4-candle engulfing (`TriggerAt`, [below](#3--and-4-candle-engulfing-triggerat-indecisionat-107)). |
 | Touch | BUY side: `low ≤ SMA + tol` on candle `i` or one of the `InpTouchBars − 1` candles before it. SELL side: `high ≥ SMA − tol`. A wick through the SMA counts. `tol` = `InpTouchTolAtr` (0.15) × ATR(14) of that candle (1.03); 0 = the SMA must be reached. |
 | Close side | with `InpCloseTrendSide` (on): a BUY closes above the SMA, a SELL below |
@@ -125,17 +129,17 @@ What each cell shows (`EvalCell`), the first match wins:
 |---|---|---|
 | `CELL_SIGNAL` | `BUY` / `SELL`, with `+` for a strong trendline break or `~` for a weak one (1.24), and `n` from the second candle on (`BUY+ 3`) | the newest signal among the last `InpShowBars` (5) closed candles; `n` = candles closed since. A trigger that fails any rule, the stochastic included, isn't a signal and isn't shown. |
 | `CELL_TOUCH` | `▲ touch` / `▼ touch` | everything but the trigger is in place. The direction is on (last closed candle). Price is at the SMA on the forming candle or within the last `InpTouchBars − 1` closed candles. The stochastic is beyond its level on the forming candle or within the last `InpStochBars − 1` closed ones. A trigger closing now would count. Today hasn't reached R3 / S3 (1.09). The forming candle is on the trade side of the M30 EMA 200 (1.11). The forming candle is used only for this display, never for a signal. |
-| `CELL_TREND` | `·` with the daily bias; `▲` / `▼` / `─` with the SMA slope or both | no setup. With the daily bias the direction is the same on every timeframe, so it's in the `D` column instead. Once today reached R3 / S3, the tooltip says so (1.09). |
+| `CELL_TREND` | `▲` / `▼` / `─` with both (the default since 1.26) or the SMA slope; `·` with the daily bias alone | no setup. With both, `─` means no direction on that timeframe: the two disagree, so no signal can come. With the daily bias alone the direction is the same on every timeframe, so it's in the `D` column instead. Once today reached R3 / S3, the tooltip says so (1.09). |
 | `CELL_LOADING` | `··` | no history yet |
 | `CELL_NA` | `n/a` | pair not at this broker |
 
-### Direction (`DirAt`, `DayPP`, `InpDirRule`, 1.02)
+### Direction (`DirAt`, `DayPP`, `InpDirFrom`, 1.02)
 
-| `InpDirRule` | BUY side (+1) when | SELL side (−1) when |
+| `InpDirFrom` | BUY side (+1) when | SELL side (−1) when |
 |---|---|---|
-| **Daily bias** (default) | candle `i` closed above its day's PP | below it |
+| Daily bias (1.02–1.25) | candle `i` closed above its day's PP | below it |
 | SMA slope | `sma[i] > sma[i − InpSlopeBars]` (1.00–1.01's trend) | lower |
-| Both | both say BUY | both say SELL |
+| **Both** (default since 1.26) | both say BUY | both say SELL |
 
 Equal values (close at the PP, flat SMA) give no direction.
 
@@ -353,7 +357,7 @@ A signal alerts only when **all** of these hold:
 
 Output:
 
-- **Popup** (`InpAlerts`, on): `SMA engulf: M15 EURUSD BUY | engulfing after SMA20 touch, above PP, stoch 14 | trendline STRONG | CSM buy, FMM up`.
+- **Popup** (`InpAlerts`, on): `SMA engulf: M15 EURUSD BUY | engulfing after SMA20 touch, above PP, SMA rising, stoch 14 | trendline STRONG | CSM buy, FMM up`.
   - The trigger is `engulfing`, `outside bar` or `engulfing + outside bar`.
   - The trendline part reads `trendline STRONG`, `trendline weak` or `no trendline break` (1.24, `TlText`).
   - The direction reads `above PP` / `below PP` (daily bias), `SMA rising` / `SMA falling` (slope), or both (`DirText`).
@@ -450,7 +454,7 @@ Galib's request: the scanner and Ledger talk to each other constantly, and alert
 
 MT5's `SendNotification` sends a push to the MT5 app of the MetaQuotes ID entered in the terminal: **Tools > Options > Notifications**, "Enable Push notifications" ticked, the ID from the phone app's settings, **Test** to check. The indicator can't set this itself; only the terminal the scanner runs in needs it. On this PC, Fusion has it (checked 2026-10-23); the other four terminals don't.
 
-- **What goes out:** one short line per new BUY / SELL, e.g. `EURUSD M15 BUY (above PP, sto 14, TL strong, CSM+FMM)` (or `TL weak`, `no TL`; 1.24, `TlShort`), under the same rules as the popup ([Alerts](#alerts-checknew-isfresh-sendalerts)). The "alerts paused / resumed" notices go out too.
+- **What goes out:** one short line per new BUY / SELL, e.g. `EURUSD M15 BUY (above PP, SMA rising, sto 14, TL strong, CSM+FMM)` (or `TL weak`, `no TL`; 1.24, `TlShort`), under the same rules as the popup ([Alerts](#alerts-checknew-isfresh-sendalerts)). The "alerts paused / resumed" notices go out too.
 - **Queue and limits:** MT5 allows at most 10 pushes a minute and 255 characters each. Lines queue up (`QueuePush`); every scan sends one push at most, at least 6 s (`PUSH_GAP`) after the last. Each push carries as many queued lines as fit, prefixed `SMA engulf:`.
   - If MT5 answers "too frequent" (`ERR_NOTIFICATION_TOO_FREQUENT`), the same lines go out next time.
   - Any other error is printed to the Experts log and those lines are dropped.
@@ -481,7 +485,7 @@ USDJPY  ▲ · ·  ·       ·       ·       ·       ·       ·       ·
 | Lists line | the mode and each list's state, `live` / `wait` / `off` (1.10; amber when a list the mode needs is off); tooltip explains |
 | Info | last scan (local time), history still loading, `push on` / `PUSH NOT SET UP` (amber; tooltip: the fix), "click a cell to open" |
 | Columns | PAIR (8), D (2), C (2), F (3), one 8-character column per timeframe: 70 characters with 7 timeframes |
-| Colours | BUY lime on the last closed candle, sea green after; SELL tomato, then salmon; touch amber; D / C / F green ▲, red ▼; grey = not allowed by the lists, no trendline break with `InpTlOnly` on, no setup, loading, and the D mark once today reached R3 / S3 (1.09) or while the bid is on the other side of the M30 EMA 200 from the bias (1.11). C / F `?`: grey while that list waits, amber when it's off. With the SMA slope rule, the arrows in the cells are dim green / red. |
+| Colours | BUY lime on the last closed candle, sea green after; SELL tomato, then salmon; touch amber; D / C / F green ▲, red ▼; grey = not allowed by the lists, no trendline break with `InpTlOnly` on, no setup, loading, and the D mark once today reached R3 / S3 (1.09) or while the bid is on the other side of the M30 EMA 200 from the bias (1.11). C / F `?`: grey while that list waits, amber when it's off. With Both or the SMA slope rule, the arrows in the cells are dim green / red. |
 | Tooltips | pair: broker symbol (or the names tried); D: BULLISH / BEARISH, today's PP and R3 / S3, and whether they were hit, the M30 EMA 200 and which side the price is on; C / F: what the list says; cell: the state, the trigger, its day's PP, the SMA and its slope, the stochastic, the M30 EMA 200 at its close, the signal candle's time, the trendline break (`TlTip`), whether it's on the lists |
 | Click | a timeframe cell opens that pair / timeframe; the pair name (or D / C / F) opens the first timeframe. A chart that's already open is brought to the front, untouched. A new chart gets the template of the list the setup is on ([below](#which-template-a-new-chart-gets-templatefor-105)). TrendPatternScanner's `OpenChart` / `TemplatePath`. |
 | Fit and scroll | the panel stops `InpY` above the chart's bottom edge (FxMomentumMatrix 1.05's rule). Rows that don't fit scroll: wheel 3 rows, arrows 1, track a page; chart scrolling pauses while the mouse is over the panel. Redrawn on `CHARTEVENT_CHART_CHANGE`. |
@@ -496,7 +500,7 @@ CSM and FMM open charts with different templates, and the scanner follows the li
 | only FMM's list | `InpTemplateFmm` | `regular currency pair ltf fx (clean)`: FMM's template, with FxMomentumPanel |
 | neither list, or "All pairs" mode | `InpTemplate` | `regular currency pair ltf fx (clean)` ("" = MT5's default chart) |
 
-- **The cell's direction** is the signal's for a BUY / SELL; otherwise the cell's direction (the trigger candle's bias or the SMA slope, as `InpDirRule` says); otherwise today's bias.
+- **The cell's direction** is the signal's for a BUY / SELL; otherwise the cell's direction (the trigger candle's bias or the SMA slope, as `InpDirFrom` says); otherwise today's bias.
 - **Which lists count:** only those the alert mode uses ("FMM only" never picks CSM's template). A list that isn't live counts as not listing the pair.
 - **Galib's choices:** CSM's template when both lists have the pair; FMM's otherwise.
 - **With "Both lists" (the default since 1.12),** every setup that alerts is on CSM's list, so its chart opens with CSM's template. FMM's template is only for cells that just FMM lists.
@@ -517,7 +521,7 @@ CSM and FMM open charts with different templates, and the scanner follows the li
 | | Broker suffix | "" | tried first; common suffixes are found anyway |
 | | Alert only for pairs listed by | Both lists (1.12; Either before) | All pairs / CSM / FMM / Either / Both |
 | Timeframes | Scan M1 … W1 | M5, M6, M10, M12, M15, M20, M30 on | at least one needed |
-| Setup | BUY / SELL direction from (1.02) | Daily bias | Daily bias / SMA slope / Both |
+| Setup | BUY / SELL direction from (1.02; `InpDirFrom`, named `InpDirRule` until 1.25) | Both (since 1.26) | Daily bias / SMA slope / Both |
 | | SMA period | 20 | minimum 2 |
 | | SMA slope rule: SMA higher / lower than N candles ago | 5 | only with SMA slope or Both |
 | | Touch: the trigger candle or the N−1 before it | 3 | 1 = the trigger candle only |
@@ -625,6 +629,7 @@ Data:
 - `ses_replay.js`: per trade, the rules at the candle that closed just before the entry, and what failed.
 - `ses_variants.js`: rule variants against the trades, and the signals per day they would give.
 - `ses_lists.js`: CSM's and FMM's lists replayed at every signal, and the alerts per day each list mode lets through ([below](#with-the-csm--fmm-lists)).
+- `ses_dir_rule.js`: signals and alerts per day under each direction rule, checked against the real alert log ([below](#direction-rules-on-the-alerts-126)). `ses_both_trades.js`: which of the 37 trades Both loses. `stitch_check.js`: bars built from the M1 cache against each timeframe's own cache.
 
 **Trades:** Galib's 37 Ledger trades tagged "trend continuation", 16–23 October 2026, Fusion demo account ("mistake trades" left out). Entry times are UTC; Fusion's server is UTC+3 in October, checked against the screenshots' candle countdowns. The replayed lists agree with all 37 (below).
 
@@ -649,8 +654,9 @@ Data:
 | 1.07 with CandleSetups' 10-pip pin bars | 24 / 37 | 27 / 37 | 223 |
 | 1.07 with up to 1 indecision candle | 24 / 37 | 27 / 37 | 223 |
 | 1.09–1.10 (+ no signal once the day reached R3 / S3) | 24 / 37 | 27 / 37 | 184 |
-| **1.11–1.17, 1.19** (+ trigger closes on the trade side of the M30 EMA 200) | **24 / 37** | **27 / 37** | **153** |
+| 1.11–1.17, 1.19–1.25 (+ trigger closes on the trade side of the M30 EMA 200) | 24 / 37 | 27 / 37 | 153 |
 | 1.18 only (+ the engulfed candle the opposite colour; 27 Oct run, 13–23 October) | 22 / 37 | 25 / 37 | 104 (1.17 on the same run: 150) |
+| **1.26** (+ the SMA slope agrees with the daily bias; 1 Nov run, bars older than a timeframe's own cache built from M1) | **23 / 37** | **26 / 37** | **108** (1.25 on the same run: 152) |
 
 Variants tried on earlier versions (1–23 October counts, so the per-day numbers are on the older scale):
 - **Touch tolerance (on 1.03):** 0.10 ATR: 24 / 27 trades; 0.20 ATR: 26 / 29, more signals than 0.15. Outside bars added no trade.
@@ -658,7 +664,7 @@ Variants tried on earlier versions (1–23 October counts, so the per-day number
 - **Stochastic (on 1.02):** 75 / 25: 27 / 30 trades; window 5: 24 / 27. Both gave far more signals.
 
 At the entry candle:
-- **Direction:** the daily bias agreed with all 37 trades, the SMA slope with 36.
+- **Direction:** the daily bias agreed with all 37 trades, the SMA slope with 36. The one it disagreed with, NZDCAD M12 SELL of 19 Oct, is the only trade 1.26 loses, and the "Both lists" mode already blocked it.
 - **Trigger:** 32 had an engulfing (CandleSetups' Original rule). The 8 outside bars were all engulfings too, so outside bars added no trade here.
 - **Other rules:** 36 closed on the trade side of the SMA, 28 had the stochastic beyond 80 / 20 within 3 candles, and 32 had touched the SMA within 3 candles exactly.
 - **Close position (1.06):** 34 closed at or beyond 78.6% of their range. The other three closed at 72% (EURUSD M15, 23 Oct), 77% (USDCAD M30, 23 Oct) and 36% (EURCAD M6, which had no engulfing anyway).
@@ -717,6 +723,23 @@ These are 1.11's rules on 12–23 October (9.5 trading days).
   - Alerts are also capped at one per pair, timeframe and candle, and none at start-up; these hardly change the count.
   - Lists that aren't running pause alerts entirely.
 
+### Direction rules on the alerts (1.26)
+
+`ses_dir_rule.js` replays 15 September to 30 October, Tuesday to Friday (n=28 days), 28 pairs × M5–M30, with 1.25's other defaults. Bars older than a timeframe's own cache are built from the M1 cache; where both exist, 565,770 of 565,772 bars are identical.
+
+| Per day | Daily bias (1.25) | **Both (1.26)** |
+|---|---|---|
+| **Alerts** (06:00–15:00 London, both lists) | 14.9 (95% range 11.8–18.1) | **12.0** (95% range 9.4–14.8) |
+| Quietest to busiest day, alerts | 2 to 36 | 1 to 29 |
+| Signals in the alert window, lists ignored | 56 | 41 |
+| Signals all day, lists ignored | 144 | 102 |
+
+- **By period (Both):** 9.5 a day in September, 13.4 in each half of October.
+- **Checked against real alerts:** on the 4 days in the alert log (26, 28, 29 and 30 Oct), the Daily bias replay gave 49 alerts in the window against 52 real ones, 46 of them the same. On 27 Oct, whose alerts went to the older log, it found 27 of Ledger's 31 setups.
+- **The real alerts themselves:** the SMA slope agreed on 69 of the 91 logged alerts (76%), so Both would have removed 22. Some of the 91 came from Monday and from earlier, wider alert hours.
+- **SMA slope alone gives the same alerts as Both here:** when the slope went against the daily bias, the lists never agreed with it (0 of 228 signals in the window).
+- **Limits:** 28 days is a short sample, so this is a rough size. The rule dropping alerts more than 15 seconds after the close isn't replayed. This counts alerts and says nothing about results.
+
 ## Known behaviour and pitfalls
 
 - **Weekends:** nothing alerts; the last candles aren't fresh.
@@ -733,7 +756,7 @@ These are 1.11's rules on 12–23 October (9.5 trading days).
 - **Touch on the forming candle:** `touch` can appear and disappear within a candle; signals use closed candles only.
 - **Panel width:** with more than 7 timeframes on, rows pass 70 characters and may be cut off at 150% scaling.
 - **Old CSM / FMM:** before CSM 2.92 / FMM 1.07 they published nothing, so the lists show `off`. Remove and re-add them, or restart the terminal, if a chart still runs the old build.
-- **Saved inputs:** a chart keeps the inputs saved by an earlier version; only new inputs take their defaults. A chart that had 1.02 keeps outside bars **on**, and one that had 1.00–1.03 keeps push **off**. Remove and re-add the indicator (or reset the inputs) to get 1.04's defaults.
+- **Saved inputs:** a chart keeps the inputs saved by an earlier version; only new inputs take their defaults. A chart that had 1.02 keeps outside bars **on**, and one that had 1.00–1.03 keeps push **off**. Remove and re-add the indicator (or reset the inputs) to get 1.04's defaults. 1.26 renamed the direction input (`InpDirRule` to `InpDirFrom`) so that charts pick up Both on reload; a chart set by hand to another rule goes to Both too.
 - **Pushes need the PC and the terminal running:** they come from the terminal, not from a server. With the scanner in two terminals, both push.
 - **The alert window trusts the PC's clock** (its time zone and time). A wrong PC clock moves the window; the broker's clock doesn't matter.
 - **PC sleep:** while the PC sleeps nothing scans and nothing alerts; a signal that closed during the sleep is stale on waking and never alerts. On waking, the lists line shows `wait` for a few seconds. Windows put this PC to sleep after being idle at 23:50 UAE on Friday 23 October, with the market still open. For alerts during the week, set sleep to "Never" while plugged in.
@@ -743,12 +766,13 @@ These are 1.11's rules on 12–23 October (9.5 trading days).
 
 | Decision | Why |
 |---|---|
+| Direction from both the daily bias and the SMA slope (1.26, Galib's choice) | Galib wants fewer alerts. It removes about 1 in 5 on the replay and none of the trades the lists let through. It splits the forward test, which Galib accepted. The input was renamed so charts that had saved Daily bias load it without a manual step. |
 | Mondays off through the alert window, not in Ledger (1.25, Galib's request) | Ledger's setups come only from the alert log, so not writing the line keeps Monday out of Ledger with no change there. Using the window's rule means a Monday signal is also never sent late on Tuesday. |
 | Trendline break inside the scanner, off as a filter by default (1.24, Galib's choice) | He wants it on the dashboard and in the notifications he already reads, not on a separate indicator. Off by default keeps the same signals alerting during the forward test. |
 | Trendline rule read from his own charts (1.24) | The settings were chosen on hand lines read from his screenshots and checked once on later ones, never on trade outcomes, so strong / weak describes the break without claiming to predict the result. |
 | New indicator, not a mode of TrendPatternScanner | Different symbols (a fixed 28-pair list, not Market Watch), a different trend (here the daily bias, not TSM), the SMA touch, and a grid instead of a hit list. Separate prefixes let both run together. |
 | SMA computed from `CopyRates`, no `iMA` | 28 pairs × 7+ timeframes would be 196+ handles to wait on; 30 closes per cell is cheap and matches MT5's SMA exactly. |
-| Direction from the daily bias (1.02, Galib's choice after the Ledger review) | All 37 trend continuation trades followed it; the SMA slope turned against one of them on a deep pullback. The slope stays as an option (1.00–1.01's rule, Galib's first choice). |
+| Direction from the daily bias (1.02–1.25, Galib's choice after the Ledger review) | All 37 trend continuation trades followed it; the SMA slope turned against one of them on a deep pullback. The slope stays as an option (1.00–1.01's rule, Galib's first choice). |
 | Bias of each candle's own day, from its close | A signal is judged at its candle, as Galib would have seen DailyPivots' label then, not by today's price. |
 | CandleSetups' engulfing rule (Galib's request) | So the scanner agrees with the arrows Galib knows. Ported, not `iCustom`: CandleSetups draws bitmaps and has no buffers to read, and 196 hidden copies would be heavy. |
 | Outside bars as triggers: on in 1.02, off since 1.03 (Galib's choices) | Galib tags his triggers "engulfing / outside bar pattern", so 1.02 added CandleSetups' Original outside-bar rule. The replay showed they added no trade, so Galib turned them off. |
@@ -795,7 +819,7 @@ There is no way to run MT5 from a script, so test on a chart after deploying.
    - **3- / 4-candle engulfing:** a tooltip that says "engulfing after 1 / 2 indecision candles" has CandleSetups pin bars / hanging men (with CandleSetups set to `PB_ClearPips` 0) between an opposite-colour candle and the engulfing, which engulfs that first candle.
    - **EMA filter:** open an M30 chart of a BUY / SELL pair. Its white Moving Average is the M30 EMA 200, and the signal candle's close (on its own timeframe) was above it for a BUY, below for a SELL. The cell tooltip's EMA value matches the Data Window's Moving Average on the M30 bar that was forming then, to within a few points. Hover `D`: it gives the EMA now; where it says "no BUYs now" / "no SELLs now", the D mark is grey and no `touch` shows. Turn "BUY only if the trigger closes above the EMA..." off: signals on the wrong side appear.
    - **Pivot stop:** on a pair whose day has reached DailyPivots' R3 or S3 line (Fibonacci), the `D` mark is grey and its tooltip says "hit today" with the same R3 / S3 as the chart's labels. No `touch` and no BUY / SELL after the candle that reached the line; a BUY / SELL from before it stays. Turn "No signals once the day's high reached R3..." off: the later ones appear.
-6. Set "BUY / SELL direction from" to SMA slope: the cells show ▲ / ▼ / ─ again (1.01's behaviour). Turn "Outside bars count as triggers" on: outside bars signal too, named in the tooltip and alert. Set the touch tolerance to 0: only candles that reach the middle line count.
+6. With the default Both, cells with no setup show ▲ / ▼ / ─, and a signal's tooltip reads `below PP 1.16600, SMA falling`. Set "BUY / SELL direction from" to Daily bias: those cells show `·` (1.02–1.25's behaviour). Turn "Outside bars count as triggers" on: outside bars signal too, named in the tooltip and alert. Set the touch tolerance to 0: only candles that reach the middle line count.
 7. Remove FMM: the lists line shows `FMM wait` and a grey `?` in the `F` column, then after a minute `FMM off` (amber). With Both (the default), that is also `PAUSED`, everything grey, and one popup; add FMM back: one "resumed" popup. With Either, CSM-listed pairs still alert, and only removing CSM too pauses. Change CSM's chart timeframe: `CSM wait` for a few seconds and no popup.
    - **Sleep:** put the PC to sleep for a few minutes and wake it: the lists line may show `wait` for a few seconds, and no "paused / resumed" popup or push comes.
 8. When an allowed BUY / SELL candle closes, one popup appears within the rescan interval, and a push reaches the phone's MT5 app (Messages) within about a minute. Reloading the indicator doesn't repeat either. At the weekend nothing alerts.

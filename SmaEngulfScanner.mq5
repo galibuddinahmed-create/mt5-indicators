@@ -57,8 +57,8 @@
 //|  Design notes: docs/SmaEngulfScanner.md.                         |
 //+------------------------------------------------------------------+
 #property copyright   "Galib"
-#property version     "1.25"
-#define   SES_VERSION   "1.25"   // keep equal to #property version: the heartbeat tells Ledger which copy runs
+#property version     "1.26"
+#define   SES_VERSION   "1.26"   // keep equal to #property version: the heartbeat tells Ledger which copy runs
 #property description "The 28 FX pairs on the timeframes you pick: pullbacks to the SMA 20, then an engulfing or outside bar"
 #property description "in the daily bias' direction (CandleSetups' rules), with StochDivergence's blue line below 20 (BUY) /"
 #property description "above 80 (SELL). Alerts on a new one, optionally"
@@ -127,7 +127,8 @@ input bool  InpD1  = false;                // Scan D1
 input bool  InpW1  = false;                // Scan W1
 
 input group "Setup"
-input ENUM_DIR_RULE InpDirRule = DIR_BIAS; // BUY / SELL direction from
+// named InpDirRule until 1.25: the new name makes charts that saved Daily bias load Both
+input ENUM_DIR_RULE InpDirFrom = DIR_BOTH; // BUY / SELL direction from
 input int   InpMAPeriod       = 20;        // SMA period (on close)
 input int   InpSlopeBars      = 5;         // SMA slope rule: SMA higher / lower than N candles ago
 input int   InpTouchBars      = 3;         // Touch: the trigger candle or the N-1 before it reached the SMA
@@ -326,7 +327,7 @@ struct PairRow
 struct Cell
   {
    int               state;     // CELL_*
-   int               trend;     // direction on the last closed candle (InpDirRule): +1 BUY side, -1 SELL side, 0 none
+   int               trend;     // direction on the last closed candle (InpDirFrom): +1 BUY side, -1 SELL side, 0 none
    int               slope;     // SMA slope on the last closed candle: +1 up, -1 down, 0 flat
    double            sma;       // SMA on the last closed candle
    double            sto;       // stochastic main line on the last closed candle
@@ -1247,7 +1248,7 @@ void Scan()
       else
         {
          nd = 0;
-         if(InpDirRule != DIR_SMA)
+         if(InpDirFrom != DIR_SMA)
            {
             g_pending++;     // no daily bars yet: no direction, retried on the next timer
             continue;
@@ -1725,7 +1726,7 @@ bool Notifies(const int p, const Cell &c)
   }
 
 //+------------------------------------------------------------------+
-//| BUY (+1) / SELL (-1) at bar i: the direction (InpDirRule), a      |
+//| BUY (+1) / SELL (-1) at bar i: the direction (InpDirFrom), a      |
 //| trigger in it (TriggerAt), (InpCloseTrendSide) a close on the     |
 //| trade side of the SMA, a close at or beyond InpCloseFib % of its  |
 //| range, not touching the middle and an outer Bollinger band, the   |
@@ -1822,7 +1823,7 @@ bool BandInvalid(const MqlRates &r[], const double &sma[], const int i)
   }
 
 //+------------------------------------------------------------------+
-//| Direction at bar i by InpDirRule: the daily bias (bar i's close   |
+//| Direction at bar i by InpDirFrom: the daily bias (bar i's close   |
 //| above / below its day's PP, DailyPivots' rule), the SMA slope, or |
 //| both agreeing. 0 = none (at the PP, flat SMA, no daily bars).     |
 //+------------------------------------------------------------------+
@@ -1832,7 +1833,7 @@ int DirAt(const MqlRates &r[], const double &sma[], const double &pp[], const in
    if(pp[i] > 0.0)
       bias = (r[i].close > pp[i]) ? 1 : (r[i].close < pp[i] ? -1 : 0);
    int slope = TrendAt(sma, i);
-   switch(InpDirRule)
+   switch(InpDirFrom)
      {
       case DIR_SMA:  return(slope);
       case DIR_BOTH: return(bias == slope ? bias : 0);
@@ -2085,12 +2086,12 @@ string TriggerText(const int kind, const int mid)
 
 //+------------------------------------------------------------------+
 // how the direction was decided, for alerts and the log:
-// "below PP", "SMA falling" or "below PP, SMA falling"
-string DirText(const int dir)
+// "below PP", "SMA falling" or "below PP, SMA falling"; pp, if given, follows "PP"
+string DirText(const int dir, const string pp = "")
   {
-   string bias  = (dir > 0) ? "above PP" : "below PP";
+   string bias  = ((dir > 0) ? "above PP" : "below PP") + (pp == "" ? "" : " " + pp);
    string slope = (dir > 0) ? "SMA rising" : "SMA falling";
-   switch(InpDirRule)
+   switch(InpDirFrom)
      {
       case DIR_SMA:  return(slope);
       case DIR_BOTH: return(bias + ", " + slope);
@@ -2752,7 +2753,7 @@ void DrawPanel()
       legendTip += " and the stochastic's blue line went below / above its level";
    legendTip += " (n = candles closed since). "
                 "touch: everything but the trigger is in place, a trigger on this candle would count. ";
-   if(InpDirRule == DIR_BIAS)
+   if(InpDirFrom == DIR_BIAS)
       legendTip += "\x00B7: no setup. ";
    else
       legendTip += "\x25B2 / \x25BC / \x2500: direction up / down / none. ";
@@ -2957,7 +2958,7 @@ string TolText()
 //+------------------------------------------------------------------+
 string DirRuleText()
   {
-   switch(InpDirRule)
+   switch(InpDirFrom)
      {
       case DIR_SMA:  return(StringFormat("SMA%d slope over %d candles", InpMAPeriod, InpSlopeBars));
       case DIR_BOTH: return(StringFormat("daily bias and SMA%d slope agreeing", InpMAPeriod));
@@ -3105,7 +3106,7 @@ string CellText(const Cell &c)
       case CELL_TOUCH:   return(c.trend > 0 ? "\x25B2 touch" : "\x25BC touch");
      }
    // with the daily bias the direction is the same on every timeframe: it's in the D column
-   if(InpDirRule == DIR_BIAS)
+   if(InpDirFrom == DIR_BIAS)
       return("\x00B7");
    if(c.trend > 0)
       return("\x25B2");
@@ -3132,7 +3133,7 @@ color CellColor(const int p, const Cell &c)
       case CELL_TOUCH:
          return(Allowed(p, c.trend) ? InpTouchColor : InpDimColor);
      }
-   if(InpDirRule == DIR_BIAS || c.trend == 0 || !Allowed(p, c.trend))
+   if(InpDirFrom == DIR_BIAS || c.trend == 0 || !Allowed(p, c.trend))
       return(InpDimColor);
    return(c.trend > 0 ? InpUpColor : InpDownColor);
   }
@@ -3157,9 +3158,8 @@ string CellTip(const int p, const int t)
       int    dir = g_cells[k].sigDir;
       int    age = g_cells[k].sigAge;
       string s   = pre + (dir > 0 ? "bullish " : "bearish ") + TriggerText(g_cells[k].sigKind, g_cells[k].sigMid)
-                   + " on " + CandleTime(g_cells[k].sigTime) + " after a " + sma + "touch" + TolText() + ", " + DirText(dir);
-      if(InpDirRule != DIR_SMA && g_cells[k].sigPP > 0.0)
-         s += " " + DoubleToString(g_cells[k].sigPP, g_rows[p].digits);
+                   + " on " + CandleTime(g_cells[k].sigTime) + " after a " + sma + "touch" + TolText() + ", "
+                   + DirText(dir, g_cells[k].sigPP > 0.0 ? DoubleToString(g_cells[k].sigPP, g_rows[p].digits) : "");
       if(InpStochFilter)
          s += StringFormat(", stoch %s %.0f (%.0f)", dir > 0 ? "down to" : "up to", g_cells[k].sigSto,
                            dir > 0 ? InpStochLow : InpStochHigh);

@@ -16,6 +16,7 @@ Copies also live in `Documents` and in `MQL5\Indicators` of 5 MT5 terminals (Lit
    ```
    It must end with `0 errors, 0 warnings` in every terminal. Fix warnings too.
 4. Commit the `.mq5`, `.ex5` and docs, then push.
+5. Every update to an indicator or template goes into the installer on GitHub (Galib's rule). Run `make-kit.ps1`, then publish a new release, `vYYYY.MM.DD` (`.1`, `.2` for more that day), with `dist\MT5 Kit Installer.exe` uploaded as `MT5-Kit-Installer.exe` and the by-hand zip `mt5-indicators-<tag>.zip`. Copy the last release's notes layout and zip layout.
 
 If `deploy.ps1` stops because a copy was edited outside the repo, someone changed it in MetaEditor or Documents after the last deploy. Diff it (`git diff --no-index <that copy> <repo file>`) and bring the changes in before deploying; use `-Force` only to throw that edit away. `.deployed` (git-ignored) is the script's record of what it last deployed on this PC.
 
@@ -34,7 +35,7 @@ Adding an existing indicator from Documents: copy its `.mq5` and `.ex5` here, ad
 - `SmaEngulfScanner.mq5`: read [docs/SmaEngulfScanner.md](docs/SmaEngulfScanner.md) before changing it and update it with each change.
   - **Triggers:** `PatternsAt` / `EngulfOf` (engulfing and, since 1.02, outside bars) and `IndecisionAt` (pin bars and hanging men for the 3- / 4-candle engulfing, 1.07, `PB_ClearPips` 0) are a port of CandleSetups 3.10's `Detect()` (separate repo `galibuddinahmed-create/CandleSetups`, not deployed from here), with CandleSetups' input names and defaults except `EB_SkipIfOutside` (off, Galib's choice); `EB_PrevOppColor` was on in 1.18 only. Port rule changes from there.
   - **Stochastic filter (1.01):** `EvalCell` recomputes StochDivergence's Sto Main (the blue line) with its formula. If StochDivergence's formula or default %K / slowing change, change the scanner too.
-  - **Direction (1.02):** the daily bias is DailyPivots' rule (close against the previous day's (H + L + C) / 3, `DayPP` / `DirAt`). If DailyPivots' PP or bias rule changes, change the scanner too.
+  - **Direction (1.02):** the daily bias is DailyPivots' rule (close against the previous day's (H + L + C) / 3, `DayPP` / `DirAt`). If DailyPivots' PP or bias rule changes, change the scanner too. Since 1.26 the default (`InpDirFrom`, Both; Galib's choice) also needs the SMA slope to agree.
   - **EMA filter (1.11):** `UpdateEma` / `EmaAt` compute MT5's Moving Average (200, Exponential, Close) on M30, the templates' white line read on the M30 chart. If Galib changes that line, change `InpEmaPeriod` / `InpEmaTf`.
   - **Replay test:** `research/ses_test/` (not in git) replays the rules on Fusion's MT5 cache files against Galib's Ledger trades. After a rule change, update the JavaScript copy of the rules there, rerun it, and update the docs' "Tested on Galib's trades" table.
   - **Trendline break (1.24):** `TlBreakAt` reports a break for the panel and alerts; it never makes or removes a signal, and `InpTlOnly` (off) stays off by default for the forward test. `research/tlb_test/tl_rules.js` (not in git) is a copy: change both, rerun `tl_replay.js` and `tl_alerts.js`, and don't tune on outcomes.

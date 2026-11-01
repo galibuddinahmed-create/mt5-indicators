@@ -123,27 +123,27 @@ Full details (how scanning, the trend engine and alerts work, every input, desig
 
 ## SmaEngulfScanner
 
-Pullback entries on the 28 FX pairs, in the direction of the daily bias. Above today's pivot point (DailyPivots' BULLISH), price dips to the 20 SMA (or within a hair of it) and StochDivergence's blue line goes below 20. Then a bullish engulfing closes: BUY. Below the pivot point it's the mirror case, with the blue line above 80: SELL. Attach it to any chart (the chart's symbol doesn't matter):
+Pullback entries on the 28 FX pairs, in the direction of the daily bias with the 20 SMA sloping the same way. Above today's pivot point (DailyPivots' BULLISH) with the SMA rising, price dips to the 20 SMA (or within a hair of it) and StochDivergence's blue line goes below 20. Then a bullish engulfing closes: BUY. Below the pivot point with the SMA falling it's the mirror case, with the blue line above 80: SELL. Attach it to any chart (the chart's symbol doesn't matter):
 
 ```
 SMA20 ENGULF + STO 20/80  |  28 pairs x 7 TF  |  2 buy  1 sell
 Alerts: CSM and FMM lists  |  CSM live  |  FMM live
 Scan 09:41:05  |  push on  |  alerts till 19:00  |  Ledger OK
 PAIR    D C F  M5      M6      M10     M12     M15     M20     M30
-EURUSD  ▲ ▲ ▲  BUY+    ·       ▲ touch ·       ·       ·       ·
-GBPUSD  ▼ · ▼  ·       SELL~ 2 ·       ·       ▼ touch ·       ·
+EURUSD  ▲ ▲ ▲  BUY+    ▲       ▲ touch ▲       ─       ▲       ▲
+GBPUSD  ▼ · ▼  ▼       SELL~ 2 ─       ▼       ▼ touch ▼       ▼
 ```
 
 | Column / cell | Means |
 |---|---|
 | `D` | the daily bias now, as DailyPivots' label shows it: ▲ above today's PP (BUY side), ▼ below (SELL side) |
-| `·` | no setup on that timeframe |
+| `▲` / `▼` / `─` | no setup on that timeframe. The arrow is its direction; `─` means the daily bias and the SMA slope disagree there, so no signal can come. |
 | `▲ touch` | BUY side, price reached the SMA (within 0.15 ATR) and the blue line went below 20, in the last 2 closed candles or on the current one: an engulfing now would count |
 | `BUY` / `SELL 2` | a bullish / bearish engulfing on the BUY / SELL side of the PP. It closes on that side of the SMA and at or beyond the 78.6% fib level of its own range, after price touched the SMA and the blue line went below 20 / above 80 on it or the 2 candles before. The number is candles closed since (none = the last closed candle). |
 | `BUY+` / `BUY~` | the pattern broke a trendline: `+` strong, `~` weak. No mark = no break. |
 | grey | not on the lists (below), or no trendline break with "Alert only when the pattern broke a trendline" on: no alert |
 
-- **Direction:** the daily bias of the trigger candle's own day, its close against that day's PP. Your 37 trend continuation trades from 16–23 October all went that way. "BUY / SELL direction from" can switch back to the 20 SMA's slope (1.00–1.01) or require both.
+- **Direction (Both must agree since 1.26):** the trigger candle's close against its own day's PP, and the 20 SMA higher or lower than 5 candles ago, must point the same way. On the replay that gives about 12 alerts a day instead of about 15 (Tuesday to Friday, n=28 days). "BUY / SELL direction from" can switch back to the daily bias alone (1.02–1.25) or the SMA slope alone (1.00–1.01).
 - **The trigger is CandleSetups' engulfing** (Original, same inputs and defaults). An engulfing that is also an outside bar counts too (`EB_SkipIfOutside` off). The engulfed candle may be either colour (`EB_PrevOppColor` off, CandleSetups' default). 1.18 required the opposite colour, but that lost your EURCAD M6 winner of 23 October, so 1.19 turned it off again. Turn it on to require a bullish candle before a bearish engulfing (and the reverse). Outside bars on their own are off by default; "Outside bars count as triggers too" turns them on.
 - **3- and 4-candle engulfing:** a candle, then 1 or 2 indecision candles, then an engulfing of the first candle counts too. Indecision candles are CandleSetups' pin bars or hanging men, either way. Pin bars here only need their tip beyond the last 5 candles (CandleSetups wants 10 pips more). Tooltips say "engulfing after 2 indecision candles".
 - **Bollinger rule:** a trigger that touches the middle band and the upper or lower band is invalid.
@@ -196,7 +196,7 @@ GBPUSD  ▼ · ▼  ·       SELL~ 2 ·       ·       ▼ touch ·       ·
   - Outside those hours the grid still shows everything, and the info line says `quiet till 10:00`. After Friday's window it says `quiet till Mon 10:00`, and nothing reaches your phone at the weekend.
   - On 15–23 October this kept about 15 of the ~37 "Both lists" alerts a day (14 with 1.22's hours, 23 with 1.17–1.21's). 26 of your 70 trades from 16 to 29 October were entered before 06:00 London and would get no alert now.
   - Inputs set the times, or turn the window off.
-- **On your phone:** each alert also goes to the MT5 app as a push, e.g. `SMA engulf: EURUSD M15 BUY (above PP, sto 14, TL strong, CSM+FMM)`.
+- **On your phone:** each alert also goes to the MT5 app as a push, e.g. `SMA engulf: EURUSD M15 BUY (above PP, SMA rising, sto 14, TL strong, CSM+FMM)`.
   - **Setup:** in the terminal that runs the scanner, Tools > Options > Notifications: tick "Enable Push notifications", enter the MetaQuotes ID shown in the MT5 app on your phone, press Test. Fusion already has this.
   - **Info line:** `push on` when it works. If it isn't set up, it shows `PUSH NOT SET UP` and one popup says how to fix it.
   - **Limits:** MT5 allows 10 pushes a minute, so busy moments share pushes. The PC and terminal must be running.

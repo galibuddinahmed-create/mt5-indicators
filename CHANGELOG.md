@@ -4,6 +4,16 @@ Versions match `#property version` in each `.mq5`.
 
 ## SmaEngulfScanner
 
+### 1.26 (2026-11-01)
+- **"BUY / SELL direction from" now defaults to Both must agree** (Galib's choice): a BUY needs the close above the day's PP and the 20 SMA higher than 5 candles ago; a SELL is the mirror. Daily bias alone was the default from 1.02 to 1.25 and stays an option.
+- **Charts pick it up on reload:** the input was renamed `InpDirFrom` (was `InpDirRule`), so a chart's saved Daily bias no longer applies. A chart set by hand to another rule goes to Both too.
+- **Panel:** cells with no setup show ▲ / ▼ / ─ instead of `·`. `─` means the daily bias and the slope disagree on that timeframe, so no signal can come. `touch` shows only where they agree.
+- **Alerts:** popups and pushes read `above PP, SMA rising`. The alert log's columns are unchanged.
+- **Fix:** with Both, the cell tooltip put the PP's price after the slope (`below PP, SMA falling 1.16600`). It now reads `below PP 1.16600, SMA falling`.
+- **Replay, Tuesday to Friday, 15 Sep–30 Oct (n=28 days):** 12.0 alerts a day (95% range 9.4–14.8) instead of 14.9 (95% range 11.8–18.1). A day ranged from 1 to 29 alerts. Checked against real alerts: on 26–30 Oct the Daily bias replay gave 49 alerts against 52 real ones, 46 of them the same.
+- **Galib's 37 trades:** Both loses one, NZDCAD M12 SELL of 19 Oct, which the lists already blocked. The same 23 still alert. Of the 91 logged alerts, Both would have removed 22.
+- **The forward test splits here:** alerts logged before 1.26 used the daily bias alone.
+
 ### 1.25 (2026-11-01)
 - **No alerts on Mondays** (Galib's request): "No alerts on Mondays" (`InpNoMonday`), on by default. On a Monday in London time there is no popup, push or alert-log line, so Ledger doesn't record that day's setups. They don't fire on Tuesday either. "Alerts paused / resumed" is silent that day too.
 - **Still on:** the grid, tooltips, Experts log and Ledger heartbeat. A trade placed on a Monday is still recorded by Ledger as a trade.
