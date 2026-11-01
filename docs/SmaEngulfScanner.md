@@ -490,7 +490,7 @@ USDJPY  ▲ · ·  ·       ·       ·       ·       ·       ·       ·
 
 CSM and FMM open charts with different templates, and the scanner follows the list the setup is on (Galib's request):
 
-| The cell's direction is on | Template | Default (Fusion only) |
+| The cell's direction is on | Template | Default |
 |---|---|---|
 | CSM's list (whether or not FMM's is too) | `InpTemplateCsm` | `regular currency pair ltf (clean)`: CSM's OPEN-button template, with PairStrengthSpread |
 | only FMM's list | `InpTemplateFmm` | `regular currency pair ltf fx (clean)`: FMM's template, with FxMomentumPanel |
@@ -503,6 +503,7 @@ CSM and FMM open charts with different templates, and the scanner follows the li
 - **The tooltip** of every cell names the template a click will use (`ClickText`).
 - **Templates are read** from `MQL5\Profiles\Templates` of the terminal. In a terminal without the template, the chart opens with MT5's default and the Experts tab logs "could not apply template".
 - **No scanner in the templates:** they must not contain the scanner itself, or each chart opened from the panel would start another one. Neither does.
+- **No ZScoreReversion (2026-11-01, Galib's choice):** it was on these templates from 2026-10-31 and came off all of them, so a chart opened from the panel no longer shows it. The scanner needed no change, because it applies templates by name. A chart that's already open keeps the panel until it's closed or its template is applied again, as a click only brings it to the front.
 
 **Width:** Galib's display runs at 150% scaling. Rows past about 70 characters are cut off at the chart edge. Each timeframe adds 8 characters, so with more than 7 turned on, the panel needs a wide chart or a smaller font.
 
@@ -562,7 +563,7 @@ CSM and FMM open charts with different templates, and the scanner follows the li
 | | Colours | | background, border, header, info, pair, BUY / older BUY, SELL / older SELL, touch, up / down arrows, dim, scrollbar |
 | | Click: template when CSM lists the pair that way (also when FMM does) (1.05) | `regular currency pair ltf (clean)` | CSM's template |
 | | Click: template when only FMM lists it (1.05) | `regular currency pair ltf fx (clean)` | FMM's template |
-| | Click: template when no list has it (`InpTemplate`) | `regular currency pair ltf fx (clean)` | "" = none. Before 1.05 the only template input. All three are Fusion only; other terminals open with MT5's default |
+| | Click: template when no list has it (`InpTemplate`) | `regular currency pair ltf fx (clean)` | "" = none. Before 1.05 the only template input. A terminal without the template opens with MT5's default |
 
 1.02 renamed the "SMA setup" group to "Setup" and reworded some labels; the input variables kept their names.
 

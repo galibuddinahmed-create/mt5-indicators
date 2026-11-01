@@ -190,7 +190,7 @@ M15+H1 · LR14 · ATR14 · GMT+3 09:40                           12/12
 - **Click an index** to open its chart on `InpOpenTF` (M5), as CSM does (`OpenChart`, `OpenTemplatePath`):
   - a new chart gets `InpOpenTemplate`, by default `regular index template (clean)` (since 2.06);
   - an already open chart is only brought to the front, so nothing drawn on it is wiped.
-  - **The clean template:** Galib's `regular index template` (Bollinger Bands, moving average, CandleCountdown, DailyPivots, StochDivergence, IndexMomentumPanel, and since 2026-10-31 CandleFib and ZScoreReversion) with its saved drawings removed. The original carried 449 objects from the FRA40 chart it was saved on, which would be pasted onto every chart opened.
+  - **The clean template:** Galib's `regular index template` (Bollinger Bands, moving average, CandleCountdown, DailyPivots, StochDivergence, IndexMomentumPanel, and since 2026-10-31 CandleFib) with its saved drawings removed. The original carried 449 objects from the FRA40 chart it was saved on, which would be pasted onto every chart opened.
   - **Remaking it:** after changing the original template, remake the clean copy (remove every `<object>` block from the `.tpl`; it is UTF-16) and put it in `Templates/` and the terminal's `MQL5\Profiles\Templates`.
   - **Other terminals:** only Fusion has the template. Elsewhere the chart opens with MT5's default template and the Experts tab logs the error.
 - **Width:** a row is 64 characters (`W_CHARS`), inside the ~70 that fit at 150% display scaling. The bar track was narrowed by 6 characters in 2.07 to make room for PIVOT. Font metrics are measured on each draw (`MeasureFont`, from CSM).

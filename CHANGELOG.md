@@ -554,6 +554,8 @@ Versions match `#property version` in each `.mq5`.
 
 ## ZScoreReversion
 
+On no template since 2026-11-01 (Galib's choice). From 2026-10-31 it was on Fusion's and FTMO's regular and clean templates. The indicator is unchanged and stays installed; add it to a chart by hand.
+
 ### 1.10 (2026-10-30)
 - **Random-walk line** (Galib's request), under the chip in small type: `random walk 55%   +9 pts`.
   - **What it counts:** the same % on this symbol's own candles, shuffled 20 times (`RW_SHUFFLES`). Each candle opens at the previous close and keeps its own size, so nothing pulls price back. It's built when a candle opens, with a fixed seed.

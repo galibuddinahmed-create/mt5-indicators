@@ -498,7 +498,7 @@ H1    +1.40   H2    +0.85
 - **Source:** CSM's `regular currency pair ltf (clean)`, the same file as in Fusion's `MQL5\Profiles\Templates`.
 - **The only change:** the PairStrengthSpread `<indicator>` block is now an FxMomentumPanel block with its default inputs.
 - **Unchanged:** Bollinger Bands, MA200, CandleCountdown, DailyPivots, StochDivergence and every setting. Decoding both files and comparing them shows only that block.
-- **Added 2026-10-31, to both templates:** CandleFib and ZScoreReversion, after the panel block, with the settings saved in Fusion's `regular currency pair`.
+- **Added 2026-10-31, to both templates:** CandleFib, after the panel block, with the settings saved in Fusion's `regular currency pair`. ZScoreReversion went on with it and came off all templates on 2026-11-01 (Galib's choice).
 - **Format:** UTF-16 LE with BOM, CRLF, no saved objects.
 - **Installed:** in Fusion's `MQL5\Profiles\Templates` only. Copy it to another terminal to use it there.
 - **Remaking it:** after a change to the original template, copy it again and replace the PairStrengthSpread block the same way.
