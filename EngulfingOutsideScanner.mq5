@@ -5,14 +5,14 @@
 //|  for bullish / bearish engulfing (CandleSetups' rules, also the  |
 //|  3- and 4-candle engulfing) and outside bars on closed candles,  |
 //|  with StochDivergence's blue line below 50 / above 50 on that    |
-//|  candle, and lists the newest 30 in a panel on the chart.        |
+//|  candle, and lists the newest 30, overall and per timeframe.     |
 //+------------------------------------------------------------------+
 #property copyright   "EngulfingOutsideScanner"
-#property version     "2.95"
+#property version     "2.96"
 #property description "Scans all Market Watch symbols on H2 to W1 for bullish and bearish"
 #property description "engulfing (CandleSetups' rules, as SmaEngulfScanner) on closed candles, with"
 #property description "StochDivergence's blue line below 50 (bullish) / above 50 (bearish) on that candle."
-#property description "Lists the newest 30. Click a row in the panel to open that symbol / timeframe."
+#property description "Lists the newest 30, overall and per timeframe. Click a row to open that symbol / timeframe."
 #property indicator_chart_window
 #property indicator_plots 0
 
@@ -75,7 +75,7 @@ input double HM_TolerancePips    = 2.0;
 
 input group "Scanning & alerts"
 input int   InpRescanSeconds   = 60;       // Rescan every N seconds
-input int   InpMaxSignals      = 30;       // Signals in the list: the newest, across all symbols and timeframes
+input int   InpMaxSignals      = 30;       // Signals in the list: the newest, in ALL and in each timeframe's tab
 input int   InpLookback        = 50;       // Candles checked back on each timeframe to find them
 input bool  InpAlerts          = true;     // Popup alert when a new pattern appears
 input bool  InpPushNotify      = true;     // Push notification when a new pattern appears (on since 2.92)
@@ -94,6 +94,10 @@ input color InpBullColor    = clrMediumSeaGreen; // Bullish row
 input color InpBullBothColor= clrLime;     // Bullish engulfing + outside row
 input color InpBearColor    = clrSalmon;   // Bearish row
 input color InpBearBothColor= clrTomato;   // Bearish engulfing + outside row
+input color InpBullOldColor = C'85,130,105'; // Bullish row, candle no longer the latest closed
+input color InpBearOldColor = C'165,105,95'; // Bearish row, candle no longer the latest closed
+input color InpTabColor     = C'40,42,55'; // Tab
+input color InpTabOnColor   = C'90,100,160'; // Selected tab
 input color InpTrackColor   = C'40,42,55'; // Scrollbar track
 input color InpThumbColor   = C'110,110,140'; // Scrollbar thumb
 input string InpOpenTemplate = "regular currency pair (clean)"; // Template for charts opened from the list ("" = none)
@@ -102,6 +106,7 @@ input string InpOpenTemplate = "regular currency pair (clean)"; // Template for 
 #define PREFIX      "EOS_"
 #define GV_PREFIX   "EOS_A_"
 #define GV_SCROLL   "EOS_S_"
+#define GV_TAB      "EOS_T_"
 #define FONT_NAME   "Consolas"
 #define PAT_ENGULF  1
 #define PAT_OUTSIDE 2
@@ -118,9 +123,16 @@ struct Hit
    double            sto;       // the stochastic's low (bullish) / high (bearish) in the pattern's window
   };
 
+struct TfList
+  {
+   Hit               hits[];    // one timeframe's newest signals, newest first
+  };
+
 //--- state
 ENUM_TIMEFRAMES g_tfs[];
-Hit             g_hits[];
+TfList          g_lists[];               // one per g_tfs
+Hit             g_hits[];                // the rows of the selected tab
+int             g_tab          = 0;      // 0 = ALL, else index in g_tfs + 1
 int             g_symbolCount  = 0;
 int             g_pending      = 0;
 int             g_retries      = 0;
@@ -152,6 +164,7 @@ int OnInit()
    AddTf(InpH12, PERIOD_H12);
    AddTf(InpD1,  PERIOD_D1);
    AddTf(InpW1,  PERIOD_W1);
+   ArrayResize(g_lists, ArraySize(g_tfs));
 
    if(ArraySize(g_tfs) == 0 || (!InpEngulfing && !InpOutside) || (!InpBullish && !InpBearish))
      {
@@ -191,10 +204,15 @@ int OnInit()
    ChartSetInteger(0, CHART_EVENT_MOUSE_MOVE, true);
    ChartSetInteger(0, CHART_EVENT_MOUSE_WHEEL, true);
 
-   // keep the scroll position when a row click switches this chart
+   // keep the tab and scroll position when a row click switches this chart
    string gv = ScrollGv();
    if(GlobalVariableCheck(gv))
       g_scroll = (int)GlobalVariableGet(gv);
+   gv = TabGv();
+   if(GlobalVariableCheck(gv))
+      g_tab = (int)GlobalVariableGet(gv);
+   if(g_tab < 0 || g_tab > ArraySize(g_tfs))
+      g_tab = 0;
 
    DrawPanel();
    SetTimer(1);              // first scan almost immediately
@@ -210,7 +228,10 @@ void OnDeinit(const int reason)
    ChartSetInteger(0, CHART_EVENT_MOUSE_MOVE, g_origMouseMove);
    ChartSetInteger(0, CHART_EVENT_MOUSE_WHEEL, g_origWheel);
    if(reason == REASON_REMOVE)
+     {
       GlobalVariableDel(ScrollGv());
+      GlobalVariableDel(TabGv());
+     }
    ObjectsDeleteAll(0, PREFIX);
    ChartRedraw();
   }
@@ -291,6 +312,15 @@ void OnChartEvent(const int id, const long &lparam, const double &dparam, const 
       return;
      }
 
+   string tabPrefix = PREFIX + "tab_";
+   if(StringFind(sparam, tabPrefix) == 0)
+     {
+      ObjectSetInteger(0, sparam, OBJPROP_STATE, false);
+      ChartRedraw();
+      SetTab((int)StringToInteger(StringSubstr(sparam, StringLen(tabPrefix))));
+      return;
+     }
+
    string rowPrefix = PREFIX + "row_";
    if(StringFind(sparam, rowPrefix) != 0)
       return;
@@ -352,7 +382,8 @@ string TemplatePath()
 //+------------------------------------------------------------------+
 void Scan()
   {
-   ArrayResize(g_hits, 0);
+   for(int l = 0; l < ArraySize(g_lists); l++)
+      ArrayResize(g_lists[l].hits, 0);
    ArrayResize(g_newMsgs, 0);
    g_pending     = 0;
    g_symbolCount = SymbolsTotal(true);
@@ -418,11 +449,12 @@ void Scan()
 
             if(i == last)    // only the latest closed candle can alert
                CheckNew(h);
-            AddHit(h);
+            AddHit(g_lists[t].hits, h);
            }
         }
      }
 
+   BuildList(g_hits, g_tab);
    ArrayFree(g_prevSyms);
    ArrayCopy(g_prevSyms, syms);
    g_lastScan  = TimeLocal();
@@ -820,19 +852,24 @@ bool PushReady()
   }
 
 //+------------------------------------------------------------------+
+// always the ALL list, whichever tab is showing
 void PrintHits()
   {
+   Hit rows[];
+   BuildList(rows, 0);
+
    string text = "";
-   for(int i = 0; i < ArraySize(g_hits); i++)
-      text += RowText(g_hits[i], false) + "\n";   // "ago" excluded so the log only prints on real changes
+   for(int i = 0; i < ArraySize(rows); i++)
+      text += StringFormat("%s %s %s %s\n", TfName(rows[i].tf), rows[i].symbol, PatternName(rows[i]),
+                           TimeToString(rows[i].barTime));   // not the row's text, which changes with age: the log only prints on real changes
 
    if(text == g_lastLog)
       return;
    g_lastLog = text;
 
-   PrintFormat("EngulfingOutsideScanner: the newest %d pattern(s)", ArraySize(g_hits));
-   for(int i = 0; i < ArraySize(g_hits); i++)
-      Print("  ", RowText(g_hits[i]));
+   PrintFormat("EngulfingOutsideScanner: the newest %d pattern(s)", ArraySize(rows));
+   for(int i = 0; i < ArraySize(rows); i++)
+      Print("  ", RowText(rows[i]));
   }
 
 //+------------------------------------------------------------------+
@@ -861,8 +898,11 @@ void DrawPanel()
    string names[];
 
    string sto    = InpStochFilter ? StringFormat(" + STO %.0f/%.0f", InpStochBullBelow, InpStochBearAbove) : "";
-   string header = StringFormat("LAST %d SIGNALS%s  |  %d symbols x %d TF  |  %d bull  %d bear",
-                                InpMaxSignals, sto, g_symbolCount, ArraySize(g_tfs), bulls, total - bulls);
+   string header = (g_tab == 0)
+                   ? StringFormat("LAST %d SIGNALS%s | %d symbols x %d TF | %d bull %d bear",
+                                  InpMaxSignals, sto, g_symbolCount, ArraySize(g_tfs), bulls, total - bulls)
+                   : StringFormat("LAST %d %s SIGNALS%s | %d symbols | %d bull %d bear",
+                                  InpMaxSignals, TfName(g_tfs[g_tab - 1]), sto, g_symbolCount, bulls, total - bulls);
    string info;
    if(g_lastScan == 0)
       info = "Scanning...";
@@ -873,11 +913,13 @@ void DrawPanel()
 
    PushLine(lines, colors, names, header, InpHeaderColor, PREFIX + "hdr");
    PushLine(lines, colors, names, info, InpInfoColor, PREFIX + "info");
-   PushLine(lines, colors, names, StringFormat("%-4s %-12s %-24s %-16s %s", "TF", "Symbol", "Pattern", "Candle", "Ago"),
-            InpInfoColor, PREFIX + "cols");
+   int tabLine = ArraySize(lines);
+   PushLine(lines, colors, names, " ", InpInfoColor, PREFIX + "tabs");   // room for the tab buttons
+   PushLine(lines, colors, names, RowLine("TF", "Symbol", "Pattern", "Sto", "Candle", "Ago"), InpInfoColor, PREFIX + "cols");
 
    if(g_lastScan != 0 && total == 0)
-      PushLine(lines, colors, names, InpOutside ? "No engulfing / outside bars found." : "No engulfing found.",
+      PushLine(lines, colors, names, StringFormat("No %s found%s.", InpOutside ? "engulfing / outside bars" : "engulfing",
+                                                  g_tab == 0 ? "" : " on " + TfName(g_tfs[g_tab - 1])),
                InpInfoColor, PREFIX + "none");
 
    // rows are named by screen slot, so scrolling only changes their text and colour
@@ -913,6 +955,10 @@ void DrawPanel()
       lineH = InpFontSize * 2;
    lineH += 4;
 
+   TextGetSize("H12", w, h);
+   int tabW = (int)w + 10;
+   maxW = MathMax(maxW, (ArraySize(g_tfs) + 1) * (tabW + 2));
+
    int pad    = 8;
    int sbW    = scroll ? lineH : 0;
    int width  = maxW + pad * 2 + 10 + (scroll ? sbW + 6 : 0);
@@ -937,6 +983,16 @@ void DrawPanel()
         }
       CreateLabel(names[i], InpX + pad, y, lines[i], colors[i], tooltip);
       y += lineH;
+     }
+
+   // tabs: ALL, then each timeframe scanned
+   for(int t = 0; t <= ArraySize(g_tfs); t++)
+     {
+      string tab = PREFIX + "tab_" + IntegerToString(t);
+      CreateButton(tab, InpX + pad + t * (tabW + 2), InpY + pad + tabLine * lineH, tabW, lineH - 2,
+                   t == 0 ? "ALL" : TfName(g_tfs[t - 1]));
+      ObjectSetInteger(0, tab, OBJPROP_BGCOLOR, t == g_tab ? InpTabOnColor : InpTabColor);
+      ObjectSetInteger(0, tab, OBJPROP_COLOR, t == g_tab ? clrWhite : InpInfoColor);
      }
 
    // scrollbar: up button, track with thumb, down button
@@ -1085,13 +1141,32 @@ void ScrollBy(const int delta)
    if(s == g_scroll)
       return;
    g_scroll = s;
-
-   string gv = ScrollGv();
-   if(!GlobalVariableCheck(gv))
-      GlobalVariableTemp(gv);
-   GlobalVariableSet(gv, g_scroll);
+   SaveGv(ScrollGv(), g_scroll);
 
    DrawPanel();
+  }
+
+//+------------------------------------------------------------------+
+// show another tab, from the top; its rows are already in g_lists, so no rescan and no alerts
+void SetTab(const int tab)
+  {
+   if(tab < 0 || tab > ArraySize(g_tfs) || tab == g_tab)
+      return;
+   g_tab    = tab;
+   g_scroll = 0;
+   SaveGv(TabGv(), g_tab);
+   SaveGv(ScrollGv(), g_scroll);
+
+   BuildList(g_hits, g_tab);
+   DrawPanel();
+  }
+
+//+------------------------------------------------------------------+
+void SaveGv(const string gv, const int value)
+  {
+   if(!GlobalVariableCheck(gv))
+      GlobalVariableTemp(gv);
+   GlobalVariableSet(gv, value);
   }
 
 //+------------------------------------------------------------------+
@@ -1107,6 +1182,12 @@ string ScrollGv()
   }
 
 //+------------------------------------------------------------------+
+string TabGv()
+  {
+   return(GV_TAB + IntegerToString(ChartID()));
+  }
+
+//+------------------------------------------------------------------+
 void SetTimer(const int seconds)
   {
    if(seconds == g_timerSeconds)
@@ -1117,26 +1198,40 @@ void SetTimer(const int seconds)
   }
 
 //+------------------------------------------------------------------+
-// newest pattern first (by candle close time), then lower timeframe, then symbol A-Z
-// into g_hits, newest first (HitLess); only the InpMaxSignals newest stay
-void AddHit(const Hit &h)
+// into a list, newest first (HitLess); only the InpMaxSignals newest stay
+void AddHit(Hit &list[], const Hit &h)
   {
-   int n = ArraySize(g_hits);
-   if(n >= InpMaxSignals && !HitLess(h, g_hits[n - 1]))
+   int n = ArraySize(list);
+   if(n >= InpMaxSignals && !HitLess(h, list[n - 1]))
       return;
    if(n < InpMaxSignals)
-      n = ArrayResize(g_hits, n + 1);
+      n = ArrayResize(list, n + 1);
 
    int j = n - 1;
-   while(j > 0 && HitLess(h, g_hits[j - 1]))
+   while(j > 0 && HitLess(h, list[j - 1]))
      {
-      g_hits[j] = g_hits[j - 1];
+      list[j] = list[j - 1];
       j--;
      }
-   g_hits[j] = h;
+   list[j] = h;
   }
 
 //+------------------------------------------------------------------+
+// the rows of a tab: 0 = the newest across all timeframes, else that timeframe's
+void BuildList(Hit &out[], const int tab)
+  {
+   ArrayResize(out, 0);
+   for(int t = 0; t < ArraySize(g_lists); t++)
+     {
+      if(tab != 0 && tab != t + 1)
+         continue;
+      for(int i = 0; i < ArraySize(g_lists[t].hits); i++)
+         AddHit(out, g_lists[t].hits[i]);
+     }
+  }
+
+//+------------------------------------------------------------------+
+// newest pattern first (by candle close time), then lower timeframe, then symbol A-Z
 bool HitLess(const Hit &a, const Hit &b)
   {
    int      pa = PeriodSeconds(a.tf), pb = PeriodSeconds(b.tf);
@@ -1149,11 +1244,36 @@ bool HitLess(const Hit &a, const Hit &b)
   }
 
 //+------------------------------------------------------------------+
-string RowText(const Hit &h, const bool withAgo = true)
+string RowText(const Hit &h)
   {
-   int    flags = (h.tf >= PERIOD_D1) ? TIME_DATE : TIME_DATE | TIME_MINUTES;
-   string row   = StringFormat("%-4s %-12s %-24s %-16s", TfName(h.tf), h.symbol, PatternName(h), TimeToString(h.barTime, flags));
-   return(withAgo ? row + " " + StringFormat("%-8s", AgoText(h)) : row);   // fixed width keeps the panel steady
+   return(RowLine(TfName(h.tf), h.symbol, PatternName(h), StringFormat("%.0f", h.sto), CandleText(h), AgoText(h)));
+  }
+
+//+------------------------------------------------------------------+
+// the columns, about 60 characters for the 150% display; fixed width keeps the
+// panel steady. Only an "Engulf + Outside" row needs the wider Pattern column
+string RowLine(const string tf, const string sym, const string pat, const string sto, const string candle, const string ago)
+  {
+   return(StringFormat(InpOutside ? "%-4s %-11s %-24s %3s %-12s %-8s" : "%-4s %-11s %-17s %3s %-12s %-8s",
+                       tf, sym, pat, sto, candle, ago));
+  }
+
+//+------------------------------------------------------------------+
+// the pattern candle's open time, as on the chart: "29 Oct" on D1 / W1, "Fri 12:00"
+// while the weekday is clear (under 6 days old), else "23 Oct 12:00"
+string CandleText(const Hit &h)
+  {
+   static const string days[]   = {"Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"};
+   static const string months[] = {"Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"};
+   MqlDateTime dt;
+   TimeToStruct(h.barTime, dt);
+
+   string date = StringFormat("%d %s", dt.day, months[dt.mon - 1]);
+   if(h.tf >= PERIOD_D1)
+      return(date);
+   if((long)(TimeTradeServer() - h.barTime) < 6 * 86400)
+      return(StringFormat("%s %02d:%02d", days[dt.day_of_week], dt.hour, dt.min));
+   return(StringFormat("%s %02d:%02d", date, dt.hour, dt.min));
   }
 
 //+------------------------------------------------------------------+
@@ -1176,8 +1296,11 @@ string AgoText(const Hit &h)
   }
 
 //+------------------------------------------------------------------+
+// bright while the candle is its timeframe's latest closed one (the rows that can alert), dim after
 color RowColor(const Hit &h)
   {
+   if(!IsFresh(h))
+      return(h.bullish ? InpBullOldColor : InpBearOldColor);
    bool both = h.pattern == (PAT_ENGULF | PAT_OUTSIDE);
    if(h.bullish)
       return(both ? InpBullBothColor : InpBullColor);

@@ -706,6 +706,15 @@ On no template since 2026-11-01 (Galib's choice). From 2026-10-31 it was on Fusi
 
 ## EngulfingOutsideScanner
 
+### 2.96 (2026-11-02)
+- **A tab per timeframe** (Galib's choice): buttons above the list, `ALL` and one for each timeframe turned on. `ALL` is 2.95's list. A timeframe's tab holds its own last 30, so higher timeframes aren't crowded out: on Fusion's Market Watch D1's 30 go back about 22 days and W1's about 18 weeks. A click switches at once, without a rescan, and returns to the top of the list.
+- **Bright and dim rows:** a row is bright while its candle is still that timeframe's latest closed candle, the only rows that can alert, and dim after that (`InpBullOldColor`, `InpBearOldColor`). About 15 of `ALL`'s 30 are bright on average. Over a weekend every row but W1 is dim.
+- **A Sto column:** the stochastic at the signal candle's close, on each row.
+- **Shorter candle times:** `Fri 12:00` or `29 Oct` instead of `2026.10.30 12:00`, and `23 Oct 12:00` once the weekday would be ambiguous. Rows are about 60 characters instead of 68.
+- **Title:** `LAST 30 D1 SIGNALS` on a tab. New tab colours `InpTabColor`, `InpTabOnColor`.
+- **Log:** the Experts log always shows the `ALL` list, so tab clicks don't write to it.
+- Alerts, the pattern rules and the stochastic rule are unchanged. Details are in [docs/EngulfingOutsideScanner.md](docs/EngulfingOutsideScanner.md#296-tabs-and-rows-that-say-more).
+
 ### 2.95 (2026-11-02)
 - **The list holds the last 30 signals** (Galib's request), newest first, across all symbols and timeframes (`InpMaxSignals`). Until 2.94 it held only each timeframe's latest closed candle, so an H2 row went after 2 hours while a Friday H12 row stayed until Monday's first H12 candle closed. The panel's title now reads `LAST 30 SIGNALS`.
 - **A row stays until 30 newer signals have come.** On Fusion's history (Oct 2025 – Oct 2026) the 30 go back a median of 6 hours on the Market Watch's 55 symbols, and 12 on the 28 FX pairs. So a D1 or W1 row now leaves within hours instead of lasting as long as its candle: an average list holds 0.6 D1 rows and 0.1 W1.
