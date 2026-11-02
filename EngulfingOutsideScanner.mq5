@@ -3,16 +3,16 @@
 //|  Scans every Market Watch symbol on H2, H3, H4, H6, H8, H12, D1, |
 //|  W1                                                              |
 //|  for bullish / bearish engulfing (CandleSetups' rules, also the  |
-//|  3- and 4-candle engulfing) and outside bars on the last closed  |
-//|  candle, with StochDivergence's blue line below 50 / above 50 on |
-//|  that candle, and lists the results in a panel on the chart.     |
+//|  3- and 4-candle engulfing) and outside bars on closed candles,  |
+//|  with StochDivergence's blue line below 50 / above 50 on that    |
+//|  candle, and lists the newest 30 in a panel on the chart.        |
 //+------------------------------------------------------------------+
 #property copyright   "EngulfingOutsideScanner"
-#property version     "2.94"
+#property version     "2.95"
 #property description "Scans all Market Watch symbols on H2 to W1 for bullish and bearish"
-#property description "engulfing (CandleSetups' rules, as SmaEngulfScanner) on the last closed candle, with"
+#property description "engulfing (CandleSetups' rules, as SmaEngulfScanner) on closed candles, with"
 #property description "StochDivergence's blue line below 50 (bullish) / above 50 (bearish) on that candle."
-#property description "Click a row in the panel to open that symbol / timeframe."
+#property description "Lists the newest 30. Click a row in the panel to open that symbol / timeframe."
 #property indicator_chart_window
 #property indicator_plots 0
 
@@ -75,6 +75,8 @@ input double HM_TolerancePips    = 2.0;
 
 input group "Scanning & alerts"
 input int   InpRescanSeconds   = 60;       // Rescan every N seconds
+input int   InpMaxSignals      = 30;       // Signals in the list: the newest, across all symbols and timeframes
+input int   InpLookback        = 50;       // Candles checked back on each timeframe to find them
 input bool  InpAlerts          = true;     // Popup alert when a new pattern appears
 input bool  InpPushNotify      = true;     // Push notification when a new pattern appears (on since 2.92)
 input bool  InpPrintToLog      = true;     // Print the list to the Experts log when it changes
@@ -166,6 +168,11 @@ int OnInit()
       || InpStochBullBelow < 0.0 || InpStochBullBelow > 100.0 || InpStochBearAbove < 0.0 || InpStochBearAbove > 100.0)
      {
       Print("EngulfingOutsideScanner: stochastic %K, slowing and candles >= 1, and both levels 0 to 100.");
+      return(INIT_PARAMETERS_INCORRECT);
+     }
+   if(InpMaxSignals < 1 || InpLookback < 1)
+     {
+      Print("EngulfingOutsideScanner: signals in the list and candles checked back >= 1.");
       return(INIT_PARAMETERS_INCORRECT);
      }
    // SendNotification fails silently when MT5 isn't set up to push, so say so once
@@ -353,8 +360,7 @@ void Scan()
    MqlRates r[];
    ArraySetAsSeries(r, false);
    string   syms[];
-   int      bars = BarsNeeded();
-   int      last = bars - 1;
+   int      need = BarsNeeded();
 
    for(int s = 0; s < g_symbolCount; s++)
      {
@@ -380,37 +386,43 @@ void Scan()
         {
          ENUM_TIMEFRAMES tf = g_tfs[t];
 
-         // closed bars from shift 1: r[last] = last closed candle, r[last - 1] = candle before
-         if(CopyRates(sym, tf, 1, bars, r) != bars)
+         // closed bars from shift 1: r[last] = last closed candle, r[last - 1] = candle before.
+         // A symbol with little history gets fewer than asked, which is fine down to need
+         int got = CopyRates(sym, tf, 1, need + InpLookback - 1, r);
+         if(got < need)
            {
             g_pending++;     // history not ready yet, retried on next timer
             continue;
            }
 
-         bool   bullish  = false;
-         int    mid      = 0;
-         double closePct = 0.0;
-         double sto      = 0.0;
-         int    pat      = DetectPattern(r, last, pip, bullish, mid, closePct, sto);
-         if(pat == 0)
-            continue;
+         int last = got - 1;
+         for(int i = last; i >= need - 1; i--)
+           {
+            bool   bullish  = false;
+            int    mid      = 0;
+            double closePct = 0.0;
+            double sto      = 0.0;
+            int    pat      = DetectPattern(r, i, pip, bullish, mid, closePct, sto);
+            if(pat == 0)
+               continue;
 
-         int n = ArraySize(g_hits);
-         ArrayResize(g_hits, n + 1);
-         g_hits[n].symbol   = sym;
-         g_hits[n].tf       = tf;
-         g_hits[n].pattern  = pat;
-         g_hits[n].bullish  = bullish;
-         g_hits[n].barTime  = r[last].time;
-         g_hits[n].mid      = mid;
-         g_hits[n].closePct = closePct;
-         g_hits[n].sto      = sto;
+            Hit h;
+            h.symbol   = sym;
+            h.tf       = tf;
+            h.pattern  = pat;
+            h.bullish  = bullish;
+            h.barTime  = r[i].time;
+            h.mid      = mid;
+            h.closePct = closePct;
+            h.sto      = sto;
 
-         CheckNew(g_hits[n]);
+            if(i == last)    // only the latest closed candle can alert
+               CheckNew(h);
+            AddHit(h);
+           }
         }
      }
 
-   SortHits();
    ArrayFree(g_prevSyms);
    ArrayCopy(g_prevSyms, syms);
    g_lastScan  = TimeLocal();
@@ -437,7 +449,7 @@ int BarsNeeded()
   }
 
 //+------------------------------------------------------------------+
-//| Patterns of the last closed candle r[i], as PAT_* bits:           |
+//| Patterns of the closed candle r[i], as PAT_* bits:                |
 //|  - engulfing (EngulfAt) that closes at or beyond InpCloseFib % of |
 //|    its range; mid = indecision candles in it;                     |
 //|  - outside bar of r[i-1], direction = candle colour;              |
@@ -818,7 +830,7 @@ void PrintHits()
       return;
    g_lastLog = text;
 
-   PrintFormat("EngulfingOutsideScanner: %d pattern(s) found on last closed candle", ArraySize(g_hits));
+   PrintFormat("EngulfingOutsideScanner: the newest %d pattern(s)", ArraySize(g_hits));
    for(int i = 0; i < ArraySize(g_hits); i++)
       Print("  ", RowText(g_hits[i]));
   }
@@ -849,8 +861,8 @@ void DrawPanel()
    string names[];
 
    string sto    = InpStochFilter ? StringFormat(" + STO %.0f/%.0f", InpStochBullBelow, InpStochBearAbove) : "";
-   string header = StringFormat("PATTERN SCANNER%s  |  %d symbols x %d TF  |  %d bull  %d bear",
-                                sto, g_symbolCount, ArraySize(g_tfs), bulls, total - bulls);
+   string header = StringFormat("LAST %d SIGNALS%s  |  %d symbols x %d TF  |  %d bull  %d bear",
+                                InpMaxSignals, sto, g_symbolCount, ArraySize(g_tfs), bulls, total - bulls);
    string info;
    if(g_lastScan == 0)
       info = "Scanning...";
@@ -865,7 +877,7 @@ void DrawPanel()
             InpInfoColor, PREFIX + "cols");
 
    if(g_lastScan != 0 && total == 0)
-      PushLine(lines, colors, names, InpOutside ? "No engulfing / outside bars right now." : "No engulfing right now.",
+      PushLine(lines, colors, names, InpOutside ? "No engulfing / outside bars found." : "No engulfing found.",
                InpInfoColor, PREFIX + "none");
 
    // rows are named by screen slot, so scrolling only changes their text and colour
@@ -1106,20 +1118,22 @@ void SetTimer(const int seconds)
 
 //+------------------------------------------------------------------+
 // newest pattern first (by candle close time), then lower timeframe, then symbol A-Z
-void SortHits()
+// into g_hits, newest first (HitLess); only the InpMaxSignals newest stay
+void AddHit(const Hit &h)
   {
    int n = ArraySize(g_hits);
-   for(int i = 1; i < n; i++)
+   if(n >= InpMaxSignals && !HitLess(h, g_hits[n - 1]))
+      return;
+   if(n < InpMaxSignals)
+      n = ArrayResize(g_hits, n + 1);
+
+   int j = n - 1;
+   while(j > 0 && HitLess(h, g_hits[j - 1]))
      {
-      Hit key = g_hits[i];
-      int j = i - 1;
-      while(j >= 0 && HitLess(key, g_hits[j]))
-        {
-         g_hits[j + 1] = g_hits[j];
-         j--;
-        }
-      g_hits[j + 1] = key;
+      g_hits[j] = g_hits[j - 1];
+      j--;
      }
+   g_hits[j] = h;
   }
 
 //+------------------------------------------------------------------+

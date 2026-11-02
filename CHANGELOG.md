@@ -706,6 +706,14 @@ On no template since 2026-11-01 (Galib's choice). From 2026-10-31 it was on Fusi
 
 ## EngulfingOutsideScanner
 
+### 2.95 (2026-11-02)
+- **The list holds the last 30 signals** (Galib's request), newest first, across all symbols and timeframes (`InpMaxSignals`). Until 2.94 it held only each timeframe's latest closed candle, so an H2 row went after 2 hours while a Friday H12 row stayed until Monday's first H12 candle closed. The panel's title now reads `LAST 30 SIGNALS`.
+- **A row stays until 30 newer signals have come.** On Fusion's history (Oct 2025 – Oct 2026) the 30 go back a median of 6 hours on the Market Watch's 55 symbols, and 12 on the 28 FX pairs. So a D1 or W1 row now leaves within hours instead of lasting as long as its candle: an average list holds 0.6 D1 rows and 0.1 W1.
+- **Finding them:** each scan checks the last 50 closed candles on each timeframe (`InpLookback`). That never cut the list short in the test, even on 7 symbols (47 H2 candles back at most).
+- **Alerts are unchanged:** only a timeframe's latest closed candle can alert, so the older rows never do. A new W1 pattern still alerts even if 30 newer rows keep it off the list.
+- A symbol with too little history for the 50 candles is checked on what it has.
+- The pattern and stochastic rules are unchanged. Details are in [docs/EngulfingOutsideScanner.md](docs/EngulfingOutsideScanner.md#295-the-last-30-signals).
+
 ### 2.94 (2026-11-01)
 - **A clicked row opens `regular currency pair (clean)`** (Galib's request), instead of `regular currency pair`. It has the same indicators without the 420 saved drawings, which were pasted onto every chart opened.
 - The input is renamed `InpOpenTemplate` (was `InpTemplate`), the name CSM, FMM and IMM use, so charts that saved the old template load the new default. A chart with another template typed in goes back to the default too.
