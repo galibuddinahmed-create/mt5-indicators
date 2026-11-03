@@ -604,6 +604,13 @@ On no template since 2026-11-01 (Galib's choice). From 2026-10-31 it was on Fusi
 
 ## DailyPivots
 
+### 1.43 (2026-11-03)
+- **No more flicker** (Galib's report: charts flickered when a template loaded, clean ones too). Lines and labels are now updated in place instead of deleted and recreated.
+  - **Round lines:** until 1.42 every one was deleted and recreated whenever the visible price range changed. That happened on every scroll or zoom step, on ticks that moved the price scale, and many times while a chart opened: FTMO's log shows up to 9 redraws a second. Now the lines still in range move, and only the ones that left the screen are deleted.
+  - **Pivot lines and labels:** the full redraw (new day, history reset, first run) no longer deletes every object first.
+- Objects a template saved are deleted once when the indicator starts.
+- Levels, colours and inputs are unchanged.
+
 ### 1.42 (2026-10-14)
 - Close chart button (and the distance box) now work when a pivot line, round-number line or drawing is behind them: both get click priority (`OBJPROP_ZORDER` 1000), and a click inside the button's area closes the chart whichever object MT5 reports.
 

@@ -4,7 +4,7 @@ Everything needed to change DailyPivots later without rediscovering it: what it 
 
 | File | Role |
 |---|---|
-| `DailyPivots.mq5` | the indicator (version 1.31) |
+| `DailyPivots.mq5` | the indicator (version 1.43) |
 | `Include/RoundNumberStep.mqh` | round-number spacing rule, shared with the audit script |
 | `Scripts/RoundNumberAudit.mq5` | script: runs the rule over every broker symbol and writes a CSV (version 1.10) |
 | `docs/data/RoundNumberAudit-FusionMarkets-2026-10-11.csv` | the audit used to tune the rule (see [Audit data](#audit-data)) |
@@ -79,18 +79,20 @@ Defaults were chosen by the user: Fibonacci (2026-10-11, to match the pivots the
 | `CalcLevels(h, l, c, lv[])` | the formulas above, `lv[]` ordered S3, S2, S1, PP, R1, R2, R3 (index 3 = PP) |
 | `DrawSegment` | one level: `OBJ_HLINE` in Today view, `OBJ_TREND` (no rays) in Last N days view |
 | `DrawLabel` | `OBJ_TEXT` label for a level |
-| `DrawAll()` | deletes every `DPV_` object, copies `days + 1` D1 bars, draws each day. Returns false while D1 history is still loading (OnCalculate then returns 0 and retries next tick). Stores today's PP and yesterday's H/L/C |
+| `DeleteOutside(start, lo, hi)` | deletes the objects named `<start><n>…` whose number `n` is outside `lo`..`hi` (all of them when `lo > hi`) |
+| `DrawAll()` | copies `days + 1` D1 bars and draws each day, updating the objects in place; deletes only the days no longer drawn (`DeleteOutside`). Until 1.42 it deleted every `DPV_` object first. Returns false while D1 history is still loading (OnCalculate then returns 0 and retries next tick). Stores today's PP and yesterday's H/L/C |
 | `RoundStep()` | 00 spacing, first that applies: chart input, the instrument's saved distance, `AutoStep()`. A distance `d` becomes a 00 spacing of `2d` with the 50s on (`d` with them off): `DistToStep` / `StepToDist` |
 | `AutoStep()` | `RN_Step()` from the include, cached once per trading day (only cached once real daily history exists) and logged to the Experts tab |
 | `LoadUserDistances` / `UserDistance` / `SaveUserDistance` | the shared per-instrument file. Save re-reads first so values saved from other charts meanwhile are kept, then writes it sorted by symbol |
 | `DrawRoundBox(force)` | the "Round lines every [ ] source" row. Only rewrites the box when its value changed, so a tick never wipes what the user is typing. Sizes measured with `TextGetSize` (150% scaling). In right corners an edit box is still placed by its top-left corner, so its x includes its own width |
 | `OnBoxEdited()` | `CHARTEVENT_OBJECT_ENDEDIT` on the box: number → save, blank / `auto` / `0` → clear, anything else (negative, below one point, above the price) → logged and the old value put back |
 | `OnTimer` | every 2 s: if the file's modify time changed (another chart, terminal or a hand edit), reload; redraw if this symbol's value changed |
-| `DrawRoundNumbers()` | redraws `DPV_RN_*` lines when the chart's visible price range (`CHART_PRICE_MIN/MAX`) changes |
+| `DrawRoundNumbers()` | when the chart's visible price range (`CHART_PRICE_MIN/MAX`) changes: moves the `DPV_RN_*` lines and labels still in range, creates the new ones, deletes only those that left it (1.43) |
 | `PlaceTodayLabels(barTime)` | today's level labels at 2 bars right of the newest bar, moved on every new bar |
 | `InfoLine` / `UpdateInfo` | corner block, updated every tick |
 | `OnCalculate` | full redraw on a new D1 bar, first run, or when `DPV_L0_PP` is missing (user deleted objects). Then labels on a new bar, corner block, round numbers |
 | `OnChartEvent` | `CHARTEVENT_CHART_CHANGE` (scroll / zoom / resize) → round numbers; `CHARTEVENT_OBJECT_ENDEDIT` → `OnBoxEdited` |
+| `OnInit` | deletes any `DPV_` objects a template saved (since 1.43 nothing else would clear them), loads the distances file, starts the timer |
 | `OnDeinit` | kills the timer, deletes every `DPV_` and `DPVB_` object |
 
 Object names (prefix `DPV_`, all hidden from the object list and not selectable):
@@ -102,12 +104,13 @@ Object names (prefix `DPV_`, all hidden from the object list and not selectable)
 | `DPV_Info0`, `DPV_Info1` | corner block rows |
 | `DPV_RN_<n>` / `DPV_RN_<n>_T` | round-number line / its label, `n` = price ÷ spacing |
 | `DPVB_Close` | the Close chart button (`OBJ_BUTTON`, `DrawCloseButton` / `OnCloseClicked` on `CHARTEVENT_OBJECT_CLICK`). MT5 gives a click to the object with the highest `OBJPROP_ZORDER`, and every line is 0, so in 1.41 a line behind the button swallowed the click. Since 1.42 the button and the edit box have `CONTROL_ZORDER` (1000), and `InCloseButton(x, y)` also checks every `CHARTEVENT_CLICK` / `OBJECT_CLICK` position against the button's rectangle (converted from its corner) as a backup; `g_closing` stops a double close. Corner block order top-down: bias, yesterday, box, button; in bottom corners the order is mirrored (`InfoRows` / `BoxRows` / `ButtonRows`) so the button stays last |
-| `DPVB_Label`, `DPVB_Edit`, `DPVB_Source` | the distance box row. Own prefix because `DrawAll()` deletes every `DPV_` object at each new day |
+| `DPVB_Label`, `DPVB_Edit`, `DPVB_Source` | the distance box row. Own prefix because until 1.42 `DrawAll()` deleted every `DPV_` object at each new day |
 
 Round-number details:
 
 - Zoomed far out, the 50 levels are dropped first, then all round lines, so a chart never gets more than `MAX_ROUND_LINES` (200).
-- `DrawAll()` deletes every `DPV_` object including the round lines, so it resets the cached visible range to force a redraw.
+- **No flicker (1.43):** objects are updated in place, never deleted and recreated, as in the scanners and StochDivergence. Until 1.42 every round line and label was deleted and recreated whenever the visible price range changed: on every scroll / zoom step, on ticks that moved the price scale, and many times while a chart opened (FTMO's log on 2026-11-02 shows up to 9 redraws a second). `DrawAll()` also deleted everything at each history reset. Charts flickered with every template, Galib reported on 2026-11-03.
+- `DrawAll()` resets the cached visible range, so the round lines are checked again after a new day, or after a template swap or the user deleted them along with `DPV_L0_PP`.
 - Round lines and labels are drawn in front of candles (`OBJPROP_BACK = false`). In 1.10 they were dotted grey and drawn behind, and the user couldn't tell them from the chart grid.
 - Labels move with each new bar (the cached visible range is reset on a new bar).
 
@@ -214,3 +217,4 @@ There is no way to run MT5 from Claude Code, so:
    Load / remove events are in `%APPDATA%\MetaQuotes\Terminal\<id>\Logs\YYYYMMDD.log`.
 4. For a rule change, re-run RoundNumberAudit and compare with the CSV in `docs/data/`.
 5. Pivot math: compare one day by hand with section 2, or with the US2000 example.
+6. Drawing: load a template, then scroll and zoom. The pivot and round lines should move without blinking, and lines leaving the screen should go.

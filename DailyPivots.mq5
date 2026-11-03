@@ -17,7 +17,7 @@
 //|   symbol's daily range (see Include/RoundNumberStep.mqh).         |
 //+------------------------------------------------------------------+
 #property copyright "Galib"
-#property version   "1.42"
+#property version   "1.43"
 #property indicator_chart_window
 #property indicator_plots 0
 
@@ -173,7 +173,31 @@ void DrawLabel(const string name, const datetime t, const double price, const in
   }
 
 //+------------------------------------------------------------------+
-//| Redraw every day's levels. false = D1 history not ready yet       |
+//| Deletes the objects named <start><n>... whose number n is outside |
+//| lo..hi (lo > hi deletes them all)                                 |
+//+------------------------------------------------------------------+
+void DeleteOutside(const string start, const long lo, const long hi)
+  {
+   int len = StringLen(start);
+   for(int i = ObjectsTotal(0, -1, -1) - 1; i >= 0; i--)
+     {
+      string name = ObjectName(0, i, -1, -1);
+      if(StringFind(name, start) != 0)
+         continue;
+      string id = StringSubstr(name, len);
+      int    u  = StringFind(id, "_");
+      if(u >= 0)
+         id = StringSubstr(id, 0, u);
+      long n = StringToInteger(id);
+      if(n < lo || n > hi)
+         ObjectDelete(0, name);
+     }
+  }
+
+//+------------------------------------------------------------------+
+//| Redraw every day's levels. false = D1 history not ready yet.      |
+//| Objects are updated in place, never deleted and recreated, so the |
+//| chart doesn't flicker (1.43).                                     |
 //+------------------------------------------------------------------+
 bool DrawAll()
   {
@@ -188,7 +212,9 @@ bool DrawAll()
    if(CopyRates(_Symbol, PERIOD_D1, 0, days + 1, d1) < days + 1)
       return false;
 
-   ObjectsDeleteAll(0, g_prefix);
+   // days that are no longer drawn
+   DeleteOutside(g_prefix + "L", 0, days - 1);
+   DeleteOutside(g_prefix + "T", 0, days - 1);
 
    double lv[7];
    for(int d = 0; d < days; d++)
@@ -217,7 +243,7 @@ bool DrawAll()
 
    g_lastDay = d1[0].time;
    g_lastBar = 0;
-   g_rnLo    = 0.0;   // the delete above also removed the round number lines
+   g_rnLo    = 0.0;   // the round lines may have gone with DPV_L0_PP (user or template swap)
    return true;
   }
 
@@ -373,7 +399,10 @@ double AutoStep()
   }
 
 //+------------------------------------------------------------------+
-//| Horizontal lines on every 00 (and 50) level in the visible range  |
+//| Horizontal lines on every 00 (and 50) level in the visible range. |
+//| Runs on every scroll / zoom step, so lines are moved in place and |
+//| only the ones that left the range are deleted (1.43: deleting and |
+//| recreating them all made the chart flicker).                      |
 //+------------------------------------------------------------------+
 void DrawRoundNumbers()
   {
@@ -386,26 +415,38 @@ void DrawRoundNumbers()
    g_rnLo = lo;
    g_rnHi = hi;
 
-   ObjectsDeleteAll(0, g_prefix + "RN_");
-   double step = RoundStep();
+   double step  = RoundStep();
+   bool   half  = false;
+   double s     = step;
+   long   first = 1, last = 0;   // none: no spacing, or zoomed out too far
+   if(step > 0.0)
+     {
+      // zoomed far out: drop the 50s first, then everything, to avoid clutter
+      half = InpShowHalf && (hi - lo) / (step / 2.0) <= MAX_ROUND_LINES;
+      s    = half ? step / 2.0 : step;
+      if((hi - lo) / s <= MAX_ROUND_LINES)
+        {
+         first = (long)MathCeil(lo / s - 1e-9);
+         last  = (long)MathFloor(hi / s + 1e-9);
+        }
+     }
+   DeleteOutside(g_prefix + "RN_", first, last);
    if(step <= 0.0)
       return;
-   // zoomed far out: drop the 50s first, then everything, to avoid clutter
-   bool   half = InpShowHalf && (hi - lo) / (step / 2.0) <= MAX_ROUND_LINES;
-   double s    = half ? step / 2.0 : step;
-   int    count = 0;
-   if((hi - lo) / s <= MAX_ROUND_LINES)
+
+   int count = 0;
+   if(first <= last)
      {
       datetime tLabel = iTime(_Symbol, _Period, 0) + PeriodSeconds() * 2;
-      long first = (long)MathCeil(lo / s - 1e-9);
-      long last  = (long)MathFloor(hi / s + 1e-9);
       for(long n = first; n <= last; n++)
         {
          double price = NormalizeDouble(n * s, _Digits);
          bool   major = !half || n % 2 == 0;
          color  clr   = major ? InpRound00Clr : InpRound50Clr;
          string name  = g_prefix + "RN_" + IntegerToString(n);
-         ObjectCreate(0, name, OBJ_HLINE, 0, 0, price);
+         if(ObjectFind(0, name) < 0)
+            ObjectCreate(0, name, OBJ_HLINE, 0, 0, price);
+         ObjectSetDouble(0, name, OBJPROP_PRICE, 0, price);
          ObjectSetInteger(0, name, OBJPROP_COLOR, clr);
          ObjectSetInteger(0, name, OBJPROP_STYLE, major ? InpRound00Style : InpRound50Style);
          ObjectSetInteger(0, name, OBJPROP_WIDTH, 1);
@@ -417,7 +458,10 @@ void DrawRoundNumbers()
          if(InpRoundLabels)
            {
             string lbl = name + "_T";
-            ObjectCreate(0, lbl, OBJ_TEXT, 0, tLabel, price);
+            if(ObjectFind(0, lbl) < 0)
+               ObjectCreate(0, lbl, OBJ_TEXT, 0, tLabel, price);
+            ObjectSetInteger(0, lbl, OBJPROP_TIME, 0, tLabel);
+            ObjectSetDouble(0, lbl, OBJPROP_PRICE, 0, price);
             ObjectSetString(0, lbl, OBJPROP_TEXT, DoubleToString(price, _Digits));
             ObjectSetString(0, lbl, OBJPROP_FONT, FONT);
             ObjectSetInteger(0, lbl, OBJPROP_FONTSIZE, InpFontSize);
@@ -749,6 +793,9 @@ int OnInit()
    IndicatorSetString(INDICATOR_SHORTNAME,
                       InpMode == PIVOT_FIBONACCI ? "Daily Pivots (Fib)" : "Daily Pivots");
    g_lastDay = 0;
+   // templates save chart objects: drop any stale copy that came with the
+   // template, now that DrawAll() updates objects instead of deleting them
+   ObjectsDeleteAll(0, g_prefix);
    LoadUserDistances();
    EventSetTimer(2);   // pick up distances saved from other charts / terminals
    return INIT_SUCCEEDED;
