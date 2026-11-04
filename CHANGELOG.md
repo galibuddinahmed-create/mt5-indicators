@@ -713,6 +713,15 @@ On no template since 2026-11-01 (Galib's choice). From 2026-10-31 it was on Fusi
 
 ## EngulfingOutsideScanner
 
+### 2.97 (2026-11-04)
+- **`ALL` shows each timeframe's latest candle** (Galib's choice): only the signals on each timeframe's latest closed candle, the bright rows that can alert, grouped by timeframe, H2 first. In 2.96 it was the newest 30 across all timeframes, so the higher timeframes hardly showed.
+  - **Rows:** about 20 at a time in market hours on Fusion's Market Watch. A timeframe with no signal on its latest candle has no rows. A row goes once its timeframe's next candle closes.
+  - **Weekends:** only W1 rows, because no other candle can alert then.
+- The timeframe tabs are unchanged: each holds its newest 30, however old.
+- **Title:** `LIVE SIGNALS` on `ALL`. Hovering over it says what the list holds.
+- **Log:** the Experts log prints the `ALL` list, so it lists the latest candles' signals.
+- Alerts and the rules are unchanged. Details are in [docs/EngulfingOutsideScanner.md](docs/EngulfingOutsideScanner.md#297-all-shows-each-timeframes-latest-candle).
+
 ### 2.96 (2026-11-02)
 - **A tab per timeframe** (Galib's choice): buttons above the list, `ALL` and one for each timeframe turned on. `ALL` is 2.95's list. A timeframe's tab holds its own last 30, so higher timeframes aren't crowded out: on Fusion's Market Watch D1's 30 go back about 22 days and W1's about 18 weeks. A click switches at once, without a rescan, and returns to the top of the list.
 - **Bright and dim rows:** a row is bright while its candle is still that timeframe's latest closed candle, the only rows that can alert, and dim after that (`InpBullOldColor`, `InpBearOldColor`). About 15 of `ALL`'s 30 are bright on average. Over a weekend every row but W1 is dim.

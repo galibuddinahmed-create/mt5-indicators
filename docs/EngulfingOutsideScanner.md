@@ -1,8 +1,8 @@
 # EngulfingOutsideScanner (MT5)
 
-An MT5 indicator that you attach to **one chart**. It scans **every symbol in Market Watch** on **H2, H3, H4, H6, H8, H12, D1 and W1** for **bullish and bearish engulfing** candles and **outside bars**, then lists the newest 30 signals in a scrollable panel on that chart.
+An MT5 indicator that you attach to **one chart**. It scans **every symbol in Market Watch** on **H2, H3, H4, H6, H8, H12, D1 and W1** for **bullish and bearish engulfing** candles and **outside bars**, then lists each timeframe's latest signals in a scrollable panel on that chart, with a tab per timeframe for its newest 30.
 
-- **The list (2.95, tabs since 2.96):** the last 30 signals across all symbols and timeframes, newest first, however old they are, and a tab per timeframe with that timeframe's own last 30. Until 2.94 it held only each timeframe's latest closed candle.
+- **The list (2.97):** `ALL` shows the signals on each timeframe's latest closed candle, the only ones that can alert, H2 first. Each timeframe's tab holds its newest 30, however old (2.96). In 2.95–2.96 `ALL` was the newest 30 overall; until 2.94 the list was each timeframe's last closed candle, without tabs.
 - **Engulfing rules (2.80):** SmaEngulfScanner's (CandleSetups 3.10's), including the 3- and 4-candle engulfing.
 - **Stochastic filter (2.90, levels 50 since 2.91, engulfing candle only since 2.93):** a bearish pattern is listed only when StochDivergence's blue line is above 50 on the engulfing candle, and a bullish one only when it is below 50 there. 2.90 used SmaEngulfScanner's 80 / 20, and until 2.92 the line could get there up to 2 candles earlier.
 - **Outside bars:** off by default since 2.90.
@@ -12,14 +12,14 @@ An MT5 indicator that you attach to **one chart**. It scans **every symbol in Ma
 - Install / update: [`deploy.ps1`](../deploy.ps1)
 - History: [`CHANGELOG.md`](../CHANGELOG.md)
 
-Current version: **2.96**
+Current version: **2.97**
 
 ---
 
 ## What the panel shows
 
 ```
-LAST 30 SIGNALS + STO 50/50 | 28 symbols x 8 TF | 2 bull 3 bear
+LIVE SIGNALS + STO 50/50 | 28 symbols x 8 TF | 2 bull 3 bear
 Last scan 14:32:05  |  click a row to open
 [ALL] H2  H3  H4  H6  H8  H12  D1  W1
 TF   Symbol      Pattern           Sto Candle       Ago
@@ -44,14 +44,15 @@ With outside bars turned on, the list can also show `Outside Bar` and `Engulf + 
 - **Row tooltip (2.80):** names the pattern in full, where the candle closed in its range and (2.90) the stochastic's low / high in the pattern's window, e.g. `Click to open AUDCAD H4 | engulfing after 1 indecision candle, close 86%, stoch 38`.
 
 - **Order:** newest first, by candle close time. When several candles close at the same time, the lower timeframe comes first, then symbols A to Z.
-- **Tabs (2.96):** `ALL` is the newest 30 across everything. Each timeframe's button shows that timeframe's own newest 30. Only timeframes turned on get a button. A click switches at once and returns to the top of the list; the tab stays when a chart re-initialises.
-- **How long a row stays (2.95):** until 30 newer signals have come: on any symbol or timeframe in `ALL`, on that timeframe in its tab. So a row in `ALL` no longer lasts as long as its candle: on Fusion's Market Watch a D1 row usually goes within hours, and stays for weeks in the D1 tab. The same symbol and timeframe can have several rows.
+- **Tabs (2.96):** `ALL` holds the signals on each timeframe's latest closed candle, grouped by timeframe, H2 first, A to Z within (2.97; the newest 30 across everything in 2.96). Each timeframe's button shows that timeframe's own newest 30. Only timeframes turned on get a button. A click switches at once and returns to the top of the list; the tab stays when a chart re-initialises.
+- **How long a row stays:** in `ALL`, until its timeframe's next candle closes: 2 hours on H2, a day on D1, a week on W1 (2.97). In a tab, until 30 newer signals have come on that timeframe (2.95): H2's 30 go back about 0.8 days on Fusion's Market Watch, D1's about 22. The same symbol and timeframe can have several rows in a tab.
+- **Weekends:** `ALL` holds only W1 rows, because no other candle can alert then. The tabs keep the week's signals.
 - **Colours:** green rows are bullish and red rows are bearish.
   - **Bright or dim (2.96):** a row is bright while its candle is still that timeframe's latest closed candle, the only rows that can alert (`IsFresh`), and dim after that (`InpBullOldColor`, `InpBearOldColor`). Over a weekend every row but W1 is dim, because none of them can alert.
   - A brighter shade of a bright row means the candle is both an engulfing and an outside bar.
 - **Clicking a row** opens that symbol and timeframe in a **new chart window** with your template applied (input "Template for charts opened from the list", default `regular currency pair (clean)` since 2.94). If that chart is already open, it's brought to the front instead and left as it is.
 - **Scrolling:** use the mouse wheel over the panel (3 rows per notch), the ▲ ▼ buttons (1 row), or click the scrollbar track above or below the thumb (1 page). While the pointer is over the panel, the chart underneath does not scroll.
-- **Header:** shows `LAST 30 SIGNALS` (`InpMaxSignals`; `PATTERN SCANNER` until 2.94), or `LAST 30 D1 SIGNALS` on a tab, then `+ STO 50/50` (bullish level / bearish level) while the stochastic filter is on, the symbol count, the timeframe count on `ALL`, and bullish/bearish totals of the rows in the list. While MT5 is still downloading history for some symbol/timeframe pairs, it also shows `loading history: N`.
+- **Header:** shows `LIVE SIGNALS` on `ALL` (2.97; `LAST 30 SIGNALS` in 2.95–2.96, `PATTERN SCANNER` until 2.94), or `LAST 30 D1 SIGNALS` on a tab (`InpMaxSignals`); hovering over it says what the list holds. Then `+ STO 50/50` (bullish level / bearish level) while the stochastic filter is on, the symbol count, the timeframe count on `ALL`, and bullish/bearish totals of the rows in the list. While MT5 is still downloading history for some symbol/timeframe pairs, it also shows `loading history: N`.
 - **Alerts (2.90):** the popup and push end with the stochastic's low / high, e.g. `Pattern scanner: H4 EURUSD Bear Engulfing, stoch 64`. Only a timeframe's latest closed candle can alert; the older rows the list holds since 2.95 never do.
 - **Push to your phone (on by default since 2.92):** each scan's new patterns go out in one push, separated by `; `, e.g. `Pattern scanner: H4 EURUSD Bear Engulfing, stoch 64; D1 AUDCAD Bull Engulfing 3c, stoch 38`.
   - **Setup:** in the terminal running the scanner, Tools > Options > Notifications: tick "Enable Push notifications", enter the MetaQuotes ID shown in the MT5 app on your phone (Settings > Messages), and press Test. If that isn't done, one popup at start-up says so.
@@ -62,7 +63,7 @@ With outside bars turned on, the list can also show `Outside Bar` and `Engulf + 
 
 ## Pattern rules
 
-Each **closed candle** is checked against the candle before it, as it stood when it closed: nothing after it is used. The candle that is still forming is never used. Since 2.95 each scan checks the last `InpLookback` (50) closed candles on each timeframe and keeps the newest `InpMaxSignals` (30), for each timeframe's tab since 2.96; `ALL` is the newest 30 of those. Until 2.94 it checked only the last closed candle, and a pattern dropped off the list once the next candle closed.
+Each **closed candle** is checked against the candle before it, as it stood when it closed: nothing after it is used. The candle that is still forming is never used. Since 2.95 each scan checks the last `InpLookback` (50) closed candles on each timeframe and keeps the newest `InpMaxSignals` (30), for each timeframe's tab since 2.96. `ALL` takes the ones on each timeframe's latest closed candle (2.97). Until 2.94 it checked only the last closed candle, and a pattern dropped off the list once the next candle closed.
 
 A doji (close == open) is neither bullish nor bearish, so it is never reported. The direction of every pattern is the candle's colour.
 
@@ -233,6 +234,17 @@ The same script measured each tab's newest 30, at each candle close of that time
 - **`ALL` on average:** 15 of the 30 are on their timeframe's latest closed candle, so about half the rows are bright. They come from 21 symbols, and on about 6 of those at least 2 timeframes point the same way.
 - **Row width:** about 60 characters instead of 68, for the 150% display.
 
+### 2.97: ALL shows each timeframe's latest candle
+
+Galib's choice: `ALL` shows the signals on each timeframe's latest closed candle, grouped by timeframe, H2 first. He picked it over each timeframe's newest 3 and each timeframe's newest 1. The tabs are unchanged.
+
+- **Which candle:** the one `IsFresh` accepts, closed less than one of its own candles ago in real time. These are the bright rows, the only ones that can alert, so every row in `ALL` is bright.
+  - Until 2.94 the list took bar 1 instead. Over a weekend that is Friday's second-to-last candle, and on Monday morning it is Friday's last H12 / D1 candle, which is how Friday's rows stayed into Monday.
+- **Rows:** about 20 at a time in market hours on Fusion's Market Watch (55 symbols, Apr–Oct 2026). Each timeframe's latest candle holds on average: H2 3.0, H3 2.9, H4 2.9, H6 2.7, H8 2.5, H12 2.2, D1 1.6, W1 1.8. A timeframe with no signal on its latest candle has no rows.
+- **Weekends:** only W1 rows, because no other candle can alert then.
+- **Title:** `LIVE SIGNALS`. Hovering over it says what the list holds.
+- **Log:** the Experts log still prints the `ALL` list, so it lists the latest candles' signals again, as until 2.94.
+
 ---
 
 ## Inputs
@@ -256,7 +268,7 @@ The same script measured each tab's newest 30, at each candle close of that time
 | | `PB_CloseWithinXpct`, `PB_MinOuterWickPct`, `PB_ClearBars`, `PB_ClearPips`, `PB_CheckColor` | 50, 50, 5, 0, off | Pin bars |
 | | `HM_CloseWithinXpct`, `HM_MinInnerWickPct`, `HM_MinTrendBars`, `HM_TolerancePips` | 50, 50, 5, 2 | Hanging men |
 | Scanning & alerts | Rescan every N seconds | 60 | Minimum 5. Retries every 5 s while history is loading (up to 12 times) |
-| | Signals in the list (`InpMaxSignals`) | 30 | The newest, in `ALL` (across all symbols and timeframes, 2.95) and in each timeframe's tab (2.96) |
+| | Signals in each timeframe's tab (`InpMaxSignals`) | 30 | The newest (2.96). In 2.95–2.96 also the size of `ALL`, which since 2.97 holds the latest closed candles' signals |
 | | Candles checked back on each timeframe (`InpLookback`) | 50 | Raise it if a short Market Watch lists fewer signals than you asked for (2.95) |
 | | Popup alert when a new pattern appears | on | One `Alert()` per new pattern |
 | | Push notification when a new pattern appears (`InpPushNotify`) | on | One combined push per scan (max 255 chars, because MT5 limits push rate). On since 2.92; until 2.91 `InpPush`, off |
@@ -298,9 +310,9 @@ Then, in MT5: **Navigator → right-click Indicators → Refresh**. If an older 
   - `Hit.mid` and `Hit.closePct` feed `PatternName` (`3c` / `4c`) and the row tooltip (`PatternDetail`).
 - **History not ready:** `CopyRates` returns fewer bars than asked while MT5 downloads data for another symbol or timeframe. A pair with fewer than `BarsNeeded()` is counted as *pending*, and the timer drops to 5 s (up to 12 retries) before returning to the normal interval. Between that and the full count, it checks the candles it got (2.95), so a symbol with little W1 history isn't stuck as pending.
 - **Sorting (`AddHit`, 2.95):** each hit is inserted in place by candle close time (`barTime + PeriodSeconds(tf)`) descending, then timeframe ascending, then symbol (`HitLess`), and the list never grows past `InpMaxSignals`. A whole-list sort would be slow now that a scan can find about 1,000 hits.
-- **Tabs (2.96):** `g_lists[]` holds one sorted list per entry in `g_tfs`. `g_hits` is the selected tab's rows, the only array the panel, scrolling and tooltips read. `BuildList(out, tab)` fills it from one list, or merges all of them with `AddHit` for `ALL` (tab 0). A click on `EOS_tab_N` calls `SetTab`, which only rebuilds `g_hits`, so it's instant and can't fire alerts. `g_tab` is the selected tab: 0 = `ALL`, else its index in `g_tfs` + 1.
+- **Tabs (2.96):** `g_lists[]` holds one sorted list per entry in `g_tfs`. `g_hits` is the selected tab's rows, the only array the panel, scrolling and tooltips read. `BuildList(out, tab)` copies one list, or for `ALL` (tab 0) the rows of every list that pass `IsFresh`, in `g_tfs` order (2.97; 2.96 merged the newest 30 with `AddHit`). Only the most recently closed candle can pass `IsFresh`, so these are a subset of what `CheckNew` sees. A click on `EOS_tab_N` calls `SetTab`, which only rebuilds `g_hits`, so it's instant and can't fire alerts. `g_tab` is the selected tab: 0 = `ALL`, else its index in `g_tfs` + 1.
 - **Alerts and the look-back (2.95):** `CheckNew` runs only for the last closed candle, whichever tab is showing.
-- **Log (2.96):** `PrintHits` always logs the `ALL` list, so a tab click writes nothing. It compares symbol, timeframe, pattern and candle time rather than the row's text, because `CandleText` changes as a row ages.
+- **Log (2.96):** `PrintHits` always logs the `ALL` list (since 2.97 the latest closed candles' signals), so a tab click writes nothing. It compares symbol, timeframe, pattern and candle time rather than the row's text, because `CandleText` changes as a row ages.
 - **Rows (2.96):** `RowLine` holds the column widths for the rows and the column titles: TF 4, Symbol 11, Pattern 17 (24 with `InpOutside` on), Sto 3, Candle 12, Ago 8.
 - **Panel:** built from `OBJ_RECTANGLE_LABEL`, `OBJ_LABEL` and `OBJ_BUTTON` objects, all prefixed `EOS_`. Objects are **updated in place**, never deleted and recreated, so scrolling doesn't flicker. Row labels are named by screen slot (`EOS_row_0..N`), and `g_slotHit[]` maps each slot to its index in `g_hits[]`. Unused objects are removed after each draw. Panel width is measured with `TextGetSize()` over all rows, so it doesn't change while scrolling.
 - **Mouse:** turns on `CHART_EVENT_MOUSE_MOVE` and `CHART_EVENT_MOUSE_WHEEL`. While the cursor is over the panel, it turns off `CHART_MOUSE_SCROLL` and `CHART_KEYBOARD_CONTROL`. The original values are restored in `OnDeinit`.
@@ -314,7 +326,8 @@ Then, in MT5: **Navigator → right-click Indicators → Refresh**. If an older 
 
 ## Known limitations and checks when a pattern seems missing
 
-- Only the **newest 30** signals are listed (`InpMaxSignals`, 2.95). In `ALL` a D1 or W1 signal can leave within hours, because the lower timeframes form far more of them. Its own tab keeps it much longer (2.96).
+- A tab lists only that timeframe's **newest 30** (`InpMaxSignals`). `ALL` lists only the signals on the latest closed candles (2.97), so a timeframe with none there has no rows in it.
+- **Friday's last candle:** MT5 counts a timeframe's last candle of the week as closed only when Monday's first price arrives. So it is checked on Monday, and by then it is too old to alert or to be in `ALL`. It shows, dim, in its tab.
 - A tab with fewer than 30 rows has run out of candles: raise `InpLookback`. That takes a short Market Watch, or a symbol with little history.
 - Only **Market Watch** symbols are scanned. Add a pair there to include it.
 - Timeframes below H2 are not scanned.

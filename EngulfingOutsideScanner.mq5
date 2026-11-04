@@ -5,14 +5,14 @@
 //|  for bullish / bearish engulfing (CandleSetups' rules, also the  |
 //|  3- and 4-candle engulfing) and outside bars on closed candles,  |
 //|  with StochDivergence's blue line below 50 / above 50 on that    |
-//|  candle, and lists the newest 30, overall and per timeframe.     |
+//|  candle, and lists the latest and newest 30 of each timeframe.   |
 //+------------------------------------------------------------------+
 #property copyright   "EngulfingOutsideScanner"
-#property version     "2.96"
+#property version     "2.97"
 #property description "Scans all Market Watch symbols on H2 to W1 for bullish and bearish"
 #property description "engulfing (CandleSetups' rules, as SmaEngulfScanner) on closed candles, with"
 #property description "StochDivergence's blue line below 50 (bullish) / above 50 (bearish) on that candle."
-#property description "Lists the newest 30, overall and per timeframe. Click a row to open that symbol / timeframe."
+#property description "Lists each timeframe's latest signals (ALL) and its newest 30 (tabs). Click a row to open it."
 #property indicator_chart_window
 #property indicator_plots 0
 
@@ -75,7 +75,7 @@ input double HM_TolerancePips    = 2.0;
 
 input group "Scanning & alerts"
 input int   InpRescanSeconds   = 60;       // Rescan every N seconds
-input int   InpMaxSignals      = 30;       // Signals in the list: the newest, in ALL and in each timeframe's tab
+input int   InpMaxSignals      = 30;       // Signals in each timeframe's tab: the newest
 input int   InpLookback        = 50;       // Candles checked back on each timeframe to find them
 input bool  InpAlerts          = true;     // Popup alert when a new pattern appears
 input bool  InpPushNotify      = true;     // Push notification when a new pattern appears (on since 2.92)
@@ -867,7 +867,7 @@ void PrintHits()
       return;
    g_lastLog = text;
 
-   PrintFormat("EngulfingOutsideScanner: the newest %d pattern(s)", ArraySize(rows));
+   PrintFormat("EngulfingOutsideScanner: %d pattern(s) on the latest closed candles", ArraySize(rows));
    for(int i = 0; i < ArraySize(rows); i++)
       Print("  ", RowText(rows[i]));
   }
@@ -899,8 +899,8 @@ void DrawPanel()
 
    string sto    = InpStochFilter ? StringFormat(" + STO %.0f/%.0f", InpStochBullBelow, InpStochBearAbove) : "";
    string header = (g_tab == 0)
-                   ? StringFormat("LAST %d SIGNALS%s | %d symbols x %d TF | %d bull %d bear",
-                                  InpMaxSignals, sto, g_symbolCount, ArraySize(g_tfs), bulls, total - bulls)
+                   ? StringFormat("LIVE SIGNALS%s | %d symbols x %d TF | %d bull %d bear",
+                                  sto, g_symbolCount, ArraySize(g_tfs), bulls, total - bulls)
                    : StringFormat("LAST %d %s SIGNALS%s | %d symbols | %d bull %d bear",
                                   InpMaxSignals, TfName(g_tfs[g_tab - 1]), sto, g_symbolCount, bulls, total - bulls);
    string info;
@@ -918,8 +918,8 @@ void DrawPanel()
    PushLine(lines, colors, names, RowLine("TF", "Symbol", "Pattern", "Sto", "Candle", "Ago"), InpInfoColor, PREFIX + "cols");
 
    if(g_lastScan != 0 && total == 0)
-      PushLine(lines, colors, names, StringFormat("No %s found%s.", InpOutside ? "engulfing / outside bars" : "engulfing",
-                                                  g_tab == 0 ? "" : " on " + TfName(g_tfs[g_tab - 1])),
+      PushLine(lines, colors, names, StringFormat("No %s %s.", InpOutside ? "engulfing / outside bars" : "engulfing",
+                                                  g_tab == 0 ? "on the latest closed candles" : "found on " + TfName(g_tfs[g_tab - 1])),
                InpInfoColor, PREFIX + "none");
 
    // rows are named by screen slot, so scrolling only changes their text and colour
@@ -981,6 +981,9 @@ void DrawPanel()
          Hit hit = g_hits[g_slotHit[slot]];
          tooltip = "Click to open " + hit.symbol + " " + TfName(hit.tf) + " | " + PatternDetail(hit);
         }
+      else if(names[i] == PREFIX + "hdr")
+         tooltip = (g_tab == 0) ? "Signals on each timeframe's latest closed candle, the ones that can alert. Older ones are in the timeframe tabs."
+                                : StringFormat("The newest %d %s signals. Dim once a newer candle has closed.", InpMaxSignals, TfName(g_tfs[g_tab - 1]));
       CreateLabel(names[i], InpX + pad, y, lines[i], colors[i], tooltip);
       y += lineH;
      }
@@ -1217,7 +1220,9 @@ void AddHit(Hit &list[], const Hit &h)
   }
 
 //+------------------------------------------------------------------+
-// the rows of a tab: 0 = the newest across all timeframes, else that timeframe's
+// the rows of a tab: a timeframe's newest signals, or for ALL (0) the ones on each
+// timeframe's latest closed candle (IsFresh, the rows that can alert), H2 first.
+// The lists are already newest first, so one candle's rows come out A to Z
 void BuildList(Hit &out[], const int tab)
   {
    ArrayResize(out, 0);
@@ -1226,7 +1231,13 @@ void BuildList(Hit &out[], const int tab)
       if(tab != 0 && tab != t + 1)
          continue;
       for(int i = 0; i < ArraySize(g_lists[t].hits); i++)
-         AddHit(out, g_lists[t].hits[i]);
+        {
+         if(tab == 0 && !IsFresh(g_lists[t].hits[i]))
+            continue;
+         int n = ArraySize(out);
+         ArrayResize(out, n + 1);
+         out[n] = g_lists[t].hits[i];
+        }
      }
   }
 
