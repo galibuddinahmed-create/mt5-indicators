@@ -36,6 +36,10 @@ Versions match `#property version` in each `.mq5`.
 
 ## SmaEngulfScanner
 
+### 1.30 (2026-11-06)
+- **Pairs in alphabetical order** (Galib's request): the grid's rows run AUDCAD to USDJPY instead of the majors first. The new input "Pairs in alphabetical order" (`InpSortPairs`, on) sorts whatever the pairs input lists, so charts that saved the old order sort too; off keeps the order listed.
+- The signal rules, alert hours and the alert log are unchanged.
+
 ### 1.29 (2026-11-05)
 - **A quiet hour ends the busy day** (Galib's request): after 15:00 London, busy-day alerts stop for the rest of the day after the first full hour whose own reading (its bar in FXVolIndex's Last 12h strip) is 1.0 or below, even if later hours are busy. Today must still be above 1.0. An hour counts once it has finished, so 15:00–16:00 depends on Today alone.
 - **Needs FXVolIndex 1.02**, which publishes its finished hours. With 1.01 the hours are missing: only Today decides, as in 1.28, and busy-part alerts come 10 s after the close.

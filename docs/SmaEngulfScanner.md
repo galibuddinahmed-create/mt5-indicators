@@ -2,7 +2,7 @@
 
 Everything needed to change this indicator safely: what it does, how each part works, why it works that way, and what to test. User-facing basics are in the [README](../README.md#smaengulfscanner). Version history is in [CHANGELOG.md](../CHANGELOG.md).
 
-Current version: **1.29** (`#property version` in `SmaEngulfScanner.mq5`). Object prefix `SES_`.
+Current version: **1.30** (`#property version` in `SmaEngulfScanner.mq5`). Object prefix `SES_`.
 ## Purpose
 
 Galib trades pullbacks in the direction of the bigger picture. On the BUY side (price above today's pivot point and the 20 SMA higher than 5 candles ago, since 1.26), price pulls back to the 20 SMA (or within a hair of it) and StochDivergence's blue line goes below 20. Then a bullish engulfing closes at or beyond the 78.6% fib level of its own range. The SELL side is the mirror case, with the blue line above 80. The trigger also closes on the trade side of the M30 EMA 200: above it for a BUY, below for a SELL. Once the day has reached DailyPivots' R3 or S3, nothing more on that pair until the next day. The scanner watches for that on the 28 FX pairs:
@@ -87,6 +87,7 @@ Since 1.14 the timer fires every second, and `OnTimer` decides whether to scan:
 ### Pairs
 
 - `InpSymbols` is the same 28-pair default as FxMomentumMatrix_H1. `NAME=BROKERSYMBOL` forces a broker name.
+- **Order (1.30, `InpSortPairs`, on; Galib's request):** the rows are in alphabetical order, AUDCAD to USDJPY, whatever order `InpSymbols` lists them in (`ParseSymbols` sorts the names after dropping duplicates and the ones past `MAX_PAIRS`). Sorting in code rather than changing the default string also reorders charts that saved the old list. Off = the order listed, as in 1.00–1.29. Nothing else depends on the row order: alert IDs, global variables and the log use the pair's name.
 - Names are resolved as in FxMomentumMatrix (`LoadBrokerSymbols`, `TrySymbol`, `ScanSymbol`, `ResolveRow`, copied): the forced name, the name with `InpSymbolSuffix`, the bare name, then any broker suffix by IMM's `SuffixOk` rule.
 - Only resolved names are selected in Market Watch.
 - A pair that isn't found shows `n/a` in every cell, and the Experts log names it.
@@ -498,9 +499,9 @@ SMA20 ENGULF + STO 20/80  |  28 pairs x 7 TF  |  2 buy  1 sell
 Alerts: CSM and FMM lists  |  CSM live  |  FMM live
 Scan 09:41:05  |  push on  |  click a cell to open
 PAIR    D C F  M5      M6      M10     M12     M15     M20     M30
-EURUSD  ▲ ▲ ▲  BUY+    ·       ▲ touch ·       ·       ·       ·
-GBPUSD  ▼ · ▼  ·       SELL~ 2 ·       ·       ▼ touch ·       ·
-USDJPY  ▲ · ·  ·       ·       ·       ·       ·       ·       ·
+AUDCAD  ▲ ▲ ▲  BUY+    ·       ▲ touch ·       ·       ·       ·
+AUDCHF  ▼ · ▼  ·       SELL~ 2 ·       ·       ▼ touch ·       ·
+AUDJPY  ▲ · ·  ·       ·       ·       ·       ·       ·       ·
 ...
 + strong ~ weak TL break | n candles ago | touch: SMA20 | D C F
 ```
@@ -544,6 +545,7 @@ CSM and FMM open charts with different templates, and the scanner follows the li
 | Group | Input | Default | Notes |
 |---|---|---|---|
 | Pairs | Pairs | the 28 majors | `NAME=BROKERSYMBOL` forces a name |
+| | Pairs in alphabetical order (1.30) | on | `InpSortPairs`; off = the order listed |
 | | Broker suffix | "" | tried first; common suffixes are found anyway |
 | | Alert only for pairs listed by | Both lists (1.12; Either before) | All pairs / CSM / FMM / Either / Both |
 | Timeframes | Scan M1 … W1 | M5, M6, M10, M12, M15, M20, M30 on | at least one needed |

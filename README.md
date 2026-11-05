@@ -131,8 +131,8 @@ SMA20 ENGULF + STO 20/80  |  28 pairs x 7 TF  |  2 buy  1 sell
 Alerts: CSM and FMM lists  |  CSM live  |  FMM live
 Scan 09:41:05  |  push on  |  alerts till 19:00  |  Ledger OK
 PAIR    D C F  M5      M6      M10     M12     M15     M20     M30
-EURUSD  ▲ ▲ ▲  BUY+    ▲       ▲ touch ▲       ─       ▲       ▲
-GBPUSD  ▼ · ▼  ▼       SELL~ 2 ─       ▼       ▼ touch ▼       ▼
+AUDCAD  ▲ ▲ ▲  BUY+    ▲       ▲ touch ▲       ─       ▲       ▲
+AUDCHF  ▼ · ▼  ▼       SELL~ 2 ─       ▼       ▼ touch ▼       ▼
 ```
 
 | Column / cell | Means |
@@ -158,6 +158,7 @@ GBPUSD  ▼ · ▼  ▼       SELL~ 2 ─       ▼       ▼ touch ▼       �
 - **Close rule:** the engulfing must close at or beyond the 78.6% Fibonacci level of its own range. For a BUY that's measured from its low to its high; for a SELL, from its high to its low. Its tooltip shows where it closed ("closed at 91% of its range"). The level is an input (0 = off).
 - **Touch tolerance:** price within 0.15 ATR(14) of the SMA counts as a touch. Your trades often turned a fraction of a pip before the middle band. Set it to 0 to require a real touch.
 - **The stochastic is StochDivergence's blue Sto Main line** (5, 3, 3), recomputed by the scanner, so StochDivergence doesn't have to be on any chart. It's strict: triggers whose stochastic didn't get past 20 / 80 aren't shown. "Stochastic filter" inputs: off switch, %K / slowing, levels, and the number of candles.
+- **Order (1.30):** the pairs are listed A–Z, AUDCAD to USDJPY. "Pairs in alphabetical order" off keeps the order of the pairs input.
 - **How many alerts (1.19; hours 1.27, busy days 1.28):** replaying CSM's and FMM's lists on 13–23 October, the default "Both lists" mode gives about 43 signals a day across the 28 pairs, around the clock. About 28 of them fell in 1.17–1.21's alert hours (04:00–18:00 UAE then, UK summer time). **Since 1.27 (07:00–15:00 London, direction Both) about 11 a day reach you** (Tuesday to Friday, 15 September – 30 October replay), and busy days add about 0.6 (11.8 in all, since 1.29). "Either list" would give 76 around the clock. Without the lists it would be 150.
   - With the colour rule on (as in 1.18): 19 a day in your hours, 29 around the clock, 104 without the lists.
   - 1.11's numbers on 12–23 October: 29 in your hours, 44 around the clock, 153 without the lists. Without the EMA filter (1.10): 80 Either, 44 Both, 184 without the lists.

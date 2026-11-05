@@ -64,8 +64,8 @@
 //|  Design notes: docs/SmaEngulfScanner.md.                         |
 //+------------------------------------------------------------------+
 #property copyright   "Galib"
-#property version     "1.29"
-#define   SES_VERSION   "1.29"   // keep equal to #property version: the heartbeat tells Ledger which copy runs
+#property version     "1.30"
+#define   SES_VERSION   "1.30"   // keep equal to #property version: the heartbeat tells Ledger which copy runs
 #property description "The 28 FX pairs on the timeframes you pick: pullbacks to the SMA 20, then an engulfing or outside bar"
 #property description "in the daily bias' direction (CandleSetups' rules), with StochDivergence's blue line below 20 (BUY) /"
 #property description "above 80 (SELL). Alerts on a new one, optionally"
@@ -108,6 +108,7 @@ enum EEngulfRule
 //--- inputs
 input group "Pairs"
 input string InpSymbols      = "EURUSD,GBPUSD,AUDUSD,NZDUSD,USDJPY,USDCAD,USDCHF,EURGBP,EURJPY,EURCHF,EURAUD,EURNZD,EURCAD,GBPJPY,GBPCHF,GBPAUD,GBPNZD,GBPCAD,AUDJPY,AUDNZD,AUDCAD,AUDCHF,NZDJPY,NZDCAD,NZDCHF,CADJPY,CADCHF,CHFJPY"; // Pairs, comma-separated (NAME=BROKERSYMBOL forces a name)
+input bool   InpSortPairs    = true;          // Pairs in alphabetical order (off = in the order listed)
 input string InpSymbolSuffix = "";            // Broker suffix, e.g. .a (common ones are found anyway)
 input ENUM_PAIR_SOURCE InpPairSource = SRC_BOTH;   // Alert only for pairs listed by
 
@@ -904,7 +905,7 @@ void InitRow(PairRow &r)
   }
 
 //+------------------------------------------------------------------+
-//| InpSymbols -> rows.                                               |
+//| InpSymbols -> rows, in alphabetical order since 1.30.             |
 //+------------------------------------------------------------------+
 void ParseSymbols()
   {
@@ -940,6 +941,22 @@ void ParseSymbols()
       PrintFormat("SmaEngulfScanner: %d pairs listed, only the first %d are used", n, MAX_PAIRS);
       n = MAX_PAIRS;
      }
+
+   // 1.30: rows in alphabetical order (AUDCAD .. USDJPY), whatever order the
+   // input lists them in, so charts that saved the old order sort too
+   if(InpSortPairs)
+      for(int i = 1; i < n; i++)
+        {
+         string nm = names[i], fz = forced[i];
+         int    j  = i - 1;
+         for(; j >= 0 && StringCompare(names[j], nm) > 0; j--)
+           {
+            names[j + 1]  = names[j];
+            forced[j + 1] = forced[j];
+           }
+         names[j + 1]  = nm;
+         forced[j + 1] = fz;
+        }
 
    g_nRows = n;
    ArrayResize(g_rows, n);
