@@ -11,10 +11,14 @@
 //|    - a line on how broad the move is, naming the currency when    |
 //|      one drives it                                                |
 //|    - the last 12 hours as small bars                              |
+//|    - what this hour is usually like and when the day's usual peak |
+//|      comes (1.03), from the same 20-day baseline                  |
 //|    - today so far, this week (5-day vs 20-day vol) and this year  |
 //|      (the 20-day vol's percentile)                                |
-//|   Exact figures are in the tooltips. Every number is realized     |
-//|   volatility (Rogers-Satchell variance of bid bars), not implied. |
+//|   Each row shows its key figure at the right (1.03), and a click  |
+//|   on a row opens a box under the panel with its details. Every    |
+//|   number is realized volatility (Rogers-Satchell variance of bid  |
+//|   bars), not implied.                                             |
 //|   Insight only: no alerts, signals or trades. Object prefix FXV_. |
 //|   Since 1.01 it publishes Today for SmaEngulfScanner's busy-day   |
 //|   alerts: terminal global variables FXV_TODAY (-1 = no reading)   |
@@ -25,7 +29,7 @@
 //|   copy in research/fxvol_test/fxv_rules.js: change both.          |
 //+------------------------------------------------------------------+
 #property copyright   "Galib"
-#property version     "1.02"
+#property version     "1.03"
 #property description "FX volatility for the whole market, from the 28 major and minor pairs, in words."
 #property indicator_chart_window
 #property indicator_plots 0
@@ -129,8 +133,25 @@ input color            InpColorBuild         = C'38,190,170'; // Waking up (belo
 #define CLR_NEUTRAL    C'150,155,168'
 #define CLR_QUIET      C'110,150,210'
 #define CLR_QUIET_BAR  C'80,112,160'
-#define CONTENT_CHARS  46.0
+#define CONTENT_CHARS  62.0      // 46 until 1.02; 1.03 adds the figure column and the click marks
 #define LABEL_CHARS    11.0
+#define FIG_RIGHT      60.0      // figures end here (right-aligned)
+#define MARK_AT        61.0      // the click mark, last column
+
+//--- detail boxes (1.03): which row's box is open
+#define DET_NONE       -1
+#define DET_ABOUT      0
+#define DET_HOUR       1
+#define DET_MOVING     2
+#define DET_STRIP      3
+#define DET_USUAL      4         // the rows r0..r3 open DET_USUAL + i
+#define DET_TODAY      5
+#define DET_WEEK       6
+#define DET_YEAR       7
+#define DL_TEXT        0         // detail line kinds
+#define DL_BAR         1         // text with a small bar at barAt chars
+#define DL_CHART       2         // the 24-hour usual-day chart
+#define DET_GAP        6         // px between the panel and the box
 
 //--- one pair
 struct FxvPair
@@ -220,6 +241,12 @@ int      g_stripN = 0;
 double   g_stripVal[STRIP_BARS];
 int      g_stripLv[STRIP_BARS];
 datetime g_stripHour[STRIP_BARS];
+int      g_stripIdx[STRIP_BARS];  // 1.03: the history slot each bar was read at
+int      g_hH = 0;                // 1.03: slots per pair in g_hPR / g_hPE
+double   g_hPE[];                 // 1.03: per pair and slot: smoothed ratio, [p * H + i], NA = none
+int      g_dirSince = 0;          // 1.03: slots the current direction has held
+double   g_usual[24];             // 1.03: usual level of each server clock hour, NA = none
+int      g_usualN = 0;            // ... pairs in it
 
 //--- daily
 bool     g_dOk      = false;
@@ -227,6 +254,24 @@ datetime g_dCalcDay = 0;
 double   g_dLong = NA, g_dShort = NA, g_dPct = NA, g_dRatio = NA, g_dRatioLag = NA;
 int      g_dState = 0, g_dSeries = 0;
 datetime g_dDate  = 0;
+double   g_dVal[];                // 1.03: the 20-day FX vol on each date, oldest first
+datetime g_dDt[];                 // ... and the dates
+int      g_dValN = 0;
+double   g_dDayR[5];              // 1.03: the last completed days, each against its own last 20 (oldest first)
+datetime g_dDayD[5];
+int      g_dDayN = 0;
+
+//--- detail box (1.03)
+int      g_detail    = DET_NONE;  // open box
+int      g_detailBar = -1;        // strip bar clicked (hours back), -1 = none
+string   g_dlText[];              // the box's lines, built by Det*()
+color    g_dlClr[];
+int      g_dlKind[];
+double   g_dlBar[];               // DL_BAR: the bar's value (capped at InpExtremeFrom)
+color    g_dlBarClr[];
+int      g_dlN = 0;
+string   g_dlTitle = "";
+string   g_detKey  = "";          // what the drawn box shows, to skip identical redraws
 
 //--- font metrics (measured each draw: fits any font size / display scaling)
 double   g_cw  = 9.0;
@@ -248,6 +293,7 @@ int OnInit()
    ArrayFree(g_bkName);
    ArrayFree(g_bkUpper);
 
+   ArrayInitialize(g_usual, NA);           // 1.03: no usual day until the history is in
    g_initTime = TimeLocal();
    EventSetTimer(1);
    Recalc();
@@ -343,6 +389,66 @@ void OnChartEvent(const int id, const long &lparam, const double &dparam,
    // a template swap can let the outgoing instance delete our panel
    if(id == CHARTEVENT_OBJECT_DELETE && sparam == g_prefix + "bg")
       DrawPanel();
+   if(id == CHARTEVENT_OBJECT_CLICK && StringFind(sparam, g_prefix) == 0)
+      OnPanelClick(sparam);
+  }
+//+------------------------------------------------------------------+
+//| 1.03: a click on a row opens its box under the panel; on another  |
+//| row it switches; on the same row (or the same strip bar) or the   |
+//| box's x it closes. Clicks inside the box itself do nothing.       |
+//+------------------------------------------------------------------+
+void OnPanelClick(const string name)
+  {
+   string P = g_prefix;
+   if(StringFind(name, P + "d_x") == 0)     // the box's x and the area around it
+     {
+      g_detail = DET_NONE;
+      g_detailBar = -1;
+      DrawPanel();
+      return;
+     }
+   int det = DetailOf(name);
+   if(det == DET_NONE)
+      return;
+   int bar = -1;                            // a strip bar: hours back
+   if(StringFind(name, P + "sb") == 0)
+      bar = STRIP_BARS - 1 - (int)StringToInteger(StringSubstr(name, StringLen(P) + 2));
+   if(g_detail == det && (det != DET_STRIP || bar < 0 || bar == g_detailBar))
+     {
+      g_detail = DET_NONE;
+      g_detailBar = -1;
+     }
+   else
+     {
+      g_detail = det;
+      g_detailBar = bar;
+     }
+   DrawPanel();
+  }
+//+------------------------------------------------------------------+
+//| Which box a panel object opens; DET_NONE for the background and   |
+//| the box's own objects.                                            |
+//+------------------------------------------------------------------+
+int DetailOf(const string name)
+  {
+   string s = StringSubstr(name, StringLen(g_prefix));
+   if(StringFind(s, "d_") == 0)
+      return(DET_NONE);
+   if(StringFind(s, "hd_") == 0)
+      return(DET_ABOUT);
+   if(StringFind(s, "ch_") == 0)
+      return(DET_HOUR);
+   if(StringFind(s, "in") == 0)
+      return(DET_MOVING);
+   if(StringFind(s, "sl") == 0 || StringFind(s, "sn") == 0 || StringFind(s, "sb") == 0 || StringFind(s, "st_") == 0)
+      return(DET_STRIP);
+   if(StringLen(s) >= 2 && StringGetCharacter(s, 0) == 'r')
+     {
+      ushort c = StringGetCharacter(s, 1);
+      if(c >= '0' && c <= '3')
+         return(DET_USUAL + (c - '0'));
+     }
+   return(DET_NONE);
   }
 
 //+------------------------------------------------------------------+
@@ -1057,20 +1163,28 @@ void BuildHistory()
    //--- pairs: smoothed ratio and busy flag, walked the same way
    g_ready = 0;
    g_busy  = 0;
+   g_dirSince = 0;                         // 1.03: slots the current direction has held
+   for(int i = n - 1; i >= 0 && g_hDir[i] == g_dir; i--)
+      g_dirSince++;
+   g_hH = H;
+   ArrayResize(g_hPE, H * FXV_PAIRS);
+   ArrayInitialize(g_hPE, NA);
    for(int p = 0; p < FXV_PAIRS; p++)
      {
       g_pRatio[p] = NA;
       g_pBusy[p]  = -1;
-      if(g_hPR[p * H + n - 1] < 0.0)
-         continue;                         // no reading on the newest slot
       double e = NA;
       int    busy = -1;
+      bool   newest = (g_hPR[p * H + n - 1] >= 0.0);
       for(int i = 0; i < n; i++)
         {
          double v = g_hPR[p * H + i];
          if(v >= 0.0)
+           {
             e = (e < 0.0 || g_smooth <= 1) ? v : e + a * (v - e);
-         if(e < 0.0)
+            g_hPE[p * H + i] = e;          // 1.03: kept for the strip's details
+           }
+         if(e < 0.0 || !newest)
             continue;
          if(busy < 0 || h <= 0.0)
             busy = (e >= InpBreadthThreshold) ? 1 : 0;
@@ -1081,6 +1195,8 @@ void BuildHistory()
                if(busy == 0 && e >= InpBreadthThreshold + h)
                   busy = 1;
         }
+      if(!newest)
+         continue;                         // no reading on the newest slot
       g_pRatio[p] = e;
       g_pBusy[p]  = busy;
       g_ready++;
@@ -1101,6 +1217,7 @@ void BuildHistory()
       g_stripVal[g_stripN]  = g_hSm[i];
       g_stripLv[g_stripN]   = g_hLv[i];
       g_stripHour[g_stripN] = (datetime)(hr * 3600);
+      g_stripIdx[g_stripN]  = i;
       g_stripN++;
      }
 
@@ -1123,6 +1240,67 @@ void BuildHistory()
             tr[g_todayN++] = v;
         }
       g_today = MedianOf(tr, g_todayN);
+     }
+   UsualProfile();
+  }
+//+------------------------------------------------------------------+
+//| 1.03: the usual day, for the Usually row. Per pair, on its        |
+//| baseline days for today: each server clock hour's RS, the days'   |
+//| median (or mean, InpBaselineMethod), against an average hour of   |
+//| those days (their median day total / 24), square-rooted; then the |
+//| median across pairs. 1.0 = an average hour.                       |
+//+------------------------------------------------------------------+
+void UsualProfile()
+  {
+   ArrayInitialize(g_usual, NA);
+   g_usualN = 0;
+   if(g_kNow < 0)
+      return;
+   int    day = DayOfSlot(g_kNow);
+   double per[];                            // [h * FXV_PAIRS + pair count]
+   int    cnt[24];
+   ArrayResize(per, 24 * FXV_PAIRS);
+   ArrayInitialize(cnt, 0);
+   for(int p = 0; p < FXV_PAIRS; p++)
+     {
+      if(!g_p[p].m5ok)
+         continue;
+      BaselineDays(p, day);
+      int n = g_p[p].nvd;
+      if(n < g_minB)
+         continue;
+      double tot[], v[];
+      ArrayResize(tot, n);
+      ArrayResize(v, n);
+      for(int i = 0; i < n; i++)
+        {
+         int s = DayStartSlot(g_p[p].vdays[i]);
+         tot[i] = SumRS(p, s, s + g_perDay - 1);
+        }
+      double avgHour = MedianOf(tot, n) / 24.0;
+      if(!(avgHour > 0.0))
+         continue;
+      for(int hr = 0; hr < 24; hr++)
+        {
+         for(int i = 0; i < n; i++)
+           {
+            int s = DayStartSlot(g_p[p].vdays[i]) + hr * g_perHour;
+            v[i] = SumRS(p, s, s + g_perHour - 1);
+           }
+         double b = BaseOf(v, n);
+         if(b >= 0.0)
+            per[hr * FXV_PAIRS + cnt[hr]++] = MathSqrt(b / avgHour);
+        }
+      g_usualN++;
+     }
+   double row[];
+   for(int hr = 0; hr < 24; hr++)
+     {
+      if(cnt[hr] == 0)
+         continue;
+      ArrayResize(row, cnt[hr]);
+      ArrayCopy(row, per, 0, hr * FXV_PAIRS, cnt[hr]);
+      g_usual[hr] = MedianOf(row, cnt[hr]);
      }
   }
 //+------------------------------------------------------------------+
@@ -1245,10 +1423,9 @@ void LoadPairD1(const int p, const datetime today, const int need)
    g_p[p].d1ok = (n >= g_dLongN);
   }
 //+------------------------------------------------------------------+
-//| A pair's annualized vol (%) over its last n bars on or before day |
-//| D: sqrt(260 x mean RS) x 100. NA without n bars.                  |
+//| Index of a pair's last D1 bar on or before day D, -1 if none.     |
 //+------------------------------------------------------------------+
-double PairVol(const int p, const int D, const int n)
+int D1AtOrBefore(const int p, const int D)
   {
    int lo = 0, hi = ArraySize(g_p[p].dDay);
    while(lo < hi)
@@ -1259,7 +1436,15 @@ double PairVol(const int p, const int D, const int n)
       else
          hi = m;
      }
-   int j = lo - 1;
+   return(lo - 1);
+  }
+//+------------------------------------------------------------------+
+//| A pair's annualized vol (%) over its last n bars on or before day |
+//| D: sqrt(260 x mean RS) x 100. NA without n bars.                  |
+//+------------------------------------------------------------------+
+double PairVol(const int p, const int D, const int n)
+  {
+   int j = D1AtOrBefore(p, D);
    if(j + 1 < n)
       return(NA);
    double s = 0.0;
@@ -1381,6 +1566,54 @@ void CalcDaily(const datetime now)
    g_dDate     = (datetime)((long)g_p[ref].dDay[nd - 1] * 86400);
    g_dCalcDay  = today;
    g_dOk       = true;
+
+   //--- 1.03: the series for THIS YEAR, and the last days for THIS WEEK
+   ArrayResize(g_dVal, cnt);
+   ArrayResize(g_dDt, cnt);
+   for(int i = 0; i < cnt; i++)
+     {
+      g_dVal[i] = lng[i];
+      g_dDt[i]  = (datetime)((long)g_p[ref].dDay[first + i] * 86400);
+     }
+   g_dValN = cnt;
+   g_dDayN = 0;
+   for(int i = MathMax(0, nd - 5); i < nd; i++)
+     {
+      int    D = g_p[ref].dDay[i];
+      double dr[FXV_PAIRS];
+      int    m = 0;
+      for(int p = 0; p < FXV_PAIRS; p++)
+        {
+         if(!g_p[p].d1ok)
+            continue;
+         double v = DayRatio(p, D);
+         if(v >= 0.0)
+            dr[m++] = v;
+        }
+      if(m * 2 < g_nD1)
+         continue;
+      g_dDayR[g_dDayN] = MedianOf(dr, m);
+      g_dDayD[g_dDayN] = (datetime)((long)D * 86400);
+      g_dDayN++;
+     }
+  }
+//+------------------------------------------------------------------+
+//| 1.03: one pair's day D against its own last 20 days:              |
+//| sqrt(RS of D / median RS of the 20 bars before it). NA without D  |
+//| or 20 bars before it.                                             |
+//+------------------------------------------------------------------+
+double DayRatio(const int p, const int D)
+  {
+   int j = D1AtOrBefore(p, D);
+   if(j < 20 || g_p[p].dDay[j] != D)
+      return(NA);
+   double prev[20];
+   for(int i = 0; i < 20; i++)
+      prev[i] = g_p[p].dRs[j - 20 + i];
+   double med = MedianOf(prev, 20);
+   if(!(med > 0.0))
+      return(NA);
+   return(MathSqrt(g_p[p].dRs[j] / med));
   }
 
 //+------------------------------------------------------------------+
@@ -1444,7 +1677,7 @@ void MakeLabel(const string name, const int x, const int y,
                const string text, const color clr, const int fontSize,
                const string font = FONT_MONO,
                const ENUM_ANCHOR_POINT anchor = ANCHOR_LEFT_UPPER,
-               const string tip = "")
+               const string tip = "", const long zorder = 2)
   {
    if(ObjectFind(0, name) < 0)
       ObjectCreate(0, name, OBJ_LABEL, 0, 0, 0);
@@ -1460,6 +1693,7 @@ void MakeLabel(const string name, const int x, const int y,
    ObjectSetInteger(0, name, OBJPROP_SELECTABLE, false);
    ObjectSetInteger(0, name, OBJPROP_HIDDEN, true);
    ObjectSetInteger(0, name, OBJPROP_BACK, false);
+   ObjectSetInteger(0, name, OBJPROP_ZORDER, zorder);   // 1.03: clicks go to the highest
   }
 //+------------------------------------------------------------------+
 //| An empty OBJ_LABEL can show "Label": delete it instead.           |
@@ -1476,7 +1710,7 @@ void TextOrDelete(const string name, const int x, const int y,
 //+------------------------------------------------------------------+
 void MakeRect(const string name, const int x, const int y,
               const int w, const int h, const color bg,
-              const color border = clrNONE, const string tip = "")
+              const color border = clrNONE, const string tip = "", const long zorder = 0)
   {
    if(ObjectFind(0, name) < 0)
       ObjectCreate(0, name, OBJ_RECTANGLE_LABEL, 0, 0, 0);
@@ -1492,105 +1726,190 @@ void MakeRect(const string name, const int x, const int y,
    ObjectSetInteger(0, name, OBJPROP_SELECTABLE, false);
    ObjectSetInteger(0, name, OBJPROP_HIDDEN, true);
    ObjectSetInteger(0, name, OBJPROP_BACK, false);
+   ObjectSetInteger(0, name, OBJPROP_ZORDER, zorder);   // 1.03: bg 0, row hit areas 1, marks 2, the box 3-4
   }
 //+------------------------------------------------------------------+
 string HourText(const datetime t) { return(TimeToString(t, TIME_MINUTES)); }
 //+------------------------------------------------------------------+
-string LegendText()
+//| Text helpers (1.03)                                               |
+//+------------------------------------------------------------------+
+//| Local PC time = server time + this, in whole quarter hours.       |
+//+------------------------------------------------------------------+
+int LocalOff()
   {
-   return(StringFormat("Words: very quiet < %.2f, quiet < %.2f, normal, busy >= %.2f, very busy >= %.2f, extreme >= %.2f; "
-                       "a word changes once the reading is %.2f past its boundary.",
-                       InpVeryQuietBelow, InpQuietBelow, InpBusyFrom, InpVeryBusyFrom, InpExtremeFrom, InpWordHysteresis));
+   long off = (long)TimeLocal() - (long)TimeTradeServer();
+   return((int)(MathRound(off / 900.0) * 900));
   }
 //+------------------------------------------------------------------+
-string TitleTip()
+string LocalHM(const datetime serverT) { return(HourText((datetime)((long)serverT + LocalOff()))); }
+//+------------------------------------------------------------------+
+//| "17:00 MT5 · 19:00 local", or "17:00-18:00 MT5 · 19:00-20:00 local"|
+//+------------------------------------------------------------------+
+string Both(const datetime a, const datetime b = 0)
   {
-   string miss = "", noData = "";
-   for(int p = 0; p < FXV_PAIRS; p++)
+   if(b == 0)
+      return(HourText(a) + " MT5 \x00B7 " + LocalHM(a) + " local");
+   return(HourText(a) + "-" + HourText(b) + " MT5 \x00B7 " + LocalHM(a) + "-" + LocalHM(b) + " local");
+  }
+//+------------------------------------------------------------------+
+string ClockText()
+  {
+   int off = LocalOff();
+   int m   = MathAbs(off) / 60;
+   string s = StringFormat("local = MT5 %s %d h", (off < 0) ? "-" : "+", m / 60);
+   if(m % 60 != 0)
+      s += StringFormat(" %02d min", m % 60);
+   return(s + " (your PC's clock)");
+  }
+//+------------------------------------------------------------------+
+//| "Wed 5 Nov"                                                       |
+//+------------------------------------------------------------------+
+string DateText(const datetime t)
+  {
+   string wd[7]  = {"Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"};
+   string mo[12] = {"Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"};
+   MqlDateTime d;
+   TimeToStruct(t, d);
+   return(StringFormat("%s %d %s", wd[d.day_of_week], d.day, mo[d.mon - 1]));
+  }
+//+------------------------------------------------------------------+
+string Lower(string s) { StringToLower(s); return(s); }
+string Fx(const double v) { return(StringFormat("%.2fx", v)); }
+string MedOrMean() { return((InpBaselineMethod == FXV_BASE_MEDIAN) ? "median" : "mean"); }
+//+------------------------------------------------------------------+
+string Pad(const string s, const int n)
+  {
+   string r = s;
+   while(StringLen(r) < n)
+      r += " ";
+   return(r);
+  }
+//+------------------------------------------------------------------+
+string Spaces(const int n)
+  {
+   string s = "";
+   StringInit(s, MathMax(0, n), ' ');
+   return(s);
+  }
+//+------------------------------------------------------------------+
+string ModeText()
+  {
+   switch(g_mode)
      {
-      if(!g_p[p].found)
-         miss += ((miss == "") ? "" : ", ") + g_pairName[p] + ((g_p[p].forced != "") ? " (" + g_p[p].forced + ")" : "");
-      else
-         if(!g_p[p].m5ok || (g_mode == MODE_LIVE && g_pBusy[p] < 0))
-            noData += ((noData == "") ? "" : ", ") + g_pairName[p];
+      case MODE_NODATA:  return("no pairs found");
+      case MODE_LOADING: return("loading history");
+      case MODE_OPENING: return("market opening");
+      case MODE_CLOSED:  return("market closed");
      }
-   string s = StringFormat("FX Volatility Index: one realized-volatility reading for the 28 major and minor pairs "
-                           "(Rogers-Satchell variance of %s and D1 bid bars; not implied volatility). Pairs: %d/%d",
-                           EnumToString(g_tf), (g_mode == MODE_LIVE) ? g_ready : g_nM5, FXV_PAIRS);
-   StringReplace(s, "PERIOD_", "");
-   if(miss != "")
-      s += " (missing: " + miss + ")";
-   if(noData != "")
-      s += ". No reading yet: " + noData;
-   return(s + ".");
+   return("live");
+  }
+
+//+------------------------------------------------------------------+
+//| Usually row (1.03)                                                |
+//+------------------------------------------------------------------+
+//| The server clock hour the panel speaks of: the newest reading's,  |
+//| or now when there is no live reading.                             |
+//+------------------------------------------------------------------+
+int HourNow()
+  {
+   datetime t = (g_mode == MODE_LIVE && g_kNow >= 0) ? SlotTime(g_kNow) : TimeTradeServer();
+   return((int)(((long)t % 86400) / 3600));
   }
 //+------------------------------------------------------------------+
-string ChipTip()
+//| The server hour that starts at 17:00 New York, the daily rollover |
+//| (00:00 on New York close servers such as Fusion and FTMO). Its    |
+//| spreads widen, so bid bars overstate its movement: on Fusion's    |
+//| M5 bars it reads about 1.1x an average hour where close-to-close  |
+//| says about 0.66x. The usual day leaves it out of the peaks.       |
+//+------------------------------------------------------------------+
+int RolloverHour()
   {
-   if(g_mode != MODE_LIVE && g_mode != MODE_CLOSED)
-      return("The last hour's activity against normal for this time of day, once the history is in.");
-   string lag = (g_xLag >= 0.0) ? StringFormat("%.2fx %d bars ago", g_xLag, g_slope) : "";
-   return(StringFormat("Last hour vs normal for this time of day: %.2fx (median of %d pairs, EMA %d; raw %.2fx)%s%s. "
-                       "Normal = the %s of the same hour on the last %d weekdays, thin days left out. "
-                       "Heating up = above 1.0 and rising, cooling = above and falling, settling = below and falling, "
-                       "waking up = below and rising (change over %d bars beyond %.2f). %s",
-                       g_x, g_ready, g_smooth, g_raw, (lag != "") ? ", " : "", lag,
-                       (InpBaselineMethod == FXV_BASE_MEDIAN) ? "median" : "mean", g_SD,
-                       g_slope, InpSlopeDeadband, LegendText()));
+   long off = (long)TimeTradeServer() - (long)TimeGMT();
+   off = (long)(MathRound(off / 900.0) * 900);            // the server's offset from GMT
+   long ny  = UsDst(DayStart(TimeGMT())) ? -4 * 3600 : -5 * 3600;
+   long r   = ((17 * 3600 - ny + off) % 86400 + 86400) % 86400;
+   return((int)(r / 3600));
   }
 //+------------------------------------------------------------------+
-string InsightTip()
+//| The hour with the highest usual level; with away >= 0, hours      |
+//| within 2 of it are left out (the second peak). The rollover hour  |
+//| never counts. -1 = none.                                          |
+//+------------------------------------------------------------------+
+int UsualPeak(const int away = -1)
   {
-   if(g_mode != MODE_LIVE)
-      return(InsightText());
-   string per = "";
-   for(int c = 0; c < FXV_CCYS; c++)
-      if(g_ccyN[c] > 0)
-         per += ((per == "") ? "" : ", ") + StringFormat("%s %d", g_ccy[c], g_ccyBusy[c]);
-   return(StringFormat("%d of %d pairs busy (smoothed ratio %.2f or more). Busy pairs per currency (of 7): %s. "
-                       "Broad = %.0f%% of the pairs or more busy; a currency is named when %d of its pairs are busy.",
-                       g_busy, g_ready, InpBreadthThreshold, per, InpBroadShare * 100.0, InpLeadPairs));
+   int best = -1, roll = RolloverHour();
+   for(int h = 0; h < 24; h++)
+     {
+      if(g_usual[h] < 0.0 || h == roll)
+         continue;
+      if(away >= 0)
+        {
+         int d = MathAbs(h - away);
+         if(MathMin(d, 24 - d) < 3)
+            continue;
+        }
+      if(best < 0 || g_usual[h] > g_usual[best])
+         best = h;
+     }
+   return(best);
   }
 //+------------------------------------------------------------------+
-string TodayTip()
+int UsualLow()
   {
-   if(g_today < 0.0)
-      return(StringFormat("Today so far against normal by this time of day, from %d hours after server midnight.", TODAY_MIN_HRS));
-   return(StringFormat("Today so far vs normal by %s server time: %.2fx (median of %d pairs; since server midnight, "
-                       "against the same days as the hourly baseline). %s "
-                       "SmaEngulfScanner reads it: above its level (1.0), its alerts carry on after the London session.",
-                       HourText(SlotTime(g_kNow) + g_sec), g_today, g_todayN, LegendText()));
+   int best = -1, roll = RolloverHour();
+   for(int h = 0; h < 24; h++)
+      if(h != roll && g_usual[h] >= 0.0 && (best < 0 || g_usual[h] < g_usual[best]))
+         best = h;
+   return(best);
   }
 //+------------------------------------------------------------------+
-string WeekTip()
+string UsualWord(const int lv)
   {
-   if(!g_dOk)
-      return("Last 5 days' volatility against the last 20 days', once the D1 history is in.");
-   return(StringFormat("FX vol, last %d days %.1f%% a year vs last %d days %.1f%% = %.2fx%s. "
-                       "Busier / quieter = above / below 1.0; rising / easing / picking up = moved more than %.2f over %d days.",
-                       g_dShortN, g_dShort, g_dLongN, g_dLong, g_dRatio,
-                       (g_dRatioLag >= 0.0) ? StringFormat("; %.2fx %d days ago", g_dRatioLag, g_dSlope) : "",
-                       InpSlopeDeadband, g_dSlope));
+   string w[6] = {"Very quiet hour", "Quiet hour", "Normal hour", "Busy hour", "Very busy hour", "Extreme hour"};
+   return(w[MathMax(0, MathMin(5, lv))]);
   }
 //+------------------------------------------------------------------+
-string YearTip()
+//| "Busy hour · peak 19:00 local, in 2h10" / "· peak now" /          |
+//| "· peak was 19:00 local"; closed: "Usually busiest 19:00 local".  |
+//+------------------------------------------------------------------+
+string UsualText(color &clr)
   {
-   if(!g_dOk)
-      return("Where today's 20-day volatility ranks in the last year, once the D1 history is in.");
-   string agg = (InpDailyAggMethod == FXV_AGG_MEDIAN) ? "median" : ((InpDailyAggMethod == FXV_AGG_RMS) ? "RMS" : "mean");
-   return(StringFormat("FX vol %.1f%% a year (%d-day Rogers-Satchell, %s of %d pairs, D1 to %s), "
-                       "%s percentile of the last %d days. Calmest < 10th, calmer < 35th, average < 65th, livelier < 90th. "
-                       "Read it against its own history: high-vol pairs like GBPJPY lift the level.",
-                       g_dLong, g_dLongN, agg, g_nD1, TimeToString(g_dDate, TIME_DATE),
-                       (g_dPct >= 0.0) ? Ordinal((int)MathRound(g_dPct)) : "no", g_dSeries));
+   clr = CLR_MUTED;
+   int hn = HourNow(), pk = UsualPeak();
+   if(pk < 0 || g_usual[hn] < 0.0)
+      return("\x2014");
+   datetime now = TimeTradeServer();
+   datetime pkT = DayStart(now) + pk * 3600;
+   if(g_mode != MODE_LIVE && g_mode != MODE_OPENING)
+      return("Usually busiest " + LocalHM(pkT) + " local");
+   string s;
+   if(hn == RolloverHour())
+      s = "Rollover hour \x00B7 ";             // muted: bid bars overstate it
+   else
+     {
+      int lv = LevelOf(g_usual[hn]);
+      clr = LevelColor(lv);
+      s = UsualWord(lv) + " \x00B7 ";
+     }
+   if(pk == hn)
+      return(s + "peak now");
+   if(pk > hn)
+      return(s + "peak " + LocalHM(pkT) + " local, in " + MinsText(MathMax(0, (int)(((long)pkT - (long)now) / 60))));
+   return(s + "peak was " + LocalHM(pkT) + " local");
   }
+
+//+------------------------------------------------------------------+
+//| Panel                                                             |
 //+------------------------------------------------------------------+
 //| Layout (main-font chars, CONTENT_CHARS wide):                     |
-//|   title strip : FX VOLATILITY bold @0      pairs in use right     |
+//|   title strip : FX VOLATILITY bold @0      pairs in use right@60  |
 //|   chip        : arrow + LEVEL bold @0.6, " · phrase" after it     |
 //|   insight     : one sentence @0                                   |
-//|   strip       : "Last 12h" @0, 12 bars from @LABEL_CHARS          |
-//|   rows        : label @0 muted, value @LABEL_CHARS                |
+//|   strip       : "Last 12h" @0, 12 bars from @11 to @60            |
+//|   rows        : label @0 muted, value @11; Usually, Today, This   |
+//|                 week, This year                                   |
+//|   every row   : its figure, small and muted, right-aligned @60,   |
+//|                 and the click mark @61 (1.03)                     |
 //+------------------------------------------------------------------+
 void DrawPanel()
   {
@@ -1607,7 +1926,7 @@ void DrawPanel()
    int hdrH   = g_lh + 2 * vpad;
    int chipH  = g_lh + 4;
    int stripH = MathMax(g_lh, (int)MathRound(g_lh * 1.3));
-   int ph     = hdrH + gap + chipH + gap / 2 + g_lh + gap + stripH + gap / 2 + 3 * g_lh + pad;
+   int ph     = hdrH + gap + chipH + gap / 2 + g_lh + gap + stripH + gap / 2 + 4 * g_lh + pad;
 
    int chartW = (int)ChartGetInteger(0, CHART_WIDTH_IN_PIXELS);
    int chartH = (int)ChartGetInteger(0, CHART_HEIGHT_IN_PIXELS, 0);
@@ -1619,7 +1938,8 @@ void DrawPanel()
    int y0 = bottom ? MathMax(0, chartH - InpY - ph) : InpY;
    int cx = x0 + pad;
    int rx = cx + W;
-   string P = g_prefix;
+   string P   = g_prefix;
+   string tip = "Click for details";
 
    // objects draw in creation order: if the background has to be
    // (re)created, rebuild everything so text never ends up beneath it
@@ -1628,14 +1948,15 @@ void DrawPanel()
    MakeRect(P + "bg", x0, y0, pw, ph, cBg, cBorder);
 
    //--- title strip ------------------------------------------------
-   MakeRect(P + "hd_strip", x0 + 1, y0 + 1, pw - 2, hdrH - 1, cHead);
-   MakeRect(P + "hd_acc",   x0 + 1, y0 + 1, 3,      hdrH - 1, InpAccentColor);
+   MakeRect(P + "hd_strip", x0 + 1, y0 + 1, pw - 2, hdrH - 1, cHead, clrNONE, tip, 1);
+   MakeRect(P + "hd_acc",   x0 + 1, y0 + 1, 3,      hdrH - 1, InpAccentColor, clrNONE, tip, 1);
    int titleY = y0 + vpad;
-   string tTip = TitleTip();
-   MakeLabel(P + "hd_t", cx, titleY, "FX VOLATILITY", clrWhite, InpFontSize, FONT_BOLD, ANCHOR_LEFT_UPPER, tTip);
+   MakeLabel(P + "hd_t", cx, titleY, "FX VOLATILITY", clrWhite, InpFontSize, FONT_BOLD, ANCHOR_LEFT_UPPER, tip);
    int inUse = (g_mode == MODE_LIVE) ? g_ready : g_nM5;
    string rText = (g_nFound == FXV_PAIRS && inUse == FXV_PAIRS) ? "" : StringFormat("%d of %d", inUse, FXV_PAIRS);
-   TextOrDelete(P + "hd_r", rx, titleY + (g_lh - g_lhs) * 3 / 4, rText, CLR_WARN, g_fsS, FONT_MONO, ANCHOR_RIGHT_UPPER, tTip);
+   TextOrDelete(P + "hd_r", cx + CX(FIG_RIGHT), titleY + (g_lh - g_lhs) * 3 / 4, rText, CLR_WARN, g_fsS, FONT_MONO,
+                ANCHOR_RIGHT_UPPER, tip);
+   Mark(P + "hd_c", cx, titleY, DET_ABOUT);
    int y = y0 + hdrH + gap;
 
    //--- chip ---------------------------------------------------------
@@ -1652,35 +1973,36 @@ void DrawPanel()
          word   = ((g_dir >= 0) ? "\x2191 " : "\x2193 ") + g_levelWord[g_lv];
          phrase = "\x00B7 " + g_statePhrase[g_st];
      }
-   string cTip = ChipTip();
    int ty = y + (chipH - g_lh) / 2;
-   MakeRect(P + "ch_bg",  cx - CX(0.4), y, W + CX(0.8), chipH, Mix(cBg, sCol, live ? 0.18 : 0.10), clrNONE, cTip);
-   MakeRect(P + "ch_acc", cx - CX(0.4), y, 3, chipH, sCol);
-   MakeLabel(P + "ch_w", cx + CX(0.6), ty, word, sCol, InpFontSize, live ? FONT_BOLD : FONT_MONO, ANCHOR_LEFT_UPPER, cTip);
+   MakeRect(P + "ch_bg",  cx - CX(0.4), y, W + CX(0.8), chipH, Mix(cBg, sCol, live ? 0.18 : 0.10), clrNONE, tip, 1);
+   MakeRect(P + "ch_acc", cx - CX(0.4), y, 3, chipH, sCol, clrNONE, tip, 1);
+   MakeLabel(P + "ch_w", cx + CX(0.6), ty, word, sCol, InpFontSize, live ? FONT_BOLD : FONT_MONO, ANCHOR_LEFT_UPPER, tip);
    TextOrDelete(P + "ch_p", cx + CX(0.6 + StringLen(word) + 1), ty, phrase, Mix(sCol, CLR_TEXT, 0.25),
-                InpFontSize, FONT_MONO, ANCHOR_LEFT_UPPER, cTip);
+                InpFontSize, FONT_MONO, ANCHOR_LEFT_UPPER, tip);
+   Fig(P + "ch_f", cx, ty, ((live || g_mode == MODE_CLOSED) && g_hN > 0) ? Fx(g_x) : "");
+   Mark(P + "ch_c", cx, ty, DET_HOUR);
    y += chipH + gap / 2;
 
    //--- insight line ---------------------------------------------------
-   MakeLabel(P + "in", cx, y, InsightText(), live ? CLR_TEXT : CLR_MUTED, InpFontSize, FONT_MONO,
-             ANCHOR_LEFT_UPPER, InsightTip());
+   MakeRect(P + "in_hit", cx - CX(0.4), y - 1, W + CX(0.8), g_lh + 2, cBg, clrNONE, tip, 1);
+   MakeLabel(P + "in", cx, y, InsightText(), live ? CLR_TEXT : CLR_MUTED, InpFontSize, FONT_MONO, ANCHOR_LEFT_UPPER, tip);
+   Fig(P + "in_f", cx, y, live ? StringFormat("%d/%d busy", g_busy, g_ready) : "");
+   Mark(P + "in_c", cx, y, DET_MOVING);
    y += g_lh + gap;
 
    //--- last 12 hours --------------------------------------------------
    bool haveHist = (g_mode >= MODE_LIVE && g_hN > 0);
-   MakeLabel(P + "sl", cx, y + stripH - g_lh, "Last 12h", CLR_MUTED, InpFontSize, FONT_MONO, ANCHOR_LEFT_UPPER,
-             "The hourly reading at the end of each of the last 12 trading hours, oldest on the left. "
-             "Taller = busier; the faint line is normal (1.0). SmaEngulfScanner's busy-day alerts stop for the day "
-             "after a finished hour from 15:00 London at 1.0 or below.");
+   MakeRect(P + "st_hit", cx - CX(0.4), y - 1, W + CX(0.8), stripH + 2, cBg, clrNONE, tip, 1);
+   MakeLabel(P + "sl", cx, y + stripH - g_lh, "Last 12h", CLR_MUTED, InpFontSize, FONT_MONO, ANCHOR_LEFT_UPPER, tip);
    int    sx    = cx + CX(LABEL_CHARS);
-   double sw    = (double)(rx - sx) / STRIP_BARS;
+   int    sr    = cx + CX(FIG_RIGHT);
+   double sw    = (double)(sr - sx) / STRIP_BARS;
    int    bw    = MathMax(3, (int)MathRound(sw * 0.62));
    int    area  = stripH - 2;
    double cap   = MathMax(InpExtremeFrom, 1.5);
    int    yBot  = y + stripH - 1;
    int    yNorm = yBot - (int)MathRound(area * 1.0 / cap);
-   MakeRect(P + "sn", sx, yNorm, rx - sx, 1, Mix(cBg, clrWhite, 0.18));
-   datetime nowHour = (datetime)(((long)TimeTradeServer() / 3600) * 3600);
+   MakeRect(P + "sn", sx, yNorm, sr - sx, 1, Mix(cBg, clrWhite, 0.18), clrNONE, tip, 1);
    for(int b = 0; b < STRIP_BARS; b++)
      {
       string nm = P + "sb" + (string)b;
@@ -1690,20 +2012,26 @@ void DrawPanel()
          ObjectDelete(0, nm);
          continue;
         }
-      double v  = g_stripVal[idx];
-      int    hh = MathMax(2, (int)MathRound(area * MathMin(v, cap) / cap));
-      int    bx = sx + (int)MathRound(b * sw + (sw - bw) / 2.0);
-      datetime h0 = g_stripHour[idx];
-      string until = (h0 == nowHour && g_mode == MODE_LIVE) ? "now" : HourText(h0 + 3600);
-      string tip = StringFormat("%s %s-%s server: %s (%.2fx normal)", TimeToString(h0, TIME_DATE), HourText(h0), until,
-                                g_levelWord[g_stripLv[idx]], v);
-      MakeRect(nm, bx, yBot - hh + 1, bw, hh, BarColor(g_stripLv[idx]), clrNONE, tip);
+      double v   = g_stripVal[idx];
+      int    hh  = MathMax(2, (int)MathRound(area * MathMin(v, cap) / cap));
+      int    bx  = sx + (int)MathRound(b * sw + (sw - bw) / 2.0);
+      bool   sel = (g_detail == DET_STRIP && g_detailBar == idx);
+      MakeRect(nm, bx, yBot - hh + 1, bw, hh, BarColor(g_stripLv[idx]), sel ? clrWhite : clrNONE,
+               "Click for the last 12 hours", 2);
      }
+   Mark(P + "st_c", cx, y + stripH - g_lh, DET_STRIP);
    y += stripH + gap / 2;
 
    //--- rows ----------------------------------------------------------------
+   color  uCol  = CLR_MUTED;
+   string uText = UsualText(uCol);
+   int    hn    = HourNow();
+   Row(0, cx, y, W, "Usually", uText, uCol, (g_usual[hn] >= 0.0 && hn != RolloverHour()) ? Fx(g_usual[hn]) : "");
+   y += g_lh;
+
    string tdText;
    color  tdCol = CLR_MUTED;
+   bool   tdOk  = false;
    if(g_mode == MODE_CLOSED)
       tdText = "Closed";
    else
@@ -1714,36 +2042,566 @@ void DrawPanel()
          int tl = LevelOf(g_today);
          tdText = TodayText(tl);
          tdCol  = LevelColor(tl);
+         tdOk   = true;
         }
-   Row(0, cx, y, "Today", tdText, tdCol, TodayTip());
+   Row(1, cx, y, W, "Today", tdText, tdCol, tdOk ? Fx(g_today) : "");
    y += g_lh;
 
    string wkText = g_dOk ? WeekText(g_dState) : "\x2014";
-   Row(1, cx, y, "This week", wkText, g_dOk ? StateColor(g_dState) : CLR_MUTED, WeekTip());
+   Row(2, cx, y, W, "This week", wkText, g_dOk ? StateColor(g_dState) : CLR_MUTED,
+       (g_dOk && g_dRatio >= 0.0) ? Fx(g_dRatio) : "");
    y += g_lh;
 
-   string yrText = "\x2014";
+   string yrText = "\x2014", yrFig = "";
    color  yrCol  = CLR_MUTED;
    if(g_dOk && g_dPct >= 0.0 && g_dSeries >= 20)
      {
       int yb = YearBucket(g_dPct);
       yrText = YearText(yb);
       yrCol  = YearColor(yb);
+      yrFig  = Ordinal((int)MathRound(g_dPct)) + " pct";
      }
    else
       if(g_dOk)
          yrText = "Not enough history yet";
-   Row(2, cx, y, "This year", yrText, yrCol, YearTip());
+   Row(3, cx, y, W, "This year", yrText, yrCol, yrFig);
 
    ObjectSetInteger(0, P + "bg", OBJPROP_YSIZE, ph);
+   DrawDetail(x0, y0, pw, ph, chartH);
    ChartRedraw();
   }
 //+------------------------------------------------------------------+
-void Row(const int i, const int cx, const int y, const string label, const string value,
-         const color clr, const string tip)
+//| A row: a hit area for clicks, label, value, figure, click mark.   |
+//| Rows r0..r3 open DET_USUAL + i.                                   |
+//+------------------------------------------------------------------+
+void Row(const int i, const int cx, const int y, const int W, const string label, const string value,
+         const color clr, const string fig)
   {
-   string P = g_prefix + "r" + (string)i;
+   string P   = g_prefix + "r" + (string)i;
+   string tip = "Click for details";
+   MakeRect(P + "_hit", cx - CX(0.4), y, W + CX(0.8), g_lh, InpBgColor, clrNONE, tip, 1);
    MakeLabel(P + "_l", cx, y, label, CLR_MUTED, InpFontSize, FONT_MONO, ANCHOR_LEFT_UPPER, tip);
    MakeLabel(P + "_v", cx + CX(LABEL_CHARS), y, value, clr, InpFontSize, FONT_MONO, ANCHOR_LEFT_UPPER, tip);
+   Fig(P + "_f", cx, y, fig);
+   Mark(P + "_c", cx, y, DET_USUAL + i);
+  }
+//+------------------------------------------------------------------+
+//| A row's figure: small, muted, right-aligned at FIG_RIGHT.         |
+//+------------------------------------------------------------------+
+void Fig(const string name, const int cx, const int y, const string text)
+  {
+   TextOrDelete(name, cx + CX(FIG_RIGHT), y + (g_lh - g_lhs) * 3 / 4, text, CLR_MUTED, g_fsS, FONT_MONO,
+                ANCHOR_RIGHT_UPPER, "Click for details");
+  }
+//+------------------------------------------------------------------+
+//| The click mark: a dim › , or an accent ‹ while the row's box is   |
+//| open.                                                             |
+//+------------------------------------------------------------------+
+void Mark(const string name, const int cx, const int y, const int det)
+  {
+   bool open = (g_detail == det);
+   MakeLabel(name, cx + CX(MARK_AT), y, open ? "\x2039" : "\x203A", open ? InpAccentColor : CLR_DIM,
+             InpFontSize, open ? FONT_BOLD : FONT_MONO, ANCHOR_LEFT_UPPER, open ? "Click to close" : "Click for details");
+  }
+
+//+------------------------------------------------------------------+
+//| Detail box (1.03)                                                 |
+//+------------------------------------------------------------------+
+#define BAR_AT   4.0    // DL_BAR: the bar starts at this char
+#define BAR_LEN  12.0   // ... and is at most this many chars long
+//+------------------------------------------------------------------+
+void DL(const string text, const color clr = CLR_TEXT, const int kind = DL_TEXT,
+        const double bar = NA, const color barClr = clrNONE)
+  {
+   int i = g_dlN++;
+   ArrayResize(g_dlText, g_dlN);
+   ArrayResize(g_dlClr, g_dlN);
+   ArrayResize(g_dlKind, g_dlN);
+   ArrayResize(g_dlBar, g_dlN);
+   ArrayResize(g_dlBarClr, g_dlN);
+   g_dlText[i]   = text;
+   g_dlClr[i]    = clr;
+   g_dlKind[i]   = kind;
+   g_dlBar[i]    = bar;
+   g_dlBarClr[i] = barClr;
+  }
+//+------------------------------------------------------------------+
+//| A labelled line: the label in an 11-char column, as on the panel. |
+//+------------------------------------------------------------------+
+void KV(const string label, const string value, const color clr = CLR_TEXT)
+  {
+   DL(Pad(label, (int)LABEL_CHARS) + value, clr);
+  }
+//+------------------------------------------------------------------+
+//| A sentence wrapped to the box's width.                            |
+//+------------------------------------------------------------------+
+void DLWrap(const string text, const color clr = CLR_MUTED)
+  {
+   int    maxC = (int)CONTENT_CHARS - 1;
+   string w[];
+   int    n = StringSplit(text, ' ', w);
+   string line = "";
+   for(int i = 0; i < n; i++)
+     {
+      if(w[i] == "")
+         continue;
+      if(line != "" && StringLen(line) + 1 + StringLen(w[i]) > maxC)
+        {
+         DL(line, clr);
+         line = "";
+        }
+      line += ((line == "") ? "" : " ") + w[i];
+     }
+   if(line != "")
+      DL(line, clr);
+  }
+//+------------------------------------------------------------------+
+void BuildDetail()
+  {
+   g_dlN = 0;
+   g_dlTitle = "";
+   switch(g_detail)
+     {
+      case DET_ABOUT:  DetAbout();  break;
+      case DET_HOUR:   DetHour();   break;
+      case DET_MOVING: DetMoving(); break;
+      case DET_STRIP:  DetStrip();  break;
+      case DET_USUAL:  DetUsual();  break;
+      case DET_TODAY:  DetToday();  break;
+      case DET_WEEK:   DetWeek();   break;
+      case DET_YEAR:   DetYear();   break;
+     }
+  }
+//+------------------------------------------------------------------+
+//| The box goes under the panel, or above it when it doesn't fit     |
+//| below (a bottom corner or a short chart). Its objects (FXV_d_*)   |
+//| are rebuilt on every draw.                                        |
+//+------------------------------------------------------------------+
+void DrawDetail(const int x0, const int y0, const int pw, const int ph, const int chartH)
+  {
+   string P = g_prefix + "d_";
+   if(g_detail == DET_NONE)
+     {
+      ObjectsDeleteAll(0, P);
+      g_detKey = "";
+      return;
+     }
+   BuildDetail();
+   // scrolling the chart redraws the panel often: rebuild the box only when it changed
+   string key = StringFormat("%d|%d|%d|%d|%d|%d|%d|", g_detail, g_detailBar, x0, y0, pw, ph, chartH) + g_dlTitle;
+   for(int i = 0; i < g_dlN; i++)
+      key += "|" + g_dlText[i];
+   if(g_detail == DET_USUAL)                // the chart's bars
+      for(int h = 0; h < 24; h++)
+         key += "|" + DoubleToString(g_usual[h], 3);
+   if(key == g_detKey && ObjectFind(0, P + "bg") >= 0)
+      return;
+   g_detKey = key;
+   ObjectsDeleteAll(0, P);
+
+   color cBg     = InpBgColor;
+   color cHead   = Mix(cBg, clrWhite, 0.06);
+   color cBorder = Mix(cBg, clrWhite, 0.16);
+   int pad   = MathMax(5, CX(0.8));
+   int vpad  = MathMax(2, g_lh / 4);
+   int hdrH  = g_lh + 2 * vpad;
+   int chH   = 3 * g_lh + 2 * g_lhs + 4;      // DL_CHART
+   int bodyH = 0;
+   for(int i = 0; i < g_dlN; i++)
+      bodyH += (g_dlKind[i] == DL_CHART) ? chH : g_lh;
+   int bh = hdrH + vpad + bodyH + pad;
+   int y  = y0 + ph + DET_GAP;
+   if(y + bh > chartH && y0 - DET_GAP - bh >= 0)
+      y = y0 - DET_GAP - bh;
+   int cx = x0 + pad;
+   int W  = pw - 2 * pad;
+   int rx = cx + W;
+
+   MakeRect(P + "bg",  x0, y, pw, bh, cBg, cBorder, "", 3);
+   MakeRect(P + "hd",  x0 + 1, y + 1, pw - 2, hdrH - 1, cHead, clrNONE, "", 3);
+   MakeRect(P + "acc", x0 + 1, y + 1, 3, hdrH - 1, InpAccentColor, clrNONE, "", 3);
+   MakeLabel(P + "t", cx, y + vpad, g_dlTitle, clrWhite, InpFontSize, FONT_BOLD, ANCHOR_LEFT_UPPER, "", 4);
+   MakeRect(P + "xr", rx - CX(2.2), y + 1, CX(2.6), hdrH - 1, cHead, clrNONE, "Close", 4);
+   MakeLabel(P + "x", rx, y + vpad, "\x00D7", CLR_TEXT, InpFontSize, FONT_BOLD, ANCHOR_RIGHT_UPPER, "Close", 5);
+
+   int ly = y + hdrH + vpad;
+   double cap = MathMax(InpExtremeFrom, 1.5);
+   for(int i = 0; i < g_dlN; i++)
+     {
+      if(g_dlKind[i] == DL_CHART)
+        {
+         DrawUsualChart(P, cx, ly, W, chH);
+         ly += chH;
+         continue;
+        }
+      if(g_dlText[i] != "")
+         MakeLabel(P + "l" + (string)i, cx, ly, g_dlText[i], g_dlClr[i], InpFontSize, FONT_MONO, ANCHOR_LEFT_UPPER, "", 4);
+      if(g_dlKind[i] == DL_BAR && g_dlBar[i] >= 0.0)
+        {
+         int bwMax = CX(BAR_LEN) - CX(0.5);
+         int bwi   = MathMax(2, (int)MathRound(bwMax * MathMin(g_dlBar[i], cap) / cap));
+         int bhi   = MathMax(4, g_lh / 2);
+         MakeRect(P + "b" + (string)i, cx + CX(BAR_AT), ly + (g_lh - bhi) / 2, bwi, bhi, g_dlBarClr[i], clrNONE, "", 4);
+        }
+      ly += g_lh;
+     }
+  }
+//+------------------------------------------------------------------+
+//| USUALLY's chart: the 24 server hours' usual level as bars, the    |
+//| faint line at 1.0, this hour outlined; hour labels every 3 hours  |
+//| in MT5 time and local time.                                       |
+//+------------------------------------------------------------------+
+void DrawUsualChart(const string P, const int cx, const int y, const int W, const int H)
+  {
+   int    tagW  = CX(6);
+   int    x     = cx + tagW;
+   int    w     = W - tagW;
+   int    area  = H - 2 * g_lhs - 6;
+   int    yBot  = y + area;
+   double top   = 1.5;
+   for(int h = 0; h < 24; h++)
+      if(g_usual[h] > top)
+         top = g_usual[h];
+   top *= 1.05;
+   double sw = (double)w / 24.0;
+   int    bw = MathMax(3, (int)MathRound(sw * 0.66));
+   int    hn = HourNow(), roll = RolloverHour();
+   MakeRect(P + "un", x, yBot - (int)MathRound(area / top), w, 1, Mix(InpBgColor, clrWhite, 0.18), clrNONE, "", 4);
+   int off = LocalOff();
+   for(int h = 0; h < 24; h++)
+     {
+      int bx = x + (int)MathRound(h * sw + (sw - bw) / 2.0);
+      if(g_usual[h] >= 0.0)
+        {
+         int hh = MathMax(2, (int)MathRound(area * g_usual[h] / top));
+         MakeRect(P + "u" + (string)h, bx, yBot - hh + 1, bw, hh, (h == roll) ? CLR_DIM : BarColor(LevelOf(g_usual[h])),
+                  (h == hn) ? clrWhite : clrNONE, "", 4);
+        }
+      if(h % 3 == 0)
+        {
+         int lx = x + (int)MathRound(h * sw + sw / 2.0);
+         int lh = (int)((((long)h * 3600 + off) % 86400 + 86400) % 86400 / 3600);
+         MakeLabel(P + "hm" + (string)h, lx, yBot + 3, StringFormat("%02d", h), CLR_MUTED, g_fsS, FONT_MONO, ANCHOR_UPPER, "", 4);
+         MakeLabel(P + "hl" + (string)h, lx, yBot + 3 + g_lhs, StringFormat("%02d", lh), CLR_DIM, g_fsS, FONT_MONO, ANCHOR_UPPER, "", 4);
+        }
+     }
+   MakeLabel(P + "tm", cx, yBot + 3, "MT5", CLR_MUTED, g_fsS, FONT_MONO, ANCHOR_LEFT_UPPER, "", 4);
+   MakeLabel(P + "tl", cx, yBot + 3 + g_lhs, "local", CLR_DIM, g_fsS, FONT_MONO, ANCHOR_LEFT_UPPER, "", 4);
+  }
+
+//+------------------------------------------------------------------+
+//| The boxes                                                         |
+//+------------------------------------------------------------------+
+void DetAbout()
+  {
+   g_dlTitle = "ABOUT";
+   string miss = "", noData = "";
+   for(int p = 0; p < FXV_PAIRS; p++)
+     {
+      if(!g_p[p].found)
+         miss += ((miss == "") ? "" : ", ") + g_pairName[p] + ((g_p[p].forced != "") ? " (" + g_p[p].forced + ")" : "");
+      else
+         if(!g_p[p].m5ok || (g_mode == MODE_LIVE && g_pBusy[p] < 0))
+            noData += ((noData == "") ? "" : ", ") + g_pairName[p];
+     }
+   KV("Pairs", StringFormat("%d of %d found, %d with a reading", g_nFound, FXV_PAIRS,
+                            (g_mode == MODE_LIVE) ? g_ready : g_nM5));
+   if(miss != "")
+      DLWrap("Missing: " + miss + ". Set them in \"Broker names it can't find\".", CLR_WARN);
+   if(noData != "")
+      DLWrap("No reading yet: " + noData + ".", CLR_WARN);
+   KV("Status", ModeText());
+   string tf = EnumToString(g_tf);
+   StringReplace(tf, "PERIOD_", "");
+   KV("Measure", "Rogers-Satchell variance of " + tf + " and D1 bid bars");
+   KV("", StringFormat("the last hour vs the same hour on %d weekdays", g_SD));
+   KV("", StringFormat("(the days' %s, thin days left out)", MedOrMean()));
+   if(g_hN > 0)
+      KV("Last bar", Both(SlotTime(g_kNow)));
+   KV("Clock", ClockText());
+   bool   live = (g_mode == MODE_LIVE);
+   double pub  = (live && !g_todayEarly && g_today >= 0.0) ? g_today : NA;
+   long   upto = live ? (long)SlotTime(g_kNow) + g_sec : 0;
+   int    fin  = 0;
+   for(int i = 0; live && i < g_stripN; i++)
+      if((long)g_stripHour[i] + 3600 <= upto)
+         fin++;
+   KV("Published", StringFormat("FXV_TODAY %s, %d finished hours", (pub >= 0.0) ? DoubleToString(pub, 2) : "-1 (none)", fin));
+   KV("", "for SmaEngulfScanner's busy-day alerts");
+   DLWrap("Realized volatility from bid bars, not implied volatility. Insight only: no signals, alerts or trades.");
+  }
+//+------------------------------------------------------------------+
+void DetHour()
+  {
+   g_dlTitle = "THE LAST HOUR";
+   if(g_hN == 0 || (g_mode != MODE_LIVE && g_mode != MODE_CLOSED))
+     {
+      DLWrap(InsightText(), CLR_TEXT);
+      DLWrap("The last hour's activity against normal for this time of day, once the history is in.");
+      return;
+     }
+   if(g_mode == MODE_CLOSED)
+      DL("Market closed: the last session's reading.", CLR_MUTED);
+   KV("Now", Fx(g_x) + " normal for this time of day: " + Lower(g_levelWord[g_lv]), LevelColor(g_lv));
+   KV("Raw", StringFormat("%s before the %d-bar EMA", Fx(g_raw), g_smooth));
+   string earlier = (g_xLag >= 0.0) ? StringFormat("%s %d bars ago", Fx(g_xLag), g_slope) : "";
+   int iH = g_hN - 1 - g_perHour;
+   if(iH >= 0)
+      earlier += ((earlier != "") ? " \x00B7 " : "") + Fx(g_hSm[iH]) + " an hour ago";
+   if(earlier != "")
+      KV("Earlier", earlier);
+   string held = (g_dirSince >= g_hN) ? "over " + MinsText(g_hN * g_sec / 60) : MinsText(g_dirSince * g_sec / 60);
+   KV("Direction", StringFormat("%s for %s: %s", (g_dir >= 0) ? "rising" : "falling", held, g_statePhrase[g_st]),
+      StateColor(g_st));
+   KV("Pairs", StringFormat("%d read, %d busy (%.2fx or more)", g_ready, g_busy, InpBreadthThreshold));
+   KV("Normal", StringFormat("the %s of the same hour on the last %d", MedOrMean(), g_SD));
+   KV("", "weekdays, thin days left out");
+   KV("Words", StringFormat("very quiet < %.2f \x00B7 quiet < %.2f \x00B7 normal", InpVeryQuietBelow, InpQuietBelow));
+   KV("", StringFormat("busy %.2f \x00B7 very busy %.2f \x00B7 extreme %.2f", InpBusyFrom, InpVeryBusyFrom, InpExtremeFrom));
+   KV("", StringFormat("a word changes %.2f past its boundary", InpWordHysteresis));
+   KV("States", "heating up / cooling: above 1.0, rising / falling");
+   KV("", "waking up / settling: below 1.0, rising / falling");
+  }
+//+------------------------------------------------------------------+
+void DetMoving()
+  {
+   g_dlTitle = "WHO'S MOVING";
+   if(g_mode != MODE_LIVE && g_mode != MODE_CLOSED)
+     {
+      DLWrap(InsightText(), CLR_TEXT);
+      return;
+     }
+   if(g_mode == MODE_CLOSED)
+      DL("Market closed: the last session's reading.", CLR_MUTED);
+   DL(StringFormat("%d of %d pairs busy (%.2fx or more); broad from %.0f%%", g_busy, g_ready, InpBreadthThreshold,
+                   InpBroadShare * 100.0));
+   int ord[FXV_CCYS];
+   int n = 0;
+   for(int c = 0; c < FXV_CCYS; c++)
+      if(g_ccyN[c] > 0)
+         ord[n++] = c;
+   for(int i = 0; i < n - 1; i++)                     // busiest first
+      for(int j = i + 1; j < n; j++)
+         if(g_ccyMed[ord[j]] > g_ccyMed[ord[i]])
+           {
+            int t = ord[i];
+            ord[i] = ord[j];
+            ord[j] = t;
+           }
+   for(int i = 0; i < n; i++)
+     {
+      int    c  = ord[i];
+      int    lv = LevelOf(g_ccyMed[c]);
+      string t  = StringFormat("%s %s%s  %d/%d busy  %s", g_ccy[c], Spaces((int)BAR_LEN), Fx(g_ccyMed[c]),
+                               g_ccyBusy[c], g_ccyN[c], Lower(g_levelWord[lv]));
+      DL(t, LevelColor(lv), DL_BAR, g_ccyMed[c], BarColor(lv));
+     }
+   DLWrap(StringFormat("Each currency: the median of its pairs' smoothed ratios. It is named on the panel when %d of its pairs "
+                       "are busy. Pairs are never shown, only currencies.", InpLeadPairs));
+  }
+//+------------------------------------------------------------------+
+void DetStrip()
+  {
+   g_dlTitle = "LAST 12 HOURS";
+   if(g_stripN == 0 || g_hN == 0)
+     {
+      DLWrap("No hours yet: the strip fills once the history is in.");
+      return;
+     }
+   DL("  MT5    local  reading           pairs busy", CLR_MUTED);
+   int    H   = g_hH;
+   double thr = InpBreadthThreshold;
+   for(int idx = 0; idx < g_stripN; idx++)
+     {
+      int i = g_stripIdx[idx];
+      int read = 0, busy = 0;
+      for(int p = 0; p < FXV_PAIRS; p++)
+        {
+         double e = g_hPE[p * H + i];
+         if(e < 0.0)
+            continue;
+         read++;
+         if(e >= thr)
+            busy++;
+        }
+      string tag = "";
+      if(read > 0 && busy >= InpBroadShare * read)
+         tag = "broad";
+      else
+        {
+         int bestC = -1, bestB = 0;
+         double bestM = 0.0;
+         for(int c = 0; c < FXV_CCYS; c++)
+           {
+            double v[7];
+            int m = 0, nb = 0;
+            for(int p = 0; p < FXV_PAIRS && m < 7; p++)
+              {
+               if(StringFind(g_pairName[p], g_ccy[c]) < 0 || g_hPE[p * H + i] < 0.0)
+                  continue;
+               v[m++] = g_hPE[p * H + i];
+               if(g_hPE[p * H + i] >= thr)
+                  nb++;
+              }
+            if(m == 0 || nb < MathMin(InpLeadPairs, m))
+               continue;
+            double md = MedianOf(v, m);
+            if(bestC < 0 || nb > bestB || (nb == bestB && md > bestM))
+              {
+               bestC = c;
+               bestB = nb;
+               bestM = md;
+              }
+           }
+         if(bestC >= 0)
+            tag = g_ccy[bestC];
+        }
+      datetime h0 = g_stripHour[idx];
+      int      lv = g_stripLv[idx];
+      string   t  = StringFormat("%s %s  %s  %s %s  %d/%d%s", (idx == g_detailBar) ? "\x203A" : " ",
+                                 HourText(h0), LocalHM(h0), Pad(g_levelWord[lv], 10), Fx(g_stripVal[idx]),
+                                 busy, read, (tag != "") ? " \x00B7 " + tag : "");
+      DL(t, LevelColor(lv));
+     }
+   DLWrap("Each hour's reading at its last bar, newest first. SmaEngulfScanner's busy-day alerts stop after a finished "
+          "hour from 15:00 London at 1.0 or below.");
+  }
+//+------------------------------------------------------------------+
+void DetUsual()
+  {
+   g_dlTitle = "USUALLY";
+   int pk = UsualPeak();
+   if(g_usualN == 0 || pk < 0)
+     {
+      DLWrap(StringFormat("The usual day needs %d weekdays of history, as the chip does.", g_minB));
+      return;
+     }
+   datetime d0 = DayStart(TimeTradeServer());
+   int hn = HourNow(), roll = RolloverHour();
+   if(g_usual[hn] >= 0.0)
+     {
+      int lv = LevelOf(g_usual[hn]);
+      KV("This hour", Both(d0 + hn * 3600, d0 + (hn + 1) * 3600));
+      if(hn == roll)
+         KV("", "the rollover: bid bars overstate it (" + Fx(g_usual[hn]) + ")", CLR_MUTED);
+      else
+         KV("", "usually " + Fx(g_usual[hn]) + " an average hour: " + Lower(UsualWord(lv)), LevelColor(lv));
+     }
+   int p2 = UsualPeak(pk), lo = UsualLow();
+   KV("Busiest", Both(d0 + pk * 3600, d0 + (pk + 1) * 3600) + "  " + Fx(g_usual[pk]), LevelColor(LevelOf(g_usual[pk])));
+   if(p2 >= 0)
+      KV("Second", Both(d0 + p2 * 3600, d0 + (p2 + 1) * 3600) + "  " + Fx(g_usual[p2]), LevelColor(LevelOf(g_usual[p2])));
+   if(lo >= 0)
+      KV("Quietest", Both(d0 + lo * 3600, d0 + (lo + 1) * 3600) + "  " + Fx(g_usual[lo]), LevelColor(LevelOf(g_usual[lo])));
+   DL("", CLR_TEXT, DL_CHART);
+   DLWrap(StringFormat("From the same %d weekdays as the chip: each hour's %s against an average hour of those days "
+                       "(1.0, the faint line); this hour outlined. %d pairs. The grey bar is the rollover (%s), "
+                       "left out: spreads widen then, so bid bars overstate it.", g_SD, MedOrMean(), g_usualN,
+                       Both(d0 + roll * 3600)));
+  }
+//+------------------------------------------------------------------+
+void DetToday()
+  {
+   g_dlTitle = "TODAY";
+   if(g_hN == 0)
+     {
+      DLWrap(StringFormat("Today so far against normal by this time of day, from %d hours after server midnight, "
+                          "once the history is in.", TODAY_MIN_HRS));
+      return;
+     }
+   if(g_mode == MODE_CLOSED)
+      DL("Market closed: the last session's day.", CLR_MUTED);
+   int      s0     = DayStartSlot(DayOfSlot(g_kNow));
+   datetime dStart = SlotTime(s0);
+   if(g_todayEarly || g_today < 0.0)
+      KV("So far", "too early: judged from " + Both(dStart + TODAY_MIN_HRS * 3600), CLR_MUTED);
+   else
+     {
+      int lv = LevelOf(g_today);
+      KV("So far", Fx(g_today) + " a normal day by this time: " + Lower(g_levelWord[lv]), LevelColor(lv));
+     }
+   KV("Since", Both(dStart) + " (server midnight)");
+   KV("", MinsText((g_kNow - s0 + 1) * g_sec / 60) + " of bars, " + (string)g_todayN + " pairs read");
+   int hi = -1, lo = -1;
+   for(int i = 0; i < g_stripN; i++)
+     {
+      if(g_stripHour[i] < dStart)
+         continue;
+      if(hi < 0 || g_stripVal[i] > g_stripVal[hi])
+         hi = i;
+      if(lo < 0 || g_stripVal[i] < g_stripVal[lo])
+         lo = i;
+     }
+   if(hi >= 0)
+     {
+      KV("Busiest", Both(g_stripHour[hi], g_stripHour[hi] + 3600) + "  " + Fx(g_stripVal[hi]), LevelColor(g_stripLv[hi]));
+      KV("Quietest", Both(g_stripHour[lo], g_stripHour[lo] + 3600) + "  " + Fx(g_stripVal[lo]), LevelColor(g_stripLv[lo]));
+      DL(Spaces((int)LABEL_CHARS) + "of today's hours in the last 12", CLR_MUTED);
+     }
+   DLWrap("SmaEngulfScanner reads this as FXV_TODAY: above its level (1.0 by default) its alerts carry on after 15:00 London.");
+  }
+//+------------------------------------------------------------------+
+void DetWeek()
+  {
+   g_dlTitle = "THIS WEEK";
+   if(!g_dOk)
+     {
+      DLWrap("The last 5 days' volatility against the last 20 days', once the D1 history is in.");
+      return;
+     }
+   KV(StringFormat("%d days", g_dShortN), StringFormat("%.1f%% a year", g_dShort));
+   KV(StringFormat("%d days", g_dLongN), StringFormat("%.1f%% a year", g_dLong));
+   string lag = (g_dRatioLag >= 0.0) ? StringFormat(" \x00B7 %s %d days ago", Fx(g_dRatioLag), g_dSlope) : "";
+   KV("Ratio", Fx(g_dRatio) + " now" + lag, StateColor(g_dState));
+   KV("", WeekText(g_dState), StateColor(g_dState));
+   if(g_dDayN > 0)
+     {
+      DL("Each day against its own last 20 days:", CLR_MUTED);
+      for(int k = g_dDayN - 1; k >= 0; k--)
+        {
+         int lv = LevelOf(g_dDayR[k]);
+         KV(DateText(g_dDayD[k]), Fx(g_dDayR[k]) + "  " + Lower(g_levelWord[lv]), LevelColor(lv));
+        }
+     }
+   string agg = (InpDailyAggMethod == FXV_AGG_MEDIAN) ? "median" : ((InpDailyAggMethod == FXV_AGG_RMS) ? "RMS" : "mean");
+   DLWrap(StringFormat("Vol = sqrt(260 x mean Rogers-Satchell variance of completed D1 bars) x 100, %s of %d pairs. "
+                       "Rising / easing = the ratio moved more than %.2f over %d days.", agg, g_nD1, InpSlopeDeadband, g_dSlope));
+  }
+//+------------------------------------------------------------------+
+void DetYear()
+  {
+   g_dlTitle = "THIS YEAR";
+   if(!g_dOk)
+     {
+      DLWrap("Where the 20-day volatility ranks in the last year, once the D1 history is in.");
+      return;
+     }
+   KV("Now", StringFormat("%.1f%% a year (%d-day)", g_dLong, g_dLongN));
+   if(g_dPct >= 0.0)
+      KV("Rank", StringFormat("%s percentile of the last %d days", Ordinal((int)MathRound(g_dPct)), g_dSeries),
+         YearColor(YearBucket(g_dPct)));
+   int n = g_dValN;
+   if(n - 22 >= 0 && g_dVal[n - 22] >= 0.0)
+      KV("Month ago", StringFormat("%.1f%% on %s", g_dVal[n - 22], DateText(g_dDt[n - 22])));
+   if(n - 64 >= 0 && g_dVal[n - 64] >= 0.0)
+      KV("3 months", StringFormat("%.1f%% on %s", g_dVal[n - 64], DateText(g_dDt[n - 64])));
+   int lo = -1, hi = -1;
+   for(int i = MathMax(0, n - g_dPctN); i < n; i++)
+     {
+      if(g_dVal[i] < 0.0)
+         continue;
+      if(lo < 0 || g_dVal[i] < g_dVal[lo])
+         lo = i;
+      if(hi < 0 || g_dVal[i] > g_dVal[hi])
+         hi = i;
+     }
+   if(lo >= 0)
+     {
+      KV("Year low", StringFormat("%.1f%% on %s", g_dVal[lo], DateText(g_dDt[lo])), CLR_QUIET);
+      KV("Year high", StringFormat("%.1f%% on %s", g_dVal[hi], DateText(g_dDt[hi])), CLR_WARN);
+     }
+   DL("Calmest < 10th \x00B7 calmer < 35th \x00B7 average < 65th", CLR_MUTED);
+   DL("livelier < 90th \x00B7 liveliest from the 90th", CLR_MUTED);
+   DLWrap("Read it against its own history: high-vol pairs like GBPJPY lift the level.");
   }
 //+------------------------------------------------------------------+

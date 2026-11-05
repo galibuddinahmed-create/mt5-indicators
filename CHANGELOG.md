@@ -4,6 +4,28 @@ Versions match `#property version` in each `.mq5`.
 
 ## FXVolIndex
 
+### 1.03 (2026-11-06)
+- **More on the panel, details on click** (Galib's request: more details, and click for more info instead of hovering).
+- **Figures beside the words:** each row's key figure sits at its right in small grey type: the hour's ratio (`1.62x`), busy pairs (`22/28 busy`), this hour's usual level, Today, 5-day ÷ 20-day vol and the percentile (`37th pct`). The panel is 62 characters wide instead of 46.
+- **New Usually row:** what this clock hour is normally like and when the day's usual peak comes, in the PC's time: `Busy hour · peak 19:00 local, in 2h10`.
+  - **How:** from the same 20 weekdays as the chip, each hour's median RS against an average hour of those days.
+  - **Rollover left out:** the rollover hour (17:00 New York, 00:00 MT5 on Fusion and FTMO) reads `Rollover hour` and never counts as a peak. Spreads widen then, so bid bars overstate it: 1.06–1.18x on Fusion's M5 bars, against 0.66x close to close in the four-year report.
+  - **Checked** on Fusion's caches for four dates (15 Sep – 30 Oct): busiest 17:00 MT5 every time and second the London open, matching the four-year by-hour report (rank agreement 0.93–0.96).
+- **Click for details:** a click on any row (marked `›`) opens a box under the panel, or above it in a bottom corner.
+  - **Boxes:**
+    - ABOUT (the title)
+    - THE LAST HOUR (chip)
+    - WHO'S MOVING (all 8 currencies with bars)
+    - LAST 12 HOURS (each hour with its busy pairs and leading currency)
+    - USUALLY (busiest, second and quietest hours, and a 24-hour chart of the usual day)
+    - TODAY
+    - THIS WEEK (with the last 5 days one by one)
+    - THIS YEAR (with the year's low and high)
+  - **Times:** shown as `17:00 MT5 · 19:00 local`.
+  - **Using it:** click another row to switch, or the same row or `×` to close. The box updates with each bar and doesn't flicker when the chart scrolls.
+- **Tooltips** now just say "Click for details".
+- **Unchanged:** the engine, every word and the values published for SmaEngulfScanner (`FXV_TODAY`, `FXV_TIME`, `FXV_UPTO`, `FXV_HN`, `FXV_H<i>`, `FXV_HT<i>`).
+
 ### 1.02 (2026-11-05)
 - **Publishes its finished hours for SmaEngulfScanner** (1.29's quiet-hour stop): `FXV_HN` and, newest first, `FXV_H<i>` (each finished Last 12h bar) and `FXV_HT<i>` (its hour's start in GMT), plus `FXV_UPTO` (the GMT end of the last bar read). Written every second with Today; the heartbeat `FXV_TIME` last.
 - The Last 12h tooltip says the scanner stops after a quiet hour. The panel, its words and the engine are unchanged.

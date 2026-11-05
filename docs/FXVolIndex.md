@@ -1,6 +1,6 @@
 # FXVolIndex: design and maintenance notes
 
-Current version: **1.02**, object prefix `FXV_`. One file, `FXVolIndex.mq5`; it includes `Include/IndexSessions.mqh` for its string and date helpers.
+Current version: **1.03**, object prefix `FXV_`. One file, `FXVolIndex.mq5`; it includes `Include/IndexSessions.mqh` for its string and date helpers.
 
 These notes cover what the panel shows and how every word is chosen, the engine, every input, the replay on Fusion's data that set the defaults, where it departs from Galib's spec, the code map and how to test a change. Read them before changing it.
 
@@ -10,24 +10,44 @@ Galib's spec (*FX Volatility Index — MQL5 Indicator Spec*, 5 Nov 2026) asks fo
 - **Dashboard only:** no line in a sub-window. A strip of 12 hourly bars shows the history instead.
 - **Its own chart:** a full panel, top-right by default. It doesn't follow the chart's symbol or timeframe.
 - **All three extras:** name the currency behind a narrow move, the 12-hour strip, and exact figures only in tooltips.
+- **1.03, more on show (Galib's request: "more details and click for more info", instead of hovering):**
+  - each row's key figure, small and grey, at its right;
+  - a **Usually** row: what this hour is normally like and when the day's usual peak comes;
+  - a click on any row opens a **detail box** under the panel, with times in MT5 and local PC time.
+
+  The tooltips now only say "Click for details".
 
 The pairs are inputs only: the panel names currencies, never pairs (the spec's rule). It shows **realized** volatility from MT5's bid bars, not implied volatility from options: what the market is doing now, not what it expects. Insight only: no alerts, signals or trades of its own. Since 1.01 it publishes Today for SmaEngulfScanner's busy days ([below](#published-for-smaengulfscanner-101)).
 
 ## The panel
 
 ```
-▌FX VOLATILITY                     (blank, or amber "27 of 28")
-┌───────────────────────────────────────────┐
-│↑ BUSY · heating up                        │  chip, in the state's colour
-└───────────────────────────────────────────┘
- Narrow: mostly JPY pairs.                     insight line
- Last 12h   ▁▁▂▂▃▂▂▃▅▆▇█                       12 bars, one per trading hour
- Today      A busy day so far                  level colour
- This week  Busier than the month · easing     daily state colour
- This year  Calmer than most of the year       level colour
+▌FX VOLATILITY                              (amber "27 of 28")  ›
+┌──────────────────────────────────────────────────────────────┐
+│↑ BUSY · heating up                                    1.62x ›│  chip, in the state's colour
+└──────────────────────────────────────────────────────────────┘
+ Narrow: mostly JPY pairs.                       22/28 busy ›     insight line
+ Last 12h   ▁▁▂▂▃▂▂▃▅▆▇█                                    ›     12 bars, one per trading hour
+ Usually    Busy hour · peak 19:00 local, in 2h10      1.38x ›    level colour (1.03)
+ Today      A busy day so far                          1.31x ›    level colour
+ This week  Busier than the month · easing             1.08x ›    daily state colour
+ This year  Calmer than most of the year            37th pct ›    level colour
 ```
 
-46 characters wide (`CONTENT_CHARS`): the longest row is `This week  Quieter than the month · picking up`. Every row has a tooltip with its figures.
+- **Width (1.03):** 62 characters (`CONTENT_CHARS`; 46 until 1.02). The values end by about character 53. The figures are right-aligned at character 60 (`FIG_RIGHT`) in the small font, and the click mark sits at character 61 (`MARK_AT`). The longest value is the Usually row's `Very busy hour · peak 19:00 local, in 2h10`.
+- **Click mark:** a dim `›`, or an accent `‹` while that row's box is open.
+- **Figures:**
+
+  | Row | Figure |
+  |---|---|
+  | chip | the smoothed hourly ratio |
+  | insight | busy pairs of the pairs read |
+  | Usually | this hour's usual level |
+  | Today | the Today ratio |
+  | This week | 5-day ÷ 20-day |
+  | This year | the percentile |
+
+  A row without a reading has no figure.
 
 ### Chip: the last hour
 
@@ -72,11 +92,27 @@ The first rule that matches:
 5. **Quiet:** QUIET or below: `Most pairs are quieter than usual.`
 6. **Otherwise:** `Most pairs normal for this hour.`
 
-A pair is **busy** when its own ratio, smoothed with the same EMA, is at least `InpBreadthThreshold` (1.25), with the same 0.05 hysteresis. The tooltip lists the busy count and the busy pairs per currency.
+A pair is **busy** when its own ratio, smoothed with the same EMA, is at least `InpBreadthThreshold` (1.25), with the same 0.05 hysteresis. The WHO'S MOVING box lists the busy count and each currency.
 
 ### Last 12h
 
-Each bar is the smoothed ratio at the last bar of one clock hour, for the 12 most recent trading hours (weekends are skipped, so Monday's strip continues from Friday). The newest bar is the hour in progress. Height is capped at `InpExtremeFrom`; the faint line is 1.0. Colours: blue quiet, grey normal, amber busy, red very busy and extreme. The tooltip gives the hour (server time), its word and its ratio.
+Each bar is the smoothed ratio at the last bar of one clock hour, for the 12 most recent trading hours (weekends are skipped, so Monday's strip continues from Friday). The newest bar is the hour in progress. Height is capped at `InpExtremeFrom`; the faint line is 1.0. Colours: blue quiet, grey normal, amber busy, red very busy and extreme. Clicking a bar opens LAST 12 HOURS with that hour marked, and the bar gets a white outline.
+
+### Usually (1.03)
+
+What this clock hour is normally like, from the same 20 baseline weekdays as the chip (`UsualProfile`):
+- **Per pair:** each server clock hour's RS on those days, combined by their median (or mean, `InpBaselineMethod`), against an average hour of those days (their median day total ÷ 24), square-rooted.
+- **Market:** the median across pairs. 1.0 = an average hour.
+
+The row reads `<word> hour · peak HH:MM local, in 2h10` (or `peak now`, or `peak was HH:MM local`), with the chip's level words. The peak is the hour with the highest usual level. When closed or loading it reads `Usually busiest HH:MM local`.
+
+**The rollover hour is left out** of the peaks and the quietest hour, and reads `Rollover hour`. That is the server hour from 17:00 New York (`RolloverHour`), 00:00 on New York close servers like Fusion and FTMO. Spreads widen then, so bid bars overstate it: on Fusion's M5 bars it reads 1.06–1.18x, while the four-year report's close-to-close check says 0.66x. Left in, it would have been the day's "second peak" on some dates, ahead of the London open. The chip isn't affected, because it compares the rollover with the rollover.
+
+**Checked** with `research/fxvol_test/usual_check.js` (the JS copy `usualProfile`) on Fusion's caches for 15 Sep, 6 Oct, 27 Oct and 30 Oct 2026, against the four-year [by-hour report](FxVolatilityByHour.md):
+- the hours rank in the same order (rank agreement 0.93–0.96);
+- the busiest hour is 17:00 MT5 every time;
+- the second is the London open (10:00, once 11:00);
+- the quietest is 02:00 or 23:00.
 
 ### Today, This week, This year
 
@@ -106,7 +142,7 @@ Each bar is the smoothed ratio at the last bar of one clock hour, for the 12 mos
 4. name
 5. a scan of the broker's symbols for the name plus any suffix (FxMomentumMatrix's `ScanSymbol`: spot before futures, then the shortest suffix)
 
-Only the name found is added to Market Watch. Missing pairs are left out, and the title shows `27 of 28` with the names in its tooltip.
+Only the name found is added to Market Watch. Missing pairs are left out, and the title shows `27 of 28`; clicking the title (ABOUT) names them.
 
 **Rogers-Satchell (`BarRS`).** RS = ln(H/C)·ln(H/O) + ln(L/C)·ln(L/O) per bar, in natural logs:
 - A bar with any price ≤ 0 is skipped.
@@ -225,7 +261,7 @@ It checks the spec's acceptance tests, then shows how often each word would appe
 | 0.05 | 0.10 | yes | 19.6 | 4.6 | 24.0 | 19.2 |
 | 0.08 | 0.10 | yes | 13.4 | 4.6 | 17.7 | 19.2 |
 
-The default is the middle row. The chip changes about every 50 minutes on average, and the strip and tooltips still show every move. The thresholds were set from the share of time and the change counts above, never from what price did next. The spec calls them starting values to tune after watching it live, which `InpSlopeDeadband` and `InpWordHysteresis` allow.
+The default is the middle row. The chip changes about every 50 minutes on average, and the strip and the figures still show every move. The thresholds were set from the share of time and the change counts above, never from what price did next. The spec calls them starting values to tune after watching it live, which `InpSlopeDeadband` and `InpWordHysteresis` allow.
 
 **Monday's first half hour:** with plain 1-hour windows, the first 15–30 minutes of the week read 0.0–0.6. The window reached back into the weekend while the baseline days had full hours. Counting only open slots fixed that (`RvOpen`). The first 1–2 bars are then single-bar noise (0.0 to 5.0), hence `MARKET OPENING` until half the window is open.
 
@@ -233,7 +269,7 @@ The default is the middle row. The chip changes about every 50 minutes on averag
 
 | Spec | 1.00 | Why |
 |---|---|---|
-| A line in a sub-window (`DisplayMode`, `LevelLines`, `ShowShortLine`), 5-line label | a chart panel in words, a 12-hour strip, figures in tooltips | Galib's request |
+| A line in a sub-window (`DisplayMode`, `LevelLines`, `ShowShortLine`), 5-line label | a chart panel in words, a 12-hour strip, figures in tooltips (1.03: beside the words, and in boxes on click) | Galib's request |
 | Baseline = mean of the 20 days | median by default, mean as an option | news days lift the mean; see the replay |
 | Deadband 0.02, plain 1.0 split, breadth on raw ratios | deadband 0.05, 0.05 hysteresis on words, the 1.0 split and busy pairs, busy judged on the smoothed ratio | flicker; see the replay |
 | 1-hour window on every bar | only open slots count, no reading in the first half hour after a weekend | Monday's first bars read near 0 |
@@ -256,6 +292,30 @@ The default is the middle row. The chip changes about every 50 minutes on averag
 
 SmaEngulfScanner 1.28+ reads them: while `FXV_TODAY` is above 1.0, its alerts carry on after 15:00 London until 15:00 New York. Since 1.29 they stop for the day after the first finished hour from 15:00 London at 1.0 or below, and a candle closing on the hour waits until `FXV_UPTO` has reached that hour. A heartbeat older than 30 s counts as no FXVolIndex, so removing the panel ends that within 30 s. Keep the names and the value; the scanner's `GV_FXV` and `VolBusy` depend on them. Several FXVolIndex panels in one terminal write the same value.
 
+## Details on click (1.03)
+
+Clicking a row opens its box under the panel at the same width. When it doesn't fit below (a bottom corner or a short chart), it opens above.
+- **One box at a time:** clicking another row switches it; clicking the same row (or the same strip bar) or the box's `×` closes it.
+- **Live:** the box is rebuilt with each recalculation, so it updates. Chart scrolling and zooming redraw the panel, but the box is redrawn only when its content or place changed (`g_detKey`), so it doesn't flicker.
+- **Times:** shown as `17:00 MT5 · 19:00 local`, where local is the PC's clock (`LocalOff`: `TimeLocal` − `TimeTradeServer`, whole quarter hours).
+
+| Click on | Box | What it shows |
+|---|---|---|
+| Title | ABOUT | pairs found and read, missing pairs and those without a reading; status; the measure; the last bar read; the clock offset; what is published for SmaEngulfScanner (`FXV_TODAY`, finished hours) |
+| Chip | THE LAST HOUR | now, raw, 3 bars ago and an hour ago; direction and for how long (`g_dirSince`); pairs read and busy; what normal means; the word and state rules |
+| Insight line | WHO'S MOVING | busy count and the broad rule; the 8 currencies, busiest first, each with a bar, its pairs' median smoothed ratio, busy x/n and word |
+| Last 12h (label or a bar) | LAST 12 HOURS | each hour, newest first: MT5 and local time, word, ratio, busy pairs then, and `broad` or the leading currency (from `g_hPE`, each pair's smoothed ratio per slot). The clicked hour is marked `›` |
+| Usually | USUALLY | this hour's usual level; the usual busiest, second (at least 3 h away) and quietest hours; a 24-bar chart of the usual day with this hour outlined and the rollover hour grey, labelled in MT5 and local hours |
+| Today | TODAY | the ratio, or when it starts; since server midnight, bars so far and pairs read; today's busiest and quietest hours in the last 12; the SmaEngulfScanner note |
+| This week | THIS WEEK | 5-day and 20-day vol; the ratio now and 3 days ago, and its words; the last 5 completed days, each against its own last 20 (`DayRatio`); the formula |
+| This year | THIS YEAR | 20-day vol and its percentile; a month ago (21 dates) and 3 months ago (63); the year's low and high with dates; the percentile words |
+
+**Clicks:**
+- **Event:** `OnChartEvent` passes `CHARTEVENT_OBJECT_CLICK` on `FXV_*` objects to `OnPanelClick`, and `DetailOf` maps the name to a box: `hd_` ABOUT, `ch_` THE LAST HOUR, `in` WHO'S MOVING, `sl` / `sn` / `sb<i>` / `st_` LAST 12 HOURS, `r0`–`r3` the rows.
+- **Hit areas:** each row has a background-coloured hit rectangle behind its labels (`in_hit`, `st_hit`, `r<i>_hit`).
+- **Z-order:** `OBJPROP_ZORDER` is panel 0, hit areas 1, labels and bars 2, the box 3–5, so the click goes to the row.
+- **The box's objects** are `FXV_d_*`.
+
 ## Code map
 
 | Function | |
@@ -269,10 +329,13 @@ SmaEngulfScanner 1.28+ reads them: while `FXV_TODAY` is above 1.0, its alerts ca
 | `MarketAt` | one slot: per-pair ratios and their median, opening |
 | `BuildHistory` | the last 14 hours, EMA, direction, words, states, busy pairs, strip, today, mode |
 | `Leaders`, `InsightText` | leading currencies and the insight line |
-| `LoadPairD1`, `PairVol`, `Aggregate`, `CalcDaily` | daily vol, percentile, the week's state |
+| `LoadPairD1`, `D1AtOrBefore`, `PairVol`, `DayRatio`, `Aggregate`, `CalcDaily` | daily vol, percentile, the week's state; since 1.03 also the 20-day series (`g_dVal`) and the last 5 days' day ratios |
+| `UsualProfile`, `RolloverHour`, `UsualPeak`, `UsualLow`, `UsualText`, `HourNow` | the Usually row (1.03) |
 | `LevelOf`, `LevelLow`, `StateOf`, `*Text`, `*Color` | words and colours |
-| `*Tip` | the tooltips with the figures |
-| `DrawPanel`, `Row`, `MakeLabel`, `MakeRect`, `TextOrDelete` | the panel (FxMomentumPanel's helpers) |
+| `DrawPanel`, `Row`, `Fig`, `Mark`, `MakeLabel`, `MakeRect`, `TextOrDelete` | the panel (FxMomentumPanel's helpers); figures and click marks since 1.03 |
+| `OnPanelClick`, `DetailOf` | clicks (1.03) |
+| `DrawDetail`, `DrawUsualChart`, `BuildDetail`, `DL`, `KV`, `DLWrap`, `Det*` | the detail box and its eight contents (1.03) |
+| `LocalOff`, `LocalHM`, `Both`, `DateText`, `ClockText` | MT5 and local times (1.03) |
 | `DebugLine` | `InpDebugLog` |
 | `Publish`, `SetGv` | `FXV_TODAY` / `FXV_TIME` for SmaEngulfScanner (1.01); `FXV_UPTO`, `FXV_HN`, `FXV_H<i>`, `FXV_HT<i>` (1.02) |
 
@@ -305,8 +368,9 @@ The chip compares each hour with the same hour on past days, so it never says wh
 3. **Deploy:** `deploy.ps1` must end with 0 errors, 0 warnings in every terminal.
 4. **On a chart (Galib):**
    - Fusion shows no amber pair count (28 of 28).
-   - `InpSymbolMap` `NZDCHF=XXX` gives `27 of 28`, with NZDCHF named in the title tooltip.
+   - `InpSymbolMap` `NZDCHF=XXX` gives `27 of 28`, with NZDCHF named in the ABOUT box (click the title).
    - The Experts log shows the first-calculation time.
-   - F3 shows `FXV_TODAY` equal to the Today tooltip's figure (−1 for the first 2 hours of the server day) and `FXV_TIME` updating every second (1.01). `FXV_HN` finished hours, each `FXV_H<i>` equal to that strip bar's tooltip figure, `FXV_HT<i>` its start in GMT (server time minus 2 or 3 hours on Fusion and FTMO), and `FXV_UPTO` the end of the last closed M5 bar in GMT (1.02).
+   - F3 shows `FXV_TODAY` equal to the Today row's figure (−1 for the first 2 hours of the server day) and `FXV_TIME` updating every second (1.01). `FXV_HN` finished hours, each `FXV_H<i>` equal to that hour's ratio in the LAST 12 HOURS box, `FXV_HT<i>` its start in GMT (server time minus 2 or 3 hours on Fusion and FTMO), and `FXV_UPTO` the end of the last closed M5 bar in GMT (1.02).
    - With `InpDebugLog` on for an hour, the log lines should match `node fxv_replay.js "<dir>" dump=<YYYY-MM-DD>` for the same bars. Run the dump once the terminal has written the new bars to its `M5.hc`, which happens when MT5 closes.
+   - Clicking each row opens its box under the panel, another row switches it, and the same row or `×` closes it. In a bottom corner it opens above. The figures match the boxes (1.03).
 5. **Docs:** update these notes, the README row and section, and CHANGELOG.

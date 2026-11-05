@@ -57,7 +57,11 @@ Adding an existing indicator from Documents: copy its `.mq5` and `.ex5` here, ad
   - **Template:** FMM opens charts with `Templates/regular currency pair ltf fx (clean).tpl`. That is CSM's `regular currency pair ltf (clean)` with only the PairStrengthSpread block swapped for FxMomentumPanel. It is UTF-16 LE with BOM and CRLF, and lives in Fusion only.
   - **Defaults:** set by the test in `research/fmm_test/` (not in git) on `Scripts/FxHistoryExport.mq5` exports. Follow its `PROTOCOL.md` and don't re-tune on the hold-out data. The HTF version's come from `fmm_htf.js` and `fmm_htf_long.js` (Amendments 3–7). Its 2026 hold-out has been seen; 2020–2022 (H12 export) was the unseen check. Since 1.09 it uses the grid's pick, H12 alone (Galib's choice).
 - `FXVolIndex.mq5`: read [docs/FXVolIndex.md](docs/FXVolIndex.md) before changing it and update it with each change.
-  - **What it is:** Galib's FX Volatility Index spec (5 Nov 2026), built as a word dashboard at his request: no line, figures only in tooltips, currencies named but never pairs. Insight only.
+  - **What it is:** Galib's FX Volatility Index spec (5 Nov 2026), built as a word dashboard at his request: no line, currencies named but never pairs. Insight only.
+  - **Panel (1.03):** 62 chars wide, each row's figure at its right, a Usually row, and a detail box under the panel when a row is clicked (Galib's request: details on click, not hover).
+    - **Box:** `OnPanelClick` / `DetailOf` / `DrawDetail` / `Det*`; its objects are `FXV_d_*`; times are shown MT5 · local.
+    - **Usually** (`UsualProfile`) leaves out the rollover hour (`RolloverHour`, 17:00 New York), because bid bars overstate it.
+    - **JS check:** `usualProfile` in fxv_rules.js, checked by `usual_check.js`.
   - **JS copy:** `research/fxvol_test/fxv_rules.js` (not in git) holds the same rules. Change both, rerun `fxv_replay.js` on Fusion's cache files, and compare with the docs' tables.
   - **Departures from the spec:** the median baseline, deadband 0.05, the 0.05 word hysteresis, and open-slot windows after a weekend. They came from that replay, not from outcomes, and each keeps an input for the spec's value.
   - **Symbol lookup:** `TrySymbol` / `ScanSymbol` are a copy of FxMomentumMatrix's.
