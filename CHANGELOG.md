@@ -4,6 +4,10 @@ Versions match `#property version` in each `.mq5`.
 
 ## FXVolIndex
 
+### 1.02 (2026-11-05)
+- **Publishes its finished hours for SmaEngulfScanner** (1.29's quiet-hour stop): `FXV_HN` and, newest first, `FXV_H<i>` (each finished Last 12h bar) and `FXV_HT<i>` (its hour's start in GMT), plus `FXV_UPTO` (the GMT end of the last bar read). Written every second with Today; the heartbeat `FXV_TIME` last.
+- The Last 12h tooltip says the scanner stops after a quiet hour. The panel, its words and the engine are unchanged.
+
 ### 1.01 (2026-11-05)
 - **Publishes Today for SmaEngulfScanner** (Galib's request): every second, the Today reading goes to the terminal global variables `FXV_TODAY` (1.0 = a normal day so far; −1 while loading, in the first 2 hours of the server day or with no reading) and `FXV_TIME` (local time, the heartbeat). SmaEngulfScanner 1.28 keeps alerting after 15:00 London while it is above 1.0.
 - The Today tooltip says the scanner reads it. The panel, its words and the engine are unchanged.
@@ -31,6 +35,15 @@ Versions match `#property version` in each `.mq5`.
 - Object prefix `FXV_`. Needs `Include/IndexSessions.mqh`.
 
 ## SmaEngulfScanner
+
+### 1.29 (2026-11-05)
+- **A quiet hour ends the busy day** (Galib's request): after 15:00 London, busy-day alerts stop for the rest of the day after the first full hour whose own reading (its bar in FXVolIndex's Last 12h strip) is 1.0 or below, even if later hours are busy. Today must still be above 1.0. An hour counts once it has finished, so 15:00–16:00 depends on Today alone.
+- **Needs FXVolIndex 1.02**, which publishes its finished hours. With 1.01 the hours are missing: only Today decides, as in 1.28, and busy-part alerts come 10 s after the close.
+- **On the hour:** in the busy part, a candle closing as an hour ends waits up to 10 s for FXVolIndex to read that hour (it does 5 s in), so those alerts come about 6 s after the close. Other candles and the London part aren't held.
+- **Panel:** `cooled off: quiet till 11:00` once an hour was quiet; the info tooltip lists each hour's reading since 15:00 London.
+- **Replay, Tuesday to Friday, 15 Sep–30 Oct (n=28 days, direction Both, both lists):** busy days add 0.6 alerts a day (95% range 0.1–1.2) instead of 1.3, so 11.8 in all (95% range 9.2–14.5). 17 of 1.28's 35 busy-day alerts remain, on 6 days. A quiet hour ended 7 of the 14 days that were busy at 15:00 London.
+- **Checked** with the JavaScript copy of the window at 30 times: 1.28's 21 and 9 for the stop (an hour above, below and at exactly 1.00, before and after it finishes, a quiet hour before 15:00 London, the next day, Friday, UK summer time).
+- The signal rules and the alert log's columns are unchanged.
 
 ### 1.28 (2026-11-05)
 - **Busy days** (Galib's request; "Busy days: after that, carry on...", on): after 15:00 London, alerts carry on until 2 hours before the New York close (15:00 New York) while FXVolIndex's Today is above 1.0. In UAE time that's to 00:00 now and 23:00 while the US is on summer time. On other days they stop at 15:00 London, as before.

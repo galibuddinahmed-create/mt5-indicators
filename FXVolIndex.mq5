@@ -18,12 +18,14 @@
 //|   Insight only: no alerts, signals or trades. Object prefix FXV_. |
 //|   Since 1.01 it publishes Today for SmaEngulfScanner's busy-day   |
 //|   alerts: terminal global variables FXV_TODAY (-1 = no reading)   |
-//|   and FXV_TIME (local time, written every second).                |
+//|   and FXV_TIME (local time, written every second); since 1.02     |
+//|   also the strip's finished hours (FXV_HN, FXV_H<i>, FXV_HT<i>)   |
+//|   and FXV_UPTO, so the scanner can stop after a quiet hour.       |
 //|   Design notes: docs/FXVolIndex.md. The rules have a JavaScript   |
 //|   copy in research/fxvol_test/fxv_rules.js: change both.          |
 //+------------------------------------------------------------------+
 #property copyright   "Galib"
-#property version     "1.01"
+#property version     "1.02"
 #property description "FX volatility for the whole market, from the 28 major and minor pairs, in words."
 #property indicator_chart_window
 #property indicator_plots 0
@@ -106,6 +108,10 @@ input color            InpColorBuild         = C'38,190,170'; // Waking up (belo
 #define DAILY_EXTRA    40        // dates beyond the percentile window, for the week's direction
 #define GV_TODAY       "FXV_TODAY" // 1.01: Today for SmaEngulfScanner, -1 = no reading
 #define GV_TIME        "FXV_TIME"  // ...and its heartbeat, local time (SmaEngulfScanner's list convention)
+#define GV_UPTO        "FXV_UPTO"  // 1.02: GMT end of the last bar the readings include, 0 = none
+#define GV_HOURS       "FXV_HN"    // 1.02: finished hours published (FXV_H0 .. FXV_H<n-1>)
+#define GV_HOUR        "FXV_H"     // 1.02: + i: hour i's reading (the strip bar), newest first
+#define GV_HOURT       "FXV_HT"    // 1.02: + i: that hour's start, GMT
 
 #define MODE_NODATA    0
 #define MODE_LOADING   1
@@ -292,20 +298,41 @@ void OnTimer()
    Publish();
   }
 //+------------------------------------------------------------------+
-//| Today for SmaEngulfScanner (1.01): its busy-day alerts carry on   |
-//| after the London session while FXV_TODAY is above its level.      |
-//| Temporary global variables, gone when the terminal closes; a      |
-//| removed panel stops the heartbeat, which the scanner notices.     |
+//| For SmaEngulfScanner's busy days, every second (1.01): Today, and  |
+//| since 1.02 the finished hours of the Last 12h strip, newest first  |
+//| (FXV_H<i> the bar's reading, FXV_HT<i> its hour's start in GMT,    |
+//| FXV_HN how many), and FXV_UPTO, the GMT end of the last bar read.  |
+//| The scanner alerts after London while Today is above its level,   |
+//| and stops for the day after an hour at or below it. Temporary     |
+//| global variables, gone when the terminal closes; a removed panel  |
+//| stops the heartbeat (FXV_TIME, written last), which the scanner   |
+//| notices.                                                          |
+//+------------------------------------------------------------------+
+void SetGv(const string name, const double v)
+  {
+   if(!GlobalVariableCheck(name))
+      GlobalVariableTemp(name);
+   GlobalVariableSet(name, v);
+  }
 //+------------------------------------------------------------------+
 void Publish()
   {
-   double v = (g_mode == MODE_LIVE && !g_todayEarly && g_today >= 0.0) ? g_today : NA;
-   if(!GlobalVariableCheck(GV_TODAY))
-      GlobalVariableTemp(GV_TODAY);
-   GlobalVariableSet(GV_TODAY, v);
-   if(!GlobalVariableCheck(GV_TIME))
-      GlobalVariableTemp(GV_TIME);
-   GlobalVariableSet(GV_TIME, (double)TimeLocal());
+   bool live = (g_mode == MODE_LIVE);
+   long off  = (long)TimeTradeServer() - (long)TimeGMT();
+   off = (long)(MathRound(off / 900.0) * 900);            // the server's offset from GMT, whole quarter hours
+   long upto = live ? (long)SlotTime(g_kNow) + g_sec : 0; // server time
+   SetGv(GV_TODAY, (live && !g_todayEarly && g_today >= 0.0) ? g_today : NA);
+   SetGv(GV_UPTO, live ? (double)(upto - off) : 0.0);
+   int n = 0;
+   for(int i = 0; live && i < g_stripN; i++)
+      if((long)g_stripHour[i] + 3600 <= upto)             // finished hours only
+        {
+         SetGv(GV_HOUR + IntegerToString(n), g_stripVal[i]);
+         SetGv(GV_HOURT + IntegerToString(n), (double)((long)g_stripHour[i] - off));
+         n++;
+        }
+   SetGv(GV_HOURS, n);
+   SetGv(GV_TIME, (double)TimeLocal());
   }
 //+------------------------------------------------------------------+
 void OnChartEvent(const int id, const long &lparam, const double &dparam,
@@ -1643,7 +1670,8 @@ void DrawPanel()
    bool haveHist = (g_mode >= MODE_LIVE && g_hN > 0);
    MakeLabel(P + "sl", cx, y + stripH - g_lh, "Last 12h", CLR_MUTED, InpFontSize, FONT_MONO, ANCHOR_LEFT_UPPER,
              "The hourly reading at the end of each of the last 12 trading hours, oldest on the left. "
-             "Taller = busier; the faint line is normal (1.0).");
+             "Taller = busier; the faint line is normal (1.0). SmaEngulfScanner's busy-day alerts stop for the day "
+             "after a finished hour from 15:00 London at 1.0 or below.");
    int    sx    = cx + CX(LABEL_CHARS);
    double sw    = (double)(rx - sx) / STRIP_BARS;
    int    bw    = MathMax(3, (int)MathRound(sw * 0.62));

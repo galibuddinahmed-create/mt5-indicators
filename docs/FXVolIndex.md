@@ -1,6 +1,6 @@
 # FXVolIndex: design and maintenance notes
 
-Current version: **1.01**, object prefix `FXV_`. One file, `FXVolIndex.mq5`; it includes `Include/IndexSessions.mqh` for its string and date helpers.
+Current version: **1.02**, object prefix `FXV_`. One file, `FXVolIndex.mq5`; it includes `Include/IndexSessions.mqh` for its string and date helpers.
 
 These notes cover what the panel shows and how every word is chosen, the engine, every input, the replay on Fusion's data that set the defaults, where it departs from Galib's spec, the code map and how to test a change. Read them before changing it.
 
@@ -244,14 +244,17 @@ The default is the middle row. The chip changes about every 50 minutes on averag
 
 ## Published for SmaEngulfScanner (1.01)
 
-`Publish` runs every second from `OnTimer` and writes two temporary terminal global variables (F3 lists them; they go when the terminal closes):
+`Publish` runs every second from `OnTimer` and writes these temporary terminal global variables (F3 lists them; they go when the terminal closes). `FXV_TIME` is written last.
 
 | Name | Value |
 |---|---|
 | `FXV_TODAY` | the Today reading (`g_today`, 1.0 = a normal day so far), or −1 while loading, in the first 2 hours of the server day, at the weekend or with no reading |
 | `FXV_TIME` | the local time it was written: the heartbeat, as CurrencyStrengthMatrix's `CSM_L_TIME` |
+| `FXV_UPTO` (1.02) | the GMT end of the last bar the readings include (the server's offset from `TimeTradeServer` − `TimeGMT`, whole quarter hours), 0 when not live |
+| `FXV_HN` (1.02) | how many finished hours follow: the strip's bars whose hour has ended, at most 12 |
+| `FXV_H<i>`, `FXV_HT<i>` (1.02) | finished hour i, newest first: its strip bar (the smoothed ratio at the hour's newest bar) and the hour's start in GMT |
 
-SmaEngulfScanner 1.28+ reads them: while `FXV_TODAY` is above 1.0, its alerts carry on after 15:00 London until 15:00 New York. A heartbeat older than 30 s counts as no FXVolIndex, so removing the panel ends that within 30 s. Keep the names and the value; the scanner's `GV_FXV` and `VolBusy` depend on them. Several FXVolIndex panels in one terminal write the same value.
+SmaEngulfScanner 1.28+ reads them: while `FXV_TODAY` is above 1.0, its alerts carry on after 15:00 London until 15:00 New York. Since 1.29 they stop for the day after the first finished hour from 15:00 London at 1.0 or below, and a candle closing on the hour waits until `FXV_UPTO` has reached that hour. A heartbeat older than 30 s counts as no FXVolIndex, so removing the panel ends that within 30 s. Keep the names and the value; the scanner's `GV_FXV` and `VolBusy` depend on them. Several FXVolIndex panels in one terminal write the same value.
 
 ## Code map
 
@@ -271,7 +274,7 @@ SmaEngulfScanner 1.28+ reads them: while `FXV_TODAY` is above 1.0, its alerts ca
 | `*Tip` | the tooltips with the figures |
 | `DrawPanel`, `Row`, `MakeLabel`, `MakeRect`, `TextOrDelete` | the panel (FxMomentumPanel's helpers) |
 | `DebugLine` | `InpDebugLog` |
-| `Publish` | `FXV_TODAY` / `FXV_TIME` for SmaEngulfScanner (1.01) |
+| `Publish`, `SetGv` | `FXV_TODAY` / `FXV_TIME` for SmaEngulfScanner (1.01); `FXV_UPTO`, `FXV_HN`, `FXV_H<i>`, `FXV_HT<i>` (1.02) |
 
 ## Volatility by hour and weekday
 
@@ -304,6 +307,6 @@ The chip compares each hour with the same hour on past days, so it never says wh
    - Fusion shows no amber pair count (28 of 28).
    - `InpSymbolMap` `NZDCHF=XXX` gives `27 of 28`, with NZDCHF named in the title tooltip.
    - The Experts log shows the first-calculation time.
-   - F3 shows `FXV_TODAY` equal to the Today tooltip's figure (−1 for the first 2 hours of the server day) and `FXV_TIME` updating every second (1.01).
+   - F3 shows `FXV_TODAY` equal to the Today tooltip's figure (−1 for the first 2 hours of the server day) and `FXV_TIME` updating every second (1.01). `FXV_HN` finished hours, each `FXV_H<i>` equal to that strip bar's tooltip figure, `FXV_HT<i>` its start in GMT (server time minus 2 or 3 hours on Fusion and FTMO), and `FXV_UPTO` the end of the last closed M5 bar in GMT (1.02).
    - With `InpDebugLog` on for an hour, the log lines should match `node fxv_replay.js "<dir>" dump=<YYYY-MM-DD>` for the same bars. Run the dump once the terminal has written the new bars to its `M5.hc`, which happens when MT5 closes.
 5. **Docs:** update these notes, the README row and section, and CHANGELOG.

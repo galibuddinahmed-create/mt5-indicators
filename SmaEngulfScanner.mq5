@@ -42,7 +42,10 @@
 //|  Busy days (1.28): after 15:00 London, alerts carry on until 2   |
 //|  hours before the New York close (15:00 New York) while          |
 //|  FXVolIndex's Today is above 1.0 (FXV_TODAY / FXV_TIME). Without |
-//|  a live FXVolIndex in this terminal they stop at 15:00.          |
+//|  a live FXVolIndex in this terminal they stop at 15:00. 1.29:    |
+//|  they stop for the day after the first finished hour from 15:00  |
+//|  London whose own reading (FXVolIndex's Last 12h bar) is 1.0 or  |
+//|  below.                                                          |
 //|  1.10: a list that stops updating gets a minute to come back     |
 //|  (the PC waking up, the indicator reloading) before it is off.   |
 //|  Alert log (1.13; alerts only since 1.20): every alert, with an   |
@@ -61,8 +64,8 @@
 //|  Design notes: docs/SmaEngulfScanner.md.                         |
 //+------------------------------------------------------------------+
 #property copyright   "Galib"
-#property version     "1.28"
-#define   SES_VERSION   "1.28"   // keep equal to #property version: the heartbeat tells Ledger which copy runs
+#property version     "1.29"
+#define   SES_VERSION   "1.29"   // keep equal to #property version: the heartbeat tells Ledger which copy runs
 #property description "The 28 FX pairs on the timeframes you pick: pullbacks to the SMA 20, then an engulfing or outside bar"
 #property description "in the daily bias' direction (CandleSetups' rules), with StochDivergence's blue line below 20 (BUY) /"
 #property description "above 80 (SELL). Alerts on a new one, optionally"
@@ -216,7 +219,7 @@ input string InpLondonClose    = "16:00";  // London close, London time
 input int    InpStartMinutes   = 60;       // Start alerts this many minutes before the London open
 input int    InpStopBefore     = 60;       // ...and stop them this many minutes before the London close (no new trades then)
 input bool   InpVolExtend      = true;     // Busy days: after that, carry on while FXVolIndex says today is busier than normal
-input double InpVolAbove       = 1.0;      // ...busier: FXVolIndex's Today above this (1.0 = normal for the time of day)
+input double InpVolAbove       = 1.0;      // ...busier: FXVolIndex's Today above this (1.0 = normal); an hour at or below it ends the day
 input string InpNyClose        = "17:00";  // ...until the New York close, New York time
 input int    InpNyStopBefore   = 120;      // ...less this many minutes
 input int    InpAlertWithin    = 15;       // Alert only within N seconds of the candle close; later ones are logged as late (0 = no limit)
@@ -257,7 +260,9 @@ input string InpTemplate    = "regular currency pair ltf fx (clean)"; // Click: 
 #define LEDGER_LAG    30                   // s Ledger may take to read an alert before it counts as behind
 #define GV_CSM        "CSM_L_"     // published by CurrencyStrengthMatrix 2.92+
 #define GV_FMM        "FMMH1_L_"   // published by FxMomentumMatrix_H1 1.07+
-#define GV_FXV        "FXV_"       // FXV_TODAY / FXV_TIME, published by FXVolIndex 1.01+ (1.28)
+#define GV_FXV        "FXV_"       // FXV_TODAY / FXV_TIME, published by FXVolIndex 1.01+ (1.28); FXV_UPTO, FXV_HN, FXV_H<i>, FXV_HT<i> 1.02+ (1.29)
+#define FXV_HOURS     12           // FXVolIndex's strip: at most this many finished hours
+#define FXV_WAIT      10           // s a busy-day signal on the hour waits for FXVolIndex to read that hour (it recalculates 5 s in)
 #define LIST_STALE    30           // s: a list whose heartbeat is older is not used
 #define LIST_GRACE    60           // s a list may be gone (PC waking up, indicator reloading) before it counts as off
 #define CLOSE_SECONDS 15           // scan every second in the first N seconds of each minute (1.14; 15 since 1.16, as InpAlertWithin)
@@ -392,6 +397,10 @@ int             g_lonCloseMin  = 900;    // when alerts end: InpLondonClose - In
 int             g_nyEndMin     = 900;    // busy days (1.28): InpNyClose - InpNyStopBefore, minutes after midnight New York time
 bool            g_fxvLive      = false;  // FXVolIndex's heartbeat is fresh (1.28)
 double          g_fxvToday     = -1.0;   // its Today reading, -1 = none
+datetime        g_fxvUpto      = 0;      // 1.29: GMT end of the last bar its readings include
+int             g_fxvHn        = 0;      // ...its finished hours, newest first: how many,
+double          g_fxvHour[FXV_HOURS];    // ...each one's reading (the Last 12h bar)
+datetime        g_fxvHourAt[FXV_HOURS];  // ...and its start, GMT
 datetime        g_started      = 0;      // Ledger link (1.21): TimeGMT() at start-up
 datetime        g_lastBeat     = 0;      // local time of the last heartbeat
 string          g_lastAlertId  = "";     // the last alert written to the log
@@ -971,17 +980,87 @@ void ReadLists()
    g_fmmLost = g_fmmLive ? 0 : ((g_fmmLost > 0 && !gap) ? g_fmmLost : now);
    g_lastRead = now;
 
-   // FXVolIndex's Today (1.28): FXV_TODAY, with the same heartbeat rule
+   // FXVolIndex's Today (1.28): FXV_TODAY, with the same heartbeat rule;
+   // since 1.29 also its finished hours and how far its bars go
    datetime fxvBeat = ListBeat(GV_FXV);
    g_fxvLive  = (fxvBeat > 0 && now - fxvBeat <= LIST_STALE);
-   g_fxvToday = (g_fxvLive && GlobalVariableCheck(GV_FXV + "TODAY")) ? GlobalVariableGet(GV_FXV + "TODAY") : -1.0;
+   g_fxvToday = g_fxvLive ? GvOr(GV_FXV + "TODAY", -1.0) : -1.0;
+   g_fxvUpto  = g_fxvLive ? (datetime)GvOr(GV_FXV + "UPTO", 0.0) : 0;
+   g_fxvHn    = g_fxvLive ? MathMax(0, MathMin(FXV_HOURS, (int)GvOr(GV_FXV + "HN", 0.0))) : 0;
+   for(int i = 0; i < g_fxvHn; i++)
+     {
+      g_fxvHour[i]   = GvOr(GV_FXV + "H" + IntegerToString(i), -1.0);
+      g_fxvHourAt[i] = (datetime)GvOr(GV_FXV + "HT" + IntegerToString(i), 0.0);
+     }
   }
 
 //+------------------------------------------------------------------+
-// busy day (1.28): FXVolIndex is live and its Today is above InpVolAbove
-bool VolBusy()
+// a terminal global variable, or `none` if it doesn't exist
+double GvOr(const string name, const double none)
   {
-   return(g_fxvLive && g_fxvToday >= 0.0 && g_fxvToday > InpVolAbove);
+   return(GlobalVariableCheck(name) ? GlobalVariableGet(name) : none);
+  }
+
+//+------------------------------------------------------------------+
+// the first of FXVolIndex's finished hours starting at `from` (GMT) or
+// later whose reading is InpVolAbove or less, 0 = none (1.29). The
+// hours come newest first, so the last one found is the earliest.
+datetime QuietHourSince(const datetime from)
+  {
+   datetime first = 0;
+   for(int i = 0; i < g_fxvHn; i++)
+      if(g_fxvHourAt[i] >= from && g_fxvHour[i] >= 0.0 && g_fxvHour[i] <= InpVolAbove)
+         first = g_fxvHourAt[i];
+   return(first);
+  }
+
+//+------------------------------------------------------------------+
+// busy day (1.28): FXVolIndex is live and its Today is above InpVolAbove,
+// and (1.29) no finished hour since `from` (the London part's end) read
+// InpVolAbove or less
+bool VolBusy(const datetime from)
+  {
+   return(g_fxvLive && g_fxvToday >= 0.0 && g_fxvToday > InpVolAbove && QuietHourSince(from) == 0);
+  }
+
+//+------------------------------------------------------------------+
+// FXVolIndex's figures for the info tooltip (1.29): Today and, in the
+// busy-day part, the finished hours since it began (PC clock)
+string VolTip()
+  {
+   if(g_fxvToday < 0.0)
+      return("; it has no reading yet.");
+   string   s   = StringFormat("; Today now %.2f", g_fxvToday);
+   datetime now = TimeGMT(), o, c, e;
+   if(!NextWindow(now, o, c, e) || now < c)
+      return(s + ".");
+   string hrs = "";
+   for(int i = g_fxvHn - 1; i >= 0; i--)                // oldest first
+      if(g_fxvHourAt[i] >= c && g_fxvHour[i] >= 0.0)
+         hrs += (hrs == "" ? "" : ", ") + TimeToString(PcTime(g_fxvHourAt[i]), TIME_MINUTES) + " " + DoubleToString(g_fxvHour[i], 2);
+   datetime q = QuietHourSince(c);
+   return(s + (hrs == "" ? "" : "; hours since, by their start: " + hrs)
+          + (q > 0 ? StringFormat("; the %s hour read %.2f or less, so they're off for today.",
+                                  TimeToString(PcTime(q), TIME_MINUTES), InpVolAbove) : "."));
+  }
+
+//+------------------------------------------------------------------+
+// a signal whose candle closed at server time `closeSrv` may be decided
+// (1.29): in the busy-day part, once FXVolIndex has read the bars up to
+// the hour its candle closed in, so an hour that just ended counts; it
+// recalculates 5 s into a bar. After FXV_WAIT s it goes ahead anyway.
+// Anywhere else at once.
+bool VolCaughtUp(const datetime closeSrv)
+  {
+   if(!InpAlertWindow || !InpVolExtend || !g_fxvLive)
+      return(true);
+   datetime now = TimeGMT(), o, c, e;
+   if(!NextWindow(now, o, c, e) || now < c)
+      return(true);
+   long off = (long)TimeTradeServer() - (long)TimeGMT();
+   off = (long)(MathRound(off / 900.0) * 900);          // the server's offset from GMT, whole quarter hours
+   long closeGmt = (long)closeSrv - off;
+   return((long)g_fxvUpto >= closeGmt - closeGmt % 3600 || (long)now - closeGmt > FXV_WAIT);
   }
 
 //+------------------------------------------------------------------+
@@ -1196,7 +1275,7 @@ bool InAlertWindow()
    datetime now = TimeGMT(), o, c, e;
    if(!NextWindow(now, o, c, e) || now < o)
       return(false);
-   return(now < c || VolBusy());
+   return(now < c || VolBusy(c));
   }
 
 //+------------------------------------------------------------------+
@@ -1234,7 +1313,8 @@ string QuietTill(const datetime now, const datetime o)
 // - inside the window: "alerts till 19:00 (busy: 00:00)", or "(no FXVolIndex)"
 // - after it, on a busy day (1.28): "busy day: alerts till 00:00"
 // - after it, on any other day: "not busy: quiet till 11:00", or
-//   "no FXVolIndex: ..." / "no vol reading: ..."
+//   "no FXVolIndex: ..." / "no vol reading: ..."; "cooled off: ..."
+//   once an hour since read at or below the level (1.29)
 // - outside: "quiet till 11:00"
 string WindowState()
   {
@@ -1246,9 +1326,10 @@ string WindowState()
    if(now < c)
       return("alerts till " + TimeToString(PcTime(c), TIME_MINUTES)
              + (e > c ? (g_fxvLive ? " (busy: " + TimeToString(PcTime(e), TIME_MINUTES) + ")" : " (no FXVolIndex)") : ""));
-   if(VolBusy())
+   if(VolBusy(c))
       return("busy day: alerts till " + TimeToString(PcTime(e), TIME_MINUTES));
-   string why = !g_fxvLive ? "no FXVolIndex" : (g_fxvToday < 0.0 ? "no vol reading" : "not busy");
+   string why = !g_fxvLive ? "no FXVolIndex" : (g_fxvToday < 0.0 ? "no vol reading"
+                : (QuietHourSince(c) > 0 ? "cooled off" : "not busy"));
    datetime o2, c2, e2;
    if(!NextWindow(e, o2, c2, e2))
       return(why + ": quiet");
@@ -1355,9 +1436,11 @@ void Scan()
                g_cells[k].seenTime = g_cells[k].sigTime;
                g_cells[k].seenAt   = TimeLocal();
               }
-            // once CSM / FMM have updated after the close (1.14): alert it if the
+            // once CSM / FMM have updated after the close (1.14), and on busy days
+            // FXVolIndex has read the hour it closed in (1.29): alert it if the
             // lists allow it, and log the alert (1.20: alerts only)
-            if(ListsUpdatedSince(g_cells[k].seenAt) && Notifies(p, g_cells[k])
+            if(ListsUpdatedSince(g_cells[k].seenAt) && VolCaughtUp(g_cells[k].sigTime + PeriodSeconds(g_tfs[t]))
+               && Notifies(p, g_cells[k])
                && CheckNew(p, t) == "alert" && InpLogSignals)
                LogAlert(p, t);
            }
@@ -2729,9 +2812,9 @@ void DrawPanel()
                  "Outside it the grid still shows every signal, but there's no popup or push.";
    if(InpAlertWindow && InpVolExtend)
       infoTip += StringFormat(" Busy days: after that, alerts carry on until %d min before the New York close (%s New York) "
-                              "while FXVolIndex's Today is above %.2f", InpNyStopBefore, InpNyClose, InpVolAbove)
-                 + (!g_fxvLive ? "; FXVolIndex isn't running in this terminal, so they stop at the usual time."
-                    : (g_fxvToday < 0.0 ? "; it has no reading yet." : StringFormat("; now %.2f.", g_fxvToday)));
+                              "while FXVolIndex's Today is above %.2f, and stop for the day after the first full hour that reads "
+                              "%.2f or less", InpNyStopBefore, InpNyClose, InpVolAbove, InpVolAbove)
+                 + (!g_fxvLive ? "; FXVolIndex isn't running in this terminal, so they stop at the usual time." : VolTip());
    if(InpNoMonday)
       infoTip += " On Mondays (London time) the grid still shows every signal, but nothing alerts or goes to the alert log, so Ledger doesn't record them.";
    if(InpLedgerLink)
