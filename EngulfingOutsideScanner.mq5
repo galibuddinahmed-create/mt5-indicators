@@ -5,14 +5,16 @@
 //|  for bullish / bearish engulfing (CandleSetups' rules, also the  |
 //|  3- and 4-candle engulfing) and outside bars on closed candles,  |
 //|  with StochDivergence's blue line below 50 / above 50 on that    |
-//|  candle, and lists the latest and newest 30 of each timeframe.   |
+//|  candle, and lists the latest and newest 30 of each timeframe,    |
+//|  with the time left on each timeframe's candle.                  |
 //+------------------------------------------------------------------+
 #property copyright   "EngulfingOutsideScanner"
-#property version     "2.97"
+#property version     "2.98"
 #property description "Scans all Market Watch symbols on H2 to W1 for bullish and bearish"
 #property description "engulfing (CandleSetups' rules, as SmaEngulfScanner) on closed candles, with"
 #property description "StochDivergence's blue line below 50 (bullish) / above 50 (bearish) on that candle."
-#property description "Lists each timeframe's latest signals (ALL) and its newest 30 (tabs). Click a row to open it."
+#property description "Lists each timeframe's latest signals (ALL) and its newest 30 (tabs), with the time left"
+#property description "on each timeframe's candle under its tab. Click a row to open it."
 #property indicator_chart_window
 #property indicator_plots 0
 
@@ -74,7 +76,7 @@ input int    HM_MinTrendBars     = 5;
 input double HM_TolerancePips    = 2.0;
 
 input group "Scanning & alerts"
-input int   InpRescanSeconds   = 60;       // Rescan every N seconds
+input int   InpRescanSeconds   = 60;       // Rescan every N seconds (and 5 s after a candle closes)
 input int   InpMaxSignals      = 30;       // Signals in each timeframe's tab: the newest
 input int   InpLookback        = 50;       // Candles checked back on each timeframe to find them
 input bool  InpAlerts          = true;     // Popup alert when a new pattern appears
@@ -110,6 +112,10 @@ input string InpOpenTemplate = "regular currency pair (clean)"; // Template for 
 #define FONT_NAME   "Consolas"
 #define PAT_ENGULF  1
 #define PAT_OUTSIDE 2
+#define CLOSE_SCAN_SECS  5     // rescan this long after a candle closes, once its next candle has a price
+#define MARKET_IDLE_SECS 300   // no price on any symbol for this long: market closed
+#define CLOSE_SOON_SECS  300   // a countdown turns gold for its last 5 minutes
+#define TIMER_CAPTION    "closes in"   // under ALL, before the countdowns
 
 struct Hit
   {
@@ -136,7 +142,9 @@ int             g_tab          = 0;      // 0 = ALL, else index in g_tfs + 1
 int             g_symbolCount  = 0;
 int             g_pending      = 0;
 int             g_retries      = 0;
-int             g_timerSeconds = 0;
+datetime        g_nextScan     = 0;      // local time of the next scan
+datetime        g_closeAt[];             // per g_tfs: server time its running candle closes
+datetime        g_lastTick     = 0;      // newest price over the symbols scanned, server time
 datetime        g_lastScan     = 0;
 bool            g_firstScan    = true;
 string          g_lastLog      = "";
@@ -214,8 +222,14 @@ int OnInit()
    if(g_tab < 0 || g_tab > ArraySize(g_tfs))
       g_tab = 0;
 
+   ArrayResize(g_closeAt, ArraySize(g_tfs));
+   for(int t = 0; t < ArraySize(g_tfs); t++)
+      g_closeAt[t] = CandleEnd(g_tfs[t], TimeTradeServer());
+   g_lastTick = LastTick();
+   g_nextScan = 0;           // first scan on the first timer, a second from now
+
    DrawPanel();
-   SetTimer(1);              // first scan almost immediately
+   EventSetTimer(1);         // the countdowns tick every second
    return(INIT_SUCCEEDED);
   }
 
@@ -252,8 +266,27 @@ int OnCalculate(const int rates_total,
   }
 
 //+------------------------------------------------------------------+
+// every second the countdowns tick. The scan runs every InpRescanSeconds, and also
+// CLOSE_SCAN_SECS after a candle closes, so its signals don't wait for the next one
 void OnTimer()
   {
+   g_lastTick = LastTick();
+   datetime now   = TimeTradeServer();
+   datetime local = TimeLocal();
+   for(int t = 0; t < ArraySize(g_tfs); t++)
+     {
+      datetime end = CandleEnd(g_tfs[t], now);
+      if(end != g_closeAt[t] && local + CLOSE_SCAN_SECS < g_nextScan)
+         g_nextScan = local + CLOSE_SCAN_SECS;
+      g_closeAt[t] = end;
+     }
+
+   if(local < g_nextScan)
+     {
+      UpdateTimers();
+      return;
+     }
+
    Scan();
    DrawPanel();
 
@@ -261,13 +294,13 @@ void OnTimer()
    if(g_pending > 0 && g_retries < 12)
      {
       g_retries++;
-      SetTimer(5);
+      g_nextScan = TimeLocal() + 5;
      }
    else
      {
       if(g_pending == 0)
          g_retries = 0;
-      SetTimer(MathMax(InpRescanSeconds, 5));
+      g_nextScan = TimeLocal() + MathMax(InpRescanSeconds, 5);
      }
   }
 
@@ -915,6 +948,8 @@ void DrawPanel()
    PushLine(lines, colors, names, info, InpInfoColor, PREFIX + "info");
    int tabLine = ArraySize(lines);
    PushLine(lines, colors, names, " ", InpInfoColor, PREFIX + "tabs");   // room for the tab buttons
+   int timerLine = ArraySize(lines);
+   PushLine(lines, colors, names, " ", InpInfoColor, PREFIX + "clk");    // room for the countdowns under them
    PushLine(lines, colors, names, RowLine("TF", "Symbol", "Pattern", "Sto", "Candle", "Ago"), InpInfoColor, PREFIX + "cols");
 
    if(g_lastScan != 0 && total == 0)
@@ -955,9 +990,14 @@ void DrawPanel()
       lineH = InpFontSize * 2;
    lineH += 4;
 
+   // a tab fits its countdown underneath, and ALL its caption
    TextGetSize("H12", w, h);
    int tabW = (int)w + 10;
-   maxW = MathMax(maxW, (ArraySize(g_tfs) + 1) * (tabW + 2));
+   TextGetSize("00h00m", w, h);
+   tabW = MathMax(tabW, (int)w + 6);
+   TextGetSize(TIMER_CAPTION, w, h);
+   int allW = MathMax(tabW, (int)w + 6);
+   maxW = MathMax(maxW, allW + ArraySize(g_tfs) * (tabW + 2));
 
    int pad    = 8;
    int sbW    = scroll ? lineH : 0;
@@ -988,14 +1028,20 @@ void DrawPanel()
       y += lineH;
      }
 
-   // tabs: ALL, then each timeframe scanned
+   // tabs: ALL, then each timeframe scanned, with the time left on its candle under it
    for(int t = 0; t <= ArraySize(g_tfs); t++)
      {
-      string tab = PREFIX + "tab_" + IntegerToString(t);
-      CreateButton(tab, InpX + pad + t * (tabW + 2), InpY + pad + tabLine * lineH, tabW, lineH - 2,
-                   t == 0 ? "ALL" : TfName(g_tfs[t - 1]));
+      string tab  = PREFIX + "tab_" + IntegerToString(t);
+      int    tabX = InpX + pad + (t == 0 ? 0 : allW + 2 + (t - 1) * (tabW + 2));
+      int    btnW = (t == 0) ? allW : tabW;
+      CreateButton(tab, tabX, InpY + pad + tabLine * lineH, btnW, lineH - 2, t == 0 ? "ALL" : TfName(g_tfs[t - 1]));
       ObjectSetInteger(0, tab, OBJPROP_BGCOLOR, t == g_tab ? InpTabOnColor : InpTabColor);
       ObjectSetInteger(0, tab, OBJPROP_COLOR, t == g_tab ? clrWhite : InpInfoColor);
+
+      string text = "", tip = "";
+      color  clr  = clrNONE;
+      TimerInfo(t, text, clr, tip);
+      CreateLabel(TimerName(t), tabX + btnW / 2, InpY + pad + timerLine * lineH, text, clr, tip, ANCHOR_UPPER);
      }
 
    // scrollbar: up button, track with thumb, down button
@@ -1100,11 +1146,12 @@ void CreateButton(const string name, int x, int y, int w, int h, const string te
   }
 
 //+------------------------------------------------------------------+
-void CreateLabel(const string name, int x, int y, const string text, const color clr, const string tooltip)
+void CreateLabel(const string name, int x, int y, const string text, const color clr, const string tooltip,
+                 const ENUM_ANCHOR_POINT anchor = ANCHOR_LEFT_UPPER)
   {
    EnsureObject(name, OBJ_LABEL);
    ObjectSetInteger(0, name, OBJPROP_CORNER, CORNER_LEFT_UPPER);
-   ObjectSetInteger(0, name, OBJPROP_ANCHOR, ANCHOR_LEFT_UPPER);
+   ObjectSetInteger(0, name, OBJPROP_ANCHOR, anchor);
    ObjectSetInteger(0, name, OBJPROP_XDISTANCE, x);
    ObjectSetInteger(0, name, OBJPROP_YDISTANCE, y);
    ObjectSetString(0, name, OBJPROP_TEXT, text);
@@ -1191,13 +1238,114 @@ string TabGv()
   }
 
 //+------------------------------------------------------------------+
-void SetTimer(const int seconds)
+//| Countdowns (2.98)                                                |
+//+------------------------------------------------------------------+
+// server time the candle running at `now` closes. MT5 starts H2 to D1 candles at
+// midnight and W1 candles on Sunday, server time; 1 Jan 1970 was a Thursday
+datetime CandleEnd(const ENUM_TIMEFRAMES tf, const datetime now)
   {
-   if(seconds == g_timerSeconds)
+   long p     = PeriodSeconds(tf);
+   long shift = (tf == PERIOD_W1) ? 3 * 86400 : 0;   // the first Sunday, 4 Jan 1970
+   return((datetime)(((long)now - shift) / p * p + shift + p));
+  }
+
+//+------------------------------------------------------------------+
+// the newest price over the symbols scanned and this chart's. Forex prices come all
+// week, so it is old only while the market is closed
+datetime LastTick()
+  {
+   datetime last = (datetime)SymbolInfoInteger(_Symbol, SYMBOL_TIME);
+   for(int i = 0; i < ArraySize(g_prevSyms); i++)
+     {
+      datetime t = (datetime)SymbolInfoInteger(g_prevSyms[i], SYMBOL_TIME);
+      if(t > last)
+         last = t;
+     }
+   return(last);
+  }
+
+//+------------------------------------------------------------------+
+// false while the market is closed: no price yet in this candle, and none for
+// MARKET_IDLE_SECS (so a first price that comes late, or the midnight pause, still counts)
+bool CandleRunning(const ENUM_TIMEFRAMES tf, const datetime now, const datetime end)
+  {
+   datetime start = end - PeriodSeconds(tf);
+   return(g_lastTick >= start || (long)(now - g_lastTick) < MARKET_IDLE_SECS);
+  }
+
+//+------------------------------------------------------------------+
+// the countdown under tab t: its text, colour and tooltip. ALL (0) has the caption
+void TimerInfo(const int t, string &text, color &clr, string &tip)
+  {
+   clr = (t == g_tab) ? clrWhite : InpInfoColor;
+   if(t == 0)
+     {
+      text = TIMER_CAPTION;
+      tip  = "Time left on each timeframe's candle. When it closes, that timeframe's rows leave ALL "
+             "and its new signals come a few seconds later.";
       return;
-   EventKillTimer();
-   EventSetTimer(seconds);
-   g_timerSeconds = seconds;
+     }
+
+   ENUM_TIMEFRAMES tf  = g_tfs[t - 1];
+   datetime        now = TimeTradeServer();
+   datetime        end = CandleEnd(tf, now);
+   if(!CandleRunning(tf, now, end))
+     {
+      text = "closed";
+      tip  = "Market closed: no " + TfName(tf) + " candle is running.";
+      return;
+     }
+
+   long left = (long)(end - now);
+   text = LeftText(left);
+   if(left < CLOSE_SOON_SECS)
+      clr = InpHeaderColor;
+
+   MqlDateTime dt;
+   TimeToStruct(end, dt);
+   tip = StringFormat("The %s candle closes %s %02d:%02d server time", TfName(tf), DayName(end), dt.hour, dt.min);
+   if(tf == PERIOD_W1 || (dt.day_of_week == 6 && dt.hour == 0 && dt.min == 0))   // the week's last candle
+      tip += ". MT5 counts it closed at Monday's first price";
+  }
+
+//+------------------------------------------------------------------+
+// "42m05s" under an hour, "5h42m" under a day, else "4d21h"
+string LeftText(const long secs)
+  {
+   int s = (secs > 0) ? (int)secs : 0;
+   if(s < 3600)
+      return(StringFormat("%dm%02ds", s / 60, s % 60));
+   if(s < 86400)
+      return(StringFormat("%dh%02dm", s / 3600, s % 3600 / 60));
+   return(StringFormat("%dd%02dh", s / 86400, s % 86400 / 3600));
+  }
+
+//+------------------------------------------------------------------+
+string TimerName(const int t)
+  {
+   return(PREFIX + "left_" + IntegerToString(t));
+  }
+
+//+------------------------------------------------------------------+
+// once a second between scans: only the countdowns change, so only they are set
+void UpdateTimers()
+  {
+   bool changed = false;
+   for(int t = 0; t <= ArraySize(g_tfs); t++)
+     {
+      string name = TimerName(t);
+      string text = "", tip = "";
+      color  clr  = clrNONE;
+      TimerInfo(t, text, clr, tip);
+      if(ObjectFind(0, name) < 0 || ObjectGetString(0, name, OBJPROP_TEXT) == text)
+         continue;
+      ObjectSetString(0, name, OBJPROP_TEXT, text);
+      ObjectSetInteger(0, name, OBJPROP_COLOR, clr);
+      ObjectSetString(0, name, OBJPROP_TOOLTIP, tip);
+      changed = true;
+     }
+   if(changed)
+      ChartRedraw();
   }
 
 //+------------------------------------------------------------------+
@@ -1274,7 +1422,6 @@ string RowLine(const string tf, const string sym, const string pat, const string
 // while the weekday is clear (under 6 days old), else "23 Oct 12:00"
 string CandleText(const Hit &h)
   {
-   static const string days[]   = {"Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"};
    static const string months[] = {"Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"};
    MqlDateTime dt;
    TimeToStruct(h.barTime, dt);
@@ -1283,8 +1430,17 @@ string CandleText(const Hit &h)
    if(h.tf >= PERIOD_D1)
       return(date);
    if((long)(TimeTradeServer() - h.barTime) < 6 * 86400)
-      return(StringFormat("%s %02d:%02d", days[dt.day_of_week], dt.hour, dt.min));
+      return(StringFormat("%s %02d:%02d", DayName(h.barTime), dt.hour, dt.min));
    return(StringFormat("%s %02d:%02d", date, dt.hour, dt.min));
+  }
+
+//+------------------------------------------------------------------+
+string DayName(const datetime t)
+  {
+   static const string days[] = {"Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"};
+   MqlDateTime dt;
+   TimeToStruct(t, dt);
+   return(days[dt.day_of_week]);
   }
 
 //+------------------------------------------------------------------+

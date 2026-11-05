@@ -713,6 +713,12 @@ On no template since 2026-11-01 (Galib's choice). From 2026-10-31 it was on Fusi
 
 ## EngulfingOutsideScanner
 
+### 2.98 (2026-11-05)
+- **The time left on each candle** (Galib's ask): under each timeframe's tab, a countdown to its candle's close, e.g. `42m05s`, `5h42m`, `2d09h`. It ticks every second, turns gold in the last 5 minutes, and is white under the selected tab. `ALL` has the caption `closes in`. Hovering over a countdown gives the close time in server time.
+  - **Market closed:** `closed` once no scanned symbol has had a price for 5 minutes and the candle has none yet, so over a weekend everything but W1 says `closed` until Monday.
+- **A rescan 5 seconds after each candle closes**, as well as every 60 seconds. So a timeframe's rows leave `ALL` when its countdown runs out, and its new signals and alerts come within seconds of the close instead of up to a minute later.
+- The panel is about 4 characters wider (about 64), for the countdowns. The rules are unchanged. Details are in [docs/EngulfingOutsideScanner.md](docs/EngulfingOutsideScanner.md#298-the-time-left-on-each-candle).
+
 ### 2.97 (2026-11-04)
 - **`ALL` shows each timeframe's latest candle** (Galib's choice): only the signals on each timeframe's latest closed candle, the bright rows that can alert, grouped by timeframe, H2 first. In 2.96 it was the newest 30 across all timeframes, so the higher timeframes hardly showed.
   - **Rows:** about 20 at a time in market hours on Fusion's Market Watch. A timeframe with no signal on its latest candle has no rows. A row goes once its timeframe's next candle closes.

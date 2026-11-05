@@ -1,7 +1,8 @@
 # EngulfingOutsideScanner (MT5)
 
-An MT5 indicator that you attach to **one chart**. It scans **every symbol in Market Watch** on **H2, H3, H4, H6, H8, H12, D1 and W1** for **bullish and bearish engulfing** candles and **outside bars**, then lists each timeframe's latest signals in a scrollable panel on that chart, with a tab per timeframe for its newest 30.
+An MT5 indicator that you attach to **one chart**. It scans **every symbol in Market Watch** on **H2, H3, H4, H6, H8, H12, D1 and W1** for **bullish and bearish engulfing** candles and **outside bars**, then lists each timeframe's latest signals in a scrollable panel on that chart, with a tab per timeframe for its newest 30 and the time left on that timeframe's candle under it.
 
+- **Countdowns (2.98):** under each timeframe's tab, the time left until its candle closes. The scanner rescans 5 seconds after each close.
 - **The list (2.97):** `ALL` shows the signals on each timeframe's latest closed candle, the only ones that can alert, H2 first. Each timeframe's tab holds its newest 30, however old (2.96). In 2.95–2.96 `ALL` was the newest 30 overall; until 2.94 the list was each timeframe's last closed candle, without tabs.
 - **Engulfing rules (2.80):** SmaEngulfScanner's (CandleSetups 3.10's), including the 3- and 4-candle engulfing.
 - **Stochastic filter (2.90, levels 50 since 2.91, engulfing candle only since 2.93):** a bearish pattern is listed only when StochDivergence's blue line is above 50 on the engulfing candle, and a bullish one only when it is below 50 there. 2.90 used SmaEngulfScanner's 80 / 20, and until 2.92 the line could get there up to 2 candles earlier.
@@ -12,7 +13,7 @@ An MT5 indicator that you attach to **one chart**. It scans **every symbol in Ma
 - Install / update: [`deploy.ps1`](../deploy.ps1)
 - History: [`CHANGELOG.md`](../CHANGELOG.md)
 
-Current version: **2.97**
+Current version: **2.98**
 
 ---
 
@@ -21,7 +22,8 @@ Current version: **2.97**
 ```
 LIVE SIGNALS + STO 50/50 | 28 symbols x 8 TF | 2 bull 3 bear
 Last scan 14:32:05  |  click a row to open
-[ALL] H2  H3  H4  H6  H8  H12  D1  W1
+[  ALL  ]  H2     H3     H4     H6     H8     H12    D1     W1
+closes in 1h27m 27m55s 1h27m  3h27m  1h27m  9h27m  9h27m  1d09h
 TF   Symbol      Pattern           Sto Candle       Ago
 H2   EURUSD      Bull Engulfing     38 Fri 12:00    32m
 H4   AUDCAD      Bull Engulfing 3c  41 Fri 08:00    2h 32m
@@ -45,6 +47,11 @@ With outside bars turned on, the list can also show `Outside Bar` and `Engulf + 
 
 - **Order:** newest first, by candle close time. When several candles close at the same time, the lower timeframe comes first, then symbols A to Z.
 - **Tabs (2.96):** `ALL` holds the signals on each timeframe's latest closed candle, grouped by timeframe, H2 first, A to Z within (2.97; the newest 30 across everything in 2.96). Each timeframe's button shows that timeframe's own newest 30. Only timeframes turned on get a button. A click switches at once and returns to the top of the list; the tab stays when a chart re-initialises.
+- **Countdowns (2.98):** under each timeframe's button, the time left until its running candle closes: `27m55s` under an hour, `5h42m` under a day, else `1d09h`. They tick every second.
+  - **Colours:** gold in the last 5 minutes, white under the selected tab, silver otherwise. Under `ALL` is the caption `closes in`.
+  - **Tooltip:** the close time in server time, e.g. `The H4 candle closes Fri 16:00 server time`. For the week's last candle it adds that MT5 counts it closed at Monday's first price.
+  - **`closed`:** while the market is closed, i.e. no scanned symbol has had a price for 5 minutes and the candle has had none yet. Over a weekend everything but W1 says `closed`; W1 counts down to Sunday 00:00, then says `closed` until Monday's first price.
+  - **At zero:** the scanner rescans 5 seconds later, so that timeframe's rows leave `ALL` and its new signals and alerts come within seconds of the close. The regular rescan every 60 seconds catches symbols whose first price comes later.
 - **How long a row stays:** in `ALL`, until its timeframe's next candle closes: 2 hours on H2, a day on D1, a week on W1 (2.97). In a tab, until 30 newer signals have come on that timeframe (2.95): H2's 30 go back about 0.8 days on Fusion's Market Watch, D1's about 22. The same symbol and timeframe can have several rows in a tab.
 - **Weekends:** `ALL` holds only W1 rows, because no other candle can alert then. The tabs keep the week's signals.
 - **Colours:** green rows are bullish and red rows are bearish.
@@ -245,6 +252,15 @@ Galib's choice: `ALL` shows the signals on each timeframe's latest closed candle
 - **Title:** `LIVE SIGNALS`. Hovering over it says what the list holds.
 - **Log:** the Experts log still prints the `ALL` list, so it lists the latest candles' signals again, as until 2.94.
 
+### 2.98: the time left on each candle
+
+Galib asked for the time to each timeframe's candle close, on `ALL` and on each tab. A countdown sits under each timeframe's button, so all of them show on every tab, and the selected tab's is white.
+
+- **Server time:** a candle's close comes from server time alone (`CandleEnd`): MT5 starts H2 to D1 candles at midnight and W1 candles on Sunday, server time, so it is the same for every symbol.
+- **Weekends:** a countdown says `closed` once no scanned symbol has had a price for 5 minutes and its candle has had none yet. A symbol that trades over the weekend (crypto) keeps them running, which is right for it.
+- **Rescan at the close:** 5 seconds after a countdown runs out, besides every `InpRescanSeconds` (60). Until 2.97 a closed candle's signals and alerts waited up to a minute for the next rescan, and its rows stayed in `ALL` that long.
+- **Width:** the button row with the countdowns is about 64 characters, 4 more than the rows; `ALL`'s button is wider to fit its caption.
+
 ---
 
 ## Inputs
@@ -267,7 +283,7 @@ Galib's choice: `ALL` shows the signals on each timeframe's latest closed candle
 | Engulfing after indecision candles | `InpMaxMiddle` | 2 | Up to this many pin bars / hanging men between the engulfed candle and the engulfing (0–2). 0 = 2-candle engulfing only |
 | | `PB_CloseWithinXpct`, `PB_MinOuterWickPct`, `PB_ClearBars`, `PB_ClearPips`, `PB_CheckColor` | 50, 50, 5, 0, off | Pin bars |
 | | `HM_CloseWithinXpct`, `HM_MinInnerWickPct`, `HM_MinTrendBars`, `HM_TolerancePips` | 50, 50, 5, 2 | Hanging men |
-| Scanning & alerts | Rescan every N seconds | 60 | Minimum 5. Retries every 5 s while history is loading (up to 12 times) |
+| Scanning & alerts | Rescan every N seconds | 60 | Minimum 5. Also 5 s after each candle closes (2.98). Retries every 5 s while history is loading (up to 12 times) |
 | | Signals in each timeframe's tab (`InpMaxSignals`) | 30 | The newest (2.96). In 2.95–2.96 also the size of `ALL`, which since 2.97 holds the latest closed candles' signals |
 | | Candles checked back on each timeframe (`InpLookback`) | 50 | Raise it if a short Market Watch lists fewer signals than you asked for (2.95) |
 | | Popup alert when a new pattern appears | on | One `Alert()` per new pattern |
@@ -298,6 +314,8 @@ Then, in MT5: **Navigator → right-click Indicators → Refresh**. If an older 
 ## How it works (for developers)
 
 - **No buffers or plots** (`indicator_plots 0`). All work happens in `OnTimer()`, not `OnCalculate()`, so the scan doesn't depend on ticks arriving on the host chart.
+- **Timer (2.98):** runs every second. Between scans it calls only `UpdateTimers`, which sets the countdown labels whose text changed and redraws only then. The scan runs once `g_nextScan` (local time) is due: `InpRescanSeconds` after the last scan, 5 s during a history retry, or `CLOSE_SCAN_SECS` (5) after any timeframe's `CandleEnd` moves on (`g_closeAt`). Until 2.97 the timer itself was reset to the scan interval.
+- **Countdowns (2.98):** `CandleEnd(tf, now)` rounds server time (`TimeTradeServer`) up to the candle boundary, shifted to Sunday for W1. `CandleRunning` is false when `g_lastTick` (`LastTick`: the newest `SYMBOL_TIME` over `g_prevSyms` and the chart's symbol) is before the candle's start and over `MARKET_IDLE_SECS` (300) old. `TimerInfo` gives each label's text, colour and tooltip, and `LeftText` the format. The labels `EOS_left_N` are centred under `EOS_tab_N` (`ANCHOR_UPPER`) on the line `EOS_clk` reserves.
 - **Scan loop:** for each `SymbolName(i, true)` (Market Watch) × each enabled timeframe, it calls `CopyRates(sym, tf, 1, BarsNeeded() + InpLookback − 1, rates)`. With a non-series array, the last element is bar 1 (the last closed candle) and the one before it is bar 2. `DetectPattern` runs on each of the last `InpLookback` candles, newest first, and each hit goes to `AddHit` (2.95), into that timeframe's `g_lists[t].hits` (2.96).
 - **Bars copied:** `BarsNeeded()` is what the oldest candle checked needs before it. It is the larger of two counts, 10 with the defaults (9 in 2.80–2.81, 2 until 2.72):
   - the pattern: `max(PB_ClearBars, HM_MinTrendBars) + InpMaxMiddle + 2` (9), for the 4-candle engulfing and the look-back of its oldest indecision candle;
@@ -308,7 +326,7 @@ Then, in MT5: **Navigator → right-click Indicators → Refresh**. If an older 
   - `ClosePct`, `BodyPct`, `InBody`, `CloseTop`, `CloseBot`, `EngulfOf` and `IndecisionAt` are copied verbatim from `SmaEngulfScanner.mq5`, not shared through an include. SmaEngulfScanner's rules are frozen for Galib's forward test, so it shouldn't be edited or recompiled for this.
   - If SmaEngulfScanner's (CandleSetups') engulfing rules change, port the change here by hand.
   - `Hit.mid` and `Hit.closePct` feed `PatternName` (`3c` / `4c`) and the row tooltip (`PatternDetail`).
-- **History not ready:** `CopyRates` returns fewer bars than asked while MT5 downloads data for another symbol or timeframe. A pair with fewer than `BarsNeeded()` is counted as *pending*, and the timer drops to 5 s (up to 12 retries) before returning to the normal interval. Between that and the full count, it checks the candles it got (2.95), so a symbol with little W1 history isn't stuck as pending.
+- **History not ready:** `CopyRates` returns fewer bars than asked while MT5 downloads data for another symbol or timeframe. A pair with fewer than `BarsNeeded()` is counted as *pending*, and the next scan comes 5 s later (up to 12 retries) before returning to the normal interval. Between that and the full count, it checks the candles it got (2.95), so a symbol with little W1 history isn't stuck as pending.
 - **Sorting (`AddHit`, 2.95):** each hit is inserted in place by candle close time (`barTime + PeriodSeconds(tf)`) descending, then timeframe ascending, then symbol (`HitLess`), and the list never grows past `InpMaxSignals`. A whole-list sort would be slow now that a scan can find about 1,000 hits.
 - **Tabs (2.96):** `g_lists[]` holds one sorted list per entry in `g_tfs`. `g_hits` is the selected tab's rows, the only array the panel, scrolling and tooltips read. `BuildList(out, tab)` copies one list, or for `ALL` (tab 0) the rows of every list that pass `IsFresh`, in `g_tfs` order (2.97; 2.96 merged the newest 30 with `AddHit`). Only the most recently closed candle can pass `IsFresh`, so these are a subset of what `CheckNew` sees. A click on `EOS_tab_N` calls `SetTab`, which only rebuilds `g_hits`, so it's instant and can't fire alerts. `g_tab` is the selected tab: 0 = `ALL`, else its index in `g_tfs` + 1.
 - **Alerts and the look-back (2.95):** `CheckNew` runs only for the last closed candle, whichever tab is showing.
@@ -337,3 +355,4 @@ Then, in MT5: **Navigator → right-click Indicators → Refresh**. If an older 
 - **Stochastic (2.90):** a pattern is dropped when the blue line isn't beyond 50 (below for bullish, above for bearish) on the pattern candle (since 2.93; until 2.92 the candle or the 2 before it). Exactly 50 doesn't count. Check the line on the pattern's own timeframe. Turn `InpStochFilter` off to see every engulfing.
 - On displays with Windows scaling above 100%, mouse-wheel hit-testing over the panel may be offset. The ▲ ▼ buttons and the track always work.
 - **Ago** keeps counting through weekends and market closures.
+- **Countdowns** use MT5's estimate of server time, which follows the PC clock between prices, so a PC clock that is off shifts them. With a symbol that trades at weekends (crypto) in Market Watch, they keep counting through the weekend instead of saying `closed`.
