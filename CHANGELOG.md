@@ -28,6 +28,15 @@ Versions match `#property version` in each `.mq5`.
 
 ## SmaEngulfScanner
 
+### 1.27 (2026-11-05)
+- **Alerts start an hour before the London open** (Galib's request): "Start alerts this many minutes before the London open" defaults to 60 instead of 120, so the window is 07:00–15:00 London. In UAE time that's 11:00–19:00 now and 10:00–18:00 in UK summer time. 1.22 had the same start; 1.23–1.26 started at 06:00.
+- **Charts pick it up on reload:** the input was renamed `InpStartMinutes` (was `InpStartBefore`), as 1.26 did for the direction, so a chart's saved 120 no longer applies. A value set by hand goes back to 60 too. 1.26's rename worked: the FTMO chart saved Both after reloading.
+- **Panel:** `quiet till 11:00` before the window, `quiet till Tue 11:00` from Friday's close and all through Monday.
+- **Replay, Tuesday to Friday, 15 Sep–30 Oct (n=28 days, direction Both):** 11.2 alerts a day (95% range 8.6–13.9) instead of 12.0 (95% range 9.4–14.8). In the real alert logs (26 Oct–4 Nov), 8 of 102 alerts came between 06:00 and 07:00 London.
+- **Galib's trades:** of the 70 from 16 to 29 October, 30 were entered before 07:00 London, 4 more than before 06:00; those would get no alert now.
+- **Checked** with the JavaScript copy of the window at 13 times from 8 Nov 2026 to 30 Mar 2027, across the UK clock change, with Mondays on and off.
+- The signal rules and the alert log's columns are unchanged.
+
 ### 1.26 (2026-11-01)
 - **"BUY / SELL direction from" now defaults to Both must agree** (Galib's choice): a BUY needs the close above the day's PP and the 20 SMA higher than 5 candles ago; a SELL is the mirror. Daily bias alone was the default from 1.02 to 1.25 and stays an option.
 - **Charts pick it up on reload:** the input was renamed `InpDirFrom` (was `InpDirRule`), so a chart's saved Daily bias no longer applies. A chart set by hand to another rule goes to Both too.

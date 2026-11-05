@@ -33,9 +33,9 @@
 //|  Trendline break (1.24): whether the pattern closed through the  |
 //|  line against the trade, as Galib draws it, and how strongly, in |
 //|  the panel and the alerts; an option alerts only on a break.     |
-//|  Alert window (1.08): popups and pushes only from two hours      |
-//|  before the London open (06:00 London since 1.23; 07:00 in 1.22; |
-//|  the Tokyo open, 09:00 Tokyo, before) to an hour before the      |
+//|  Alert window (1.08): popups and pushes only from an hour before |
+//|  the London open (07:00 London in 1.22 and since 1.27; 06:00 in  |
+//|  1.23-1.26; the Tokyo open before) to an hour before the         |
 //|  London close (15:00 London since 1.17), DST followed, Monday to |
 //|  Friday (1.10). Mondays off by default (1.25): no popup, push or |
 //|  alert-log line, so nothing reaches Ledger.                      |
@@ -57,8 +57,8 @@
 //|  Design notes: docs/SmaEngulfScanner.md.                         |
 //+------------------------------------------------------------------+
 #property copyright   "Galib"
-#property version     "1.26"
-#define   SES_VERSION   "1.26"   // keep equal to #property version: the heartbeat tells Ledger which copy runs
+#property version     "1.27"
+#define   SES_VERSION   "1.27"   // keep equal to #property version: the heartbeat tells Ledger which copy runs
 #property description "The 28 FX pairs on the timeframes you pick: pullbacks to the SMA 20, then an engulfing or outside bar"
 #property description "in the daily bias' direction (CandleSetups' rules), with StochDivergence's blue line below 20 (BUY) /"
 #property description "above 80 (SELL). Alerts on a new one, optionally"
@@ -208,7 +208,8 @@ input bool   InpAlertWindow    = true;     // Alerts only Monday to Friday, arou
 input bool   InpNoMonday       = true;     // No alerts on Mondays: no popup or push, nothing in the alert log, so nothing reaches Ledger
 input string InpLondonOpen     = "08:00";  // London open, London time
 input string InpLondonClose    = "16:00";  // London close, London time
-input int    InpStartBefore    = 120;      // Start alerts this many minutes before the London open
+// named InpStartBefore until 1.26: the new name makes charts that saved 120 load 60
+input int    InpStartMinutes   = 60;       // Start alerts this many minutes before the London open
 input int    InpStopBefore     = 60;       // ...and stop them this many minutes before the London close (no new trades then)
 input int    InpAlertWithin    = 15;       // Alert only within N seconds of the candle close; later ones are logged as late (0 = no limit)
 
@@ -377,7 +378,7 @@ string          g_pushQueue[];           // phone messages waiting to be sent, o
 datetime        g_lastPush     = 0;      // local time of the last push attempt
 int             g_pushState    = PUSH_OK; // PUSH_*, checked every scan while push is on
 bool            g_pushWarned   = false;  // the "not set up" popup has been shown
-int             g_lonOpenMin   = 360;    // when alerts start: InpLondonOpen - InpStartBefore, minutes after midnight London time
+int             g_lonOpenMin   = 420;    // when alerts start: InpLondonOpen - InpStartMinutes, minutes after midnight London time
 int             g_lonCloseMin  = 900;    // when alerts end: InpLondonClose - InpStopBefore, minutes after midnight London time
 datetime        g_started      = 0;      // Ledger link (1.21): TimeGMT() at start-up
 datetime        g_lastBeat     = 0;      // local time of the last heartbeat
@@ -453,9 +454,9 @@ int OnInit()
       Print("SmaEngulfScanner: London open and London close must be times like 08:00 and 16:00.");
       return(INIT_PARAMETERS_INCORRECT);
      }
-   g_lonOpenMin  -= InpStartBefore;          // 1.22: alerts start before the London open (2 hours since 1.23)
+   g_lonOpenMin  -= InpStartMinutes;         // 1.22: alerts start before the London open (2 hours in 1.23-1.26)
    g_lonCloseMin -= InpStopBefore;           // 1.17: no new trades in the London session's last hour
-   if(InpAlertWindow && (InpStartBefore < 0 || InpStopBefore < 0 || g_lonOpenMin < 0 || g_lonCloseMin < 0))
+   if(InpAlertWindow && (InpStartMinutes < 0 || InpStopBefore < 0 || g_lonOpenMin < 0 || g_lonCloseMin < 0))
      {
       Print("SmaEngulfScanner: start and stop alerts 0 or more minutes before the London open and close, and not before midnight London time.");
       return(INIT_PARAMETERS_INCORRECT);
@@ -1084,8 +1085,8 @@ string MissingText()
   }
 
 //+------------------------------------------------------------------+
-//| Alert window (1.08): since 1.22 from InpStartBefore (120 since    |
-//| 1.23, 60 in 1.22) minutes before the London open to InpStopBefore |
+//| Alert window (1.08): since 1.22 from InpStartMinutes (60; 120 in  |
+//| 1.23-1.26) minutes before the London open to InpStopBefore        |
 //| (60, 1.17) minutes before the London close, in London time with   |
 //| its daylight saving                                               |
 //| (IndexSessions' ZoneOffsetSec: GMT+0 / +1). 1.08-1.21 opened at   |
@@ -1162,7 +1163,7 @@ datetime PcTime(const datetime gmt)
   }
 
 //+------------------------------------------------------------------+
-// the current or next window on this PC's clock, e.g. "now Mon 10:00-19:00"
+// the current or next window on this PC's clock, e.g. "now Tue 11:00-19:00"
 string WindowText()
   {
    datetime now = TimeGMT(), o, c;
@@ -1172,9 +1173,9 @@ string WindowText()
   }
 
 //+------------------------------------------------------------------+
-// "alerts till 19:00" inside the window, "quiet till 10:00" outside (PC
+// "alerts till 19:00" inside the window, "quiet till 11:00" outside (PC
 // clock), with the day when the next one is more than a day off: after
-// Friday's window "quiet till Mon 10:00" ("Tue" with InpNoMonday, and
+// Friday's window "quiet till Mon 11:00" ("Tue" with InpNoMonday, and
 // all through a Monday that is off)
 string WindowState()
   {
@@ -2654,7 +2655,7 @@ void DrawPanel()
                          "At most 10 pushes a minute; several signals share one push.");
    if(InpAlertWindow)
       infoTip += " Alerts run " + (InpNoMonday ? "Tuesday" : "Monday") + " to Friday from "
-                 + (InpStartBefore > 0 ? StringFormat("%d min before ", InpStartBefore) : "") + "the London open (" + InpLondonOpen + " London) to "
+                 + (InpStartMinutes > 0 ? StringFormat("%d min before ", InpStartMinutes) : "") + "the London open (" + InpLondonOpen + " London) to "
                  + (InpStopBefore > 0 ? StringFormat("%d min before ", InpStopBefore) : "") + "the London close (" + InpLondonClose
                  + " London), " + WindowText() + " on this PC's clock; daylight saving is followed. "
                  "Outside it the grid still shows every signal, but there's no popup or push.";
