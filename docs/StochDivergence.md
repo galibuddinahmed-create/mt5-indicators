@@ -93,6 +93,8 @@ A peak is the same with the comparisons flipped. `p+1` must be a **closed** bar,
 
 They fire only for divergences found during an incremental update (`live`), never during a full rebuild, so loading a chart or template doesn't replay history. Each pivot is checked once, so each alert fires once. Popup, email and push are optional.
 
+Since 2026-11-06 every template has the popup off (`displayAlert=false`, Galib's choice), as well as email and push. The input's default stays on, so the indicator added to a chart by hand still pops up.
+
 ## Rules for future changes
 
 1. **Keep the plot order:**

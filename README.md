@@ -254,7 +254,7 @@ Why it loads fast from a template:
 |---|---|---|
 | KPeriod / DPeriod / Slowing | 5 / 3 / 3 | Stochastic settings |
 | drawIndicatorTrendLines / drawPriceTrendLines | on | lines in the indicator window / on the price chart |
-| displayAlert / emailAlert / pushAlert | on / off / off | fire once per new divergence, never for history |
+| displayAlert / emailAlert / pushAlert | on / off / off | fire once per new divergence, never for history; every template has all three off (popup since 2026-11-06) |
 | MaxPivotDistance | 0 | max bars between the two swings, 0 = no limit (set 40-60 to drop very long lines) |
 | MaxBars | 2000 | bars to calculate, 0 = all history |
 | LogRebuilds | on | at most one line a minute in the Experts tab when MT5 forces a full recalculation, with the reason |

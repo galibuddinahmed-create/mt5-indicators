@@ -908,6 +908,8 @@ On no template since 2026-11-01 (Galib's choice). From 2026-10-31 it was on Fusi
 
 ## StochDivergence
 
+Popup alert off on every template since 2026-11-06 (Galib's choice): `displayAlert=false` in the 7 templates of each of the 5 MT5 terminals and the 4 clean templates in `Templates/`. Email and push were already off. The indicator is unchanged: added to a chart by hand, its popup is still on by default. Charts that are already open keep the setting they were saved with.
+
 ### 2.10 (2026-10-13)
 - Fixed lines flashing on and off on lower timeframes. A full recalculation used to delete every line and redraw it, and MT5 forces those often on low and custom timeframes. Now lines that are still valid are left in place, and only lines that no longer apply are removed.
 - A full recalculation also runs when the oldest bar is dropped ("Max bars in chart" reached). Before, every bar index moved by one and the next pivot could be skipped.
