@@ -19,6 +19,7 @@ MetaTrader 5 indicators. Each `.mq5` is the source; the `.ex5` next to it is the
 | `FxMomentumMatrix_H1.mq5` | IndexMomentumMatrix for the 28 major FX pairs on H1 + H2, with thresholds tested on Fusion's and FTMO's FX data. Pairs moving up go under UPTRENDS and pairs moving down under DOWNTRENDS. Each shows its momentum value, move state and the furthest daily Fib pivot hit today (CurrencyStrengthMatrix's PIVOT), and a footer counts the pairs with no clear move. The panel sits top-left and scrolls when the pairs don't fit. Clicking a pair opens it with `regular currency pair ltf fx (clean)`. It publishes its UPTRENDS / DOWNTRENDS for SmaEngulfScanner. Need `Include/FxMomentumMatrix.mqh`, `Include/IndexMomentumCore.mqh`, `Include/IndexSessions.mqh` and `Include/DailyPivotHit.mqh`. See [FxMomentumMatrix](#fxmomentummatrix). |
 | `FxMomentumMatrix_HTF.mq5` | FxMomentumMatrix_H1 on H12 candles (a D1 blend is optional), for the higher-timeframe picture: the same panel without the PIVOT column (since 1.10), click-to-open and published list (`FMMHTF_L_*`), with thresholds from its own test (gate 0.75, ADX 23). Needs the same four include files. See [FxMomentumMatrix](#fxmomentummatrix). |
 | `FxMomentumPanel.mq5` | Compact top-right panel for the chart's own FX pair, PairStrengthSpread's design for FxMomentumMatrix_H1. It shows today's furthest daily pivot hit (R1–R3 / S1–S3), momentum on H1 and H2, and a status chip with the move state (↑ EARLY / RUN / PULL / EXT, RANGE, NO CLEAR MOVE) and the blended value. Same numbers as FxMomentumMatrix_H1. It's in `regular currency pair ltf fx (clean)`. Needs `Include/IndexMomentumCore.mqh` and `Include/DailyPivotHit.mqh`. |
+| `FXVolIndex.mq5` | FX volatility for the whole market, from the 28 major and minor pairs, as a panel in words. It shows the last hour against normal for this time of day (QUIET / NORMAL / BUSY … and heating up / cooling / settling / waking up), whether the move is broad or one currency's, the last 12 hours as small bars, and today, this week and this year in a phrase each. Figures in the tooltips. See [FXVolIndex](#fxvolindex). |
 | `ZScoreReversion.mq5` | Compact top-right panel: how far price is from its 20 SMA as a z-score (±2 = the Bollinger Bands (20, 2)), and how often this symbol's past candles with a z like now's touched the SMA (the middle band) within 10 candles, with the number of cases, next to how often a random walk made from the same candles did. History, not a forecast. See [ZScoreReversion](#zscorereversion). |
 | `Scripts/RoundNumberAudit.mq5` | Script: writes the round-number spacing DailyPivots would use for every broker symbol to `MQL5\Files\RoundNumberAudit.csv`. |
 | `Scripts/OpenAllCharts.mq5` | Script: opens one chart per Market Watch symbol on a chosen timeframe (H4 by default) with a template on each, optionally closing every other chart first. See [OpenAllCharts](#openallcharts). |
@@ -412,6 +413,42 @@ The M30 version (1.00–1.05) was removed in 1.06; Galib uses only H1.
 - **Broker names:** a broker suffix (`EURUSD.a`, `EURUSDm`) is found automatically. If a pair shows under "without data", add `NAME=BROKERSYMBOL` to the pair list.
 
 Details: [docs/FxMomentumMatrix.md](docs/FxMomentumMatrix.md).
+
+## FXVolIndex
+
+How volatile the whole FX market is, in words. Attach it to any chart (the chart's symbol and timeframe don't matter); it sits top-right.
+
+```
+▌FX VOLATILITY
+┌───────────────────────────────────────────┐
+│↑ BUSY · heating up                        │
+└───────────────────────────────────────────┘
+ Narrow: mostly JPY pairs.
+ Last 12h   ▁▁▂▂▃▂▂▃▅▆▇█
+ Today      A busy day so far
+ This week  Busier than the month · easing
+ This year  Calmer than most of the year
+```
+
+| Row | |
+|---|---|
+| chip | The last hour against normal for this time of day, the median of the 28 pairs: VERY QUIET, QUIET, NORMAL, BUSY, VERY BUSY or EXTREME. Then where it's heading: **heating up** (above normal, rising, red), **cooling** (above, falling, amber), **settling** (below, falling, blue) or **waking up** (below, rising, teal). "Normal" is the same hour on the last 20 weekdays, so the London and New York opens don't read busy just because they always are. |
+| insight line | **Broad** when most pairs are busy (US data, risk-off). It names a currency when at least 5 of its pairs are busy (`Narrow: mostly JPY pairs.`). Otherwise it says whether most pairs are normal or quiet. |
+| Last 12h | the chip's reading at the end of each of the last 12 trading hours; taller = busier, the faint line is normal |
+| Today | today so far against a normal day by this time (`A busy day so far`); from 2 hours after server midnight |
+| This week | the last 5 days' volatility against the last 20 days', and which way it's going (`Busier than the month · easing`) |
+| This year | where the last 20 days' volatility ranks among the last 250 days (`Calmer than most of the year`) |
+
+- **Figures:** hover any row for its figures: the ratio (1.62x), how many pairs are busy and which currencies, the annualized vol (6.1%) and its percentile.
+- **What it measures:** realized volatility from the pairs' bid bars (Rogers-Satchell), not implied volatility. It shows what the market is doing, not what comes next.
+- **Tested on Fusion's data** (Aug – Oct 2026, 57 weekdays):
+  - normal days read about 1.0 at every hour;
+  - NFP read 2.9–3.2x on the release bar, with all pairs busy;
+  - the chip reads NORMAL 78% of the time, BUSY 16%, QUIET 3%, VERY BUSY 2.5% and EXTREME 0.5%, and changes about every 50 minutes.
+- **Broker names:** found automatically, with a prefix and suffix if needed. `NAME=BROKER` in "Broker names it can't find" covers the rest. A pair that isn't found is left out, and the title shows `27 of 28`.
+- **History:** it needs about 4 weeks of M5 history on each pair. The first time, it may show LOADING for up to a minute.
+
+Every input, how each word is chosen, the replay and where it departs from the spec: [docs/FXVolIndex.md](docs/FXVolIndex.md).
 
 ## IndexHistoryExport
 

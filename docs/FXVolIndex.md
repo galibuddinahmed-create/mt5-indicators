@@ -1,0 +1,288 @@
+# FXVolIndex: design and maintenance notes
+
+Current version: **1.00**, object prefix `FXV_`. One file, `FXVolIndex.mq5`; it includes `Include/IndexSessions.mqh` for its string and date helpers.
+
+These notes cover what the panel shows and how every word is chosen, the engine, every input, the replay on Fusion's data that set the defaults, where it departs from Galib's spec, the code map and how to test a change. Read them before changing it.
+
+## Purpose
+
+Galib's spec (*FX Volatility Index — MQL5 Indicator Spec*, 5 Nov 2026) asks for one VIX-style volatility reading for the whole FX market, built from the 28 major and minor pairs. He then asked for it **as a dashboard with insight in words, not numbers**. His choices:
+- **Dashboard only:** no line in a sub-window. A strip of 12 hourly bars shows the history instead.
+- **Its own chart:** a full panel, top-right by default. It doesn't follow the chart's symbol or timeframe.
+- **All three extras:** name the currency behind a narrow move, the 12-hour strip, and exact figures only in tooltips.
+
+The pairs are inputs only: the panel names currencies, never pairs (the spec's rule). It shows **realized** volatility from MT5's bid bars, not implied volatility from options: what the market is doing now, not what it expects. Insight only: no alerts, signals or trades.
+
+## The panel
+
+```
+▌FX VOLATILITY                     (blank, or amber "27 of 28")
+┌───────────────────────────────────────────┐
+│↑ BUSY · heating up                        │  chip, in the state's colour
+└───────────────────────────────────────────┘
+ Narrow: mostly JPY pairs.                     insight line
+ Last 12h   ▁▁▂▂▃▂▂▃▅▆▇█                       12 bars, one per trading hour
+ Today      A busy day so far                  level colour
+ This week  Busier than the month · easing     daily state colour
+ This year  Calmer than most of the year       level colour
+```
+
+46 characters wide (`CONTENT_CHARS`): the longest row is `This week  Quieter than the month · picking up`. Every row has a tooltip with its figures.
+
+### Chip: the last hour
+
+The **level word** comes from the smoothed hourly ratio: the last hour's activity against normal for this time of day, where 1.0 = normal.
+
+| Ratio | Word | Input |
+|---|---|---|
+| < 0.5 | VERY QUIET | `InpVeryQuietBelow` |
+| < 0.75 | QUIET | `InpQuietBelow` |
+| 0.75 – 1.25 | NORMAL | |
+| ≥ 1.25 | BUSY | `InpBusyFrom` (= the breadth threshold) |
+| ≥ 1.75 | VERY BUSY | `InpVeryBusyFrom` |
+| ≥ 2.5 | EXTREME | `InpExtremeFrom` |
+
+0.75 / 1.25 are CurrencyStrengthMatrix's MARKET line bounds (QUIET < 75%, ACTIVE > 125%). A word changes only once the ratio is `InpWordHysteresis` (0.05) past its boundary, so BUSY needs 1.30 to start and ends below 1.20.
+
+The **phrase and colour** are the spec's four states. Above or below 1.0 changes with the same 0.05 hysteresis. Rising or falling compares the reading with `InpIntradaySlopeBars` (3) bars ago, and the direction is kept while the change is under `InpSlopeDeadband` (0.05).
+
+| State | Phrase | Arrow | Colour (input) |
+|---|---|---|---|
+| above 1.0, rising | heating up | ↑ | red `InpColorExpAccel` |
+| above 1.0, falling | cooling | ↓ | amber `InpColorExpFade` |
+| below 1.0, falling | settling | ↓ | blue `InpColorContract` |
+| below 1.0, rising | waking up | ↑ | teal `InpColorBuild` |
+
+Other chips (grey):
+- `LOADING` while history loads.
+- `MARKET OPENING` for the first half hour after a weekend, while under half of the hour's bars exist.
+- `MARKET CLOSED` when no bar has closed in the last hour.
+- `NO PAIRS` when none of the 28 pairs is found.
+
+### Insight line
+
+The first rule that matches:
+1. **Market closed:** `Market closed. Showing the last session.`
+2. **Broad:** at least `InpBroadShare` (60%) of the pairs with a reading are busy: `Broad: most pairs are moving.`
+3. **Leaders:** one or two currencies have at least `InpLeadPairs` (5) of their pairs busy, capped at the pairs they have. They are ranked by busy count, then by their pairs' median ratio, and the wording depends on the chip's level:
+   - BUSY or above: `Narrow: mostly JPY pairs.` (or `JPY and USD`)
+   - QUIET or below: `Quiet, but JPY pairs are busy.`
+   - NORMAL: `JPY pairs busy, the rest normal.`
+4. **Mixed:** BUSY or above with no leader: `Mixed: some pairs busy, others calm.` This is rare: busy hours are nearly always broad or led by a currency.
+5. **Quiet:** QUIET or below: `Most pairs are quieter than usual.`
+6. **Otherwise:** `Most pairs normal for this hour.`
+
+A pair is **busy** when its own ratio, smoothed with the same EMA, is at least `InpBreadthThreshold` (1.25), with the same 0.05 hysteresis. The tooltip lists the busy count and the busy pairs per currency.
+
+### Last 12h
+
+Each bar is the smoothed ratio at the last bar of one clock hour, for the 12 most recent trading hours (weekends are skipped, so Monday's strip continues from Friday). The newest bar is the hour in progress. Height is capped at `InpExtremeFrom`; the faint line is 1.0. Colours: blue quiet, grey normal, amber busy, red very busy and extreme. The tooltip gives the hour (server time), its word and its ratio.
+
+### Today, This week, This year
+
+- **Today:** today's RS from server midnight to now, against the same span on the baseline days, then the median across pairs: `A <level> day so far`, with the chip's words but no hysteresis. It reads `Too early to tell` in the first 2 hours of the server day (`TODAY_MIN_HRS`) and `Closed` while the market is closed. Without this comparison a partial day always looks quiet.
+- **This week:** the 5-day FX vol divided by the 20-day, compared with 3 days ago (`InpDailySlopeDays`), with the same deadband:
+  - `Busier than the month · rising`
+  - `Busier than the month · easing`
+  - `Quieter than the month · easing`
+  - `Quieter than the month · picking up`
+
+  The colour is the state's.
+- **This year:** where the 20-day FX vol ranks among its last 250 daily values:
+  - below the 10th percentile: `Calmest stretch of the year`
+  - below the 35th: `Calmer than most of the year`
+  - below the 65th: `About average for the year`
+  - below the 90th: `Livelier than most of the year`
+  - otherwise: `Liveliest stretch of the year`
+
+  With fewer than 20 values: `Not enough history yet`.
+
+## How it works
+
+**Symbols (`ResolvePairs`, `ResolvePair`).** The 28 pairs in the spec's order. A pair listed in `InpSymbolMap` (`NAME=BROKER`) uses that name only; if it doesn't exist, the pair is missing. Otherwise the names are tried in this order:
+1. prefix + name + suffix
+2. prefix + name
+3. name + suffix
+4. name
+5. a scan of the broker's symbols for the name plus any suffix (FxMomentumMatrix's `ScanSymbol`: spot before futures, then the shortest suffix)
+
+Only the name found is added to Market Watch. Missing pairs are left out, and the title shows `27 of 28` with the names in its tooltip.
+
+**Rogers-Satchell (`BarRS`).** RS = ln(H/C)·ln(H/O) + ln(L/C)·ln(L/O) per bar, in natural logs:
+- A bar with any price ≤ 0 is skipped.
+- A negative value counts as 0 and is logged once.
+- Variance adds across bars; vol = √variance only at the end.
+
+**Grid (`Recalc`, `LoadPairM5`).** Every recalculation copies each pair's `InpBaseTF` bars from 36 days back (`GRID_DAYS`) by time.
+- **Alignment:** they go into an array with one slot per bar time, slot k = (time − T0) / bar seconds. Pairs therefore line up by timestamp, never by index, and a missing bar counts as 0.
+- **Closed bars:** only bars that opened before the forming bar's slot count (by time, so a cross that ticks late doesn't shift). `InpIncludeFormingBar` adds the forming bar, which then repaints.
+- **Market open:** a slot is open when at least half the pairs with data have a bar in it (`BuildOpen`).
+
+**Baseline (`BaselineDays`, `PairRatio`).** For a pair at slot k:
+- **Days:** the previous `InpSeasonalDays` (20) weekdays, minus days with no bars or a day total below `InpHolidayCutoff` (0.3) × the median day total of those 20. This drops Christmas and bank holidays.
+- **The ratio:** √(RS of the last `InpIntradayWindowBars` (12) bars ÷ the baseline), capped at `InpRatioCap` (5). The baseline is the **median** (`InpBaselineMethod`; the spec's mean is an option) of the same window on those days.
+- **Open slots only:** both sums count only the slots open now (`RvOpen`). Just after a weekend, the first bars of the week are compared with the same bars of the baseline days, not with a full hour.
+- **Too few days:** with fewer than `InpMinBaselineDays` (10) valid days, or a zero baseline, the pair has no reading at that slot.
+
+**Market reading (`MarketAt`, `BuildHistory`).**
+- **Raw reading:** the median of the pairs' ratios, so one pair blowing up (a JPY intervention) can't move it.
+- **History:** walking back from the newest bar, it keeps the last 14 hours of open slots with a reading (`HIST_HOURS`, at most `WALK_DAYS` 5 days back). It then applies the EMA (`InpSmoothIntraday` 3; EMA, never SMA, so old spikes don't drop out with a jump), the direction with its deadband, the level words and the 1.0 split with their hysteresis, and each pair's smoothed ratio and busy flag.
+- **Reloads:** every walk starts at the oldest slot kept, so a reload shows the same words.
+- **Opening:** a slot whose window has fewer than half its slots open has no reading. That covers the first half hour of the week.
+
+**Daily (`CalcDaily`).**
+- **Data:** each pair's completed D1 bars (before today's server date), with weekend bars left out (`InpSkipSundayBars`).
+- **Per pair:** σ = √(260 × mean RS) × 100 over the last 20 bars (`InpDailyLongDays`) and the last 5 (`InpDailyShortDays`).
+- **Across pairs:** mean, RMS or median of the pairs (`InpDailyAggMethod`).
+- **Dates:** the series is computed on the last 290 dates of the first pair with D1 data (EURUSD normally). Each pair's window is found by date with a binary search, never by index.
+- **Percentile:** the share of the other values in the last 250 below today's.
+
+**When it calculates (`OnTimer`).** A 1-second timer:
+- **Each new bar:** a full recalculation 5 s after the bar starts (`FIRST_GRACE`), and again 60 s in (`LATE_RECHECK`) for crosses that tick late.
+- **While loading,** with the forming bar, or without D1 data yet: every `InpTimerSeconds` (5).
+- **Daily part:** recalculated when the server date changes.
+
+A full recalculation reads about 28 × 7,500 bars. The first one logs its time (`FXV: first full calculation took … ms`), for the spec's "loads within 30 seconds" test.
+
+**Loading.** The panel shows `LOADING` until every pair found has M5 history reaching the grid's start, or for at most 60 s (`LOAD_TIMEOUT`); after that it runs on the pairs that loaded. If every pair loaded but none has 10 weekdays of baseline yet, the line reads `Needs 10 weekdays of history first.`
+
+## Inputs
+
+| Group | Input | Default | |
+|---|---|---|---|
+| Symbols | `InpSymbolPrefix` | "" | added to every pair |
+| | `InpSymbolSuffix` | "" | e.g. `.r`; common suffixes are found anyway |
+| | `InpSymbolMap` | "" | `NAME=BROKER,...` for names it can't find; a wrong one leaves the pair missing |
+| Display | `InpCorner` | right upper | |
+| | `InpX`, `InpY` | 10, 20 | px from the corner |
+| | `InpFontSize` | 9 | |
+| | `InpBgColor`, `InpAccentColor` | | FxMomentumPanel's |
+| Intraday | `InpBaseTF` | M5 | H1 or shorter, dividing an hour; anything else falls back to M5 |
+| | `InpIntradayWindowBars` | 12 | 1 hour of M5 |
+| | `InpSeasonalDays` | 20 | weekdays in the baseline |
+| | `InpMinBaselineDays` | 10 | |
+| | `InpHolidayCutoff` | 0.3 | |
+| | `InpBaselineMethod` | Median | Mean = the spec's; see [the replay](#tested-on-fusions-data-aug--oct-2026) |
+| | `InpRatioCap` | 5.0 | |
+| | `InpSmoothIntraday` | 3 | EMA; 1 = off |
+| Daily | `InpDailyLongDays` | 20 | |
+| | `InpDailyShortDays` | 5 | |
+| | `InpDailyAggMethod` | Mean | Mean, RMS, Median |
+| | `InpPercentileDays` | 250 | |
+| | `InpSkipSundayBars` | true | |
+| State | `InpIntradaySlopeBars` | 3 | |
+| | `InpDailySlopeDays` | 3 | |
+| | `InpSlopeDeadband` | 0.05 | the spec's 0.02 flickers; see the replay |
+| | `InpBreadthThreshold` | 1.25 | |
+| Words | `InpVeryQuietBelow` … `InpExtremeFrom` | 0.5, 0.75, 1.25, 1.75, 2.5 | |
+| | `InpWordHysteresis` | 0.05 | also the 1.0 split and busy pairs; 0 = off |
+| | `InpBroadShare` | 0.6 | |
+| | `InpLeadPairs` | 5 | of a currency's 7 pairs |
+| Engine | `InpIncludeFormingBar` | false | true repaints |
+| | `InpTimerSeconds` | 5 | |
+| | `InpDebugLog` | false | one Experts-log line per bar, in the replay's `dump=` format |
+| Colors | the four state colours | red, amber, blue, teal | house tones; the spec's `clrTeal` is too dark on the panel |
+
+## Tested on Fusion's data (Aug – Oct 2026)
+
+`research/fxvol_test/fxv_replay.js` (not in git) replays the rules (`fxv_rules.js`, a JavaScript copy) at every M5 bar. It reads Fusion demo's cache files: M5 built from each pair's `M1.hc`, then `M5.hc`, and `Daily.hc`, all read-only.
+- **Span:** 13 Aug – 30 Oct 2026, after a 30-day warm-up.
+- **Size:** 57 weekdays, 16,355 open M5 bars, 27–28 pairs (NZDCHF's history starts 10 Sep).
+
+It checks the spec's acceptance tests, then shows how often each word would appear.
+
+| Check (spec) | Median baseline (default) | Mean baseline (spec) |
+|---|---|---|
+| Median hourly ratio per weekday ≈ 1.0 | median 1.02 (0.71–1.36); 54 of 57 days within 0.8–1.25 | median 0.90 (0.62–1.20); 41 of 57 |
+| No spike or dip at the opens (median by server hour) | every hour 0.96–1.05 | 15:30–15:55 at 0.70, 16:00–16:25 at 0.66, 21:00 at 0.81 |
+| NFP above 1.5 on the release bar (15:30 server) | 4 Sep 3.21 (26 of 27 pairs busy); 2 Oct 2.91 (28 of 28) | 2.31; 1.85 |
+| No negative RS | 0 | 0 |
+| Daily vol about 4–15% | 4.8–8.4% (median 6.4%) over 290 dates | the same |
+
+**Why the median:** with the mean, the days with US data at 15:30 server (8:30 New York) and FOMC at 21:00 lift "normal" for those hours. Ordinary days then read quiet exactly when the news usually comes, and the whole index centres on 0.90. The median of the 20 days isn't lifted by the few news days, so the index centres on 1.0, as the spec's test expects.
+
+**Word mix** (default settings, share of open time):
+- **Chip:** VERY QUIET 0.2%, QUIET 3.4%, NORMAL 77.7%, BUSY 15.6%, VERY BUSY 2.5%, EXTREME 0.5%.
+- **States:** heating up 25%, cooling 29%, settling 28%, waking up 18%.
+- **Insight line:**
+  - normal 55%
+  - one currency busy, the rest normal 23%
+  - broad 14%
+  - narrow 4%
+  - quiet 3.5%
+  - quiet but one currency busy 0.1%
+  - mixed 0.0%
+- **Named currencies:** JPY 9% of the time, CHF 2%, NZD 2%, AUD 1.5%; when BUSY or above, a median 74% of pairs are busy.
+- **Today:** quiet 2%, normal 85%, busy 13%, very busy 0.2%; the word changes about once a day.
+- **The latest daily rows (30 Oct):** 20-day 6.1%, 5-day 6.6%, 37th percentile: `Busier than the month · rising`, `About average for the year`. The calmest stretch of the year was 28 Aug – 2 Sep (percentile 0–1).
+
+**Flicker** (changes per weekday, 288 bars; all with the median baseline). The spec's 0.02 deadband with no hysteresis changed the chip text 46 times a day. Most of that was the reading crossing 1.0, now that it centres there.
+
+| Deadband | Hysteresis | Busy on smoothed ratio | State | Level word | Chip text | Insight line |
+|---|---|---|---|---|---|---|
+| 0.02 | 0 | no (spec) | 36.7 | 10.6 | 45.9 | 41.4 |
+| 0.05 | 0.05 | yes (**default**) | 21.4 | 6.1 | 27.3 | 23.0 |
+| 0.05 | 0.10 | yes | 19.6 | 4.6 | 24.0 | 19.2 |
+| 0.08 | 0.10 | yes | 13.4 | 4.6 | 17.7 | 19.2 |
+
+The default is the middle row. The chip changes about every 50 minutes on average, and the strip and tooltips still show every move. The thresholds were set from the share of time and the change counts above, never from what price did next. The spec calls them starting values to tune after watching it live, which `InpSlopeDeadband` and `InpWordHysteresis` allow.
+
+**Monday's first half hour:** with plain 1-hour windows, the first 15–30 minutes of the week read 0.0–0.6. The window reached back into the weekend while the baseline days had full hours. Counting only open slots fixed that (`RvOpen`). The first 1–2 bars are then single-bar noise (0.0 to 5.0), hence `MARKET OPENING` until half the window is open.
+
+## Where it departs from the spec
+
+| Spec | 1.00 | Why |
+|---|---|---|
+| A line in a sub-window (`DisplayMode`, `LevelLines`, `ShowShortLine`), 5-line label | a chart panel in words, a 12-hour strip, figures in tooltips | Galib's request |
+| Baseline = mean of the 20 days | median by default, mean as an option | news days lift the mean; see the replay |
+| Deadband 0.02, plain 1.0 split, breadth on raw ratios | deadband 0.05, 0.05 hysteresis on words, the 1.0 split and busy pairs, busy judged on the smoothed ratio | flicker; see the replay |
+| 1-hour window on every bar | only open slots count, no reading in the first half hour after a weekend | Monday's first bars read near 0 |
+| Breadth count | the same count, plus the leading currencies | Galib's extra; currencies, never pairs |
+| `MaxHistoryDays`, incremental updates | dropped: a full recalculation once per bar | nothing is drawn per chart bar, so 28 × 7,500 bars per bar is cheap |
+| Inputs without a prefix (`SymbolSuffix`) | house `Inp` prefix, plus `InpSymbolMap` | house style; the map lets you drop a pair on purpose to test 27/28 |
+| Sunday D1 bars skipped | weekend (Sat and Sun) D1 bars skipped | Saturday bars are just as short |
+
+## Code map
+
+| Function | |
+|---|---|
+| `CheckSettings` | validates the base timeframe, clamps the counts |
+| `LoadBrokerSymbols`, `TrySymbol`, `ScanSymbol` | a copy of FxMomentumMatrix's lookup (`Include/FxMomentumMatrix.mqh`), which sits in FMM's body include and can't be included alone |
+| `ResolvePair`, `ResolvePairs` | names, prefix, suffix, `InpSymbolMap` |
+| `BarRS`, `MedianOf`, `BaseOf` | Rogers-Satchell, median, the baseline's median or mean |
+| `LoadPairM5`, `BuildOpen` | bars onto the grid, open slots |
+| `BaselineDays`, `RvOpen`, `PairRatio`, `PairToday` | the seasonal baseline, one pair's ratio and today |
+| `MarketAt` | one slot: per-pair ratios and their median, opening |
+| `BuildHistory` | the last 14 hours, EMA, direction, words, states, busy pairs, strip, today, mode |
+| `Leaders`, `InsightText` | leading currencies and the insight line |
+| `LoadPairD1`, `PairVol`, `Aggregate`, `CalcDaily` | daily vol, percentile, the week's state |
+| `LevelOf`, `LevelLow`, `StateOf`, `*Text`, `*Color` | words and colours |
+| `*Tip` | the tooltips with the figures |
+| `DrawPanel`, `Row`, `MakeLabel`, `MakeRect`, `TextOrDelete` | the panel (FxMomentumPanel's helpers) |
+| `DebugLine` | `InpDebugLog` |
+
+## Known behaviour and limitations
+
+- **Realized, not implied (certain).** It confirms what volatility is doing now; it says nothing about what options markets expect next.
+- **Level skew (certain).** High-vol pairs like GBPJPY lift the daily level, so read `This year` (its own percentile), not the %.
+- **Daylight saving (inference).** The baseline uses server time.
+  - **When:** for 2–3 weeks around a US / EU clock change, the London open sits an hour off against some baseline days. The worst window is the gap between the EU change (late October) and the US change (early November), and the same in March.
+  - **Effect:** readings around the opens may be off.
+  - **Mitigation:** New York close servers (Fusion, FTMO) follow US DST, which limits this.
+- **Broker data (certain).** Bars are built from each broker's bid quotes, so values differ a little between Fusion, FTMO and others.
+- **History needed (certain).** It needs about 4 weeks of M5 history on every pair. A new terminal shows `LOADING`, then the pairs that loaded, then `Needs 10 weekdays of history first.` if the broker keeps less.
+- **Monday 00:00 – 00:30** shows `MARKET OPENING`.
+- **The first two hours of the server day** show `Too early to tell` for Today.
+- **Late crosses:** a cross that ticks late into a bar is caught by the 60-s second pass. Bars that arrive later still (history repairs) change a closed reading.
+
+## Testing a change
+
+1. **JS copy:** change `research/fxvol_test/fxv_rules.js` the same way as the `.mq5`.
+2. **Replay:** rerun `node fxv_replay.js "<Fusion history dir>"`. Compare with the tables above: the acceptance checks, the word mix and the change counts. `name=value` arguments override any setting, e.g. `baseline=mean deadband=0.02 levelHyst=0`.
+3. **Deploy:** `deploy.ps1` must end with 0 errors, 0 warnings in every terminal.
+4. **On a chart (Galib):**
+   - Fusion shows no amber pair count (28 of 28).
+   - `InpSymbolMap` `NZDCHF=XXX` gives `27 of 28`, with NZDCHF named in the title tooltip.
+   - The Experts log shows the first-calculation time.
+   - With `InpDebugLog` on for an hour, the log lines should match `node fxv_replay.js "<dir>" dump=<YYYY-MM-DD>` for the same bars. Run the dump once the terminal has written the new bars to its `M5.hc`, which happens when MT5 closes.
+5. **Docs:** update these notes, the README row and section, and CHANGELOG.

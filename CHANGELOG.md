@@ -2,6 +2,30 @@
 
 Versions match `#property version` in each `.mq5`.
 
+## FXVolIndex
+
+### 1.00 (2026-11-05)
+- **New** (Galib's spec of 5 Nov, built as a dashboard at his request): one volatility reading for the whole FX market from the 28 major and minor pairs, in words. It is a chart panel, top-right by default, with no line.
+  - **Chip:** the last hour against normal for this time of day (VERY QUIET … EXTREME), and heating up / cooling / settling / waking up in the spec's four colours.
+  - **Insight line:** broad, narrow (naming the currency when at least 5 of its pairs are busy), mixed, quiet or normal.
+  - **Last 12h:** one small bar per trading hour.
+  - **Today / This week / This year:** today so far against normal by this time; the 5-day against the 20-day vol and its direction; the 20-day vol's percentile over 250 days.
+  - **Figures:** in each row's tooltip.
+- **Engine as the spec:**
+  - Rogers-Satchell variance per bar, on M5 bars aligned by timestamp.
+  - Each pair's last hour against the same hour on the last 20 weekdays, holidays left out, capped at 5. Then the median across pairs and an EMA(3).
+  - Daily vol: √(260 × mean RS) × 100 over 20 and 5 completed D1 bars, mean of the pairs.
+- **Changed from the spec after the replay** (each one is an input; the spec's value is still available):
+  - **Baseline:** the median of the 20 days, not the mean. With the mean, the US data and FOMC hours read quiet on ordinary days (0.66–0.81), and the index centred on 0.90.
+  - **Flicker:** deadband 0.05 (spec 0.02) and a 0.05 hysteresis on the words, the 1.0 split and busy pairs, with busy judged on each pair's smoothed ratio. The chip changed 46 times a day before, 27 now.
+  - **After a weekend:** only open slots count in the hour, and there is no reading for the first half hour (`MARKET OPENING`). Monday's first bars had read near 0.
+- **Replay** (`research/fxvol_test/`, not in git; Fusion demo, 13 Aug – 30 Oct 2026, 57 weekdays):
+  - **Normal days:** median 1.02, 54 of 57 days within 0.8–1.25, every server hour 0.96–1.05.
+  - **NFP:** 3.21 (4 Sep) and 2.91 (2 Oct) on the release bar.
+  - **Daily vol:** 4.8–8.4%.
+  - **Bad data:** no negative RS.
+- Object prefix `FXV_`. Needs `Include/IndexSessions.mqh`.
+
 ## SmaEngulfScanner
 
 ### 1.26 (2026-11-01)
