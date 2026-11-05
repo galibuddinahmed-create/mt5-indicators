@@ -261,6 +261,14 @@ The default is the middle row. The chip changes about every 50 minutes on averag
 | `DrawPanel`, `Row`, `MakeLabel`, `MakeRect`, `TextOrDelete` | the panel (FxMomentumPanel's helpers) |
 | `DebugLine` | `InpDebugLog` |
 
+## Volatility by hour and weekday
+
+The chip compares each hour with the same hour on past days, so it never says which hours are busy in general. [FxVolatilityByHour.md](FxVolatilityByHour.md) answers that with the same measure (Rogers-Satchell, the median of the 28 pairs, each pair's last 20 days), over four years of Fusion's M15 bars checked on FTMO:
+- **Busiest:** 15:00–18:00 MT5, peaking at 17:00.
+- **Second:** the London open at 10:00.
+- **Quietest:** 22:00–00:00 and 06:00–08:00.
+- **Days:** Monday is the quietest day, Wednesday to Friday the busiest.
+
 ## Known behaviour and limitations
 
 - **Realized, not implied (certain).** It confirms what volatility is doing now; it says nothing about what options markets expect next.

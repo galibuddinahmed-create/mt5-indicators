@@ -447,6 +447,10 @@ How volatile the whole FX market is, in words. Attach it to any chart (the chart
   - the chip reads NORMAL 78% of the time, BUSY 16%, QUIET 3%, VERY BUSY 2.5% and EXTREME 0.5%, and changes about every 50 minutes.
 - **Broker names:** found automatically, with a prefix and suffix if needed. `NAME=BROKER` in "Broker names it can't find" covers the rest. A pair that isn't found is left out, and the title shows `27 of 28`.
 - **History:** it needs about 4 weeks of M5 history on each pair. The first time, it may show LOADING for up to a minute.
+- **Which hours and weekdays move most:** [docs/FxVolatilityByHour.md](docs/FxVolatilityByHour.md), the same measure over four years.
+  - **Busiest:** 15:00–18:00 MT5 (17:00–20:00 UAE now, 16:00–19:00 in summer).
+  - **Quietest:** 22:00–00:00 and 06:00–08:00 MT5.
+  - **Days:** Monday quietest; Wednesday to Friday busiest.
 
 Every input, how each word is chosen, the replay and where it departs from the spec: [docs/FXVolIndex.md](docs/FXVolIndex.md).
 

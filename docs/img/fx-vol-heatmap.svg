@@ -1,0 +1,244 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 902 390" width="902" height="390" font-family="Segoe UI, Helvetica, Arial, sans-serif">
+<rect width="902" height="390" fill="#ffffff"/>
+<text x="16" y="24" font-size="15" font-weight="600" fill="#12161c">FX volatility by hour and weekday (28 pairs, Fusion M15, Oct 2022 - Oct 2026)</text>
+<text x="16" y="42" font-size="12" fill="#4a525e">1.0 = an average hour of each pair's last 20 days; median of the 28 pairs; about 205 days per square</text>
+<text x="110" y="58" font-size="10" text-anchor="end" fill="#12161c">MT5</text>
+<text x="134" y="58" font-size="10" text-anchor="middle" fill="#12161c" font-family="Consolas, Menlo, monospace">00</text>
+<text x="166" y="58" font-size="10" text-anchor="middle" fill="#12161c" font-family="Consolas, Menlo, monospace">01</text>
+<text x="198" y="58" font-size="10" text-anchor="middle" fill="#12161c" font-family="Consolas, Menlo, monospace">02</text>
+<text x="230" y="58" font-size="10" text-anchor="middle" fill="#12161c" font-family="Consolas, Menlo, monospace">03</text>
+<text x="262" y="58" font-size="10" text-anchor="middle" fill="#12161c" font-family="Consolas, Menlo, monospace">04</text>
+<text x="294" y="58" font-size="10" text-anchor="middle" fill="#12161c" font-family="Consolas, Menlo, monospace">05</text>
+<text x="326" y="58" font-size="10" text-anchor="middle" fill="#12161c" font-family="Consolas, Menlo, monospace">06</text>
+<text x="358" y="58" font-size="10" text-anchor="middle" fill="#12161c" font-family="Consolas, Menlo, monospace">07</text>
+<text x="390" y="58" font-size="10" text-anchor="middle" fill="#12161c" font-family="Consolas, Menlo, monospace">08</text>
+<text x="422" y="58" font-size="10" text-anchor="middle" fill="#12161c" font-family="Consolas, Menlo, monospace">09</text>
+<text x="454" y="58" font-size="10" text-anchor="middle" fill="#12161c" font-family="Consolas, Menlo, monospace">10</text>
+<text x="486" y="58" font-size="10" text-anchor="middle" fill="#12161c" font-family="Consolas, Menlo, monospace">11</text>
+<text x="518" y="58" font-size="10" text-anchor="middle" fill="#12161c" font-family="Consolas, Menlo, monospace">12</text>
+<text x="550" y="58" font-size="10" text-anchor="middle" fill="#12161c" font-family="Consolas, Menlo, monospace">13</text>
+<text x="582" y="58" font-size="10" text-anchor="middle" fill="#12161c" font-family="Consolas, Menlo, monospace">14</text>
+<text x="614" y="58" font-size="10" text-anchor="middle" fill="#12161c" font-family="Consolas, Menlo, monospace">15</text>
+<text x="646" y="58" font-size="10" text-anchor="middle" fill="#12161c" font-family="Consolas, Menlo, monospace">16</text>
+<text x="678" y="58" font-size="10" text-anchor="middle" fill="#12161c" font-family="Consolas, Menlo, monospace">17</text>
+<text x="710" y="58" font-size="10" text-anchor="middle" fill="#12161c" font-family="Consolas, Menlo, monospace">18</text>
+<text x="742" y="58" font-size="10" text-anchor="middle" fill="#12161c" font-family="Consolas, Menlo, monospace">19</text>
+<text x="774" y="58" font-size="10" text-anchor="middle" fill="#12161c" font-family="Consolas, Menlo, monospace">20</text>
+<text x="806" y="58" font-size="10" text-anchor="middle" fill="#12161c" font-family="Consolas, Menlo, monospace">21</text>
+<text x="838" y="58" font-size="10" text-anchor="middle" fill="#12161c" font-family="Consolas, Menlo, monospace">22</text>
+<text x="870" y="58" font-size="10" text-anchor="middle" fill="#12161c" font-family="Consolas, Menlo, monospace">23</text>
+<text x="110" y="70" font-size="10" text-anchor="end" fill="#4a525e">UAE Nov-Mar</text>
+<text x="134" y="70" font-size="10" text-anchor="middle" fill="#4a525e" font-family="Consolas, Menlo, monospace">02</text>
+<text x="166" y="70" font-size="10" text-anchor="middle" fill="#4a525e" font-family="Consolas, Menlo, monospace">03</text>
+<text x="198" y="70" font-size="10" text-anchor="middle" fill="#4a525e" font-family="Consolas, Menlo, monospace">04</text>
+<text x="230" y="70" font-size="10" text-anchor="middle" fill="#4a525e" font-family="Consolas, Menlo, monospace">05</text>
+<text x="262" y="70" font-size="10" text-anchor="middle" fill="#4a525e" font-family="Consolas, Menlo, monospace">06</text>
+<text x="294" y="70" font-size="10" text-anchor="middle" fill="#4a525e" font-family="Consolas, Menlo, monospace">07</text>
+<text x="326" y="70" font-size="10" text-anchor="middle" fill="#4a525e" font-family="Consolas, Menlo, monospace">08</text>
+<text x="358" y="70" font-size="10" text-anchor="middle" fill="#4a525e" font-family="Consolas, Menlo, monospace">09</text>
+<text x="390" y="70" font-size="10" text-anchor="middle" fill="#4a525e" font-family="Consolas, Menlo, monospace">10</text>
+<text x="422" y="70" font-size="10" text-anchor="middle" fill="#4a525e" font-family="Consolas, Menlo, monospace">11</text>
+<text x="454" y="70" font-size="10" text-anchor="middle" fill="#4a525e" font-family="Consolas, Menlo, monospace">12</text>
+<text x="486" y="70" font-size="10" text-anchor="middle" fill="#4a525e" font-family="Consolas, Menlo, monospace">13</text>
+<text x="518" y="70" font-size="10" text-anchor="middle" fill="#4a525e" font-family="Consolas, Menlo, monospace">14</text>
+<text x="550" y="70" font-size="10" text-anchor="middle" fill="#4a525e" font-family="Consolas, Menlo, monospace">15</text>
+<text x="582" y="70" font-size="10" text-anchor="middle" fill="#4a525e" font-family="Consolas, Menlo, monospace">16</text>
+<text x="614" y="70" font-size="10" text-anchor="middle" fill="#4a525e" font-family="Consolas, Menlo, monospace">17</text>
+<text x="646" y="70" font-size="10" text-anchor="middle" fill="#4a525e" font-family="Consolas, Menlo, monospace">18</text>
+<text x="678" y="70" font-size="10" text-anchor="middle" fill="#4a525e" font-family="Consolas, Menlo, monospace">19</text>
+<text x="710" y="70" font-size="10" text-anchor="middle" fill="#4a525e" font-family="Consolas, Menlo, monospace">20</text>
+<text x="742" y="70" font-size="10" text-anchor="middle" fill="#4a525e" font-family="Consolas, Menlo, monospace">21</text>
+<text x="774" y="70" font-size="10" text-anchor="middle" fill="#4a525e" font-family="Consolas, Menlo, monospace">22</text>
+<text x="806" y="70" font-size="10" text-anchor="middle" fill="#4a525e" font-family="Consolas, Menlo, monospace">23</text>
+<text x="838" y="70" font-size="10" text-anchor="middle" fill="#4a525e" font-family="Consolas, Menlo, monospace">00</text>
+<text x="870" y="70" font-size="10" text-anchor="middle" fill="#4a525e" font-family="Consolas, Menlo, monospace">01</text>
+<text x="110" y="82" font-size="10" text-anchor="end" fill="#4a525e">UAE Mar-Nov</text>
+<text x="134" y="82" font-size="10" text-anchor="middle" fill="#4a525e" font-family="Consolas, Menlo, monospace">01</text>
+<text x="166" y="82" font-size="10" text-anchor="middle" fill="#4a525e" font-family="Consolas, Menlo, monospace">02</text>
+<text x="198" y="82" font-size="10" text-anchor="middle" fill="#4a525e" font-family="Consolas, Menlo, monospace">03</text>
+<text x="230" y="82" font-size="10" text-anchor="middle" fill="#4a525e" font-family="Consolas, Menlo, monospace">04</text>
+<text x="262" y="82" font-size="10" text-anchor="middle" fill="#4a525e" font-family="Consolas, Menlo, monospace">05</text>
+<text x="294" y="82" font-size="10" text-anchor="middle" fill="#4a525e" font-family="Consolas, Menlo, monospace">06</text>
+<text x="326" y="82" font-size="10" text-anchor="middle" fill="#4a525e" font-family="Consolas, Menlo, monospace">07</text>
+<text x="358" y="82" font-size="10" text-anchor="middle" fill="#4a525e" font-family="Consolas, Menlo, monospace">08</text>
+<text x="390" y="82" font-size="10" text-anchor="middle" fill="#4a525e" font-family="Consolas, Menlo, monospace">09</text>
+<text x="422" y="82" font-size="10" text-anchor="middle" fill="#4a525e" font-family="Consolas, Menlo, monospace">10</text>
+<text x="454" y="82" font-size="10" text-anchor="middle" fill="#4a525e" font-family="Consolas, Menlo, monospace">11</text>
+<text x="486" y="82" font-size="10" text-anchor="middle" fill="#4a525e" font-family="Consolas, Menlo, monospace">12</text>
+<text x="518" y="82" font-size="10" text-anchor="middle" fill="#4a525e" font-family="Consolas, Menlo, monospace">13</text>
+<text x="550" y="82" font-size="10" text-anchor="middle" fill="#4a525e" font-family="Consolas, Menlo, monospace">14</text>
+<text x="582" y="82" font-size="10" text-anchor="middle" fill="#4a525e" font-family="Consolas, Menlo, monospace">15</text>
+<text x="614" y="82" font-size="10" text-anchor="middle" fill="#4a525e" font-family="Consolas, Menlo, monospace">16</text>
+<text x="646" y="82" font-size="10" text-anchor="middle" fill="#4a525e" font-family="Consolas, Menlo, monospace">17</text>
+<text x="678" y="82" font-size="10" text-anchor="middle" fill="#4a525e" font-family="Consolas, Menlo, monospace">18</text>
+<text x="710" y="82" font-size="10" text-anchor="middle" fill="#4a525e" font-family="Consolas, Menlo, monospace">19</text>
+<text x="742" y="82" font-size="10" text-anchor="middle" fill="#4a525e" font-family="Consolas, Menlo, monospace">20</text>
+<text x="774" y="82" font-size="10" text-anchor="middle" fill="#4a525e" font-family="Consolas, Menlo, monospace">21</text>
+<text x="806" y="82" font-size="10" text-anchor="middle" fill="#4a525e" font-family="Consolas, Menlo, monospace">22</text>
+<text x="838" y="82" font-size="10" text-anchor="middle" fill="#4a525e" font-family="Consolas, Menlo, monospace">23</text>
+<text x="870" y="82" font-size="10" text-anchor="middle" fill="#4a525e" font-family="Consolas, Menlo, monospace">00</text>
+<text x="110" y="109" font-size="12" text-anchor="end" fill="#12161c" font-weight="600">All days</text>
+<rect x="119" y="92" width="30" height="26" rx="3" fill="#b7d3f6"><title>All days 00:00 MT5: A bit quiet, 0.84</title></rect>
+<rect x="151" y="92" width="30" height="26" rx="3" fill="#6da7ec"><title>All days 01:00 MT5: Quiet, 0.66</title></rect>
+<rect x="183" y="92" width="30" height="26" rx="3" fill="#6da7ec"><title>All days 02:00 MT5: Quiet, 0.61</title></rect>
+<rect x="215" y="92" width="30" height="26" rx="3" fill="#b7d3f6"><title>All days 03:00 MT5: A bit quiet, 0.84</title></rect>
+<rect x="247" y="92" width="30" height="26" rx="3" fill="#b7d3f6"><title>All days 04:00 MT5: A bit quiet, 0.84</title></rect>
+<rect x="279" y="92" width="30" height="26" rx="3" fill="#6da7ec"><title>All days 05:00 MT5: Quiet, 0.70</title></rect>
+<rect x="311" y="92" width="30" height="26" rx="3" fill="#256abf"><title>All days 06:00 MT5: Very quiet, 0.60</title></rect>
+<rect x="343" y="92" width="30" height="26" rx="3" fill="#256abf"><title>All days 07:00 MT5: Very quiet, 0.59</title></rect>
+<rect x="375" y="92" width="30" height="26" rx="3" fill="#6da7ec"><title>All days 08:00 MT5: Quiet, 0.69</title></rect>
+<rect x="407" y="92" width="30" height="26" rx="3" fill="#e6e5df"><title>All days 09:00 MT5: Average, 0.97</title></rect>
+<rect x="439" y="92" width="30" height="26" rx="3" fill="#f5c2bd"><title>All days 10:00 MT5: A bit busy, 1.10</title></rect>
+<rect x="471" y="92" width="30" height="26" rx="3" fill="#e6e5df"><title>All days 11:00 MT5: Average, 1.00</title></rect>
+<rect x="503" y="92" width="30" height="26" rx="3" fill="#b7d3f6"><title>All days 12:00 MT5: A bit quiet, 0.89</title></rect>
+<rect x="535" y="92" width="30" height="26" rx="3" fill="#b7d3f6"><title>All days 13:00 MT5: A bit quiet, 0.81</title></rect>
+<rect x="567" y="92" width="30" height="26" rx="3" fill="#b7d3f6"><title>All days 14:00 MT5: A bit quiet, 0.87</title></rect>
+<rect x="599" y="92" width="30" height="26" rx="3" fill="#f5c2bd"><title>All days 15:00 MT5: A bit busy, 1.17</title></rect>
+<rect x="631" y="92" width="30" height="26" rx="3" fill="#e5736c"><title>All days 16:00 MT5: Busy, 1.26</title></rect>
+<rect x="663" y="92" width="30" height="26" rx="3" fill="#e5736c"><title>All days 17:00 MT5: Busy, 1.38</title></rect>
+<rect x="695" y="92" width="30" height="26" rx="3" fill="#e6e5df"><title>All days 18:00 MT5: Average, 1.03</title></rect>
+<rect x="727" y="92" width="30" height="26" rx="3" fill="#b7d3f6"><title>All days 19:00 MT5: A bit quiet, 0.80</title></rect>
+<rect x="759" y="92" width="30" height="26" rx="3" fill="#6da7ec"><title>All days 20:00 MT5: Quiet, 0.70</title></rect>
+<rect x="791" y="92" width="30" height="26" rx="3" fill="#6da7ec"><title>All days 21:00 MT5: Quiet, 0.64</title></rect>
+<rect x="823" y="92" width="30" height="26" rx="3" fill="#256abf"><title>All days 22:00 MT5: Very quiet, 0.57</title></rect>
+<rect x="855" y="92" width="30" height="26" rx="3" fill="#256abf"><title>All days 23:00 MT5: Very quiet, 0.54</title></rect>
+<text x="110" y="143" font-size="12" text-anchor="end" fill="#12161c">Monday</text>
+<rect x="119" y="126" width="30" height="26" rx="3" fill="#e6e5df"><title>Monday 00:00 MT5: Average, 0.95</title></rect>
+<rect x="151" y="126" width="30" height="26" rx="3" fill="#e6e5df"><title>Monday 01:00 MT5: Average, 0.95</title></rect>
+<rect x="183" y="126" width="30" height="26" rx="3" fill="#6da7ec"><title>Monday 02:00 MT5: Quiet, 0.69</title></rect>
+<rect x="215" y="126" width="30" height="26" rx="3" fill="#b7d3f6"><title>Monday 03:00 MT5: A bit quiet, 0.88</title></rect>
+<rect x="247" y="126" width="30" height="26" rx="3" fill="#b7d3f6"><title>Monday 04:00 MT5: A bit quiet, 0.85</title></rect>
+<rect x="279" y="126" width="30" height="26" rx="3" fill="#6da7ec"><title>Monday 05:00 MT5: Quiet, 0.68</title></rect>
+<rect x="311" y="126" width="30" height="26" rx="3" fill="#256abf"><title>Monday 06:00 MT5: Very quiet, 0.59</title></rect>
+<rect x="343" y="126" width="30" height="26" rx="3" fill="#256abf"><title>Monday 07:00 MT5: Very quiet, 0.57</title></rect>
+<rect x="375" y="126" width="30" height="26" rx="3" fill="#6da7ec"><title>Monday 08:00 MT5: Quiet, 0.68</title></rect>
+<rect x="407" y="126" width="30" height="26" rx="3" fill="#e6e5df"><title>Monday 09:00 MT5: Average, 0.94</title></rect>
+<rect x="439" y="126" width="30" height="26" rx="3" fill="#f5c2bd"><title>Monday 10:00 MT5: A bit busy, 1.10</title></rect>
+<rect x="471" y="126" width="30" height="26" rx="3" fill="#e6e5df"><title>Monday 11:00 MT5: Average, 0.98</title></rect>
+<rect x="503" y="126" width="30" height="26" rx="3" fill="#b7d3f6"><title>Monday 12:00 MT5: A bit quiet, 0.86</title></rect>
+<rect x="535" y="126" width="30" height="26" rx="3" fill="#b7d3f6"><title>Monday 13:00 MT5: A bit quiet, 0.80</title></rect>
+<rect x="567" y="126" width="30" height="26" rx="3" fill="#b7d3f6"><title>Monday 14:00 MT5: A bit quiet, 0.85</title></rect>
+<rect x="599" y="126" width="30" height="26" rx="3" fill="#e6e5df"><title>Monday 15:00 MT5: Average, 1.00</title></rect>
+<rect x="631" y="126" width="30" height="26" rx="3" fill="#f5c2bd"><title>Monday 16:00 MT5: A bit busy, 1.13</title></rect>
+<rect x="663" y="126" width="30" height="26" rx="3" fill="#f5c2bd"><title>Monday 17:00 MT5: A bit busy, 1.23</title></rect>
+<rect x="695" y="126" width="30" height="26" rx="3" fill="#e6e5df"><title>Monday 18:00 MT5: Average, 0.92</title></rect>
+<rect x="727" y="126" width="30" height="26" rx="3" fill="#6da7ec"><title>Monday 19:00 MT5: Quiet, 0.72</title></rect>
+<rect x="759" y="126" width="30" height="26" rx="3" fill="#6da7ec"><title>Monday 20:00 MT5: Quiet, 0.63</title></rect>
+<rect x="791" y="126" width="30" height="26" rx="3" fill="#256abf"><title>Monday 21:00 MT5: Very quiet, 0.59</title></rect>
+<rect x="823" y="126" width="30" height="26" rx="3" fill="#256abf"><title>Monday 22:00 MT5: Very quiet, 0.53</title></rect>
+<rect x="855" y="126" width="30" height="26" rx="3" fill="#256abf"><title>Monday 23:00 MT5: Very quiet, 0.46</title></rect>
+<text x="110" y="171" font-size="12" text-anchor="end" fill="#12161c">Tuesday</text>
+<rect x="119" y="154" width="30" height="26" rx="3" fill="#b7d3f6"><title>Tuesday 00:00 MT5: A bit quiet, 0.80</title></rect>
+<rect x="151" y="154" width="30" height="26" rx="3" fill="#256abf"><title>Tuesday 01:00 MT5: Very quiet, 0.59</title></rect>
+<rect x="183" y="154" width="30" height="26" rx="3" fill="#256abf"><title>Tuesday 02:00 MT5: Very quiet, 0.56</title></rect>
+<rect x="215" y="154" width="30" height="26" rx="3" fill="#b7d3f6"><title>Tuesday 03:00 MT5: A bit quiet, 0.83</title></rect>
+<rect x="247" y="154" width="30" height="26" rx="3" fill="#b7d3f6"><title>Tuesday 04:00 MT5: A bit quiet, 0.83</title></rect>
+<rect x="279" y="154" width="30" height="26" rx="3" fill="#6da7ec"><title>Tuesday 05:00 MT5: Quiet, 0.70</title></rect>
+<rect x="311" y="154" width="30" height="26" rx="3" fill="#6da7ec"><title>Tuesday 06:00 MT5: Quiet, 0.61</title></rect>
+<rect x="343" y="154" width="30" height="26" rx="3" fill="#6da7ec"><title>Tuesday 07:00 MT5: Quiet, 0.60</title></rect>
+<rect x="375" y="154" width="30" height="26" rx="3" fill="#6da7ec"><title>Tuesday 08:00 MT5: Quiet, 0.72</title></rect>
+<rect x="407" y="154" width="30" height="26" rx="3" fill="#e6e5df"><title>Tuesday 09:00 MT5: Average, 0.98</title></rect>
+<rect x="439" y="154" width="30" height="26" rx="3" fill="#f5c2bd"><title>Tuesday 10:00 MT5: A bit busy, 1.14</title></rect>
+<rect x="471" y="154" width="30" height="26" rx="3" fill="#e6e5df"><title>Tuesday 11:00 MT5: Average, 1.02</title></rect>
+<rect x="503" y="154" width="30" height="26" rx="3" fill="#e6e5df"><title>Tuesday 12:00 MT5: Average, 0.90</title></rect>
+<rect x="535" y="154" width="30" height="26" rx="3" fill="#b7d3f6"><title>Tuesday 13:00 MT5: A bit quiet, 0.81</title></rect>
+<rect x="567" y="154" width="30" height="26" rx="3" fill="#b7d3f6"><title>Tuesday 14:00 MT5: A bit quiet, 0.86</title></rect>
+<rect x="599" y="154" width="30" height="26" rx="3" fill="#f5c2bd"><title>Tuesday 15:00 MT5: A bit busy, 1.11</title></rect>
+<rect x="631" y="154" width="30" height="26" rx="3" fill="#f5c2bd"><title>Tuesday 16:00 MT5: A bit busy, 1.25</title></rect>
+<rect x="663" y="154" width="30" height="26" rx="3" fill="#e5736c"><title>Tuesday 17:00 MT5: Busy, 1.39</title></rect>
+<rect x="695" y="154" width="30" height="26" rx="3" fill="#e6e5df"><title>Tuesday 18:00 MT5: Average, 1.04</title></rect>
+<rect x="727" y="154" width="30" height="26" rx="3" fill="#b7d3f6"><title>Tuesday 19:00 MT5: A bit quiet, 0.80</title></rect>
+<rect x="759" y="154" width="30" height="26" rx="3" fill="#6da7ec"><title>Tuesday 20:00 MT5: Quiet, 0.69</title></rect>
+<rect x="791" y="154" width="30" height="26" rx="3" fill="#6da7ec"><title>Tuesday 21:00 MT5: Quiet, 0.62</title></rect>
+<rect x="823" y="154" width="30" height="26" rx="3" fill="#256abf"><title>Tuesday 22:00 MT5: Very quiet, 0.56</title></rect>
+<rect x="855" y="154" width="30" height="26" rx="3" fill="#256abf"><title>Tuesday 23:00 MT5: Very quiet, 0.50</title></rect>
+<text x="110" y="199" font-size="12" text-anchor="end" fill="#12161c">Wednesday</text>
+<rect x="119" y="182" width="30" height="26" rx="3" fill="#b7d3f6"><title>Wednesday 00:00 MT5: A bit quiet, 0.82</title></rect>
+<rect x="151" y="182" width="30" height="26" rx="3" fill="#6da7ec"><title>Wednesday 01:00 MT5: Quiet, 0.61</title></rect>
+<rect x="183" y="182" width="30" height="26" rx="3" fill="#256abf"><title>Wednesday 02:00 MT5: Very quiet, 0.59</title></rect>
+<rect x="215" y="182" width="30" height="26" rx="3" fill="#b7d3f6"><title>Wednesday 03:00 MT5: A bit quiet, 0.83</title></rect>
+<rect x="247" y="182" width="30" height="26" rx="3" fill="#b7d3f6"><title>Wednesday 04:00 MT5: A bit quiet, 0.85</title></rect>
+<rect x="279" y="182" width="30" height="26" rx="3" fill="#6da7ec"><title>Wednesday 05:00 MT5: Quiet, 0.71</title></rect>
+<rect x="311" y="182" width="30" height="26" rx="3" fill="#256abf"><title>Wednesday 06:00 MT5: Very quiet, 0.59</title></rect>
+<rect x="343" y="182" width="30" height="26" rx="3" fill="#256abf"><title>Wednesday 07:00 MT5: Very quiet, 0.57</title></rect>
+<rect x="375" y="182" width="30" height="26" rx="3" fill="#6da7ec"><title>Wednesday 08:00 MT5: Quiet, 0.70</title></rect>
+<rect x="407" y="182" width="30" height="26" rx="3" fill="#e6e5df"><title>Wednesday 09:00 MT5: Average, 0.98</title></rect>
+<rect x="439" y="182" width="30" height="26" rx="3" fill="#e6e5df"><title>Wednesday 10:00 MT5: Average, 1.08</title></rect>
+<rect x="471" y="182" width="30" height="26" rx="3" fill="#e6e5df"><title>Wednesday 11:00 MT5: Average, 0.99</title></rect>
+<rect x="503" y="182" width="30" height="26" rx="3" fill="#b7d3f6"><title>Wednesday 12:00 MT5: A bit quiet, 0.88</title></rect>
+<rect x="535" y="182" width="30" height="26" rx="3" fill="#b7d3f6"><title>Wednesday 13:00 MT5: A bit quiet, 0.82</title></rect>
+<rect x="567" y="182" width="30" height="26" rx="3" fill="#b7d3f6"><title>Wednesday 14:00 MT5: A bit quiet, 0.85</title></rect>
+<rect x="599" y="182" width="30" height="26" rx="3" fill="#f5c2bd"><title>Wednesday 15:00 MT5: A bit busy, 1.16</title></rect>
+<rect x="631" y="182" width="30" height="26" rx="3" fill="#f5c2bd"><title>Wednesday 16:00 MT5: A bit busy, 1.25</title></rect>
+<rect x="663" y="182" width="30" height="26" rx="3" fill="#c03434"><title>Wednesday 17:00 MT5: Very busy, 1.40</title></rect>
+<rect x="695" y="182" width="30" height="26" rx="3" fill="#e6e5df"><title>Wednesday 18:00 MT5: Average, 1.03</title></rect>
+<rect x="727" y="182" width="30" height="26" rx="3" fill="#b7d3f6"><title>Wednesday 19:00 MT5: A bit quiet, 0.79</title></rect>
+<rect x="759" y="182" width="30" height="26" rx="3" fill="#b7d3f6"><title>Wednesday 20:00 MT5: A bit quiet, 0.76</title></rect>
+<rect x="791" y="182" width="30" height="26" rx="3" fill="#6da7ec"><title>Wednesday 21:00 MT5: Quiet, 0.72</title></rect>
+<rect x="823" y="182" width="30" height="26" rx="3" fill="#6da7ec"><title>Wednesday 22:00 MT5: Quiet, 0.63</title></rect>
+<rect x="855" y="182" width="30" height="26" rx="3" fill="#256abf"><title>Wednesday 23:00 MT5: Very quiet, 0.54</title></rect>
+<text x="110" y="227" font-size="12" text-anchor="end" fill="#12161c">Thursday</text>
+<rect x="119" y="210" width="30" height="26" rx="3" fill="#b7d3f6"><title>Thursday 00:00 MT5: A bit quiet, 0.84</title></rect>
+<rect x="151" y="210" width="30" height="26" rx="3" fill="#6da7ec"><title>Thursday 01:00 MT5: Quiet, 0.63</title></rect>
+<rect x="183" y="210" width="30" height="26" rx="3" fill="#6da7ec"><title>Thursday 02:00 MT5: Quiet, 0.63</title></rect>
+<rect x="215" y="210" width="30" height="26" rx="3" fill="#b7d3f6"><title>Thursday 03:00 MT5: A bit quiet, 0.84</title></rect>
+<rect x="247" y="210" width="30" height="26" rx="3" fill="#b7d3f6"><title>Thursday 04:00 MT5: A bit quiet, 0.87</title></rect>
+<rect x="279" y="210" width="30" height="26" rx="3" fill="#6da7ec"><title>Thursday 05:00 MT5: Quiet, 0.71</title></rect>
+<rect x="311" y="210" width="30" height="26" rx="3" fill="#6da7ec"><title>Thursday 06:00 MT5: Quiet, 0.61</title></rect>
+<rect x="343" y="210" width="30" height="26" rx="3" fill="#6da7ec"><title>Thursday 07:00 MT5: Quiet, 0.60</title></rect>
+<rect x="375" y="210" width="30" height="26" rx="3" fill="#6da7ec"><title>Thursday 08:00 MT5: Quiet, 0.70</title></rect>
+<rect x="407" y="210" width="30" height="26" rx="3" fill="#e6e5df"><title>Thursday 09:00 MT5: Average, 0.98</title></rect>
+<rect x="439" y="210" width="30" height="26" rx="3" fill="#f5c2bd"><title>Thursday 10:00 MT5: A bit busy, 1.11</title></rect>
+<rect x="471" y="210" width="30" height="26" rx="3" fill="#e6e5df"><title>Thursday 11:00 MT5: Average, 1.01</title></rect>
+<rect x="503" y="210" width="30" height="26" rx="3" fill="#b7d3f6"><title>Thursday 12:00 MT5: A bit quiet, 0.88</title></rect>
+<rect x="535" y="210" width="30" height="26" rx="3" fill="#b7d3f6"><title>Thursday 13:00 MT5: A bit quiet, 0.84</title></rect>
+<rect x="567" y="210" width="30" height="26" rx="3" fill="#e6e5df"><title>Thursday 14:00 MT5: Average, 0.90</title></rect>
+<rect x="599" y="210" width="30" height="26" rx="3" fill="#c03434"><title>Thursday 15:00 MT5: Very busy, 1.50</title></rect>
+<rect x="631" y="210" width="30" height="26" rx="3" fill="#e5736c"><title>Thursday 16:00 MT5: Busy, 1.38</title></rect>
+<rect x="663" y="210" width="30" height="26" rx="3" fill="#c03434"><title>Thursday 17:00 MT5: Very busy, 1.41</title></rect>
+<rect x="695" y="210" width="30" height="26" rx="3" fill="#e6e5df"><title>Thursday 18:00 MT5: Average, 1.09</title></rect>
+<rect x="727" y="210" width="30" height="26" rx="3" fill="#b7d3f6"><title>Thursday 19:00 MT5: A bit quiet, 0.85</title></rect>
+<rect x="759" y="210" width="30" height="26" rx="3" fill="#6da7ec"><title>Thursday 20:00 MT5: Quiet, 0.75</title></rect>
+<rect x="791" y="210" width="30" height="26" rx="3" fill="#6da7ec"><title>Thursday 21:00 MT5: Quiet, 0.67</title></rect>
+<rect x="823" y="210" width="30" height="26" rx="3" fill="#6da7ec"><title>Thursday 22:00 MT5: Quiet, 0.61</title></rect>
+<rect x="855" y="210" width="30" height="26" rx="3" fill="#256abf"><title>Thursday 23:00 MT5: Very quiet, 0.51</title></rect>
+<text x="110" y="255" font-size="12" text-anchor="end" fill="#12161c">Friday</text>
+<rect x="119" y="238" width="30" height="26" rx="3" fill="#b7d3f6"><title>Friday 00:00 MT5: A bit quiet, 0.83</title></rect>
+<rect x="151" y="238" width="30" height="26" rx="3" fill="#6da7ec"><title>Friday 01:00 MT5: Quiet, 0.61</title></rect>
+<rect x="183" y="238" width="30" height="26" rx="3" fill="#256abf"><title>Friday 02:00 MT5: Very quiet, 0.60</title></rect>
+<rect x="215" y="238" width="30" height="26" rx="3" fill="#b7d3f6"><title>Friday 03:00 MT5: A bit quiet, 0.83</title></rect>
+<rect x="247" y="238" width="30" height="26" rx="3" fill="#b7d3f6"><title>Friday 04:00 MT5: A bit quiet, 0.81</title></rect>
+<rect x="279" y="238" width="30" height="26" rx="3" fill="#6da7ec"><title>Friday 05:00 MT5: Quiet, 0.69</title></rect>
+<rect x="311" y="238" width="30" height="26" rx="3" fill="#256abf"><title>Friday 06:00 MT5: Very quiet, 0.59</title></rect>
+<rect x="343" y="238" width="30" height="26" rx="3" fill="#256abf"><title>Friday 07:00 MT5: Very quiet, 0.59</title></rect>
+<rect x="375" y="238" width="30" height="26" rx="3" fill="#6da7ec"><title>Friday 08:00 MT5: Quiet, 0.69</title></rect>
+<rect x="407" y="238" width="30" height="26" rx="3" fill="#e6e5df"><title>Friday 09:00 MT5: Average, 0.97</title></rect>
+<rect x="439" y="238" width="30" height="26" rx="3" fill="#e6e5df"><title>Friday 10:00 MT5: Average, 1.07</title></rect>
+<rect x="471" y="238" width="30" height="26" rx="3" fill="#e6e5df"><title>Friday 11:00 MT5: Average, 1.00</title></rect>
+<rect x="503" y="238" width="30" height="26" rx="3" fill="#b7d3f6"><title>Friday 12:00 MT5: A bit quiet, 0.89</title></rect>
+<rect x="535" y="238" width="30" height="26" rx="3" fill="#b7d3f6"><title>Friday 13:00 MT5: A bit quiet, 0.79</title></rect>
+<rect x="567" y="238" width="30" height="26" rx="3" fill="#b7d3f6"><title>Friday 14:00 MT5: A bit quiet, 0.87</title></rect>
+<rect x="599" y="238" width="30" height="26" rx="3" fill="#e5736c"><title>Friday 15:00 MT5: Busy, 1.29</title></rect>
+<rect x="631" y="238" width="30" height="26" rx="3" fill="#e5736c"><title>Friday 16:00 MT5: Busy, 1.33</title></rect>
+<rect x="663" y="238" width="30" height="26" rx="3" fill="#c03434"><title>Friday 17:00 MT5: Very busy, 1.50</title></rect>
+<rect x="695" y="238" width="30" height="26" rx="3" fill="#e6e5df"><title>Friday 18:00 MT5: Average, 1.08</title></rect>
+<rect x="727" y="238" width="30" height="26" rx="3" fill="#b7d3f6"><title>Friday 19:00 MT5: A bit quiet, 0.84</title></rect>
+<rect x="759" y="238" width="30" height="26" rx="3" fill="#6da7ec"><title>Friday 20:00 MT5: Quiet, 0.71</title></rect>
+<rect x="791" y="238" width="30" height="26" rx="3" fill="#6da7ec"><title>Friday 21:00 MT5: Quiet, 0.62</title></rect>
+<rect x="823" y="238" width="30" height="26" rx="3" fill="#256abf"><title>Friday 22:00 MT5: Very quiet, 0.58</title></rect>
+<rect x="855" y="238" width="30" height="26" rx="3" fill="#6da7ec"><title>Friday 23:00 MT5: Quiet, 0.72</title></rect>
+<rect x="183" y="276" width="286" height="3" fill="#7a828e"/>
+<text x="184" y="290" font-size="11" fill="#4a525e">Tokyo (approx.)</text>
+<rect x="439" y="294" width="286" height="3" fill="#7a828e"/>
+<text x="440" y="308" font-size="11" fill="#4a525e">London</text>
+<rect x="599" y="312" width="286" height="3" fill="#7a828e"/>
+<text x="600" y="326" font-size="11" fill="#4a525e">New York</text>
+<rect x="16" y="340" width="14" height="14" rx="3" fill="#256abf"/><text x="36" y="351" font-size="12" fill="#12161c">Very quiet</text>
+<rect x="114" y="340" width="14" height="14" rx="3" fill="#6da7ec"/><text x="134" y="351" font-size="12" fill="#12161c">Quiet</text>
+<rect x="177" y="340" width="14" height="14" rx="3" fill="#b7d3f6"/><text x="197" y="351" font-size="12" fill="#12161c">A bit quiet</text>
+<rect x="282" y="340" width="14" height="14" rx="3" fill="#e6e5df"/><text x="302" y="351" font-size="12" fill="#12161c">Average</text>
+<rect x="359" y="340" width="14" height="14" rx="3" fill="#f5c2bd"/><text x="379" y="351" font-size="12" fill="#12161c">A bit busy</text>
+<rect x="457" y="340" width="14" height="14" rx="3" fill="#e5736c"/><text x="477" y="351" font-size="12" fill="#12161c">Busy</text>
+<rect x="513" y="340" width="14" height="14" rx="3" fill="#c03434"/><text x="533" y="351" font-size="12" fill="#12161c">Very busy</text>
+<text x="16" y="374" font-size="11" fill="#7a828e">Very quiet &lt; 0.60, quiet &lt; 0.75, a bit quiet &lt; 0.90, average &lt; 1.10, a bit busy &lt; 1.25, busy &lt; 1.40, very busy above</text>
+</svg>
