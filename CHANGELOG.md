@@ -4,6 +4,10 @@ Versions match `#property version` in each `.mq5`.
 
 ## FXVolIndex
 
+### 1.01 (2026-11-05)
+- **Publishes Today for SmaEngulfScanner** (Galib's request): every second, the Today reading goes to the terminal global variables `FXV_TODAY` (1.0 = a normal day so far; −1 while loading, in the first 2 hours of the server day or with no reading) and `FXV_TIME` (local time, the heartbeat). SmaEngulfScanner 1.28 keeps alerting after 15:00 London while it is above 1.0.
+- The Today tooltip says the scanner reads it. The panel, its words and the engine are unchanged.
+
 ### 1.00 (2026-11-05)
 - **New** (Galib's spec of 5 Nov, built as a dashboard at his request): one volatility reading for the whole FX market from the 28 major and minor pairs, in words. It is a chart panel, top-right by default, with no line.
   - **Chip:** the last hour against normal for this time of day (VERY QUIET … EXTREME), and heating up / cooling / settling / waking up in the spec's four colours.
@@ -27,6 +31,15 @@ Versions match `#property version` in each `.mq5`.
 - Object prefix `FXV_`. Needs `Include/IndexSessions.mqh`.
 
 ## SmaEngulfScanner
+
+### 1.28 (2026-11-05)
+- **Busy days** (Galib's request; "Busy days: after that, carry on...", on): after 15:00 London, alerts carry on until 2 hours before the New York close (15:00 New York) while FXVolIndex's Today is above 1.0. In UAE time that's to 00:00 now and 23:00 while the US is on summer time. On other days they stop at 15:00 London, as before.
+- **How it knows:** FXVolIndex 1.01 publishes Today as `FXV_TODAY` / `FXV_TIME`; the scanner reads them every scan, with the lists' 30 s heartbeat rule, and checks them at each alert. Without a live FXVolIndex in the same terminal, nothing changes from 1.27.
+- **New inputs:** `InpVolExtend` (on), `InpVolAbove` (1.0), `InpNyClose` (17:00 New York time, US daylight saving followed), `InpNyStopBefore` (120).
+- **Panel:** `alerts till 19:00 (busy: 00:00)` during the window, then `busy day: alerts till 00:00` or `not busy: quiet till 11:00` (`no FXVolIndex` / `no vol reading`). The info tooltip gives Today's figure.
+- **Replay, Tuesday to Friday, 15 Sep–30 Oct (n=28 days, direction Both, both lists):** 1.3 more alerts a day (95% range 0.4–2.3), 12.4 in all (95% range 9.7–15.2) instead of 11.2. The 35 extra alerts came on 8 days; Today was above 1.0 at 15:00 London on 14 of the 28 days. Without the Today rule those hours would add 4.1 a day.
+- **Checked** with a JavaScript copy of the window at 21 times from 27 Oct 2026 to 30 Mar 2027, across the UK and US clock changes, with FXVolIndex busy, not busy, missing and without a reading.
+- The signal rules and the alert log's columns are unchanged. Busy-day alerts go to the alert log and Ledger like any other.
 
 ### 1.27 (2026-11-05)
 - **Alerts start an hour before the London open** (Galib's request): "Start alerts this many minutes before the London open" defaults to 60 instead of 120, so the window is 07:00–15:00 London. In UAE time that's 11:00–19:00 now and 10:00–18:00 in UK summer time. 1.22 had the same start; 1.23–1.26 started at 06:00.

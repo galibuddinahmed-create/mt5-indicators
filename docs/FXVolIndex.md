@@ -1,6 +1,6 @@
 # FXVolIndex: design and maintenance notes
 
-Current version: **1.00**, object prefix `FXV_`. One file, `FXVolIndex.mq5`; it includes `Include/IndexSessions.mqh` for its string and date helpers.
+Current version: **1.01**, object prefix `FXV_`. One file, `FXVolIndex.mq5`; it includes `Include/IndexSessions.mqh` for its string and date helpers.
 
 These notes cover what the panel shows and how every word is chosen, the engine, every input, the replay on Fusion's data that set the defaults, where it departs from Galib's spec, the code map and how to test a change. Read them before changing it.
 
@@ -11,7 +11,7 @@ Galib's spec (*FX Volatility Index — MQL5 Indicator Spec*, 5 Nov 2026) asks fo
 - **Its own chart:** a full panel, top-right by default. It doesn't follow the chart's symbol or timeframe.
 - **All three extras:** name the currency behind a narrow move, the 12-hour strip, and exact figures only in tooltips.
 
-The pairs are inputs only: the panel names currencies, never pairs (the spec's rule). It shows **realized** volatility from MT5's bid bars, not implied volatility from options: what the market is doing now, not what it expects. Insight only: no alerts, signals or trades.
+The pairs are inputs only: the panel names currencies, never pairs (the spec's rule). It shows **realized** volatility from MT5's bid bars, not implied volatility from options: what the market is doing now, not what it expects. Insight only: no alerts, signals or trades of its own. Since 1.01 it publishes Today for SmaEngulfScanner's busy days ([below](#published-for-smaengulfscanner-101)).
 
 ## The panel
 
@@ -242,6 +242,17 @@ The default is the middle row. The chip changes about every 50 minutes on averag
 | Inputs without a prefix (`SymbolSuffix`) | house `Inp` prefix, plus `InpSymbolMap` | house style; the map lets you drop a pair on purpose to test 27/28 |
 | Sunday D1 bars skipped | weekend (Sat and Sun) D1 bars skipped | Saturday bars are just as short |
 
+## Published for SmaEngulfScanner (1.01)
+
+`Publish` runs every second from `OnTimer` and writes two temporary terminal global variables (F3 lists them; they go when the terminal closes):
+
+| Name | Value |
+|---|---|
+| `FXV_TODAY` | the Today reading (`g_today`, 1.0 = a normal day so far), or −1 while loading, in the first 2 hours of the server day, at the weekend or with no reading |
+| `FXV_TIME` | the local time it was written: the heartbeat, as CurrencyStrengthMatrix's `CSM_L_TIME` |
+
+SmaEngulfScanner 1.28+ reads them: while `FXV_TODAY` is above 1.0, its alerts carry on after 15:00 London until 15:00 New York. A heartbeat older than 30 s counts as no FXVolIndex, so removing the panel ends that within 30 s. Keep the names and the value; the scanner's `GV_FXV` and `VolBusy` depend on them. Several FXVolIndex panels in one terminal write the same value.
+
 ## Code map
 
 | Function | |
@@ -260,6 +271,7 @@ The default is the middle row. The chip changes about every 50 minutes on averag
 | `*Tip` | the tooltips with the figures |
 | `DrawPanel`, `Row`, `MakeLabel`, `MakeRect`, `TextOrDelete` | the panel (FxMomentumPanel's helpers) |
 | `DebugLine` | `InpDebugLog` |
+| `Publish` | `FXV_TODAY` / `FXV_TIME` for SmaEngulfScanner (1.01) |
 
 ## Volatility by hour and weekday
 
@@ -292,5 +304,6 @@ The chip compares each hour with the same hour on past days, so it never says wh
    - Fusion shows no amber pair count (28 of 28).
    - `InpSymbolMap` `NZDCHF=XXX` gives `27 of 28`, with NZDCHF named in the title tooltip.
    - The Experts log shows the first-calculation time.
+   - F3 shows `FXV_TODAY` equal to the Today tooltip's figure (−1 for the first 2 hours of the server day) and `FXV_TIME` updating every second (1.01).
    - With `InpDebugLog` on for an hour, the log lines should match `node fxv_replay.js "<dir>" dump=<YYYY-MM-DD>` for the same bars. Run the dump once the terminal has written the new bars to its `M5.hc`, which happens when MT5 closes.
 5. **Docs:** update these notes, the README row and section, and CHANGELOG.

@@ -16,11 +16,14 @@
 //|   Exact figures are in the tooltips. Every number is realized     |
 //|   volatility (Rogers-Satchell variance of bid bars), not implied. |
 //|   Insight only: no alerts, signals or trades. Object prefix FXV_. |
+//|   Since 1.01 it publishes Today for SmaEngulfScanner's busy-day   |
+//|   alerts: terminal global variables FXV_TODAY (-1 = no reading)   |
+//|   and FXV_TIME (local time, written every second).                |
 //|   Design notes: docs/FXVolIndex.md. The rules have a JavaScript   |
 //|   copy in research/fxvol_test/fxv_rules.js: change both.          |
 //+------------------------------------------------------------------+
 #property copyright   "Galib"
-#property version     "1.00"
+#property version     "1.01"
 #property description "FX volatility for the whole market, from the 28 major and minor pairs, in words."
 #property indicator_chart_window
 #property indicator_plots 0
@@ -101,6 +104,8 @@ input color            InpColorBuild         = C'38,190,170'; // Waking up (belo
 #define LATE_RECHECK   60        // s into the bar for a second pass (late crosses)
 #define TODAY_MIN_HRS  2         // hours of today's bars before "today" is judged
 #define DAILY_EXTRA    40        // dates beyond the percentile window, for the week's direction
+#define GV_TODAY       "FXV_TODAY" // 1.01: Today for SmaEngulfScanner, -1 = no reading
+#define GV_TIME        "FXV_TIME"  // ...and its heartbeat, local time (SmaEngulfScanner's list convention)
 
 #define MODE_NODATA    0
 #define MODE_LOADING   1
@@ -284,6 +289,23 @@ void OnTimer()
         }
    if(due)
       Recalc();
+   Publish();
+  }
+//+------------------------------------------------------------------+
+//| Today for SmaEngulfScanner (1.01): its busy-day alerts carry on   |
+//| after the London session while FXV_TODAY is above its level.      |
+//| Temporary global variables, gone when the terminal closes; a      |
+//| removed panel stops the heartbeat, which the scanner notices.     |
+//+------------------------------------------------------------------+
+void Publish()
+  {
+   double v = (g_mode == MODE_LIVE && !g_todayEarly && g_today >= 0.0) ? g_today : NA;
+   if(!GlobalVariableCheck(GV_TODAY))
+      GlobalVariableTemp(GV_TODAY);
+   GlobalVariableSet(GV_TODAY, v);
+   if(!GlobalVariableCheck(GV_TIME))
+      GlobalVariableTemp(GV_TIME);
+   GlobalVariableSet(GV_TIME, (double)TimeLocal());
   }
 //+------------------------------------------------------------------+
 void OnChartEvent(const int id, const long &lparam, const double &dparam,
@@ -1508,7 +1530,8 @@ string TodayTip()
    if(g_today < 0.0)
       return(StringFormat("Today so far against normal by this time of day, from %d hours after server midnight.", TODAY_MIN_HRS));
    return(StringFormat("Today so far vs normal by %s server time: %.2fx (median of %d pairs; since server midnight, "
-                       "against the same days as the hourly baseline). %s",
+                       "against the same days as the hourly baseline). %s "
+                       "SmaEngulfScanner reads it: above its level (1.0), its alerts carry on after the London session.",
                        HourText(SlotTime(g_kNow) + g_sec), g_today, g_todayN, LegendText()));
   }
 //+------------------------------------------------------------------+

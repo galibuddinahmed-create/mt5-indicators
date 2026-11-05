@@ -39,6 +39,10 @@
 //|  London close (15:00 London since 1.17), DST followed, Monday to |
 //|  Friday (1.10). Mondays off by default (1.25): no popup, push or |
 //|  alert-log line, so nothing reaches Ledger.                      |
+//|  Busy days (1.28): after 15:00 London, alerts carry on until 2   |
+//|  hours before the New York close (15:00 New York) while          |
+//|  FXVolIndex's Today is above 1.0 (FXV_TODAY / FXV_TIME). Without |
+//|  a live FXVolIndex in this terminal they stop at 15:00.          |
 //|  1.10: a list that stops updating gets a minute to come back     |
 //|  (the PC waking up, the indicator reloading) before it is off.   |
 //|  Alert log (1.13; alerts only since 1.20): every alert, with an   |
@@ -57,8 +61,8 @@
 //|  Design notes: docs/SmaEngulfScanner.md.                         |
 //+------------------------------------------------------------------+
 #property copyright   "Galib"
-#property version     "1.27"
-#define   SES_VERSION   "1.27"   // keep equal to #property version: the heartbeat tells Ledger which copy runs
+#property version     "1.28"
+#define   SES_VERSION   "1.28"   // keep equal to #property version: the heartbeat tells Ledger which copy runs
 #property description "The 28 FX pairs on the timeframes you pick: pullbacks to the SMA 20, then an engulfing or outside bar"
 #property description "in the daily bias' direction (CandleSetups' rules), with StochDivergence's blue line below 20 (BUY) /"
 #property description "above 80 (SELL). Alerts on a new one, optionally"
@@ -211,6 +215,10 @@ input string InpLondonClose    = "16:00";  // London close, London time
 // named InpStartBefore until 1.26: the new name makes charts that saved 120 load 60
 input int    InpStartMinutes   = 60;       // Start alerts this many minutes before the London open
 input int    InpStopBefore     = 60;       // ...and stop them this many minutes before the London close (no new trades then)
+input bool   InpVolExtend      = true;     // Busy days: after that, carry on while FXVolIndex says today is busier than normal
+input double InpVolAbove       = 1.0;      // ...busier: FXVolIndex's Today above this (1.0 = normal for the time of day)
+input string InpNyClose        = "17:00";  // ...until the New York close, New York time
+input int    InpNyStopBefore   = 120;      // ...less this many minutes
 input int    InpAlertWithin    = 15;       // Alert only within N seconds of the candle close; later ones are logged as late (0 = no limit)
 
 input group "Panel"
@@ -249,6 +257,7 @@ input string InpTemplate    = "regular currency pair ltf fx (clean)"; // Click: 
 #define LEDGER_LAG    30                   // s Ledger may take to read an alert before it counts as behind
 #define GV_CSM        "CSM_L_"     // published by CurrencyStrengthMatrix 2.92+
 #define GV_FMM        "FMMH1_L_"   // published by FxMomentumMatrix_H1 1.07+
+#define GV_FXV        "FXV_"       // FXV_TODAY / FXV_TIME, published by FXVolIndex 1.01+ (1.28)
 #define LIST_STALE    30           // s: a list whose heartbeat is older is not used
 #define LIST_GRACE    60           // s a list may be gone (PC waking up, indicator reloading) before it counts as off
 #define CLOSE_SECONDS 15           // scan every second in the first N seconds of each minute (1.14; 15 since 1.16, as InpAlertWithin)
@@ -380,6 +389,9 @@ int             g_pushState    = PUSH_OK; // PUSH_*, checked every scan while pu
 bool            g_pushWarned   = false;  // the "not set up" popup has been shown
 int             g_lonOpenMin   = 420;    // when alerts start: InpLondonOpen - InpStartMinutes, minutes after midnight London time
 int             g_lonCloseMin  = 900;    // when alerts end: InpLondonClose - InpStopBefore, minutes after midnight London time
+int             g_nyEndMin     = 900;    // busy days (1.28): InpNyClose - InpNyStopBefore, minutes after midnight New York time
+bool            g_fxvLive      = false;  // FXVolIndex's heartbeat is fresh (1.28)
+double          g_fxvToday     = -1.0;   // its Today reading, -1 = none
 datetime        g_started      = 0;      // Ledger link (1.21): TimeGMT() at start-up
 datetime        g_lastBeat     = 0;      // local time of the last heartbeat
 string          g_lastAlertId  = "";     // the last alert written to the log
@@ -459,6 +471,14 @@ int OnInit()
    if(InpAlertWindow && (InpStartMinutes < 0 || InpStopBefore < 0 || g_lonOpenMin < 0 || g_lonCloseMin < 0))
      {
       Print("SmaEngulfScanner: start and stop alerts 0 or more minutes before the London open and close, and not before midnight London time.");
+      return(INIT_PARAMETERS_INCORRECT);
+     }
+   g_nyEndMin = ParseHHMM(InpNyClose) - InpNyStopBefore;   // 1.28: busy days carry on to here
+   if(InpAlertWindow && InpVolExtend && (ParseHHMM(InpNyClose) < 0 || ParseHHMM(InpNyClose) >= 1440 || InpNyStopBefore < 0
+                                         || g_nyEndMin < 0 || InpVolAbove < 0.0))
+     {
+      Print("SmaEngulfScanner: the New York close must be a time like 17:00, busy-day alerts must stop 0 or more minutes "
+            "before it and not before midnight New York time, and the busy level must be 0 or more.");
       return(INIT_PARAMETERS_INCORRECT);
      }
    if(InpAlertWithin < 0)
@@ -950,6 +970,18 @@ void ReadLists()
    g_csmLost = g_csmLive ? 0 : ((g_csmLost > 0 && !gap) ? g_csmLost : now);
    g_fmmLost = g_fmmLive ? 0 : ((g_fmmLost > 0 && !gap) ? g_fmmLost : now);
    g_lastRead = now;
+
+   // FXVolIndex's Today (1.28): FXV_TODAY, with the same heartbeat rule
+   datetime fxvBeat = ListBeat(GV_FXV);
+   g_fxvLive  = (fxvBeat > 0 && now - fxvBeat <= LIST_STALE);
+   g_fxvToday = (g_fxvLive && GlobalVariableCheck(GV_FXV + "TODAY")) ? GlobalVariableGet(GV_FXV + "TODAY") : -1.0;
+  }
+
+//+------------------------------------------------------------------+
+// busy day (1.28): FXVolIndex is live and its Today is above InpVolAbove
+bool VolBusy()
+  {
+   return(g_fxvLive && g_fxvToday >= 0.0 && g_fxvToday > InpVolAbove);
   }
 
 //+------------------------------------------------------------------+
@@ -1095,13 +1127,24 @@ string MissingText()
 //| in GMT: [day + start - London offset, day + end - London offset), |
 //| a day longer if the end comes first. Monday to Friday only        |
 //| (1.10): `day` is also the window's date in London.                |
+//| Busy days (1.28): [c, e) is open too while VolBusy(). e is        |
+//| InpNyClose - InpNyStopBefore in New York time with its daylight   |
+//| saving (15:00 New York, 19:00 / 20:00 GMT); e = c when it's off   |
+//| or the New York end comes first.                                  |
 //+------------------------------------------------------------------+
-void WindowOn(const datetime day, datetime &o, datetime &c)
+void WindowOn(const datetime day, datetime &o, datetime &c, datetime &e)
   {
    o = (datetime)((long)day + g_lonOpenMin * 60 - ZoneOffsetSec(Z_LON, day));
    c = (datetime)((long)day + g_lonCloseMin * 60 - ZoneOffsetSec(Z_LON, day));
    if(c <= o)
       c += 86400;
+   e = c;
+   if(InpVolExtend)
+     {
+      datetime ny = (datetime)((long)day + g_nyEndMin * 60 - ZoneOffsetSec(Z_NY, day));
+      if(ny > c)
+         e = ny;
+     }
   }
 
 //+------------------------------------------------------------------+
@@ -1126,31 +1169,34 @@ bool MondayOff()
   }
 
 //+------------------------------------------------------------------+
-// the window open at `now` (o <= now), or else the next one; false if
-// none in the next week. Windows never overlap, so the first one still
-// open at `now` is it.
-bool NextWindow(const datetime now, datetime &o, datetime &c)
+// the window open at `now` (o <= now < e, its busy-day part included),
+// or else the next one; false if none in the next week. Windows never
+// overlap, so the first one still open at `now` is it.
+bool NextWindow(const datetime now, datetime &o, datetime &c, datetime &e)
   {
    for(int k = -1; k <= 8; k++)
      {
       datetime day = DayStart(now) + k * 86400;
       if(!WindowDay(day))
          continue;
-      WindowOn(day, o, c);
-      if(c > now)
+      WindowOn(day, o, c, e);
+      if(e > now)
          return(true);
      }
    return(false);
   }
 
 //+------------------------------------------------------------------+
-// alerts may go out now (with InpAlertWindow off: always, except on a Monday that is off)
+// alerts may go out now (with InpAlertWindow off: always, except on a
+// Monday that is off); in the busy-day part only while VolBusy() (1.28)
 bool InAlertWindow()
   {
    if(!InpAlertWindow)
       return(!MondayOff());
-   datetime now = TimeGMT(), o, c;
-   return(NextWindow(now, o, c) && now >= o);
+   datetime now = TimeGMT(), o, c, e;
+   if(!NextWindow(now, o, c, e) || now < o)
+      return(false);
+   return(now < c || VolBusy());
   }
 
 //+------------------------------------------------------------------+
@@ -1163,28 +1209,50 @@ datetime PcTime(const datetime gmt)
   }
 
 //+------------------------------------------------------------------+
-// the current or next window on this PC's clock, e.g. "now Tue 11:00-19:00"
+// the current or next window on this PC's clock, e.g. "now Tue
+// 11:00-19:00, on busy days to 00:00"
 string WindowText()
   {
-   datetime now = TimeGMT(), o, c;
-   if(!NextWindow(now, o, c))
+   datetime now = TimeGMT(), o, c, e;
+   if(!NextWindow(now, o, c, e))
       return("none in the next week");
-   return((now >= o ? "now " : "next ") + CandleTime(PcTime(o)) + "-" + TimeToString(PcTime(c), TIME_MINUTES));
+   return((now >= o ? "now " : "next ") + CandleTime(PcTime(o)) + "-" + TimeToString(PcTime(c), TIME_MINUTES)
+          + (e > c ? ", on busy days to " + TimeToString(PcTime(e), TIME_MINUTES) : ""));
   }
 
 //+------------------------------------------------------------------+
-// "alerts till 19:00" inside the window, "quiet till 11:00" outside (PC
-// clock), with the day when the next one is more than a day off: after
-// Friday's window "quiet till Mon 11:00" ("Tue" with InpNoMonday, and
-// all through a Monday that is off)
+// "quiet till 11:00" (PC clock), with the day when it is more than a
+// day off: after Friday's window "quiet till Mon 11:00" ("Tue" with
+// InpNoMonday, and all through a Monday that is off)
+string QuietTill(const datetime now, const datetime o)
+  {
+   return("quiet till " + (o - now > 86400 || MondayOff() ? CandleTime(PcTime(o)) : TimeToString(PcTime(o), TIME_MINUTES)));
+  }
+
+//+------------------------------------------------------------------+
+// the info line's window state, PC clock:
+// - inside the window: "alerts till 19:00 (busy: 00:00)", or "(no FXVolIndex)"
+// - after it, on a busy day (1.28): "busy day: alerts till 00:00"
+// - after it, on any other day: "not busy: quiet till 11:00", or
+//   "no FXVolIndex: ..." / "no vol reading: ..."
+// - outside: "quiet till 11:00"
 string WindowState()
   {
-   datetime now = TimeGMT(), o, c;
-   if(!NextWindow(now, o, c))
+   datetime now = TimeGMT(), o, c, e;
+   if(!NextWindow(now, o, c, e))
       return("quiet");
-   if(now >= o)
-      return("alerts till " + TimeToString(PcTime(c), TIME_MINUTES));
-   return("quiet till " + (o - now > 86400 || MondayOff() ? CandleTime(PcTime(o)) : TimeToString(PcTime(o), TIME_MINUTES)));
+   if(now < o)
+      return(QuietTill(now, o));
+   if(now < c)
+      return("alerts till " + TimeToString(PcTime(c), TIME_MINUTES)
+             + (e > c ? (g_fxvLive ? " (busy: " + TimeToString(PcTime(e), TIME_MINUTES) + ")" : " (no FXVolIndex)") : ""));
+   if(VolBusy())
+      return("busy day: alerts till " + TimeToString(PcTime(e), TIME_MINUTES));
+   string why = !g_fxvLive ? "no FXVolIndex" : (g_fxvToday < 0.0 ? "no vol reading" : "not busy");
+   datetime o2, c2, e2;
+   if(!NextWindow(e, o2, c2, e2))
+      return(why + ": quiet");
+   return(why + ": " + QuietTill(now, o2));
   }
 
 //+------------------------------------------------------------------+
@@ -2659,6 +2727,11 @@ void DrawPanel()
                  + (InpStopBefore > 0 ? StringFormat("%d min before ", InpStopBefore) : "") + "the London close (" + InpLondonClose
                  + " London), " + WindowText() + " on this PC's clock; daylight saving is followed. "
                  "Outside it the grid still shows every signal, but there's no popup or push.";
+   if(InpAlertWindow && InpVolExtend)
+      infoTip += StringFormat(" Busy days: after that, alerts carry on until %d min before the New York close (%s New York) "
+                              "while FXVolIndex's Today is above %.2f", InpNyStopBefore, InpNyClose, InpVolAbove)
+                 + (!g_fxvLive ? "; FXVolIndex isn't running in this terminal, so they stop at the usual time."
+                    : (g_fxvToday < 0.0 ? "; it has no reading yet." : StringFormat("; now %.2f.", g_fxvToday)));
    if(InpNoMonday)
       infoTip += " On Mondays (London time) the grid still shows every signal, but nothing alerts or goes to the alert log, so Ledger doesn't record them.";
    if(InpLedgerLink)
