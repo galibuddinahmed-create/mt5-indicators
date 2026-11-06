@@ -2,7 +2,7 @@
 
 Everything needed to change this indicator safely: what it does, how each part works, why it works that way, and what to test. User-facing basics are in the [README](../README.md#smaengulfscanner). Version history is in [CHANGELOG.md](../CHANGELOG.md).
 
-Current version: **1.31** (`#property version` in `SmaEngulfScanner.mq5`). Object prefix `SES_`.
+Current version: **1.32** (`#property version` in `SmaEngulfScanner.mq5`). Object prefix `SES_`.
 ## Purpose
 
 Galib trades pullbacks in the direction of the bigger picture. On the BUY side (price above today's pivot point and the 20 SMA higher than 5 candles ago, since 1.26), price pulls back to the 20 SMA (or within a hair of it) and StochDivergence's blue line goes below 20. Then a bullish engulfing closes at or beyond the 78.6% fib level of its own range. The SELL side is the mirror case, with the blue line above 80. The trigger also closes on the trade side of the M30 EMA 200: above it for a BUY, below for a SELL. Once the day has reached DailyPivots' R3 or S3, nothing more on that pair until the next day. The scanner watches for that on the 28 FX pairs:
@@ -10,7 +10,6 @@ Galib trades pullbacks in the direction of the bigger picture. On the BUY side (
 - **Panel:** a grid of every pair × every timeframe turned on. Each cell shows a pullback that's ready (`touch`) or a BUY / SELL. Each row also shows the daily bias and the CSM / FMM lists.
 - **Alert:** an MT5 popup when a BUY / SELL candle closes, and (since 1.04, on by default) a push to the MT5 app on Galib's phone.
 - **List mode:** alerts only for pairs that CurrencyStrengthMatrix (CSM) and FxMomentumMatrix_H1 (FMM) both list in the alert's direction (since 1.12; before, either one). Galib keeps both open next to the scanner.
-- **Volatility filter (1.31):** alerts only when both of the pair's currencies are busier than normal for the hour in FXVolIndex, and never for candles closing 22:00–02:00 MT5 time. This replaced the alert hours around the London session.
 
 Decisions Galib made (2026-10-23):
 
@@ -25,10 +24,9 @@ Decisions Galib made (2026-10-23):
 | Bollinger rule (1.07) | a trigger that touches the middle band and the upper or lower band is invalid |
 | Windows with a longer pattern (1.07) | the SMA touch and the stochastic may be anywhere in the pattern, from the engulfed candle to the trigger |
 | Close side (Galib's clarification, 1.07) | a SELL's trigger closes below the 20 SMA, a BUY's above: `InpCloseTrendSide`, on since 1.00 |
-| Alert hours (1.08–1.30, replaced in 1.31) | popups and pushes only around the London session: from the Tokyo open (1.08–1.21), later an hour or two before the London open (1.22–1.30), to an hour before the London close (15:00 London since 1.17), Monday to Friday (1.10). Busy days ran to 15:00 New York (1.28–1.30). |
-| Volatility filter (1.31) | an alert only when both of the pair's currencies read above 1.0 in FXVolIndex: each currency's last hour against normal for that hour (Galib's choice over a per-currency Today). Without FXVolIndex, no alerts (Galib's choice). |
-| Quiet hours (1.31) | no alerts for candles closing from 22:00 to 02:00 MT5 time, every day: the only time rule left (Galib's rule) |
-| No Mondays (1.25–1.30) | on Mondays nothing alerted and nothing went to the alert log, so Ledger didn't record that day's setups (Galib's request). Gone in 1.31: Mondays alert again. |
+| Alert window (1.08) | popups and pushes only from an hour before the London open (07:00 London in 1.22 and since 1.27; 06:00 in 1.23–1.26; the Asian (Tokyo) open, 09:00 Tokyo, before) to an hour before the London close (15:00 London since 1.17; the close itself, 16:00 London, before), following the clock changes. Monday to Friday only since 1.10. Since 1.28, on a busy day (FXVolIndex's Today above 1.0) they carry on to 2 hours before the New York close (15:00 New York); since 1.29 they stop for the day after the first full hour from 15:00 London that reads 1.0 or below. |
+| No Mondays (1.25) | on by default: on Mondays nothing alerts and nothing goes to the alert log, so Ledger doesn't record that day's setups (Galib's request). The grid still shows them. |
+| Volatility filter tried and undone (1.31, 1.32) | 1.31 replaced the alert window with a per-currency FXVolIndex filter (both currencies above 1.0) and quiet hours 22:00–02:00 MT5. On Galib's 78 M5–M30 trend continuation trades it kept the weaker ones (−0.38R against +0.36R for this window), so 1.32 went back to 1.30's rules ([below](#tried-and-undone-the-volatility-filter-131)). |
 | Forward test, not backtest (1.13) | the system is discretionary, so Galib judges it on live trading only. The scanner logs every alert (1.20; every signal in 1.13–1.19), and Ledger records each as an accepted or a rejected trade. |
 | Lists going missing (1.10) | a list counts as off only after a minute without updates, so the PC waking up or CSM / FMM reloading gives no "paused / resumed" notice |
 | Pivot stop (1.09) | no signal on a pair once its day's high has reached DailyPivots' Fibonacci R3 or its low S3, in either direction, until the next day (Galib's rule) |
@@ -57,14 +55,14 @@ The FX template `regular currency pair ltf fx (clean)` has Bollinger Bands (20, 
 OnInit ──> pairs resolved, first scan after 1 s
 OnTimer ─> Scan() ─> DrawPanel() ─> set next timer
              │
-             ├─ ReadLists()                            CSM_L_* / FMMH1_L_* / FXV_* global variables
+             ├─ ReadLists()                            CSM_L_* / FMMH1_L_* global variables
              ├─ for each pair found
              │    ├─ CopyRates(D1, 10 bars)            today's PP, bias, R3 / S3 (D column)
              │    ├─ UpdateEma()                       M30 EMA200, recomputed when an M30 bar closes
              │    └─ for each timeframe turned on
              │         ├─ CopyRates(shift 0 .. BarsNeeded-1)
              │         ├─ EvalCell()                   PP, SMA, stochastic, direction, R3 / S3 hit, newest signal, its trendline break, touch
-             │         ├─ CheckNew()                   signal on the last closed candle, allowed by the lists and FXVolIndex (and the trendline setting)
+             │         ├─ CheckNew()                   signal on the last closed candle, allowed by the lists (and the trendline setting)
              │         └─ LogAlert()                   each alert to the alert CSV, for Ledger (1.20)
              ├─ CheckPause()                           popup when list mode has had no list for a minute
              ├─ SendAlerts()                           popup per signal, one combined push
@@ -345,15 +343,14 @@ CSM (2.92+) and FMM (1.07+) publish their lists as temporary terminal global var
 A signal alerts only when **all** of these hold:
 
 1. **It's on the last closed candle** (`sigAge == 0`).
-2. **The list mode allows it** (`Allowed`, within `Notifies`, which with `InpTlOnly` on also needs a trendline break, 1.24, and since 1.31 both currencies busy, `VolOk`), by lists worked out after the candle closed (1.14).
-   - **Waiting for FXVolIndex (1.31):** also until FXVolIndex has read the bar the candle closed on (`VolCaughtUp`, [below](#volatility-filter-and-quiet-hours-131)).
+2. **The list mode allows it** (`Allowed`, within `Notifies`, which with `InpTlOnly` on also needs a trendline break, 1.24), by lists worked out after the candle closed (1.14).
    - **Waiting for fresh lists:** the scanner notes when it first sees a signal's candle closed (`Cell.seenTime`, `seenAt`). It decides only once each live list the mode uses has a heartbeat newer than that (`ListsUpdatedSince`). With CSM 2.93 / FMM 1.11 that's a second or two; with older builds up to 5 s.
    - **Lists read:** at the start of each scan.
    - **Late joins:** a pair that joins a list later used to alert while the candle was fresh. Example: CADCHF M10 / M12 alerted at 15:15:32 on 26 October, 5 and 3 minutes after their candles closed, when CADCHF joined both lists. Since 1.15 that's item 7.
 3. **The candle is fresh:** it closed less than one bar ago in server time (TrendPatternScanner's `IsFresh`). Weekend and late-loaded candles are shown but never alerted.
 4. **It hasn't alerted before:** `SES_A_<symbol>_<tf>` stores the open time of the last candle alerted for that pair and timeframe.
 5. **Not start-up silence:** the first time a pair / timeframe is ever seen on a terminal (no global variable yet), during start-up, it is recorded silently. Start-up ends when a scan finishes with nothing pending, or after 12 retries.
-6. **Not in the quiet hours** (1.31, [below](#volatility-filter-and-quiet-hours-131)): the candle closed before 22:00 or from 02:00 MT5 time. A signal in them is recorded as alerted, so it doesn't fire when they end. 1.08–1.30 had an alert window around the London session instead.
+6. **Inside the alert window** (1.08, Monday to Friday since 1.10, no Mondays by default since 1.25, [below](#alert-window-inalertwindow-108)). A signal outside it is recorded as alerted, so it doesn't fire when the window opens.
 7. **Within 15 seconds of the close** (1.15, Galib's choice; 60 s in 1.15, 15 s since 1.16): `InpAlertWithin` seconds after the candle closed, by `TimeTradeServer`.
    - **Later:** a pair that joined the lists after the close, or a scanner that has just started or woken. The signal is recorded as alerted and logged with the fate `late`, without a popup or push.
    - **Why:** Galib enters at the next candle's open, so an alert minutes after the close can't be taken as his setup.
@@ -362,93 +359,103 @@ A signal alerts only when **all** of these hold:
 
 Output:
 
-- **Popup** (`InpAlerts`, on): `SMA engulf: M15 EURUSD BUY | engulfing after SMA20 touch, above PP, SMA rising, stoch 14 | trendline STRONG | EUR 1.32x, USD 1.15x | CSM buy, FMM up`.
+- **Popup** (`InpAlerts`, on): `SMA engulf: M15 EURUSD BUY | engulfing after SMA20 touch, above PP, SMA rising, stoch 14 | trendline STRONG | CSM buy, FMM up`.
   - The trigger is `engulfing`, `outside bar` or `engulfing + outside bar`.
   - The trendline part reads `trendline STRONG`, `trendline weak` or `no trendline break` (1.24, `TlText`).
   - The direction reads `above PP` / `below PP` (daily bias), `SMA rising` / `SMA falling` (slope), or both (`DirText`).
   - `stoch 14` is the blue line's low (BUY) / high (SELL) in the window; it's left out with the filter off.
-  - `EUR 1.32x, USD 1.15x` are the two currencies' FXVolIndex figures (1.31, `VolText`); left out with the volatility filter off.
   - The last part names the lists that have the pair this way; it's left out in "All pairs" mode.
 - **Push to the phone** (`InpPush`, on since 1.04): see [below](#phone-notifications-sendpushes-104).
-- **Experts log** (`InpPrintToLog`, on): every BUY / SELL in the grid with its trigger, close position (`close 91%`), direction and stochastic, and `(not on the lists)` where the mode wouldn't alert, or `(no alert: USD not busy)` where the volatility filter stops it (1.31). It's printed when that list changes.
+- **Experts log** (`InpPrintToLog`, on): every BUY / SELL in the grid with its trigger, close position (`close 91%`), direction and stochastic, and `(not on the lists)` where the mode wouldn't alert. It's printed when that list changes.
 
-### Volatility filter and quiet hours (1.31)
+### Alert window (`InAlertWindow`, 1.08)
 
-Galib's request (6 November): replace the alert hours with FXVolIndex's figures. "If both of the currencies in the pair have more than 1x volatility, then I should receive a notification. If not, then no notification. The only time filter will be 22 to 2 MT5 time every day." Since 1.31 a BUY / SELL notifies only when:
+Popups and pushes go out only from **an hour before the London open** (`InpLondonOpen` 08:00 − `InpStartMinutes` 60 = 07:00 London time, since 1.27; 120, so 06:00, in 1.23–1.26) to **an hour before the London close** (`InpLondonClose` 16:00 − `InpStopBefore` 60 = 15:00 London time, since 1.17). `InpAlertWindow` turns the window off.
 
-- **Both currencies are busy (`InpVolFilter`, on; `VolOk`):** both of the pair's currencies read above 1.00 (`InpVolAbove`) in FXVolIndex.
-  - **The figure:** each currency's last hour against normal for that hour. It is the median of the currency's 7 pairs, each pair's ratio smoothed with FXVolIndex's EMA(3). FXVolIndex's WHO'S MOVING box shows the same figure (`g_ccyMed`), and since its 1.04 it publishes it every second as `FXV_C_<CCY>` (−1 = none). Galib chose it over a per-currency Today.
-  - **1.0 means normal for that hour,** not busy in general. A quiet Asian hour that's busier than usual Asian hours counts as busy, and a London hour quieter than a usual London hour doesn't.
-  - **Rounded as shown:** a figure counts once rounded to 2 decimals (`CcyBusy`), so a currency at `1.00x` on FXVolIndex's panel isn't busy.
-  - **The currencies:** the pair name's first and last 3 letters (`PairVol`). A pair with a currency FXVolIndex doesn't have never alerts while the filter is on.
-- **Not in the quiet hours (`InpQuietHours`, on; `InQuietHours`):** the candle closed before 22:00 or from 02:00 MT5 time (`InpQuietFrom` / `InpQuietTo`, server time), every day. A candle closing at 22:00 is quiet, one closing at 02:00 alerts. On Fusion and FTMO that's 23:00–03:00 UAE while the broker is on GMT+3 and 00:00–04:00 on GMT+2 (since 1 November).
+**Before the London open (1.22 an hour, 1.23–1.26 two hours, 1.27 an hour again; Galib's requests):** 1.08–1.21 opened the window at the Tokyo open (09:00 Tokyo, 04:00 UAE), because Galib then looked for trades from the Asian open on. 1.22 opened it an hour before the London open (07:00 London), 1.23 two hours before, and 1.27 an hour before again.
+- **In UAE time:** 11:00–19:00 while the UK is on winter time (26 October 2026 – 28 March 2027), 10:00–18:00 while it's on summer time (1.23–1.26: 10:00 / 09:00).
+- **Checked (1.27)** with the JavaScript copy of `WindowOn` / `NextWindow` at 13 times: on Tuesday 10 Nov `quiet till 11:00` at 10:59 and `alerts till 19:00` at 11:00; all through Monday 9 Nov and after Friday 13 Nov's window `quiet till Tue 11:00`; Tuesday 30 Mar 2027 10:00–18:00; with Mondays on, `quiet till Mon 11:00` after Friday.
+- **Checked (1.23)** with the same copy: on 29 Oct `quiet till 10:00` at 09:30 and `alerts till 19:00` at 10:00 and 14:00; on Friday 30 Oct after the window, `quiet till Mon 10:00` (window Mon 2 Nov 10:00–19:00); Friday 26 Mar 2027 10:00–19:00; Monday 29 Mar 2027 09:00–18:00.
+- **On the replay** (15–23 October, summer time, so 09:00–18:00 UAE; `research/ses_test/ses_lists.js`, `SES_START=60` for 1.22's start, `SES_OPEN=tokyo` for 1.21's): "Both lists" 15.1 alerts a day, from 19 pairs on average (1.22: 14.0; 1.21: 23.4); "Either list" 28.6 (1.22: 26.2; 1.21: 42.8).
+- **On the replay, 1.27** (`research/ses_test/ses_dir_rule.js`, Both, Tuesday to Friday, 15 September – 30 October, n=28 days; `SES_START` sets the start): 11.2 alerts a day (95% range 8.6–13.9), against 12.0 (95% range 9.4–14.8) with 1.23–1.26's 06:00 start. In the real alert logs (26 October – 4 November), 8 of 102 alerts came between 06:00 and 07:00 London.
+- **Galib's trades:** of the 70 in Ledger from 16 to 29 October, 30 were entered before 07:00 London (26 before 06:00); those would get no alert now. None were after 15:00 London.
 
-**What's gone:** the window around the London session (1.08–1.30), Mondays off (1.25–1.30) and busy days (1.28–1.30), with their nine inputs. Mondays alert again and reach the alert log, so Ledger records Monday setups again. Signals on the grid are unchanged.
+**An hour before the London close (1.17):** Galib takes no new trades in the London session's last hour, so alerts stop `InpStopBefore` (60) minutes before the London close, at 15:00 London time.
+- **In UAE time:** 19:00 while the UK is on winter time (26 October 2026 – 28 March 2027), 18:00 while it's on summer time.
+- **Why it changed:** on 26 October, the day after the UK clock change, alerts came until 19:36 UAE. The London close had moved to 20:00 UAE, an hour later than Galib expected.
+- **On the replay** (12–23 October, summer time): the 18:00–19:00 UAE hour held about 1.4 "Both lists" alerts a day, and none of his 37 trades (all entered by 16:00 UAE).
 
-**The sample splits at 1.31** (Galib's choice). The setup rules are the same, but which signals alert isn't: alerts can now come at any hour from 02:00 to 22:00 MT5, on Mondays too, and pairs with a quiet currency drop out. Compare 1.31's alert log only with itself, or replay the earlier rules on it.
+**Busy days (1.28, `InpVolExtend`, on; Galib's request):** after 15:00 London, alerts carry on until 2 hours before the New York close (`InpNyClose` 17:00 − `InpNyStopBefore` 120 = 15:00 New York time) while FXVolIndex's Today reading is above 1.0 (`InpVolAbove`). On any other day they stop at 15:00 London, as in 1.17–1.27.
+- **The reading:** FXVolIndex's Today row: the day so far, from server midnight, against the same hours on its last 20 baseline days, the median of the 28 pairs. 1.0 = a normal day so far. FXVolIndex 1.01 publishes it every second as the terminal global variables `FXV_TODAY` (−1 = no reading) and `FXV_TIME` (its heartbeat, local time). `ReadLists` reads them with the lists, under the same 30 s heartbeat rule; `VolBusy` is the test.
+- **Checked at each alert:** Today must be above 1.0 at the time. In 1.28 that was all, so alerts could stop and start again. On the replay Today moved by only 0.01–0.05 over those hours on most days, and was above 1.0 at 15:00 London on 14 of 28 days.
+- **A quiet hour ends the day (1.29, Galib's request):** alerts stop for the rest of the day after the first full clock hour from 15:00 London whose own reading is 1.0 or below (`InpVolAbove`). That reading is the hour's bar in FXVolIndex's Last 12h strip: its smoothed last-hour ratio at the hour's end. Galib chose it over the Today row, which barely moves after 15:00.
+  - **Which hours:** finished ones that start at 15:00 London or later (`QuietHourSince`). The 14:00–15:00 hour doesn't count, and each hour is judged at its end, so 15:00–16:00 alerts depend on Today alone.
+  - **From FXVolIndex 1.02:** it publishes the strip's finished hours, newest first: `FXV_HN` (how many), `FXV_H<i>` (the reading), `FXV_HT<i>` (the hour's start, GMT), and `FXV_UPTO` (the GMT end of the last bar it has read). Nothing is kept in the scanner, so a reload mid-evening still knows.
+  - **On the hour:** a candle that closes as an hour ends (16:00, 17:00 …) waits until FXVolIndex has read that hour, which it does 5 s into the next M5 bar (`VolCaughtUp`), so the hour that just ended counts for it. After 10 s (`FXV_WAIT`) it goes ahead anyway. In the busy part, alerts on the hour therefore come about 6 s after the close instead of 1–3 s; other candles aren't held.
+- **Without FXVolIndex:** if it isn't running in the same terminal, is still loading, or its heartbeat is older than 30 s, alerts stop at 15:00 London. Global variables belong to one terminal, so FXVolIndex must be on a chart in the terminal that runs the scanner. On FTMO it is (chart02, beside the scanner's chart03).
+- **In UAE time:** to 00:00 while the US is on winter time (1 November 2026 – 14 March 2027), 23:00 while it's on summer time, also in the weeks when only the US has changed its clocks. On New York close servers (Fusion, FTMO) 15:00 New York is 22:00 MT5 time all year.
+- **Why the Today row** (Galib's choice): it moves slowly, so the busy part doesn't switch on and off. The chip (the last hour) changes about 27 times a day.
+- **Why from 15:00 and not 16:00** (Galib's choice): on a normal day the London session's last hour stays quiet, as since 1.17; only a busy day opens it.
+- **Checked (1.29)** with the same JavaScript copy at 30 times: 1.28's 21 below, plus Tuesday 10 Nov with the hour 15:00–16:00 GMT at 1.20 (alerts at 20:30 UAE), at 0.95 (`cooled off: quiet till 11:00` from 20:00:30; still alerting at 19:59, before it finished), and 16:00–17:00 at exactly 1.00 (off). A quiet 14:00–15:00 GMT hour doesn't count, nor one in the London part, and the next day starts afresh. Friday after a quiet hour: `cooled off: quiet till Tue 11:00`. Tuesday 30 Mar 2027 (UK summer time): a quiet 14:00–15:00 GMT hour ends it, `cooled off: quiet till 10:00`.
+- **Checked (1.28)** with a JavaScript copy of `WindowOn` / `NextWindow` / `InAlertWindow` / `WindowState` at 21 times:
+  - Tuesday 10 Nov: `alerts till 19:00 (busy: 00:00)` at 18:59, or `(no FXVolIndex)`. At 19:00 `busy day: alerts till 00:00` with Today 1.10, `not busy: quiet till 11:00` with 1.00. `no FXVolIndex: ...` / `no vol reading: ...` without a reading. No alerts from 00:00.
+  - Friday 13 Nov: `not busy: quiet till Tue 11:00`; busy, alerts till 00:00, then `quiet till Tue 11:00`. Monday stays quiet with Mondays off.
+  - Tuesday 27 Oct 2026 and 23 Mar 2027, when only the US is on summer time: to 23:00. Tuesday 30 Mar 2027: 10:00–18:00, busy to 23:00.
+  - With busy days off: 19:00 as before.
+- **On the replay** (`research/ses_test/ses_vol_window.js`, direction Both, both lists, Tuesday to Friday, 15 September – 30 October, n=28 days; FXVolIndex's Today from `research/fxvol_test/fxv_rules.js` at the last M5 bar closed by each candle's close):
+  - 15:00 London – 15:00 New York held 4.1 alerts a day (95% range 2.8–5.4) on all days.
+  - With the Today rule: 1.3 a day (95% range 0.4–2.3), so 12.4 a day in all (95% range 9.7–15.2) instead of 11.2.
+  - The 35 alerts it lets through came on 8 of the 28 days, 0 to 10 a day; by London hour 15:00 10, 16:00 5, 17:00 7, 18:00 5, 19:00 8.
+  - **With 1.29's stop:** 0.6 a day (95% range 0.1–1.2), so 11.8 a day in all (95% range 9.2–14.5). 17 of the 35 remain, on 6 days; by London hour 15:00 10, 17:00 4, 18:00 3. Of the 14 days busy at 15:00 London, a quiet hour ended 7: at 16:00 London on 3, 17:00 on 2, 18:00 and 19:00 on 1 each. The hours' readings are the strip bars from `fxv_rules.js` (EMA(3) over the 48 open M5 slots before each hour's end).
+  - **Inference:** this counts alerts, not results. Nothing here says whether busy-day alerts trade better or worse, and none of Galib's 70 trades from 16 to 29 October were entered after 15:00 London.
 
-**Talking without delay:**
-- **FXVolIndex 1.04 recalculates 1 s into each M5 bar** (5 s before; a recalculation takes 25–50 ms). It writes the 8 figures, then `FXV_UPTO` (the GMT end of the last bar read), then `FXV_TIME`. The scanner reads `FXV_UPTO` first and the figures after, so a fresh `FXV_UPTO` always comes with fresh figures.
-- **Each signal waits for the bar its candle closed on (`VolCaughtUp`).** It is decided once `FXV_UPTO` has reached the last 5-minute boundary at or before the candle's close: for an M5, M10, M15, M20 or M30 close, the M5 bar that just ended. M6 and M12 closes off the 5-minute grid need nothing new.
-- **Timing:** with CSM's and FMM's own wait, an alert still comes about 2–3 s after the close. If FXVolIndex hasn't caught up after 10 s (`FXV_WAIT`), the scanner decides on its last figures and prints `FXVolIndex hadn't read the bar to ...` to the Experts log, once per bar.
+- **Clock changes:** both ends are in London time; `ZoneOffsetSec` comes from IndexSessions.
+  - London is GMT+1 from the last Sunday of March to the last Sunday of October, GMT+0 otherwise. (1.08–1.21's start was in Tokyo time, GMT+9 all year.)
+  - The window is worked out in GMT from the PC's clock (`TimeGMT`), so the broker's own switch (Fusion GMT+3 → GMT+2 on 1 November) doesn't move it.
+- **No Mondays (1.25, `InpNoMonday`, on; `WindowDay`, `MondayOff`):** Galib's request: no notifications on Mondays, and Ledger shouldn't record that day's setups.
+  - **How:** Monday has no window, so `CheckNew` treats its signals like quiet hours: recorded as alerted, no popup, push or `LogAlert` line. Ledger's setups come only from that log, so none appear. They don't fire on Tuesday either.
+  - **Still on:** the grid, the tooltips, the Experts log and the Ledger heartbeat. A trade Galib places on a Monday is still recorded by Ledger as a trade, through its own bridge.
+  - **"Alerts paused / resumed":** silent all Monday (`CheckPause` returns early). A pause that lasts is told once Monday ends in London.
+  - **Which Monday:** the London date, like the window. With the default hours that's Monday 11:00–19:00 UAE in UK winter time; alerts resume Tuesday 11:00. With `InpAlertWindow` off, the same London date is off, and the info line says `no alerts on Mondays`.
+  - **Panel:** `quiet till Tue 11:00` from Friday's close and all through Monday. The info tooltip says "Tuesday to Friday".
+  - **Past records:** Ledger keeps the setups it already has, including 15 from Monday 26 October (22 alerts in the log).
+  - **Checked** with a JavaScript copy of `WindowDay` / `NextWindow` / `WindowState` / `MondayOff` at 17 times from 1 Nov 2026 to 30 Mar 2027, across the UK clock change and with the setting off.
+- **Monday to Friday (1.10, `WindowDay`):** there is no window on Saturday or Sunday. A window belongs to its London date, which is also its GMT date (`WindowOn`'s `day`; its Tokyo date in 1.10–1.21). So the week's alerts run from Monday 07:00 to Friday 15:00 London time.
+  - **Why:** BUY / SELL alerts can't fire at the weekend anyway, because Friday's last candles are never fresh. But before 1.10 the "alerts paused / resumed" notice could still be pushed on Saturday or Sunday between 04:00 and 19:00 UAE.
+  - **Holidays** (Christmas, New Year) aren't known. With no new candles nothing can alert then either.
+- **Earlier windows in UAE time** (GMT+4 all year): to the London close itself (1.08–1.16), 04:00–19:00 while the UK is on summer time, 04:00–20:00 in winter. 1.17–1.21 ended an hour earlier: 04:00–18:00 / 04:00–19:00. 1.17's end was checked with the JavaScript copy (alerts till 19:00 on 26 Oct, till 18:00 on 29 Mar 2027), and 1.10's weekend rule at 16 times from 23 Oct 2026 to 29 Mar 2027.
+- **Outside the window:** the grid still shows every signal and touch, the log still prints them, and each signal is recorded as alerted, so nothing fires when the window opens. The "alerts paused / resumed" notice still pops up on the PC but isn't pushed.
+- **Panel:** the info line shows `alerts till 19:00 (busy: 00:00)` inside the window (`(no FXVolIndex)` without it; `alerts till 19:00` with busy days off) and `quiet till 11:00` outside, on the PC's clock (`WindowState`). After 19:00 it says `busy day: alerts till 00:00` on a busy day, otherwise `not busy: quiet till 11:00` (`no FXVolIndex: ...`, `no vol reading: ...`; 1.28), and `cooled off: quiet till 11:00` once an hour has read 1.0 or below (1.29). The tooltip lists those hours' readings. The day is added when the next window is more than a day away: after Friday's window and at the weekend it shows `quiet till Tue 11:00` (`Mon` with Mondays on). Its tooltip gives the current or next window, e.g. `next Tue 11:00-19:00, on busy days to 00:00` (`NextWindow`, `WindowText`), and FXVolIndex's Today now.
+- **On the replay** (12–23 October, 1.11 rules):
+  - **"Both lists" (default since 1.12):** 29 alerts a day inside the window of 44, i.e. M5 9, M6 8, M10 4, M12 3, M15 3, M20 2, M30 1. Days ranged from 7 (22 October) to 58 (14 October).
+  - **"Either list":** 48 alerts a day inside the window of 78, i.e. M5 15, M6 13, M10 6, M12 5, M15 5, M20 3, M30 2. On earlier runs: 1.09 49 of 78, and 1.08 (before the pivot stop) 68 of 113, both on 13–23 October. All 37 of Galib's trades were entered inside it.
 
-**Without FXVolIndex** (Galib's choice: no alerts). FXVolIndex is handled like a list: `live`, `wait` (no heartbeat for 30 s), `off` after a minute (`FxvState`).
-- **Off:** `PAUSED` on the lists line, the info line shows `NO FXVOLINDEX` in amber, and one popup says "alerts paused, nothing from FXVolIndex". Another says when it's back.
-- **Running but with no reading** (loading, the first half hour after a weekend, market closed, or a version before 1.04): no alerts and no popup, so weekends stay silent. The info line shows `FXV no reading`.
-- **Terminal:** global variables belong to one terminal, so FXVolIndex must be on a chart in the terminal that runs the scanner. On FTMO it is (chart02, beside the scanner's chart03).
+#### Tried and undone: the volatility filter (1.31)
 
-**A blocked signal isn't recorded** as alerted, the same as a pair not on the lists. If the figures turn while the candle is still the last closed one, it can still alert, within the 15 s limit (`InpAlertWithin`). Later than that it's `late` and silent.
+**What it was:** 1.31 (6 November, Galib's request) dropped this window, Mondays off and busy days. Instead, an alert went out only when both of the pair's currencies read above 1.0 in FXVolIndex 1.04 (`FXV_C_<CCY>`: each currency's last hour against normal for that hour). None went out for candles closing 22:00–02:00 MT5 time. 1.32 went back to 1.30's rules, unchanged. 1.31's code is at commit `de0203e`.
 
-**On the panel (`AlertState`, `VolMark`):**
-- **Info line:**
-  - `quiet till 02:00 MT5 · 04:00 PC` in the quiet hours;
-  - `NO FXVOLINDEX` / `FXV wait` / `FXV no reading`;
-  - otherwise the busy currencies, busiest first: `busy: EUR GBP JPY`, `busy: 5 of 8` with more than 4, or `busy: none`.
+**It ran on FTMO** from about 05:22 UAE on 6 November until the chart reloaded 1.32. Its first 6 alerts came at 03:30 MT5, all on M15: AUDCHF, AUDUSD, NZDCHF and NZDJPY SELL, and EURAUD and GBPAUD BUY. All were outside 1.30's hours. They stay in the alert log and in Ledger, so leave them out when comparing with 1.30's sample.
 
-  Its tooltip gives the rule, each currency's figure now and the quiet hours on the PC's clock.
-- **`V` column:** `●` both currencies above the level, `·` not both, `?` no reading (amber when FXVolIndex is off). Its tooltip names both figures and which one is short.
-- **Grey:** cells and pair names the filter stops, as for the lists, and they leave the header's buy / sell count.
-- **Lists line:** `+ vol` after the mode.
-- **Alerts:** the popup gains `| EUR 1.32x, USD 1.15x`, the push `, vol 1.32/1.15`. The Experts log marks blocked signals `(no alert: USD not busy)`, `(no alert: no FXVolIndex)` or `(no alert: no vol reading)`.
-- **Notices:** "alerts paused / resumed" pushes go out Monday to Friday outside the quiet hours (`PushHours`); popups always.
+**Why it was undone (Galib's choice):** on his own M5–M30 trend continuation trades (Ledger, 13 October – 5 November, n=78 decisions, +0.07R overall), each version's rules were applied at the entry (`research/ses_test/ses_version_compare.js`). The R per decision is the mean of its fills, which reproduces Ledger's net +5.3R.
 
-**Checked** with JavaScript copies of `InQuietHours`, `CcyBusy` and the 5-minute rule (27 cases):
-- **Quiet hours:** closes at 21:55, 21:59, 02:00, 02:05 and 12:00 alert; 22:00, 23:30, 00:00, 01:55 and 01:59 are quiet. A 13:00–14:00 setting works the same way without wrapping past midnight.
-- **Rounding:** 1.004 and 1.00 aren't busy; 1.006 and 1.01 are.
-- **Waiting:** an M5 close at 10:05 waits for `FXV_UPTO` 10:05; M6 at 10:06 needs 10:05 and M12 at 10:12 needs 10:10, both already read.
+| Rules | Would alert | Expectancy | 95% range | Would drop |
+|---|---|---|---|---|
+| 1.30 (07:00–15:00 London, Tuesday to Friday, busy days) | 47 | +0.36R | −0.03 to +0.75 | 31 at −0.38R |
+| 1.31 (both currencies above 1.0, quiet 22:00–02:00 MT5) | 29 | −0.38R | −0.74 to +0.02 | 49 at +0.33R |
 
-**On the replay** (`research/ses_test/ses_ccy_vol.js`, not in git; Fusion's cache files, direction Both, both lists, 15 September – 30 October; each currency's figure from `research/fxvol_test/fxv_rules.js` at the last M5 bar closed by the candle's close):
-- **Alerts a day:**
-  - Monday to Friday (n=35 days): 10.6 a day (95% range 7.2–14.1), from 0 to 35 a day.
-  - Tuesday to Friday (n=28): 10.5 (95% range 7.1–14.2), against 1.30's 11.8 (95% range 9.2–14.5) on the same days.
-  - Mondays alone (n=7): 11.0, too few days for a range worth quoting.
-- **What each rule removes:** of 1,075 signals on the lists, the quiet hours remove 119 (11%). Of the 956 left, the volatility rule keeps 370 (39%).
-- **Overlap with 1.30:** of 1.30's 330 alerts (Tuesday to Friday), 1.31 keeps 139 (42%); 154 of 1.31's 293 come at hours 1.30 didn't alert.
-- **By MT5 hour** (candle close):
+- **Where they disagree:** the 33 trades only 1.30 alerts made +0.61R (95% range +0.14 to +1.08). The 15 only 1.31 alerts made −0.52R (−1.00 to −0.02; under 30, not enough data).
+- **What 1.30 drops:** 25 trades entered before 07:00 London (−0.39R) and 6 on Mondays (−0.33R).
+- **His scanner setups** (Ledger's 36 taken, `ses_ccy_taken.js`): 1.31 would have alerted 18 of them, at −0.42R, against +0.18R for the other 18.
+- **Ledger's what-if on 100 setups:** about the same either way, −0.05R alerted against −0.08R dropped. That is Ledger's fixed rule (inference).
+- **Ledger's own session test:** Asia −0.09R (n=46), London +0.26R (n=28, not enough data). No session differs after its adjustment.
+- **Inference:** for these pullback setups the hour mattered more than how busy the currencies were. 1.31's figure is relative to each hour, so it let busy Asian hours through. Treat this as a lean, not proof:
+  - 3½ weeks of trades;
+  - several cuts;
+  - 1.30's 07:00 start was set on 5 November, after most of these trades.
 
-  | Hour | 00 | 01 | 02 | 03 | 04 | 05 | 06 | 07 | 08 | 09 | 10 | 11 | 12 | 13 | 14 | 15 | 16 | 17 | 18 | 19 | 20 | 21 | 22 | 23 |
-  |---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
-  | 1.31 alerts | 0 | 0 | 17 | 27 | 23 | 15 | 38 | 16 | 15 | 26 | 18 | 20 | 34 | 19 | 25 | 6 | 11 | 17 | 2 | 9 | 14 | 18 | 0 | 0 |
-  | on the lists | 39 | 43 | 42 | 45 | 63 | 48 | 62 | 60 | 31 | 55 | 52 | 50 | 73 | 39 | 60 | 48 | 48 | 44 | 31 | 36 | 37 | 32 | 18 | 19 |
+**Replay:** 1.31 would have sent about 10.6 alerts a day (Monday to Friday, 15 September – 30 October, `ses_ccy_vol.js`) against 1.30's 11.8 (Tuesday to Friday). It kept 42% of 1.30's alerts.
 
-- **How often a pair passes:** both currencies are above 1.0 in 43% of open 5-minute slots outside the quiet hours, from 34% (USDJPY, NZDJPY) to 50% (EURGBP). Each currency on its own: 45% (JPY) to 57% (EUR, AUD).
-- **Galib's trades** (`ses_ccy_trades.js`; Ledger's 79 FX decisions from 16 to 29 October, 78 of them on the 28 pairs):
-  - **Both currencies above 1.0 at entry:** 24 of 78 (31%, 95% range 22–42%).
-  - **The level:** with 0.95 it would be 30 of 78, with 0.9 42, with 0.8 63.
-  - **Quiet hours:** none were entered between 22:00 and 02:00 MT5.
-
-  So at the default level the filter would have alerted on about a third of the setups he took. This counts entries, not results: the 24 are too few to compare outcomes with the other 54 (not enough data).
-
-**Before 1.31** (kept for the forward test's history):
-- **1.08–1.21:** the window ran from the Tokyo open (09:00 Tokyo) to the London close. 1.17 ended it an hour before the close (15:00 London).
-- **1.22–1.27:** it started before the London open: an hour before (07:00 London) in 1.22 and 1.27, two hours before in 1.23–1.26. It was worked out in London time with its daylight saving, Monday to Friday (1.10).
-- **1.25:** Mondays were off: no popup, push or alert-log line, so Ledger had no Monday setups.
-- **1.28:** on a busy day (FXVolIndex's Today above 1.0), alerts carried on to 15:00 New York.
-- **1.29:** a busy day ended after the first finished hour from 15:00 London at 1.0 or below.
-- **Replay figures** (Tuesday to Friday, 15 September – 30 October):
-  - 1.27's window: 11.2 alerts a day;
-  - 1.29's busy days: 0.6 more, so 11.8 in all.
-- **Galib's trades** (70 from 16 to 29 October): 30 were entered before 07:00 London, and none after 15:00 London.
+**Other scripts** (`research/ses_test/`, not in git): `ses_ccy_trades.js` and `ses_ccy_tc.js`.
 
 ### Alert log (`LogAlert`, 1.13; alerts only since 1.20)
 
@@ -476,7 +483,7 @@ Galib's system is discretionary, so he tests it forward, not on history. With `I
   | `csm`, `fmm` | each list for the pair: `+1` buy / uptrend, `-1` sell / downtrend, `0` not listed, `?` not live |
   | `list_mode` | the mode then, e.g. `CSM and FMM lists` |
 
-- **Not logged:** signals that didn't alert (not on the lists, no trendline break with `InpTlOnly` on, a currency not busy (1.31), quiet hours, Mondays in 1.25–1.30, late, start-up, alerts off), signals older than a candle, touches.
+- **Not logged:** signals that didn't alert (not on the lists, no trendline break with `InpTlOnly` on, quiet hours, Mondays with `InpNoMonday` on, late, start-up, alerts off), signals older than a candle, touches.
 - **27 October:** Fusion's MT5 had loaded the scanner at 07:44, before 1.20 was deployed (08:13). Deploying copies and compiles the files but doesn't reload a copy already on a chart, so the old copy wrote that day's 46 alerts to the old `FusionMarkets-Demo.csv`. Ledger 1.10 reads the old file's "alert" rows too (same ids), and 1.21's link shows a stale copy on both sides.
 
 ### Ledger link (`LinkTick`, `WriteStatus`, `ReadLedger`, 1.21)
@@ -502,7 +509,7 @@ Galib's request: the scanner and Ledger talk to each other constantly, and alert
 
 MT5's `SendNotification` sends a push to the MT5 app of the MetaQuotes ID entered in the terminal: **Tools > Options > Notifications**, "Enable Push notifications" ticked, the ID from the phone app's settings, **Test** to check. The indicator can't set this itself; only the terminal the scanner runs in needs it. On this PC, Fusion has it (checked 2026-10-23); the other four terminals don't.
 
-- **What goes out:** one short line per new BUY / SELL, e.g. `EURUSD M15 BUY (above PP, SMA rising, sto 14, TL strong, vol 1.32/1.15, CSM+FMM)` (or `TL weak`, `no TL`; 1.24, `TlShort`; the two currencies' figures since 1.31, `VolShort`), under the same rules as the popup ([Alerts](#alerts-checknew-isfresh-sendalerts)). The "alerts paused / resumed" notices go out too.
+- **What goes out:** one short line per new BUY / SELL, e.g. `EURUSD M15 BUY (above PP, SMA rising, sto 14, TL strong, CSM+FMM)` (or `TL weak`, `no TL`; 1.24, `TlShort`), under the same rules as the popup ([Alerts](#alerts-checknew-isfresh-sendalerts)). The "alerts paused / resumed" notices go out too.
 - **Queue and limits:** MT5 allows at most 10 pushes a minute and 255 characters each. Lines queue up (`QueuePush`); every scan sends one push at most, at least 6 s (`PUSH_GAP`) after the last. Each push carries as many queued lines as fit, prefixed `SMA engulf:`.
   - If MT5 answers "too frequent" (`ERR_NOTIFICATION_TOO_FREQUENT`), the same lines go out next time.
   - Any other error is printed to the Experts log and those lines are dropped.
@@ -517,24 +524,24 @@ MT5's `SendNotification` sends a push to the MT5 app of the MetaQuotes ID entere
 
 ```
 SMA20 ENGULF + STO 20/80  |  28 pairs x 7 TF  |  2 buy  1 sell
-Alerts: CSM and FMM lists + vol  |  CSM live  |  FMM live
-Scan 09:41:05  |  push on  |  busy: EUR GBP JPY  |  Ledger OK
-PAIR   D C F V  M5      M6      M10     M12     M15     M20     M30
-AUDCAD ▲ ▲ ▲ ●  BUY+    ·       ▲ touch ·       ·       ·       ·
-AUDCHF ▼ · ▼ ·  ·       SELL~ 2 ·       ·       ▼ touch ·       ·
-AUDJPY ▲ · · ·  ·       ·       ·       ·       ·       ·       ·
+Alerts: CSM and FMM lists  |  CSM live  |  FMM live
+Scan 09:41:05  |  push on  |  click a cell to open
+PAIR    D C F  M5      M6      M10     M12     M15     M20     M30
+AUDCAD  ▲ ▲ ▲  BUY+    ·       ▲ touch ·       ·       ·       ·
+AUDCHF  ▼ · ▼  ·       SELL~ 2 ·       ·       ▼ touch ·       ·
+AUDJPY  ▲ · ·  ·       ·       ·       ·       ·       ·       ·
 ...
-+ strong ~ weak TL break | n candles ago | touch: SMA20 | D C F V
++ strong ~ weak TL break | n candles ago | touch: SMA20 | D C F
 ```
 
 | Part | Detail |
 |---|---|
 | Header | SMA period, `+ STO 20/80` while the stochastic filter is on, pairs × timeframes, the BUY / SELL count the lists allow. Tooltip: the direction rule, the trigger and its close rule, the touch tolerance and the stochastic settings. |
-| Lists line | the mode (`+ vol` with the volatility filter, 1.31) and each list's state, `live` / `wait` / `off` (1.10; amber when a list the mode needs, or FXVolIndex, is off); tooltip explains |
-| Info | last scan (local time), history still loading, `push on` / `PUSH NOT SET UP` (amber; tooltip: the fix), the alert state (1.31, `AlertState`): `quiet till 02:00 MT5 · 04:00 PC`, `busy: EUR GBP JPY`, `NO FXVOLINDEX` (amber) …; "click a cell to open" with the volatility filter off; `Ledger OK` |
-| Columns | PAIR (7), D (2), C (2), F (2), V (2; 1.31), one 8-character column per timeframe: 70 characters with 7 timeframes. 1.31 moved D / C / F one character left to make room for V. |
-| Colours | BUY lime on the last closed candle, sea green after; SELL tomato, then salmon; touch amber; D / C / F green ▲, red ▼; grey = not allowed by the lists, no trendline break with `InpTlOnly` on, no setup, loading, and the D mark once today reached R3 / S3 (1.09) or while the bid is on the other side of the M30 EMA 200 from the bias (1.11). C / F `?`: grey while that list waits, amber when it's off. V (1.31): `●` near-white when both currencies are busy, grey `·` when not, `?` amber while FXVolIndex is off. Grey cells and names also mean the volatility filter stops the pair (1.31). With Both or the SMA slope rule, the arrows in the cells are dim green / red. |
-| Tooltips | pair: broker symbol (or the names tried); D: BULLISH / BEARISH, today's PP and R3 / S3, and whether they were hit, the M30 EMA 200 and which side the price is on; C / F: what the list says; V: both currencies' figures and which is short (1.31, `VolSentence`); cell: the state, the trigger, its day's PP, the SMA and its slope, the stochastic, the M30 EMA 200 at its close, the signal candle's time, the trendline break (`TlTip`), whether it's on the lists, the volatility figures (1.31) |
+| Lists line | the mode and each list's state, `live` / `wait` / `off` (1.10; amber when a list the mode needs is off); tooltip explains |
+| Info | last scan (local time), history still loading, `push on` / `PUSH NOT SET UP` (amber; tooltip: the fix), "click a cell to open" |
+| Columns | PAIR (8), D (2), C (2), F (3), one 8-character column per timeframe: 70 characters with 7 timeframes |
+| Colours | BUY lime on the last closed candle, sea green after; SELL tomato, then salmon; touch amber; D / C / F green ▲, red ▼; grey = not allowed by the lists, no trendline break with `InpTlOnly` on, no setup, loading, and the D mark once today reached R3 / S3 (1.09) or while the bid is on the other side of the M30 EMA 200 from the bias (1.11). C / F `?`: grey while that list waits, amber when it's off. With Both or the SMA slope rule, the arrows in the cells are dim green / red. |
+| Tooltips | pair: broker symbol (or the names tried); D: BULLISH / BEARISH, today's PP and R3 / S3, and whether they were hit, the M30 EMA 200 and which side the price is on; C / F: what the list says; cell: the state, the trigger, its day's PP, the SMA and its slope, the stochastic, the M30 EMA 200 at its close, the signal candle's time, the trendline break (`TlTip`), whether it's on the lists |
 | Click | a timeframe cell opens that pair / timeframe; the pair name (or D / C / F) opens the first timeframe. A chart that's already open is brought to the front, untouched. A new chart gets the template of the list the setup is on ([below](#which-template-a-new-chart-gets-templatefor-105)). TrendPatternScanner's `OpenChart` / `TemplatePath`. |
 | Fit and scroll | the panel stops `InpY` above the chart's bottom edge (FxMomentumMatrix 1.05's rule). Rows that don't fit scroll: wheel 3 rows, arrows 1, track a page; chart scrolling pauses while the mouse is over the panel. Redrawn on `CHARTEVENT_CHART_CHANGE`. |
 
@@ -559,7 +566,7 @@ CSM and FMM open charts with different templates, and the scanner follows the li
 
 **Width:** Galib's display runs at 150% scaling. Rows past about 70 characters are cut off at the chart edge. Each timeframe adds 8 characters, so with more than 7 turned on, the panel needs a wide chart or a smaller font.
 
-**How it draws:** objects are created once and updated in place (`EnsureObject`); objects not used in the current layout are deleted at the end of `DrawPanel`. Each row slot is `SES_r<slot>_<part>`: `n` pair, `d` bias, `c` / `f` the list marks, `v` the volatility mark (1.31), `t<k>` timeframe k. Scrolling only changes their text, colour and tooltip. Character positions come from Consolas' measured width (`MeasureFont`, `CX`), as in FxMomentumMatrix.
+**How it draws:** objects are created once and updated in place (`EnsureObject`); objects not used in the current layout are deleted at the end of `DrawPanel`. Each row slot is `SES_r<slot>_<part>`: `n` pair, `d` bias, `c` / `f` the list marks, `t<k>` timeframe k. Scrolling only changes their text, colour and tooltip. Character positions come from Consolas' measured width (`MeasureFont`, `CX`), as in FxMomentumMatrix.
 
 ## Inputs
 
@@ -601,15 +608,20 @@ CSM and FMM open charts with different templates, and the scanner follows the li
 | | The move along the line is at least this many ATR(14) | 2.0 | `InpTlMinMoveAtr` |
 | | A break has at least this % of the candle's body past the line | 10 | `InpTlMinPastPct` |
 | | Strong: at least this % of the body past the line, and a body this many times the average of the 5 candles before | 50 / 1.2 | `InpTlStrongPct`, `InpTlLargeBody` |
-| Volatility filter (FXVolIndex) and quiet hours (1.31) | Alert only when both currencies are busier than normal (FXVolIndex's last hour) | on | `InpVolFilter`; needs FXVolIndex 1.04+ in the same terminal |
-| | ...busier: each currency's figure above this (1.0 = normal for the hour) | 1.0 | `InpVolAbove` (1.28–1.30: FXVolIndex's Today); compared at 2 decimals |
-| | No alerts in the quiet hours (MT5 time, every day) | on | `InpQuietHours` |
-| | Quiet hours from / to, MT5 time | 22:00 / 02:00 | `InpQuietFrom`, `InpQuietTo`; a candle closing at the start is quiet, one closing at the end alerts |
 | Scanning & alerts | Rescan every N seconds | 5 | minimum 2 |
 | | Popup alert / Push to your phone | on / on | push on by default since 1.04; needs MT5's notification settings |
 | | Print the signals to the Experts log | on | |
 | | Alert log: every alert to a CSV (1.13; alerts only since 1.20) | on | `Common\Files\SmaEngulfScanner\<server>_alerts.csv` |
 | | Ledger link: a heartbeat for Ledger, and Ledger's status on the info line (1.21) | on | [Ledger link](#ledger-link-linktick-writestatus-readledger-121) |
+| | Alerts only Monday to Friday, around the London session (1.08) | on | daylight saving followed; Monday to Friday since 1.10 |
+| | No alerts on Mondays (1.25) | on | no popup, push or alert-log line, so nothing reaches Ledger; `InpNoMonday` |
+| | London open / London close, London time (1.22; "Tokyo open" 09:00 Tokyo before) | 08:00 / 16:00 | `HH:MM` |
+| | Start alerts this many minutes before the London open (1.22; `InpStartMinutes`, named `InpStartBefore` until 1.26) | 60 (120 in 1.23–1.26) | alerts start 07:00 London; 0 = at the open |
+| | ...and stop them this many minutes before the London close (1.17) | 60 | alerts end 15:00 London; 0 = at the close |
+| | Busy days: after that, carry on while FXVolIndex says today is busier than normal (1.28) | on | `InpVolExtend`; needs FXVolIndex 1.01+ in the same terminal |
+| | ...busier: FXVolIndex's Today above this (1.0 = normal); an hour at or below it ends the day (1.28; the hour 1.29) | 1.0 | `InpVolAbove`; Today must be above it, and a finished hour from 15:00 London at or below it stops alerts for the day |
+| | ...until the New York close, New York time (1.28) | 17:00 | `InpNyClose`; US daylight saving followed |
+| | ...less this many minutes (1.28) | 120 | `InpNyStopBefore`; busy days end 15:00 New York |
 | | Alert only within N seconds of the candle close (1.15) | 15 (60 in 1.15) | later ones are logged as `late`, no popup / push; 0 = no limit |
 | Panel | X / Y offset, font size | 10 / 25 / 9 | |
 | | Colours | | background, border, header, info, pair, BUY / older BUY, SELL / older SELL, touch, up / down arrows, dim, scrollbar |
@@ -617,7 +629,7 @@ CSM and FMM open charts with different templates, and the scanner follows the li
 | | Click: template when only FMM lists it (1.05) | `regular currency pair ltf fx (clean)` | FMM's template |
 | | Click: template when no list has it (`InpTemplate`) | `regular currency pair ltf fx (clean)` | "" = none. Before 1.05 the only template input. A terminal without the template opens with MT5's default |
 
-1.02 renamed the "SMA setup" group to "Setup" and reworded some labels; the input variables kept their names. 1.31 removed the alert window's inputs (`InpAlertWindow`, `InpNoMonday`, `InpLondonOpen`, `InpLondonClose`, `InpStartMinutes`, `InpStopBefore`, `InpVolExtend`, `InpNyClose`, `InpNyStopBefore`); a chart that saved them drops them on reload.
+1.02 renamed the "SMA setup" group to "Setup" and reworded some labels; the input variables kept their names.
 
 ## Names it uses in the terminal
 
@@ -630,7 +642,8 @@ CSM and FMM open charts with different templates, and the scanner follows the li
 | `Common\Files\SmaEngulfScanner\<server>_scanner.json` | the heartbeat for Ledger (1.21; `.tmp` while being written) | rewritten every 10 s |
 | `Common\Files\SmaEngulfScanner\ledger.txt` | read only: Ledger's heartbeat (Ledger 1.10+) | Ledger's |
 | `CSM_L_*`, `FMMH1_L_*` | read only: the lists CSM and FMM publish | theirs |
-| `FXV_C_<CCY>`, `FXV_UPTO`, `FXV_TIME` | read only: each currency's figure (1.31; FXVolIndex 1.04+), how far FXVolIndex has read, and its heartbeat. 1.28–1.30 also read `FXV_TODAY`, `FXV_HN`, `FXV_H<i>`, `FXV_HT<i>`. | FXVolIndex's |
+| `FXV_TODAY`, `FXV_TIME` | read only: FXVolIndex's Today and its heartbeat (1.28) | FXVolIndex's |
+| `FXV_UPTO`, `FXV_HN`, `FXV_H<i>`, `FXV_HT<i>` | read only: how far FXVolIndex has read, and its finished hours (1.29) | FXVolIndex's |
 | Market Watch | the resolved pairs are selected; nothing else is added | |
 
 These don't collide with any other indicator in this repo, so all can run on one terminal.
@@ -642,8 +655,7 @@ These don't collide with any other indicator in this repo, so all can run on one
 | Lifecycle | `OnInit`, `OnDeinit`, `OnCalculate` (does nothing), `OnTimer` |
 | Interaction | `OnChartEvent` (mouse move / wheel, chart change, scroll buttons, track, cell click), `TemplateFor`, `ClickText`, `OpenChart`, `TemplatePath` |
 | Pairs | `LoadBrokerSymbols`, `TrySymbol`, `ScanSymbol`, `ResolveRow`, `InitRow`, `ParseSymbols` (from `Include/FxMomentumMatrix.mqh`); `Trim`, `Upper`, `SuffixOk` from `Include/IndexSessions.mqh` |
-| Lists | `ReadLists` (also FXVolIndex, 1.28; its currency figures since 1.31), `GvOr`, `ListBeat`, `ListsUpdatedSince` (1.14), `ListValue`, `ListState`, `CsmState`, `FmmState`, `StateText` (1.10), `UsesCsm`, `UsesFmm`, `Allowed`, `ListsPaused` (1.10, was `ListsUsable`), `ModeText`, `MissingText` (FXVolIndex too, 1.31), `CheckPause` |
-| Volatility filter (1.31) | `FxvState`, `CcyIndex`, `PairVol`, `CcyBusy`, `VolOk`, `VolBlock`, `FigText`, `VolText`, `VolShort`, `VolSentence`, `VolMark`, `VolColor`, `FxvNow`, `VolCaughtUp` (1.29; every hour since 1.31) |
+| Lists | `ReadLists` (also FXVolIndex's Today, 1.28), `VolBusy` (1.28), `GvOr`, `QuietHourSince`, `VolCaughtUp`, `VolTip` (1.29), `ListBeat`, `ListsUpdatedSince` (1.14), `ListValue`, `ListState`, `CsmState`, `FmmState`, `StateText` (1.10), `UsesCsm`, `UsesFmm`, `Allowed`, `ListsPaused` (1.10, was `ListsUsable`), `ModeText`, `MissingText`, `CheckPause` |
 | Scanning | `Scan` (daily bars, today's bias and R3 / S3), `BarsNeeded`, `DayPP`, `DayR3S3` (1.09), `PivotExtremeHit` (1.09), `UpdateEma`, `EmaAt`, `EmaSideOk`, `EmaName` (1.11), `EvalCell` (PP, SMA, stochastic and ATR per bar), `SignalAt`, `DirAt`, `StochReached`, `TrendAt`, `Touched` (with the tolerance), `ClosePct` |
 | Triggers (CandleSetups port) | `BodyPct`, `InBody`, `CloseTop`, `CloseBot`, `PatternsAt`, `EngulfOf`, `IndecisionAt` (1.07), `PatternText`, `TriggerText` (1.07), `DirText`, `TolText` |
 | Trigger and Bollinger rules (1.07) | `TriggerAt`, `BandInvalid` |
@@ -652,7 +664,7 @@ These don't collide with any other indicator in this repo, so all can run on one
 | Alert log (1.13; alerts only since 1.20) | `LogAlert` (was `LogSignal`), `IsoTime`, `LogServer`, `LogList` |
 | Ledger link (1.21) | `LinkTick`, `CountToday`, `WriteStatus`, `TerminalId`, `ReadLedger`, `LedgerState`, `VersionNewer`, `LedgerText`, `LedgerTip` |
 | Phone (1.04) | `QueuePush`, `PushState`, `PushProblem`, `PushHowTo`, `SendPushes` |
-| Quiet hours (1.31) | `InQuietHours`, `LocalHM`, `PushHours`, `AlertState`; `ParseHHMM` from `Include/IndexSessions.mqh`. 1.08–1.30's alert window (`WindowOn`, `WindowDay`, `MondayOff`, `NextWindow`, `InAlertWindow`, `PcTime`, `WindowText`, `QuietTill`, `WindowState`, `VolBusy`, `QuietHourSince`, `VolTip`) was removed. |
+| Alert window (1.08) | `WindowOn`, `WindowDay` (1.10), `MondayOff` (1.25), `NextWindow` (1.10), `InAlertWindow`, `PcTime`, `WindowText`, `QuietTill` (1.28), `WindowState`; `CandleTime` for the day; `ZoneOffsetSec`, `DayStart`, `ParseHHMM` from `Include/IndexSessions.mqh` |
 | Panel | `DrawPanel`, `MeasureFont`, `CX`, `EnsureObject`, `IsUsed`, `CreateRect`, `CreateButton`, `CreateLabel` |
 | Helpers | `AddTf`, `ScrollBy`, `InPanel`, `ScrollGv`, `SetTimer`, `CloseSeconds` (1.14), `DirRuleText`, `BiasMark`, `BiasColor`, `BiasTip`, `ListsLine`, `ListsTip`, `ListMark`, `ListColor`, `ListTip`, `PairTip`, `CellText`, `CellColor`, `CellTip`, `CandleTime`, `TfName` |
 
@@ -667,7 +679,7 @@ Data:
 - **The templates' 200 EMA:** the EMA filter's defaults (200, Exponential, Close, M30) are the white Moving Average in both LTF templates, read on the M30 chart. If Galib changes that line or the chart he reads it on, change `InpEmaPeriod` / `InpEmaTf`.
 - **StochDivergence:** the stochastic in `EvalCell` is its Sto Main formula (MT5's Stochastic, Low/High). If StochDivergence's formula changes, port it here. If its default %K / slowing change, change `InpStochK` / `InpStochSlowing` too.
 - **CurrencyStrengthMatrix and FxMomentumMatrix_H1:** the scanner reads the global variables their `PublishList` writes. Keep the names (`CSM_L_`, `FMMH1_L_`, `<PAIR>`, `TIME`), the values (+1 / −1 / 0) and the heartbeat. If FMM's prefix changes, change `GV_FMM` here.
-- **FXVolIndex:** the volatility filter reads the `FXV_C_<CCY>` its `Publish` writes (1.04+; the WHO'S MOVING box's `g_ccyMed`), `FXV_UPTO` (1.02+) and the heartbeat `FXV_TIME`. Keep the names, the values (1.0 = normal for the hour, −1 = none; `FXV_UPTO` in GMT), the write order (figures before `FXV_UPTO`) and the heartbeat. `FXV_BAR` assumes its M5 bars. After a change to its per-pair ratio or currency median, update `research/fxvol_test/fxv_rules.js` (`ccyMedians`) and rerun `research/ses_test/ses_ccy_vol.js`.
+- **FXVolIndex:** busy days read the `FXV_TODAY` / `FXV_TIME` its `Publish` writes (1.01+), and since 1.29 `FXV_UPTO`, `FXV_HN`, `FXV_H<i>`, `FXV_HT<i>` (1.02+). Keep the names, the values (its Today ratio and strip bars, 1.0 = normal, −1 = none; times in GMT) and the heartbeat. After a change to its Today rule, update `research/fxvol_test/fxv_rules.js` and rerun `ses_vol_window.js`.
 - **TrendPatternScanner:** the alert rules (`CheckNew`, `IsFresh`, start-up silence), `OpenChart` / `TemplatePath` and the scrollbar come from there. A fix to one usually belongs in both.
 - **FxMomentumMatrix:** the pair lookup is a copy of its `Include/FxMomentumMatrix.mqh` functions.
 - **The replay test** (`research/ses_test/`, not in git) repeats the rules in JavaScript. After a rule change, change it there too and rerun it ([below](#tested-on-galibs-trades-102111)).
@@ -769,7 +781,7 @@ These are 1.11's rules on 12–23 October (9.5 trading days).
   - **Of the 27 the scanner catches,** "Both lists" keeps 23. The 4 it drops are GBPAUD M5 (22 Oct), AUDCHF M30 (21 Oct), EURNZD M12 (19 Oct) and NZDCAD M12 (19 Oct).
   - **Why they drop:** CSM agreed on all four, and FMM's value pointed the right way but was under its 0.5 gate (0.37–0.45).
   - **Ledger:** three of them lost (−1 R each) and one made +0.46 R.
-- **With the 1.08 alert window** (Tokyo open to London close): 48 a day (its history is [above](#volatility-filter-and-quiet-hours-131), under "Before 1.31").
+- **With the 1.08 alert window** (Tokyo open to London close): 48 a day ([above](#alert-window-inalertwindow-108)).
 - **Not counted:**
   - Alerts are also capped at one per pair, timeframe and candle, and none at start-up; these hardly change the count.
   - Lists that aren't running pause alerts entirely.
@@ -807,11 +819,9 @@ These are 1.11's rules on 12–23 October (9.5 trading days).
 - **Touch on the forming candle:** `touch` can appear and disappear within a candle; signals use closed candles only.
 - **Panel width:** with more than 7 timeframes on, rows pass 70 characters and may be cut off at 150% scaling.
 - **Old CSM / FMM:** before CSM 2.92 / FMM 1.07 they published nothing, so the lists show `off`. Remove and re-add them, or restart the terminal, if a chart still runs the old build.
-- **Saved inputs:** a chart keeps the inputs saved by an earlier version; only new inputs take their defaults. A chart that had 1.02 keeps outside bars **on**, and one that had 1.00–1.03 keeps push **off**. Remove and re-add the indicator (or reset the inputs) to get 1.04's defaults. 1.26 renamed the direction input (`InpDirRule` to `InpDirFrom`) so that charts pick up Both on reload; a chart set by hand to another rule goes to Both too. It worked: Galib's FTMO chart saved `InpDirFrom=2` after reloading. 1.27 renamed the alert start (`InpStartBefore` to `InpStartMinutes`) the same way, so a saved 120 or a hand-set value goes back to 60. 1.31 kept `InpVolAbove`'s name with a new meaning (each currency's figure instead of Today), so a saved 1.0 stays 1.0.
+- **Saved inputs:** a chart keeps the inputs saved by an earlier version; only new inputs take their defaults. A chart that had 1.02 keeps outside bars **on**, and one that had 1.00–1.03 keeps push **off**. Remove and re-add the indicator (or reset the inputs) to get 1.04's defaults. 1.26 renamed the direction input (`InpDirRule` to `InpDirFrom`) so that charts pick up Both on reload; a chart set by hand to another rule goes to Both too. It worked: Galib's FTMO chart saved `InpDirFrom=2` after reloading. 1.27 renamed the alert start (`InpStartBefore` to `InpStartMinutes`) the same way, so a saved 120 or a hand-set value goes back to 60.
 - **Pushes need the PC and the terminal running:** they come from the terminal, not from a server. With the scanner in two terminals, both push.
-- **The quiet hours follow the broker's clock** (MT5 time, the candle's close; 1.31). A broker in another time zone moves them in real time; 1.08–1.30's window followed the PC's clock and London's instead.
-- **FXVolIndex in the same terminal** (1.31): without it nothing alerts. In the first half hour after a weekend and while it loads it has no reading, so nothing alerts then either (the first half hour is in the quiet hours anyway).
-- **1.0 is normal for that hour** (1.31): the filter compares each hour with the same hour on past days, so it lets through a busy Asian hour and stops a quiet London one. Galib's own entries from 16–29 October had both currencies above 1.0 on 24 of 78.
+- **The alert window trusts the PC's clock** (its time zone and time). A wrong PC clock moves the window; the broker's clock doesn't matter.
 - **PC sleep:** while the PC sleeps nothing scans and nothing alerts; a signal that closed during the sleep is stale on waking and never alerts. On waking, the lists line shows `wait` for a few seconds. Windows put this PC to sleep after being idle at 23:50 UAE on Friday 23 October, with the market still open. For alerts during the week, set sleep to "Never" while plugged in.
 - **Busy minutes:** at the turn of an hour many timeframes close together, so several signals can wait a few pushes. A push can arrive up to a minute after the popup.
 
@@ -819,12 +829,8 @@ These are 1.11's rules on 12–23 October (9.5 trading days).
 
 | Decision | Why |
 |---|---|
-| Volatility filter instead of alert hours (1.31, Galib's request) | Galib wants alerts when the pair's currencies are moving, not at set hours. Both currencies must be busy, so a pair moves because both sides do, not because one currency is in the news. The sample splits there, which he accepted. |
-| Each currency's last hour, read from FXVolIndex (1.31, Galib's choice) | It is the figure FXVolIndex already shows per currency, so the panel and the scanner always agree, and it changes with the session as a time filter would. Read from the terminal, not recomputed: 28 pairs × 20 days of M5 bars stay in one indicator. FXVolIndex recalculates 1 s into each bar and the scanner waits for that bar, so a signal is judged on the bar it closed on. |
-| No FXVolIndex, no alerts (1.31, Galib's choice) | An alert means "both currencies busy"; alerting on everything when that can't be known would break it, as with a missing list. The same minute of grace and pause notices as the lists. |
-| Quiet hours 22:00–02:00 MT5 (1.31, Galib's rule) | The rollover and the hours around it: spreads widen and the market is thin. In MT5 time as Galib gave it, judged by the candle's close so the edges are exact. |
 | Direction from both the daily bias and the SMA slope (1.26, Galib's choice) | Galib wants fewer alerts. It removes about 1 in 5 on the replay and none of the trades the lists let through. It splits the forward test, which Galib accepted. The input was renamed so charts that had saved Daily bias load it without a manual step. |
-| Mondays off through the alert window, not in Ledger (1.25–1.30, Galib's request; gone in 1.31) | Ledger's setups come only from the alert log, so not writing the line keeps Monday out of Ledger with no change there. Using the window's rule means a Monday signal is also never sent late on Tuesday. |
+| Mondays off through the alert window, not in Ledger (1.25, Galib's request) | Ledger's setups come only from the alert log, so not writing the line keeps Monday out of Ledger with no change there. Using the window's rule means a Monday signal is also never sent late on Tuesday. |
 | Trendline break inside the scanner, off as a filter by default (1.24, Galib's choice) | He wants it on the dashboard and in the notifications he already reads, not on a separate indicator. Off by default keeps the same signals alerting during the forward test. |
 | Trendline rule read from his own charts (1.24) | The settings were chosen on hand lines read from his screenshots and checked once on later ones, never on trade outcomes, so strong / weak describes the break without claiming to predict the result. |
 | New indicator, not a mode of TrendPatternScanner | Different symbols (a fixed 28-pair list, not Market Watch), a different trend (here the daily bias, not TSM), the SMA touch, and a grid instead of a hit list. Separate prefixes let both run together. |
@@ -833,15 +839,15 @@ These are 1.11's rules on 12–23 October (9.5 trading days).
 | Bias of each candle's own day, from its close | A signal is judged at its candle, as Galib would have seen DailyPivots' label then, not by today's price. |
 | CandleSetups' engulfing rule (Galib's request) | So the scanner agrees with the arrows Galib knows. Ported, not `iCustom`: CandleSetups draws bitmaps and has no buffers to read, and 196 hidden copies would be heavy. |
 | Outside bars as triggers: on in 1.02, off since 1.03 (Galib's choices) | Galib tags his triggers "engulfing / outside bar pattern", so 1.02 added CandleSetups' Original outside-bar rule. The replay showed they added no trade, so Galib turned them off. |
-| A quiet hour ends the busy day (1.29–1.30, Galib's request) | Galib wants the evening's alerts only while the market stays busy. Today is a day-long average and hardly moves after 15:00, so it can't tell when the afternoon fades; the hourly strip can. Once off, it stays off for the day (his words: "turns off for the day"), so one quiet hour isn't followed by alerts in a brief burst after it. Hours are judged when they finish, the same bars he sees in FXVolIndex's strip. |
-| Busy days carry on to 15:00 New York (1.28–1.30, Galib's request) | On a day FXVolIndex calls busier than normal, Galib wants the New York afternoon's signals too. The busy test is FXVolIndex's own Today reading, read from the terminal rather than recomputed, so the panel and the scanner always agree. Without it the window ends as before, so a missing FXVolIndex can't add alerts. The end follows New York's clock (2 hours before its 17:00 close), not London's. |
-| Alerts end an hour before the London close (1.17–1.30, Galib's rule) | No new trades in the London session's last hour. Kept in London time with its daylight saving, as before, so it's 19:00 UAE in winter and 18:00 in summer, rather than a fixed UAE time. |
-| Alerts start before the London open (1.22 an hour, 1.23–1.26 two hours, 1.27–1.30 an hour; Galib's requests) | Galib now starts looking for trades before London opens instead of at the Asian open. Kept in London time, like the end, so the window is 07:00–15:00 London all year (11:00–19:00 UAE in winter, 10:00–18:00 in summer). A start and a stop input mirror each other, so either hour can be moved without editing times. |
+| A quiet hour ends the busy day (1.29, Galib's request) | Galib wants the evening's alerts only while the market stays busy. Today is a day-long average and hardly moves after 15:00, so it can't tell when the afternoon fades; the hourly strip can. Once off, it stays off for the day (his words: "turns off for the day"), so one quiet hour isn't followed by alerts in a brief burst after it. Hours are judged when they finish, the same bars he sees in FXVolIndex's strip. |
+| Busy days carry on to 15:00 New York (1.28, Galib's request) | On a day FXVolIndex calls busier than normal, Galib wants the New York afternoon's signals too. The busy test is FXVolIndex's own Today reading, read from the terminal rather than recomputed, so the panel and the scanner always agree. Without it the window ends as before, so a missing FXVolIndex can't add alerts. The end follows New York's clock (2 hours before its 17:00 close), not London's. |
+| Alerts end an hour before the London close (1.17, Galib's rule) | No new trades in the London session's last hour. Kept in London time with its daylight saving, as before, so it's 19:00 UAE in winter and 18:00 in summer, rather than a fixed UAE time. |
+| Alerts start before the London open (1.22 an hour, 1.23–1.26 two hours, 1.27 an hour; Galib's requests) | Galib now starts looking for trades before London opens instead of at the Asian open. Kept in London time, like the end, so the window is 07:00–15:00 London all year (11:00–19:00 UAE in winter, 10:00–18:00 in summer). A start and a stop input mirror each other, so either hour can be moved without editing times. |
 | Alert window from the Tokyo open to the London close (1.08–1.21, Galib's request) | Galib doesn't trade from the London close to the next Asian open. Session times in each city's own time follow the UK clock change by themselves; fixed UAE hours wouldn't. The broker's DST switch doesn't move it either. On the replay it kept 68 of 113 alerts a day and every one of his trades. |
 | EMA filter on the M30 EMA 200, judged at the trigger's close (1.11, Galib's filter) | It is how Galib reads the bigger trend on his M30 chart. Taking the EMA the M30 chart shows at that moment (its forming bar's) means the scanner agrees with what he would have seen when the trigger closed. Computed from bars rather than 28 `iMA` handles, as the SMA is; the seed is gone after 1,000 bars. On the replay it rejected none of his 37 trades and cut 17% of signals, but only 2% of "Either list" alerts: the lists mostly hold back the same pairs already. |
 | No signals once the day reached R3 / S3 (1.09, Galib's rule) | The day's move is spent by then. Either level stops both directions, as Galib put it. Judged at each trigger's close, so the grid doesn't rewrite signals that already alerted. On the replay it cut about 18% of signals and 31% of "Either list" alerts, and none of his trades. Fibonacci levels, as his template's DailyPivots and CSM's / FMM's PIVOT. |
 | A minute before a list counts as off (1.10, after the false notices of 24 Oct) | Two indicators' timers can't be ordered, and after a sleep the scanner's often runs first. A minute covers the PC waking and CSM / FMM reloading (a few seconds each). A list that's really gone still pauses alerts, a minute later. While a list waits, its alerts wait rather than go out on its old values: after a sleep those can be hours old. |
-| No alert window at the weekend (1.10–1.30, Galib's request; since 1.31 the pause notices are pushed Monday to Friday only) | The market is closed, so a notice then can only be about the PC or the terminal. Weekdays are taken from the date of each window (Tokyo in 1.10–1.21, London since 1.22), so Monday's window is the week's first and Friday's the last. |
+| No alert window at the weekend (1.10, Galib's request) | The market is closed, so a notice then can only be about the PC or the terminal. Weekdays are taken from the date of each window (Tokyo in 1.10–1.21, London since 1.22), so Monday's window is the week's first and Friday's the last. |
 | No alert more than 15 s after the close (1.15 at 60 s, 1.16 at 15 s; Galib's choice) | He enters at the next candle's open; an alert that comes minutes later, when a pair joins the lists, isn't his setup any more. The log keeps it (`late`), so the forward test can still look at them. |
 | Scan and recalc together as candles close (1.14, Galib's request) | Galib wants the alert as soon as the candle closes, judged by the lists he sees then. Recalculating every second for the first few seconds of each minute costs CSM and FMM 5 extra recalcs a minute and the scanner 10 scans; the rest of the minute stays on the 5 s cycle. Waiting for the lists' first update after the close costs a second or two and stops on-the-hour alerts using the hour before's lists. |
 | A heartbeat each way through files (1.21, Galib's request) | Galib wants the two to talk constantly and alerts in Ledger at once. An indicator can't open sockets, and files in Common\Files already reach Ledger; Ledger watching the folder makes it near instant. On 27 October neither side noticed that MT5 was still running a copy from before 1.20, so each side now shows the other's state and versions. |
@@ -882,10 +888,10 @@ There is no way to run MT5 from a script, so test on a chart after deploying.
 7. Remove FMM: the lists line shows `FMM wait` and a grey `?` in the `F` column, then after a minute `FMM off` (amber). With Both (the default), that is also `PAUSED`, everything grey, and one popup; add FMM back: one "resumed" popup. With Either, CSM-listed pairs still alert, and only removing CSM too pauses. Change CSM's chart timeframe: `CSM wait` for a few seconds and no popup.
    - **Sleep:** put the PC to sleep for a few minutes and wake it: the lists line may show `wait` for a few seconds, and no "paused / resumed" popup or push comes.
 8. When an allowed BUY / SELL candle closes, one popup appears within the rescan interval, and a push reaches the phone's MT5 app (Messages) within about a minute. Reloading the indicator doesn't repeat either. At the weekend nothing alerts.
-   - **Quiet hours (1.31):** from 22:00 MT5 time the info line shows `quiet till 02:00 MT5 · 04:00 PC` (03:00 PC while the broker is on GMT+3); a BUY / SELL closing then shows on the grid but gives no popup or push, and nothing fires at 02:00. A candle closing at 02:00 alerts. Turn "No alerts in the quiet hours" off: alerts at any hour.
-   - **Volatility filter (1.31):** with FXVolIndex 1.04 on a chart in the same terminal, F3 shows `FXV_C_USD` … `FXV_C_CHF`, each equal to that currency's figure in FXVolIndex's WHO'S MOVING box, and `FXV_TIME` updating every second. The info line lists the currencies above 1.00 (`busy: ...`); each row's V mark is `●` only when both its currencies are among them, and its tooltip gives both figures. A BUY / SELL on a `·` pair is grey and gives no popup or push; the Experts log says `(no alert: USD not busy)`. An alert's popup names both figures. Remove FXVolIndex: `FXV wait` within 30 s, then after a minute `NO FXVOLINDEX` (amber), `PAUSED` and one popup; add it back: one "resumed" popup.
-   - **Timing (1.14–1.16; 1.31):** alerts come 2–3 s after the candle close (compare the CSV's `logged_pc` with the candle's close). A pair that joins the lists more than 15 s after its close gives no popup or push, and its CSV line says `late`.
-   - **Weekend and Monday (1.31):** nothing alerts at the weekend (no fresh candles) and no pause notice is pushed. On Monday from 02:00 MT5 alerts go out as on any day, and reach the alert log and Ledger.
+   - **Alert window:** in UAE time the info line shows `quiet till 11:00` before 11:00 and `alerts till 19:00` from 11:00 to 19:00 (UK winter time; 10:00 / 18:00 in UK summer time, 1.27), then `quiet till 11:00` again. A BUY / SELL that closes in the quiet hours shows on the grid but gives no popup or push, and nothing fires at 11:00. Turn the window off: it alerts at any hour.
+   - **Busy days (1.28):** with FXVolIndex on a chart in the same terminal, F3 shows `FXV_TODAY` (its Today tooltip's figure) and `FXV_TIME` updating every second. Hover the info line: the tooltip gives Today now. At 19:00 UAE (UK winter time) the info line says `busy day: alerts till 00:00` when Today is above 1.00, else `not busy: quiet till 11:00`. Remove FXVolIndex: within 30 s it says `no FXVolIndex`, and nothing alerts after 19:00. F3 also shows `FXV_HN` and, for each finished hour, `FXV_H<i>` equal to that bar's tooltip figure (1.29). After the first strip bar from 15:00 London (19:00 UAE in UK winter time) at 1.00 or below, the info line says `cooled off: quiet till 11:00` for the rest of the day, even if later hours are busy.
+   - **Timing (1.14–1.16):** alerts come 1–3 s after the candle close (compare the CSV's `logged_pc` with the candle's close). A pair that joins the lists more than 15 s after its close gives no popup or push, and its CSV line says `late`.
+   - **Weekend:** after Friday's window, at the weekend and all through Monday the info line shows `quiet till Tue 11:00`; the tooltip says `next Tue 11:00-19:00`. Nothing is pushed until Tuesday 11:00 UAE (Monday 11:00 with Mondays on).
    - In a terminal without notifications set up: one popup explains the fix, and the info line shows `PUSH NOT SET UP`. After setting it up (Tools > Options > Notifications, Test), the info line shows `push on` within a scan.
 9. Set "Alert only for pairs listed by" to All pairs: nothing is grey for list reasons, and the lists line says the lists are ignored.
 10. Make the chart short: a scrollbar appears; the wheel, the arrows and the track scroll; the chart doesn't scroll while the mouse is over the panel; a click still opens the pair shown.

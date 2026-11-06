@@ -1,6 +1,8 @@
 # FXVolIndex: design and maintenance notes
 
-Current version: **1.04**, object prefix `FXV_`. One file, `FXVolIndex.mq5`; it includes `Include/IndexSessions.mqh` for its string and date helpers.
+Current version: **1.05**, object prefix `FXV_`. One file, `FXVolIndex.mq5`; it includes `Include/IndexSessions.mqh` for its string and date helpers.
+
+1.05 is 1.03 again. 1.04 (6 November) published each currency's figure (`FXV_C_<CCY>`) and recalculated 1 s into each bar for SmaEngulfScanner 1.31's volatility filter, which SmaEngulfScanner 1.32 undid. 1.04's code is at commit `de0203e`.
 
 These notes cover what the panel shows and how every word is chosen, the engine, every input, the replay on Fusion's data that set the defaults, where it departs from Galib's spec, the code map and how to test a change. Read them before changing it.
 
@@ -17,7 +19,7 @@ Galib's spec (*FX Volatility Index — MQL5 Indicator Spec*, 5 Nov 2026) asks fo
 
   The tooltips now only say "Click for details".
 
-The pairs are inputs only: the panel names currencies, never pairs (the spec's rule). It shows **realized** volatility from MT5's bid bars, not implied volatility from options: what the market is doing now, not what it expects. Insight only: no alerts, signals or trades of its own. It publishes figures for SmaEngulfScanner: since 1.04 each currency's, which the scanner needs above 1.0 for both of a pair's currencies ([below](#published-for-smaengulfscanner-101)).
+The pairs are inputs only: the panel names currencies, never pairs (the spec's rule). It shows **realized** volatility from MT5's bid bars, not implied volatility from options: what the market is doing now, not what it expects. Insight only: no alerts, signals or trades of its own. Since 1.01 it publishes Today for SmaEngulfScanner's busy days ([below](#published-for-smaengulfscanner-101)).
 
 ## The panel
 
@@ -92,7 +94,7 @@ The first rule that matches:
 5. **Quiet:** QUIET or below: `Most pairs are quieter than usual.`
 6. **Otherwise:** `Most pairs normal for this hour.`
 
-A pair is **busy** when its own ratio, smoothed with the same EMA, is at least `InpBreadthThreshold` (1.25), with the same 0.05 hysteresis. The WHO'S MOVING box lists the busy count and each currency. A **currency's figure** is the median of its pairs' smoothed ratios, counting the pairs with a reading on the newest slot (`Leaders`, `g_ccyMed`); since 1.04 it is published for SmaEngulfScanner.
+A pair is **busy** when its own ratio, smoothed with the same EMA, is at least `InpBreadthThreshold` (1.25), with the same 0.05 hysteresis. The WHO'S MOVING box lists the busy count and each currency.
 
 ### Last 12h
 
@@ -174,7 +176,7 @@ Only the name found is added to Market Watch. Missing pairs are left out, and th
 - **Percentile:** the share of the other values in the last 250 below today's.
 
 **When it calculates (`OnTimer`).** A 1-second timer:
-- **Each new bar:** a full recalculation 1 s after the bar starts (`FIRST_GRACE`; 5 s until 1.03), and again 60 s in (`LATE_RECHECK`) for crosses that tick late. 1.04 moved it to 1 s so SmaEngulfScanner can judge a signal on the bar it closed on without waiting; a recalculation takes 25–50 ms (FTMO's Experts log, 4–6 November).
+- **Each new bar:** a full recalculation 5 s after the bar starts (`FIRST_GRACE`), and again 60 s in (`LATE_RECHECK`) for crosses that tick late.
 - **While loading,** with the forming bar, or without D1 data yet: every `InpTimerSeconds` (5).
 - **Daily part:** recalculated when the server date changes.
 
@@ -280,18 +282,17 @@ The default is the middle row. The chip changes about every 50 minutes on averag
 
 ## Published for SmaEngulfScanner (1.01)
 
-`Publish` runs every second from `OnTimer` and writes these temporary terminal global variables (F3 lists them; they go when the terminal closes). The currency figures come first, then `FXV_UPTO`, and `FXV_TIME` last, so a reader that takes `FXV_UPTO` before the figures never gets an older figure with a newer `FXV_UPTO`.
+`Publish` runs every second from `OnTimer` and writes these temporary terminal global variables (F3 lists them; they go when the terminal closes). `FXV_TIME` is written last.
 
 | Name | Value |
 |---|---|
-| `FXV_C_<CCY>` (1.04) | each currency's figure, `FXV_C_USD` … `FXV_C_CHF`: the median of its pairs' smoothed ratios (`g_ccyMed`, the WHO'S MOVING box), 1.0 = normal for the hour; −1 when not live or with none of its pairs read |
 | `FXV_TODAY` | the Today reading (`g_today`, 1.0 = a normal day so far), or −1 while loading, in the first 2 hours of the server day, at the weekend or with no reading |
 | `FXV_TIME` | the local time it was written: the heartbeat, as CurrencyStrengthMatrix's `CSM_L_TIME` |
 | `FXV_UPTO` (1.02) | the GMT end of the last bar the readings include (the server's offset from `TimeTradeServer` − `TimeGMT`, whole quarter hours), 0 when not live |
 | `FXV_HN` (1.02) | how many finished hours follow: the strip's bars whose hour has ended, at most 12 |
 | `FXV_H<i>`, `FXV_HT<i>` (1.02) | finished hour i, newest first: its strip bar (the smoothed ratio at the hour's newest bar) and the hour's start in GMT |
 
-SmaEngulfScanner 1.31+ reads `FXV_C_<CCY>`, `FXV_UPTO` and `FXV_TIME`: a BUY / SELL alerts only when both of the pair's currencies are above 1.00 (rounded to 2 decimals), and a signal waits until `FXV_UPTO` has reached the bar its candle closed on (at most 10 s). A heartbeat older than 30 s counts as no FXVolIndex, and after a minute the scanner pauses its alerts. 1.28–1.30 read `FXV_TODAY` and the finished hours for their busy days; they are still published, so an older scanner on another terminal works. Keep the names, the values and the write order; the scanner's `GV_FXV`, `PairVol` and `VolCaughtUp` depend on them. Several FXVolIndex panels in one terminal write the same values.
+SmaEngulfScanner 1.28+ reads them: while `FXV_TODAY` is above 1.0, its alerts carry on after 15:00 London until 15:00 New York. Since 1.29 they stop for the day after the first finished hour from 15:00 London at 1.0 or below, and a candle closing on the hour waits until `FXV_UPTO` has reached that hour. A heartbeat older than 30 s counts as no FXVolIndex, so removing the panel ends that within 30 s. Keep the names and the value; the scanner's `GV_FXV` and `VolBusy` depend on them. Several FXVolIndex panels in one terminal write the same value.
 
 ## Details on click (1.03)
 
@@ -302,12 +303,12 @@ Clicking a row opens its box under the panel at the same width. When it doesn't 
 
 | Click on | Box | What it shows |
 |---|---|---|
-| Title | ABOUT | pairs found and read, missing pairs and those without a reading; status; the measure; the last bar read; the clock offset; what is published for SmaEngulfScanner (the currencies with a figure, 1.04; `FXV_TODAY`, finished hours) |
+| Title | ABOUT | pairs found and read, missing pairs and those without a reading; status; the measure; the last bar read; the clock offset; what is published for SmaEngulfScanner (`FXV_TODAY`, finished hours) |
 | Chip | THE LAST HOUR | now, raw, 3 bars ago and an hour ago; direction and for how long (`g_dirSince`); pairs read and busy; what normal means; the word and state rules |
-| Insight line | WHO'S MOVING | busy count and the broad rule; the 8 currencies, busiest first, each with a bar, its pairs' median smoothed ratio, busy x/n and word; a note that SmaEngulfScanner alerts a pair only when both its currencies are above 1.00 (1.04) |
+| Insight line | WHO'S MOVING | busy count and the broad rule; the 8 currencies, busiest first, each with a bar, its pairs' median smoothed ratio, busy x/n and word |
 | Last 12h (label or a bar) | LAST 12 HOURS | each hour, newest first: MT5 and local time, word, ratio, busy pairs then, and `broad` or the leading currency (from `g_hPE`, each pair's smoothed ratio per slot). The clicked hour is marked `›` |
 | Usually | USUALLY | this hour's usual level; the usual busiest, second (at least 3 h away) and quietest hours; a 24-bar chart of the usual day with this hour outlined and the rollover hour grey, labelled in MT5 and local hours |
-| Today | TODAY | the ratio, or when it starts; since server midnight, bars so far and pairs read; today's busiest and quietest hours in the last 12 (1.04 dropped the busy-day note) |
+| Today | TODAY | the ratio, or when it starts; since server midnight, bars so far and pairs read; today's busiest and quietest hours in the last 12; the SmaEngulfScanner note |
 | This week | THIS WEEK | 5-day and 20-day vol; the ratio now and 3 days ago, and its words; the last 5 completed days, each against its own last 20 (`DayRatio`); the formula |
 | This year | THIS YEAR | 20-day vol and its percentile; a month ago (21 dates) and 3 months ago (63); the year's low and high with dates; the percentile words |
 
@@ -338,7 +339,7 @@ Clicking a row opens its box under the panel at the same width. When it doesn't 
 | `DrawDetail`, `DrawUsualChart`, `BuildDetail`, `DL`, `KV`, `DLWrap`, `Det*` | the detail box and its eight contents (1.03) |
 | `LocalOff`, `LocalHM`, `Both`, `DateText`, `ClockText` | MT5 and local times (1.03) |
 | `DebugLine` | `InpDebugLog` |
-| `Publish`, `SetGv` | `FXV_TODAY` / `FXV_TIME` for SmaEngulfScanner (1.01); `FXV_UPTO`, `FXV_HN`, `FXV_H<i>`, `FXV_HT<i>` (1.02); `FXV_C_<CCY>` (1.04) |
+| `Publish`, `SetGv` | `FXV_TODAY` / `FXV_TIME` for SmaEngulfScanner (1.01); `FXV_UPTO`, `FXV_HN`, `FXV_H<i>`, `FXV_HT<i>` (1.02) |
 
 ## Volatility by hour and weekday
 
@@ -371,7 +372,7 @@ The chip compares each hour with the same hour on past days, so it never says wh
    - Fusion shows no amber pair count (28 of 28).
    - `InpSymbolMap` `NZDCHF=XXX` gives `27 of 28`, with NZDCHF named in the ABOUT box (click the title).
    - The Experts log shows the first-calculation time.
-   - F3 shows `FXV_TODAY` equal to the Today row's figure (−1 for the first 2 hours of the server day) and `FXV_TIME` updating every second (1.01). `FXV_HN` finished hours, each `FXV_H<i>` equal to that hour's ratio in the LAST 12 HOURS box, `FXV_HT<i>` its start in GMT (server time minus 2 or 3 hours on Fusion and FTMO), and `FXV_UPTO` the end of the last closed M5 bar in GMT (1.02). `FXV_C_USD` … `FXV_C_CHF` equal the WHO'S MOVING box's figures, and `FXV_UPTO` moves on about 1 s after each M5 bar starts (1.04).
+   - F3 shows `FXV_TODAY` equal to the Today row's figure (−1 for the first 2 hours of the server day) and `FXV_TIME` updating every second (1.01). `FXV_HN` finished hours, each `FXV_H<i>` equal to that hour's ratio in the LAST 12 HOURS box, `FXV_HT<i>` its start in GMT (server time minus 2 or 3 hours on Fusion and FTMO), and `FXV_UPTO` the end of the last closed M5 bar in GMT (1.02).
    - With `InpDebugLog` on for an hour, the log lines should match `node fxv_replay.js "<dir>" dump=<YYYY-MM-DD>` for the same bars. Run the dump once the terminal has written the new bars to its `M5.hc`, which happens when MT5 closes.
    - Clicking each row opens its box under the panel, another row switches it, and the same row or `×` closes it. In a bottom corner it opens above. The figures match the boxes (1.03).
 5. **Docs:** update these notes, the README row and section, and CHANGELOG.

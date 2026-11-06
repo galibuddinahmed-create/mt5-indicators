@@ -4,6 +4,9 @@ Versions match `#property version` in each `.mq5`.
 
 ## FXVolIndex
 
+### 1.05 (2026-11-06)
+- **The same as 1.03:** 1.04's per-currency figures (`FXV_C_<CCY>`) and 1 s recalculation went with SmaEngulfScanner 1.31's filter. It recalculates 5 s into each bar again.
+
 ### 1.04 (2026-11-06)
 - **Publishes each currency's figure** for SmaEngulfScanner 1.31: `FXV_C_USD` … `FXV_C_CHF`.
   - **The figure:** the WHO'S MOVING box's median of the currency's pairs' smoothed ratios, or −1 without one.
@@ -65,6 +68,12 @@ Versions match `#property version` in each `.mq5`.
 - Object prefix `FXV_`. Needs `Include/IndexSessions.mqh`.
 
 ## SmaEngulfScanner
+
+### 1.32 (2026-11-06)
+- **Back to 1.30's alert rules** (Galib's choice): 07:00–15:00 London, Tuesday to Friday, and busy days to 15:00 New York.
+  - **Why:** on his 78 M5–M30 trend continuation trades, 1.30's hours would have alerted 47 at +0.36R. 1.31's volatility filter would have alerted 29 at −0.38R.
+  - **The code** is 1.30's, unchanged apart from the version.
+- **1.31's alerts:** it ran on FTMO from about 05:22 UAE and sent 6 alerts (M15 at 03:30 MT5). They stay in the alert log and Ledger.
 
 ### 1.31 (2026-11-06)
 - **A volatility filter instead of alert hours** (Galib's request). A BUY / SELL notifies only when both of the pair's currencies read above 1.00 in FXVolIndex 1.04 (`FXV_C_<CCY>`: each currency's last hour against normal for that hour, the WHO'S MOVING box's figure), compared at 2 decimals.

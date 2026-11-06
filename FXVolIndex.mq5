@@ -25,15 +25,13 @@
 //|   and FXV_TIME (local time, written every second); since 1.02     |
 //|   also the strip's finished hours (FXV_HN, FXV_H<i>, FXV_HT<i>)   |
 //|   and FXV_UPTO, so the scanner can stop after a quiet hour.       |
-//|   1.04: each currency's figure (FXV_C_<CCY>, the WHO'S MOVING     |
-//|   box's median of its pairs) for SmaEngulfScanner 1.31, which     |
-//|   alerts only when both of a pair's currencies are above 1.0;     |
-//|   recalculates 1 s into each bar (5 s before), so no delay.       |
+//|   1.05: the same as 1.03. 1.04's per-currency figures (FXV_C_*)   |
+//|   and 1 s recalculation went with SmaEngulfScanner 1.31's filter. |
 //|   Design notes: docs/FXVolIndex.md. The rules have a JavaScript   |
 //|   copy in research/fxvol_test/fxv_rules.js: change both.          |
 //+------------------------------------------------------------------+
 #property copyright   "Galib"
-#property version     "1.04"
+#property version     "1.05"
 #property description "FX volatility for the whole market, from the 28 major and minor pairs, in words."
 #property indicator_chart_window
 #property indicator_plots 0
@@ -110,7 +108,7 @@ input color            InpColorBuild         = C'38,190,170'; // Waking up (belo
 #define GRID_DAYS      36        // calendar days of bars on the grid: 20 weekdays of baseline + slack
 #define WALK_DAYS      5         // the history walks back at most this many days of slots
 #define LOAD_TIMEOUT   60        // s; after this, run on the pairs that did load
-#define FIRST_GRACE    1         // s into a new bar before recalculating (5 until 1.03; a recalculation takes ~50 ms)
+#define FIRST_GRACE    5         // s into a new bar before recalculating
 #define LATE_RECHECK   60        // s into the bar for a second pass (late crosses)
 #define TODAY_MIN_HRS  2         // hours of today's bars before "today" is judged
 #define DAILY_EXTRA    40        // dates beyond the percentile window, for the week's direction
@@ -120,7 +118,6 @@ input color            InpColorBuild         = C'38,190,170'; // Waking up (belo
 #define GV_HOURS       "FXV_HN"    // 1.02: finished hours published (FXV_H0 .. FXV_H<n-1>)
 #define GV_HOUR        "FXV_H"     // 1.02: + i: hour i's reading (the strip bar), newest first
 #define GV_HOURT       "FXV_HT"    // 1.02: + i: that hour's start, GMT
-#define GV_CCY         "FXV_C_"    // 1.04: + currency: its figure (g_ccyMed), -1 = none
 
 #define MODE_NODATA    0
 #define MODE_LOADING   1
@@ -349,17 +346,15 @@ void OnTimer()
    Publish();
   }
 //+------------------------------------------------------------------+
-//| For SmaEngulfScanner, every second (1.01): since 1.04 each         |
-//| currency's figure (FXV_C_<CCY>: the median of its pairs' smoothed  |
-//| ratios, as in the WHO'S MOVING box), which SmaEngulfScanner 1.31   |
-//| needs above its level for both of a pair's currencies; FXV_UPTO,   |
-//| the GMT end of the last bar read (1.02), written after them, so a  |
-//| fresh FXV_UPTO comes with fresh figures. Kept for the scanner's    |
-//| 1.28-1.30 busy days: Today (FXV_TODAY) and the strip's finished    |
-//| hours, newest first (FXV_H<i> the bar's reading, FXV_HT<i> its     |
-//| hour's start in GMT, FXV_HN how many). Temporary global variables, |
-//| gone when the terminal closes; a removed panel stops the heartbeat |
-//| (FXV_TIME, written last), which the scanner notices.               |
+//| For SmaEngulfScanner's busy days, every second (1.01): Today, and  |
+//| since 1.02 the finished hours of the Last 12h strip, newest first  |
+//| (FXV_H<i> the bar's reading, FXV_HT<i> its hour's start in GMT,    |
+//| FXV_HN how many), and FXV_UPTO, the GMT end of the last bar read.  |
+//| The scanner alerts after London while Today is above its level,   |
+//| and stops for the day after an hour at or below it. Temporary     |
+//| global variables, gone when the terminal closes; a removed panel  |
+//| stops the heartbeat (FXV_TIME, written last), which the scanner   |
+//| notices.                                                          |
 //+------------------------------------------------------------------+
 void SetGv(const string name, const double v)
   {
@@ -374,8 +369,6 @@ void Publish()
    long off  = (long)TimeTradeServer() - (long)TimeGMT();
    off = (long)(MathRound(off / 900.0) * 900);            // the server's offset from GMT, whole quarter hours
    long upto = live ? (long)SlotTime(g_kNow) + g_sec : 0; // server time
-   for(int c = 0; c < FXV_CCYS; c++)                      // 1.04: before FXV_UPTO
-      SetGv(GV_CCY + g_ccy[c], (live && g_ccyN[c] > 0 && g_ccyMed[c] >= 0.0) ? g_ccyMed[c] : NA);
    SetGv(GV_TODAY, (live && !g_todayEarly && g_today >= 0.0) ? g_today : NA);
    SetGv(GV_UPTO, live ? (double)(upto - off) : 0.0);
    int n = 0;
@@ -2335,14 +2328,8 @@ void DetAbout()
    for(int i = 0; live && i < g_stripN; i++)
       if((long)g_stripHour[i] + 3600 <= upto)
          fin++;
-   int    ccys = 0;
-   for(int c = 0; live && c < FXV_CCYS; c++)
-      if(g_ccyN[c] > 0)
-         ccys++;
-   KV("Published", StringFormat("FXV_C_<currency>: %d of %d currencies", ccys, FXV_CCYS));
-   KV("", "for SmaEngulfScanner's volatility filter (1.04)");
-   KV("", StringFormat("FXV_TODAY %s, %d finished hours (older", (pub >= 0.0) ? DoubleToString(pub, 2) : "-1 (none)", fin));
-   KV("", "scanners' busy days)");
+   KV("Published", StringFormat("FXV_TODAY %s, %d finished hours", (pub >= 0.0) ? DoubleToString(pub, 2) : "-1 (none)", fin));
+   KV("", "for SmaEngulfScanner's busy-day alerts");
    DLWrap("Realized volatility from bid bars, not implied volatility. Insight only: no signals, alerts or trades.");
   }
 //+------------------------------------------------------------------+
@@ -2413,8 +2400,6 @@ void DetMoving()
      }
    DLWrap(StringFormat("Each currency: the median of its pairs' smoothed ratios. It is named on the panel when %d of its pairs "
                        "are busy. Pairs are never shown, only currencies.", InpLeadPairs));
-   DLWrap("SmaEngulfScanner (1.31) reads these figures as FXV_C_<currency> and alerts a pair only when both its "
-          "currencies are above 1.00 (its level).");
   }
 //+------------------------------------------------------------------+
 void DetStrip()
@@ -2480,7 +2465,8 @@ void DetStrip()
                                  busy, read, (tag != "") ? " \x00B7 " + tag : "");
       DL(t, LevelColor(lv));
      }
-   DLWrap("Each hour's reading at its last bar, newest first.");
+   DLWrap("Each hour's reading at its last bar, newest first. SmaEngulfScanner's busy-day alerts stop after a finished "
+          "hour from 15:00 London at 1.0 or below.");
   }
 //+------------------------------------------------------------------+
 void DetUsual()
@@ -2554,6 +2540,7 @@ void DetToday()
       KV("Quietest", Both(g_stripHour[lo], g_stripHour[lo] + 3600) + "  " + Fx(g_stripVal[lo]), LevelColor(g_stripLv[lo]));
       DL(Spaces((int)LABEL_CHARS) + "of today's hours in the last 12", CLR_MUTED);
      }
+   DLWrap("SmaEngulfScanner reads this as FXV_TODAY: above its level (1.0 by default) its alerts carry on after 15:00 London.");
   }
 //+------------------------------------------------------------------+
 void DetWeek()
