@@ -4,6 +4,14 @@ Versions match `#property version` in each `.mq5`.
 
 ## FXVolIndex
 
+### 1.04 (2026-11-06)
+- **Publishes each currency's figure** for SmaEngulfScanner 1.31: `FXV_C_USD` … `FXV_C_CHF`.
+  - **The figure:** the WHO'S MOVING box's median of the currency's pairs' smoothed ratios, or −1 without one.
+  - **Write order:** the figures go before `FXV_UPTO`, so a fresh `FXV_UPTO` comes with fresh figures.
+- **Recalculates 1 s into each M5 bar** instead of 5 s (`FIRST_GRACE`), so the scanner judges a signal on the bar its candle closed on without waiting. A recalculation takes 25–50 ms.
+- **Boxes:** WHO'S MOVING notes what the scanner does with the figures, and ABOUT lists them under Published. The busy-day notes in TODAY and LAST 12 HOURS are gone.
+- **Kept for older scanners:** `FXV_TODAY`, `FXV_HN`, `FXV_H<i>` and `FXV_HT<i>` are still published.
+
 ### 1.03 (2026-11-06)
 - **More on the panel, details on click** (Galib's request: more details, and click for more info instead of hovering).
 - **Figures beside the words:** each row's key figure sits at its right in small grey type: the hour's ratio (`1.62x`), busy pairs (`22/28 busy`), this hour's usual level, Today, 5-day ÷ 20-day vol and the percentile (`37th pct`). The panel is 62 characters wide instead of 46.
@@ -57,6 +65,30 @@ Versions match `#property version` in each `.mq5`.
 - Object prefix `FXV_`. Needs `Include/IndexSessions.mqh`.
 
 ## SmaEngulfScanner
+
+### 1.31 (2026-11-06)
+- **A volatility filter instead of alert hours** (Galib's request). A BUY / SELL notifies only when both of the pair's currencies read above 1.00 in FXVolIndex 1.04 (`FXV_C_<CCY>`: each currency's last hour against normal for that hour, the WHO'S MOVING box's figure), compared at 2 decimals.
+  - **Without FXVolIndex,** no alerts: it is handled like a missing list (`wait`, then `off` and `PAUSED` after a minute, with one popup).
+  - **New inputs:** "Alert only when both currencies are busier than normal" (`InpVolFilter`, on). `InpVolAbove` (1.0) keeps its name with this new meaning.
+- **Quiet hours:** no alerts for candles closing from 22:00 to 02:00 MT5 time, every day (`InpQuietHours`, `InpQuietFrom`, `InpQuietTo`). It is the only time rule left.
+- **Removed:**
+  - the London window (07:00–15:00 London), Mondays off and busy days, with their nine inputs;
+  - `WindowOn`, `NextWindow`, `InAlertWindow`, `WindowState`, `MondayOff`, `VolBusy` and their helpers.
+
+  Mondays alert and reach the alert log and Ledger again.
+- **No delay:** a signal waits until FXVolIndex has read the bar its candle closed on (`FXV_UPTO`, at most 10 s), and FXVolIndex now recalculates 1 s into each bar. Alerts still come about 2–3 s after the close.
+- **Panel:**
+  - a `V` column (`●` both currencies busy, `·` not, `?` no reading); D / C / F moved one character left, so rows stay 70 characters;
+  - the info line shows the busy currencies, `quiet till 02:00 MT5 · 04:00 PC` or `NO FXVOLINDEX`;
+  - blocked signals are grey;
+  - `+ vol` on the lists line.
+- **Alerts:** the popup names both figures (`EUR 1.32x, USD 1.15x`), the push `vol 1.32/1.15`. The Experts log marks blocked signals `(no alert: USD not busy)`.
+- **Replay** (15 Sep – 30 Oct, Both, both lists):
+  - 10.6 alerts a day Monday to Friday (95% range 7.2–14.1, n=35 days);
+  - 10.5 Tuesday to Friday, against 1.30's 11.8;
+  - 1.31 keeps 42% of 1.30's alerts.
+- **Galib's trades:** 24 of his 78 FX trades from 16–29 Oct had both currencies above 1.0 at entry.
+- **The forward test splits here;** the setup rules are unchanged.
 
 ### 1.30 (2026-11-06)
 - **Pairs in alphabetical order** (Galib's request): the grid's rows run AUDCAD to USDJPY instead of the majors first. The new input "Pairs in alphabetical order" (`InpSortPairs`, on) sorts whatever the pairs input lists, so charts that saved the old order sort too; off keeps the order listed.

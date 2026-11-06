@@ -19,7 +19,7 @@ MetaTrader 5 indicators. Each `.mq5` is the source; the `.ex5` next to it is the
 | `FxMomentumMatrix_H1.mq5` | IndexMomentumMatrix for the 28 major FX pairs on H1 + H2, with thresholds tested on Fusion's and FTMO's FX data. Pairs moving up go under UPTRENDS and pairs moving down under DOWNTRENDS. Each shows its momentum value, move state and the furthest daily Fib pivot hit today (CurrencyStrengthMatrix's PIVOT), and a footer counts the pairs with no clear move. The panel sits top-left and scrolls when the pairs don't fit. Clicking a pair opens it with `regular currency pair ltf fx (clean)`. It publishes its UPTRENDS / DOWNTRENDS for SmaEngulfScanner. Need `Include/FxMomentumMatrix.mqh`, `Include/IndexMomentumCore.mqh`, `Include/IndexSessions.mqh` and `Include/DailyPivotHit.mqh`. See [FxMomentumMatrix](#fxmomentummatrix). |
 | `FxMomentumMatrix_HTF.mq5` | FxMomentumMatrix_H1 on H12 candles (a D1 blend is optional), for the higher-timeframe picture: the same panel without the PIVOT column (since 1.10), click-to-open and published list (`FMMHTF_L_*`), with thresholds from its own test (gate 0.75, ADX 23). Needs the same four include files. See [FxMomentumMatrix](#fxmomentummatrix). |
 | `FxMomentumPanel.mq5` | Compact top-right panel for the chart's own FX pair, PairStrengthSpread's design for FxMomentumMatrix_H1. It shows today's furthest daily pivot hit (R1–R3 / S1–S3), momentum on H1 and H2, and a status chip with the move state (↑ EARLY / RUN / PULL / EXT, RANGE, NO CLEAR MOVE) and the blended value. Same numbers as FxMomentumMatrix_H1. It's in `regular currency pair ltf fx (clean)`. Needs `Include/IndexMomentumCore.mqh` and `Include/DailyPivotHit.mqh`. |
-| `FXVolIndex.mq5` | FX volatility for the whole market, from the 28 major and minor pairs, as a panel in words. It shows the last hour against normal for this time of day (QUIET / NORMAL / BUSY … and heating up / cooling / settling / waking up), whether the move is broad or one currency's, the last 12 hours as small bars, what this hour is usually like, and today, this week and this year in a phrase each. Each row has its figure beside it, and a click opens its details under the panel (1.03). Its Today reading and hourly bars also tell SmaEngulfScanner when to keep alerting after London (1.01–1.02). See [FXVolIndex](#fxvolindex). |
+| `FXVolIndex.mq5` | FX volatility for the whole market, from the 28 major and minor pairs, as a panel in words. It shows the last hour against normal for this time of day (QUIET / NORMAL / BUSY … and heating up / cooling / settling / waking up), whether the move is broad or one currency's, the last 12 hours as small bars, what this hour is usually like, and today, this week and this year in a phrase each. Each row has its figure beside it, and a click opens its details under the panel (1.03). Each currency's figure also decides whether SmaEngulfScanner alerts a pair: both its currencies must be above 1.0 (1.04). See [FXVolIndex](#fxvolindex). |
 | `ZScoreReversion.mq5` | Compact top-right panel: how far price is from its 20 SMA as a z-score (±2 = the Bollinger Bands (20, 2)), and how often this symbol's past candles with a z like now's touched the SMA (the middle band) within 10 candles, with the number of cases, next to how often a random walk made from the same candles did. History, not a forecast. See [ZScoreReversion](#zscorereversion). |
 | `Scripts/RoundNumberAudit.mq5` | Script: writes the round-number spacing DailyPivots would use for every broker symbol to `MQL5\Files\RoundNumberAudit.csv`. |
 | `Scripts/OpenAllCharts.mq5` | Script: opens one chart per Market Watch symbol on a chosen timeframe (H4 by default) with a template on each, optionally closing every other chart first. See [OpenAllCharts](#openallcharts). |
@@ -128,21 +128,22 @@ Pullback entries on the 28 FX pairs, in the direction of the daily bias with the
 
 ```
 SMA20 ENGULF + STO 20/80  |  28 pairs x 7 TF  |  2 buy  1 sell
-Alerts: CSM and FMM lists  |  CSM live  |  FMM live
-Scan 09:41:05  |  push on  |  alerts till 19:00  |  Ledger OK
-PAIR    D C F  M5      M6      M10     M12     M15     M20     M30
-AUDCAD  ▲ ▲ ▲  BUY+    ▲       ▲ touch ▲       ─       ▲       ▲
-AUDCHF  ▼ · ▼  ▼       SELL~ 2 ─       ▼       ▼ touch ▼       ▼
+Alerts: CSM and FMM lists + vol  |  CSM live  |  FMM live
+Scan 09:41:05  |  push on  |  busy: EUR GBP JPY  |  Ledger OK
+PAIR   D C F V  M5      M6      M10     M12     M15     M20     M30
+AUDCAD ▲ ▲ ▲ ●  BUY+    ▲       ▲ touch ▲       ─       ▲       ▲
+AUDCHF ▼ · ▼ ·  ▼       SELL~ 2 ─       ▼       ▼ touch ▼       ▼
 ```
 
 | Column / cell | Means |
 |---|---|
 | `D` | the daily bias now, as DailyPivots' label shows it: ▲ above today's PP (BUY side), ▼ below (SELL side) |
+| `V` | volatility (1.31): `●` both of the pair's currencies are busier than normal for the hour in FXVolIndex, `·` not both, `?` no reading |
 | `▲` / `▼` / `─` | no setup on that timeframe. The arrow is its direction; `─` means the daily bias and the SMA slope disagree there, so no signal can come. |
 | `▲ touch` | BUY side, price reached the SMA (within 0.15 ATR) and the blue line went below 20, in the last 2 closed candles or on the current one: an engulfing now would count |
 | `BUY` / `SELL 2` | a bullish / bearish engulfing on the BUY / SELL side of the PP. It closes on that side of the SMA and at or beyond the 78.6% fib level of its own range, after price touched the SMA and the blue line went below 20 / above 80 on it or the 2 candles before. The number is candles closed since (none = the last closed candle). |
 | `BUY+` / `BUY~` | the pattern broke a trendline: `+` strong, `~` weak. No mark = no break. |
-| grey | not on the lists (below), or no trendline break with "Alert only when the pattern broke a trendline" on: no alert |
+| grey | not on the lists (below), a currency not busy (`V` not `●`), or no trendline break with "Alert only when the pattern broke a trendline" on: no alert |
 
 - **Direction (Both must agree since 1.26):** the trigger candle's close against its own day's PP, and the 20 SMA higher or lower than 5 candles ago, must point the same way. On the replay that gives about 12 alerts a day instead of about 15 (Tuesday to Friday, n=28 days). "BUY / SELL direction from" can switch back to the daily bias alone (1.02–1.25) or the SMA slope alone (1.00–1.01).
 - **The trigger is CandleSetups' engulfing** (Original, same inputs and defaults). An engulfing that is also an outside bar counts too (`EB_SkipIfOutside` off). The engulfed candle may be either colour (`EB_PrevOppColor` off, CandleSetups' default). 1.18 required the opposite colour, but that lost your EURCAD M6 winner of 23 October, so 1.19 turned it off again. Turn it on to require a bullish candle before a bearish engulfing (and the reverse). Outside bars on their own are off by default; "Outside bars count as triggers too" turns them on.
@@ -159,7 +160,7 @@ AUDCHF  ▼ · ▼  ▼       SELL~ 2 ─       ▼       ▼ touch ▼       �
 - **Touch tolerance:** price within 0.15 ATR(14) of the SMA counts as a touch. Your trades often turned a fraction of a pip before the middle band. Set it to 0 to require a real touch.
 - **The stochastic is StochDivergence's blue Sto Main line** (5, 3, 3), recomputed by the scanner, so StochDivergence doesn't have to be on any chart. It's strict: triggers whose stochastic didn't get past 20 / 80 aren't shown. "Stochastic filter" inputs: off switch, %K / slowing, levels, and the number of candles.
 - **Order (1.30):** the pairs are listed A–Z, AUDCAD to USDJPY. "Pairs in alphabetical order" off keeps the order of the pairs input.
-- **How many alerts (1.19; hours 1.27, busy days 1.28):** replaying CSM's and FMM's lists on 13–23 October, the default "Both lists" mode gives about 43 signals a day across the 28 pairs, around the clock. About 28 of them fell in 1.17–1.21's alert hours (04:00–18:00 UAE then, UK summer time). **Since 1.27 (07:00–15:00 London, direction Both) about 11 a day reach you** (Tuesday to Friday, 15 September – 30 October replay), and busy days add about 0.6 (11.8 in all, since 1.29). "Either list" would give 76 around the clock. Without the lists it would be 150.
+- **How many alerts (1.19; 1.31):** replaying CSM's and FMM's lists on 13–23 October, the default "Both lists" mode gives about 43 signals a day across the 28 pairs, around the clock. **Since 1.31 about 10.6 a day reach you** (95% range 7.2–14.1; Monday to Friday, 15 September – 30 October replay, n=35 days), against 11.8 with 1.29–1.30's London hours and busy days (Tuesday to Friday). "Either list" would give 76 around the clock. Without the lists it would be 150.
   - With the colour rule on (as in 1.18): 19 a day in your hours, 29 around the clock, 104 without the lists.
   - 1.11's numbers on 12–23 October: 29 in your hours, 44 around the clock, 153 without the lists. Without the EMA filter (1.10): 80 Either, 44 Both, 184 without the lists.
   - Before the R3 / S3 stop (1.08, 13–23 October) they were 113, 69 and 224.
@@ -191,20 +192,17 @@ AUDCHF  ▼ · ▼  ▼       SELL~ 2 ─       ▼       ▼ touch ▼       �
   - `RESTART MT5`: a newer scanner is installed than the one on this chart. Close and reopen MT5 to load it.
 
   Ledger shows the scanner in its sidebar the same way, and gets each alert about a second after it is sent. "Ledger link" turns this off.
-- **No Mondays (1.25, on by default):** on Mondays (London time) nothing alerts and nothing goes to the alert log, so Ledger doesn't record that day's setups. The grid still shows them, and they don't fire on Tuesday. The info line says `quiet till Tue 11:00`. A trade you place on a Monday is still recorded by Ledger as a trade, and past Monday setups stay in Ledger. "No alerts on Mondays" turns it off.
-- **Alert hours:** popups and pushes only go out Monday to Friday (Tuesday to Friday with Mondays off), from an hour before the London open (07:00 London, since 1.27; two hours before in 1.23–1.26, an hour in 1.22, the Tokyo open before that) to an hour before the London close (15:00 London, since 1.17: no new trades in London's last hour).
-  - In UAE time that's 11:00–19:00 from 26 October to late March, and 10:00–18:00 while the UK is on summer time. The UK clock change is followed automatically.
-  - "Start alerts this many minutes before the London open" and "...stop them this many minutes before the London close" set the hours (0 = at the open / close).
-  - Outside those hours the grid still shows everything, and the info line says `quiet till 11:00`. After Friday's window it says `quiet till Tue 11:00` (`Mon` with Mondays on), and nothing reaches your phone at the weekend.
-- **Busy days (1.28, on by default):** when FXVolIndex says the day so far is busier than normal (its Today row above 1.0), alerts carry on after 15:00 London until 2 hours before the New York close (15:00 New York): 00:00 UAE now, 23:00 while the US is on summer time.
-  - **FXVolIndex must be on a chart in the same MT5** as the scanner (it is on FTMO). Without it, alerts stop at 15:00 London as before.
-  - **A quiet hour ends the day (1.29):** after the first full hour from 15:00 London whose own bar in FXVolIndex's Last 12h strip is 1.0 or below, alerts stop for the rest of the day, even if later hours get busy. Each hour counts once it has finished (16:00, 17:00 …), so 15:00–16:00 alerts depend on Today alone. Today must also stay above 1.0.
-  - **Info line:** `alerts till 19:00 (busy: 00:00)` in the day, then `busy day: alerts till 00:00`, `cooled off: quiet till 11:00` after a quiet hour, or `not busy: quiet till 11:00` (`no FXVolIndex` without it). The tooltip gives Today's figure and each hour's since 15:00 London.
-  - **How many:** on the replay (Tuesday to Friday, 15 September – 30 October, n=28 days) it adds 0.6 alerts a day (95% range 0.1–1.2), on 6 of the 28 days; without the quiet-hour stop (1.28) it was 1.3. Today was above 1.0 at 15:00 London on 14 days, and a quiet hour ended 7 of those. None of your trades from 16 to 29 October were after 15:00 London, so there's no record yet of how these trade.
-  - "Busy days: after that, carry on..." turns it off; the next three inputs set the level and the New York end.
-  - On the replay (Tuesday to Friday, 15 September – 30 October) the 07:00 start gives 11.2 alerts a day, against 12.0 with 1.23–1.26's 06:00 start. 30 of your 70 trades from 16 to 29 October were entered before 07:00 London and would get no alert now (26 before 06:00).
-  - Inputs set the times, or turn the window off.
-- **On your phone:** each alert also goes to the MT5 app as a push, e.g. `SMA engulf: EURUSD M15 BUY (above PP, SMA rising, sto 14, TL strong, CSM+FMM)`.
+- **Volatility filter (1.31, on by default):** a BUY / SELL alerts only when both of the pair's currencies are busier than normal in FXVolIndex: each currency's figure above 1.00. That figure is in FXVolIndex's WHO'S MOVING box (click its insight line): the median of the currency's 7 pairs, each pair's last hour against the same hour on normal days. It updates every 5 minutes.
+  - **1.0 means normal for that hour,** not busy in general: a busy Asian hour passes, a quiet London hour doesn't.
+  - **FXVolIndex must be on a chart in the same MT5** as the scanner (it is on FTMO). Without it nothing alerts: after a minute the info line shows `NO FXVOLINDEX` in amber and one popup says alerts are paused.
+  - **No delay:** FXVolIndex recalculates 1 second into each 5-minute bar, and the scanner waits for that before deciding, so a signal is judged on the bar its candle closed on. Alerts still come about 2–3 seconds after the close.
+  - **Where it shows:** the `V` column, the info line (`busy: EUR GBP JPY`: the currencies above 1.00 now), grey cells and pair names it stops, the popup (`EUR 1.32x, USD 1.15x`) and the push (`vol 1.32/1.15`).
+  - **Your trades:** of your 78 FX trades from 16 to 29 October, 24 had both currencies above 1.0 at entry (31%, 95% range 22–42%); with 0.9 it would have been 42. "...busier: each currency's figure above this" sets the level, and "Alert only when both currencies are busier than normal" turns the filter off.
+  - **On the replay** (15 September – 30 October): it keeps 39% of the signals on the lists outside the quiet hours. Of 1.30's alerts, it keeps 42%; about half of its alerts come at hours 1.30 didn't alert.
+- **Quiet hours (1.31):** no alerts for candles closing from 22:00 to 02:00 MT5 time, every day (23:00–03:00 UAE while the broker is on GMT+3, 00:00–04:00 on GMT+2, as now). That's the only time rule left: alerts can come from 02:00 to 22:00 MT5 on any weekday, Mondays included. The info line says `quiet till 02:00 MT5 · 04:00 PC` then; the grid still shows every signal. Inputs set the times or turn them off.
+  - **Mondays are back:** they alert and go to the alert log again, so Ledger records Monday setups again.
+  - **The forward test splits at 1.31:** alerts before it came only around the London session (07:00–15:00 London in 1.27–1.30, later on busy days) and never on Mondays.
+- **On your phone:** each alert also goes to the MT5 app as a push, e.g. `SMA engulf: EURUSD M15 BUY (above PP, SMA rising, sto 14, TL strong, vol 1.32/1.15, CSM+FMM)`.
   - **Setup:** in the terminal that runs the scanner, Tools > Options > Notifications: tick "Enable Push notifications", enter the MetaQuotes ID shown in the MT5 app on your phone, press Test. Fusion already has this.
   - **Info line:** `push on` when it works. If it isn't set up, it shows `PUSH NOT SET UP` and one popup says how to fix it.
   - **Limits:** MT5 allows 10 pushes a minute, so busy moments share pushes. The PC and terminal must be running.
@@ -468,7 +466,7 @@ How volatile the whole FX market is, in words. Attach it to any chart (the chart
   - the chip reads NORMAL 78% of the time, BUSY 16%, QUIET 3%, VERY BUSY 2.5% and EXTREME 0.5%, and changes about every 50 minutes.
 - **Broker names:** found automatically, with a prefix and suffix if needed. `NAME=BROKER` in "Broker names it can't find" covers the rest. A pair that isn't found is left out, and the title shows `27 of 28`.
 - **History:** it needs about 4 weeks of M5 history on each pair. The first time, it may show LOADING for up to a minute.
-- **For SmaEngulfScanner (1.01–1.02):** it publishes Today and its finished hourly bars as global variables (`FXV_TODAY`, `FXV_H0` …, F3). While Today is above 1.0, the scanner keeps alerting after 15:00 London until 15:00 New York, and stops for the day after an hour at 1.0 or below. Keep it on a chart in the same MT5 as the scanner.
+- **For SmaEngulfScanner (1.01–1.04):** it publishes each currency's figure as a global variable (`FXV_C_USD` …, F3; 1.04). The scanner alerts a pair only when both its currencies are above 1.0. FXVolIndex recalculates 1 second into each 5-minute bar (1.04), so the scanner judges a signal on the bar it closed on. Keep it on a chart in the same MT5 as the scanner. Today and the hourly bars (`FXV_TODAY`, `FXV_H0` …) are still published for older scanners.
 - **Which hours and weekdays move most:** [docs/FxVolatilityByHour.md](docs/FxVolatilityByHour.md), the same measure over four years.
   - **Busiest:** 15:00–18:00 MT5 (17:00–20:00 UAE now, 16:00–19:00 in summer).
   - **Quietest:** 22:00–00:00 and 06:00–08:00 MT5.

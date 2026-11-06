@@ -33,19 +33,13 @@
 //|  Trendline break (1.24): whether the pattern closed through the  |
 //|  line against the trade, as Galib draws it, and how strongly, in |
 //|  the panel and the alerts; an option alerts only on a break.     |
-//|  Alert window (1.08): popups and pushes only from an hour before |
-//|  the London open (07:00 London in 1.22 and since 1.27; 06:00 in  |
-//|  1.23-1.26; the Tokyo open before) to an hour before the         |
-//|  London close (15:00 London since 1.17), DST followed, Monday to |
-//|  Friday (1.10). Mondays off by default (1.25): no popup, push or |
-//|  alert-log line, so nothing reaches Ledger.                      |
-//|  Busy days (1.28): after 15:00 London, alerts carry on until 2   |
-//|  hours before the New York close (15:00 New York) while          |
-//|  FXVolIndex's Today is above 1.0 (FXV_TODAY / FXV_TIME). Without |
-//|  a live FXVolIndex in this terminal they stop at 15:00. 1.29:    |
-//|  they stop for the day after the first finished hour from 15:00  |
-//|  London whose own reading (FXVolIndex's Last 12h bar) is 1.0 or  |
-//|  below.                                                          |
+//|  Volatility filter (1.31): popups and pushes only when both of   |
+//|  the pair's currencies read above 1.0 in FXVolIndex (FXV_C_<CCY>,|
+//|  each currency's last hour against normal for that hour), read   |
+//|  from the bar the candle closed on; no FXVolIndex = no alerts.   |
+//|  Quiet hours (1.31): none for candles closing 22:00-02:00 MT5    |
+//|  time, every day. These replace 1.08-1.30's alert window (around |
+//|  the London session, Mondays off, busy days to 15:00 New York).  |
 //|  1.10: a list that stops updating gets a minute to come back     |
 //|  (the PC waking up, the indicator reloading) before it is off.   |
 //|  Alert log (1.13; alerts only since 1.20): every alert, with an   |
@@ -64,8 +58,8 @@
 //|  Design notes: docs/SmaEngulfScanner.md.                         |
 //+------------------------------------------------------------------+
 #property copyright   "Galib"
-#property version     "1.30"
-#define   SES_VERSION   "1.30"   // keep equal to #property version: the heartbeat tells Ledger which copy runs
+#property version     "1.31"
+#define   SES_VERSION   "1.31"   // keep equal to #property version: the heartbeat tells Ledger which copy runs
 #property description "The 28 FX pairs on the timeframes you pick: pullbacks to the SMA 20, then an engulfing or outside bar"
 #property description "in the daily bias' direction (CandleSetups' rules), with StochDivergence's blue line below 20 (BUY) /"
 #property description "above 80 (SELL). Alerts on a new one, optionally"
@@ -205,6 +199,13 @@ input double InpTlMinPastPct = 10.0;     // A break has at least this % of the c
 input double InpTlStrongPct  = 50.0;     // Strong: at least this % of the body past the line
 input double InpTlLargeBody  = 1.2;      // ...and a body this many times the average of the 5 candles before
 
+input group "Volatility filter (FXVolIndex) and quiet hours"
+input bool   InpVolFilter    = true;     // Alert only when both currencies are busier than normal (FXVolIndex's last hour)
+input double InpVolAbove     = 1.0;      // ...busier: each currency's figure above this (1.0 = normal for the hour)
+input bool   InpQuietHours   = true;     // No alerts in the quiet hours (MT5 time, every day)
+input string InpQuietFrom    = "22:00";  // Quiet hours from, MT5 time (a candle closing then is quiet)
+input string InpQuietTo      = "02:00";  // ...to, MT5 time (a candle closing then alerts)
+
 input group "Scanning & alerts"
 input int   InpRescanSeconds   = 5;        // Rescan every N seconds
 input bool  InpAlerts          = true;     // Popup alert on a new BUY / SELL
@@ -212,17 +213,6 @@ input bool  InpPush            = true;     // Push to your phone (MT5 app; MetaQ
 input bool  InpPrintToLog      = true;     // Print the signals to the Experts log when they change
 input bool  InpLogSignals      = true;     // Alert log: every alert to a CSV (Common\Files\SmaEngulfScanner\<server>_alerts.csv)
 input bool  InpLedgerLink      = true;     // Ledger link: a heartbeat for Ledger, and Ledger's status on the info line
-input bool   InpAlertWindow    = true;     // Alerts only Monday to Friday, around the London session (daylight saving followed)
-input bool   InpNoMonday       = true;     // No alerts on Mondays: no popup or push, nothing in the alert log, so nothing reaches Ledger
-input string InpLondonOpen     = "08:00";  // London open, London time
-input string InpLondonClose    = "16:00";  // London close, London time
-// named InpStartBefore until 1.26: the new name makes charts that saved 120 load 60
-input int    InpStartMinutes   = 60;       // Start alerts this many minutes before the London open
-input int    InpStopBefore     = 60;       // ...and stop them this many minutes before the London close (no new trades then)
-input bool   InpVolExtend      = true;     // Busy days: after that, carry on while FXVolIndex says today is busier than normal
-input double InpVolAbove       = 1.0;      // ...busier: FXVolIndex's Today above this (1.0 = normal); an hour at or below it ends the day
-input string InpNyClose        = "17:00";  // ...until the New York close, New York time
-input int    InpNyStopBefore   = 120;      // ...less this many minutes
 input int    InpAlertWithin    = 15;       // Alert only within N seconds of the candle close; later ones are logged as late (0 = no limit)
 
 input group "Panel"
@@ -261,9 +251,10 @@ input string InpTemplate    = "regular currency pair ltf fx (clean)"; // Click: 
 #define LEDGER_LAG    30                   // s Ledger may take to read an alert before it counts as behind
 #define GV_CSM        "CSM_L_"     // published by CurrencyStrengthMatrix 2.92+
 #define GV_FMM        "FMMH1_L_"   // published by FxMomentumMatrix_H1 1.07+
-#define GV_FXV        "FXV_"       // FXV_TODAY / FXV_TIME, published by FXVolIndex 1.01+ (1.28); FXV_UPTO, FXV_HN, FXV_H<i>, FXV_HT<i> 1.02+ (1.29)
-#define FXV_HOURS     12           // FXVolIndex's strip: at most this many finished hours
-#define FXV_WAIT      10           // s a busy-day signal on the hour waits for FXVolIndex to read that hour (it recalculates 5 s in)
+#define GV_FXV        "FXV_"       // published by FXVolIndex: FXV_TIME (1.01+), FXV_UPTO (1.02+), FXV_C_<CCY> (1.04+; read since 1.31)
+#define FXV_CCYS      8            // FXVolIndex's currencies
+#define FXV_WAIT      10           // s a signal waits for FXVolIndex to read the bar its candle closed on (it recalculates 1 s in)
+#define FXV_BAR       300          // s: FXVolIndex's bars (M5), for that wait
 #define LIST_STALE    30           // s: a list whose heartbeat is older is not used
 #define LIST_GRACE    60           // s a list may be gone (PC waking up, indicator reloading) before it counts as off
 #define CLOSE_SECONDS 15           // scan every second in the first N seconds of each minute (1.14; 15 since 1.16, as InpAlertWithin)
@@ -308,10 +299,11 @@ input string InpTemplate    = "regular currency pair ltf fx (clean)"; // Click: 
 #define TL_WEAK       1
 #define TL_STRONG     2
 
-//--- grid columns, in characters from the panel's text edge
-#define COL_BIAS      8
-#define COL_CSM       10
-#define COL_FMM       12
+//--- grid columns, in characters from the panel's text edge (1.31: one left for V)
+#define COL_BIAS      7
+#define COL_CSM       9
+#define COL_FMM       11
+#define COL_VOL       13
 #define COL_TF0       15
 #define TF_PITCH      8
 #define CELL_CHARS    7
@@ -393,15 +385,14 @@ string          g_pushQueue[];           // phone messages waiting to be sent, o
 datetime        g_lastPush     = 0;      // local time of the last push attempt
 int             g_pushState    = PUSH_OK; // PUSH_*, checked every scan while push is on
 bool            g_pushWarned   = false;  // the "not set up" popup has been shown
-int             g_lonOpenMin   = 420;    // when alerts start: InpLondonOpen - InpStartMinutes, minutes after midnight London time
-int             g_lonCloseMin  = 900;    // when alerts end: InpLondonClose - InpStopBefore, minutes after midnight London time
-int             g_nyEndMin     = 900;    // busy days (1.28): InpNyClose - InpNyStopBefore, minutes after midnight New York time
+int             g_quietFrom    = 1320;   // quiet hours (1.31): InpQuietFrom / InpQuietTo, minutes after midnight MT5 time
+int             g_quietTo      = 120;
 bool            g_fxvLive      = false;  // FXVolIndex's heartbeat is fresh (1.28)
-double          g_fxvToday     = -1.0;   // its Today reading, -1 = none
+datetime        g_fxvLost      = 0;      // 1.31: local time it was first seen not live, 0 while live
 datetime        g_fxvUpto      = 0;      // 1.29: GMT end of the last bar its readings include
-int             g_fxvHn        = 0;      // ...its finished hours, newest first: how many,
-double          g_fxvHour[FXV_HOURS];    // ...each one's reading (the Last 12h bar)
-datetime        g_fxvHourAt[FXV_HOURS];  // ...and its start, GMT
+double          g_fxvCcy[FXV_CCYS];      // 1.31: each currency's figure (FXV_C_<CCY>), -1 = none
+long            g_fxvBehind    = 0;      // 1.31: the bar end (GMT) last logged as not read in time
+string          g_ccyName[FXV_CCYS] = {"USD", "EUR", "GBP", "JPY", "AUD", "NZD", "CAD", "CHF"};   // FXVolIndex's order
 datetime        g_started      = 0;      // Ledger link (1.21): TimeGMT() at start-up
 datetime        g_lastBeat     = 0;      // local time of the last heartbeat
 string          g_lastAlertId  = "";     // the last alert written to the log
@@ -469,28 +460,19 @@ int OnInit()
                   "Bollinger deviation > 0, and BUY / SELL kept for 1 to %d candles.", MAX_SHOW);
       return(INIT_PARAMETERS_INCORRECT);
      }
-   g_lonOpenMin  = ParseHHMM(InpLondonOpen);
-   g_lonCloseMin = ParseHHMM(InpLondonClose);
-   if(InpAlertWindow && (g_lonOpenMin < 0 || g_lonOpenMin >= 1440 || g_lonCloseMin < 0 || g_lonCloseMin >= 1440))
+   g_quietFrom = ParseHHMM(InpQuietFrom);    // 1.31: the only time rule left
+   g_quietTo   = ParseHHMM(InpQuietTo);
+   if(InpQuietHours && (g_quietFrom < 0 || g_quietFrom >= 1440 || g_quietTo < 0 || g_quietTo >= 1440 || g_quietFrom == g_quietTo))
      {
-      Print("SmaEngulfScanner: London open and London close must be times like 08:00 and 16:00.");
+      Print("SmaEngulfScanner: quiet hours from and to must be two different times like 22:00 and 02:00 (MT5 time).");
       return(INIT_PARAMETERS_INCORRECT);
      }
-   g_lonOpenMin  -= InpStartMinutes;         // 1.22: alerts start before the London open (2 hours in 1.23-1.26)
-   g_lonCloseMin -= InpStopBefore;           // 1.17: no new trades in the London session's last hour
-   if(InpAlertWindow && (InpStartMinutes < 0 || InpStopBefore < 0 || g_lonOpenMin < 0 || g_lonCloseMin < 0))
+   if(InpVolFilter && InpVolAbove < 0.0)
      {
-      Print("SmaEngulfScanner: start and stop alerts 0 or more minutes before the London open and close, and not before midnight London time.");
+      Print("SmaEngulfScanner: the volatility level must be 0 or more (1.0 = normal for the hour).");
       return(INIT_PARAMETERS_INCORRECT);
      }
-   g_nyEndMin = ParseHHMM(InpNyClose) - InpNyStopBefore;   // 1.28: busy days carry on to here
-   if(InpAlertWindow && InpVolExtend && (ParseHHMM(InpNyClose) < 0 || ParseHHMM(InpNyClose) >= 1440 || InpNyStopBefore < 0
-                                         || g_nyEndMin < 0 || InpVolAbove < 0.0))
-     {
-      Print("SmaEngulfScanner: the New York close must be a time like 17:00, busy-day alerts must stop 0 or more minutes "
-            "before it and not before midnight New York time, and the busy level must be 0 or more.");
-      return(INIT_PARAMETERS_INCORRECT);
-     }
+   ArrayInitialize(g_fxvCcy, -1.0);
    if(InpAlertWithin < 0)
      {
       Print("SmaEngulfScanner: alert within N seconds of the close must be 0 or more.");
@@ -997,18 +979,16 @@ void ReadLists()
    g_fmmLost = g_fmmLive ? 0 : ((g_fmmLost > 0 && !gap) ? g_fmmLost : now);
    g_lastRead = now;
 
-   // FXVolIndex's Today (1.28): FXV_TODAY, with the same heartbeat rule;
-   // since 1.29 also its finished hours and how far its bars go
+   // FXVolIndex (1.28; since 1.31 each currency's figure), with the lists'
+   // heartbeat rule and minute of grace. FXV_UPTO is read before the
+   // figures: FXVolIndex writes it after them, so a fresh FXV_UPTO comes
+   // with fresh figures.
    datetime fxvBeat = ListBeat(GV_FXV);
-   g_fxvLive  = (fxvBeat > 0 && now - fxvBeat <= LIST_STALE);
-   g_fxvToday = g_fxvLive ? GvOr(GV_FXV + "TODAY", -1.0) : -1.0;
-   g_fxvUpto  = g_fxvLive ? (datetime)GvOr(GV_FXV + "UPTO", 0.0) : 0;
-   g_fxvHn    = g_fxvLive ? MathMax(0, MathMin(FXV_HOURS, (int)GvOr(GV_FXV + "HN", 0.0))) : 0;
-   for(int i = 0; i < g_fxvHn; i++)
-     {
-      g_fxvHour[i]   = GvOr(GV_FXV + "H" + IntegerToString(i), -1.0);
-      g_fxvHourAt[i] = (datetime)GvOr(GV_FXV + "HT" + IntegerToString(i), 0.0);
-     }
+   g_fxvLive = (fxvBeat > 0 && now - fxvBeat <= LIST_STALE);
+   g_fxvLost = g_fxvLive ? 0 : ((g_fxvLost > 0 && !gap) ? g_fxvLost : now);
+   g_fxvUpto = g_fxvLive ? (datetime)GvOr(GV_FXV + "UPTO", 0.0) : 0;
+   for(int c = 0; c < FXV_CCYS; c++)
+      g_fxvCcy[c] = g_fxvLive ? GvOr(GV_FXV + "C_" + g_ccyName[c], -1.0) : -1.0;
   }
 
 //+------------------------------------------------------------------+
@@ -1019,65 +999,223 @@ double GvOr(const string name, const double none)
   }
 
 //+------------------------------------------------------------------+
-// the first of FXVolIndex's finished hours starting at `from` (GMT) or
-// later whose reading is InpVolAbove or less, 0 = none (1.29). The
-// hours come newest first, so the last one found is the earliest.
-datetime QuietHourSince(const datetime from)
+//| Volatility filter (1.31). FXVolIndex publishes each currency's     |
+//| figure as FXV_C_<CCY>: the median of its 7 pairs' smoothed ratios, |
+//| each pair's last hour against normal for that hour (its WHO'S      |
+//| MOVING box). A pair alerts only when both its currencies are above |
+//| InpVolAbove.                                                       |
+//+------------------------------------------------------------------+
+// FXVolIndex's state, as a list's: LIST_LIVE / LIST_WAIT / LIST_OFF
+int FxvState()
   {
-   datetime first = 0;
-   for(int i = 0; i < g_fxvHn; i++)
-      if(g_fxvHourAt[i] >= from && g_fxvHour[i] >= 0.0 && g_fxvHour[i] <= InpVolAbove)
-         first = g_fxvHourAt[i];
-   return(first);
+   return(ListState(g_fxvLive, g_fxvLost));
   }
 
 //+------------------------------------------------------------------+
-// busy day (1.28): FXVolIndex is live and its Today is above InpVolAbove,
-// and (1.29) no finished hour since `from` (the London part's end) read
-// InpVolAbove or less
-bool VolBusy(const datetime from)
+// a currency's place in FXVolIndex's list, -1 if it has none
+int CcyIndex(const string ccy)
   {
-   return(g_fxvLive && g_fxvToday >= 0.0 && g_fxvToday > InpVolAbove && QuietHourSince(from) == 0);
+   for(int c = 0; c < FXV_CCYS; c++)
+      if(g_ccyName[c] == ccy)
+         return(c);
+   return(-1);
   }
 
 //+------------------------------------------------------------------+
-// FXVolIndex's figures for the info tooltip (1.29): Today and, in the
-// busy-day part, the finished hours since it began (PC clock)
-string VolTip()
+// the pair's currencies (its name's first and last 3 letters) and their
+// figures; -1 when FXVolIndex isn't live, hasn't read it, or has no such
+// currency
+void PairVol(const int p, string &ca, string &cb, double &a, double &b)
   {
-   if(g_fxvToday < 0.0)
-      return("; it has no reading yet.");
-   string   s   = StringFormat("; Today now %.2f", g_fxvToday);
-   datetime now = TimeGMT(), o, c, e;
-   if(!NextWindow(now, o, c, e) || now < c)
-      return(s + ".");
-   string hrs = "";
-   for(int i = g_fxvHn - 1; i >= 0; i--)                // oldest first
-      if(g_fxvHourAt[i] >= c && g_fxvHour[i] >= 0.0)
-         hrs += (hrs == "" ? "" : ", ") + TimeToString(PcTime(g_fxvHourAt[i]), TIME_MINUTES) + " " + DoubleToString(g_fxvHour[i], 2);
-   datetime q = QuietHourSince(c);
-   return(s + (hrs == "" ? "" : "; hours since, by their start: " + hrs)
-          + (q > 0 ? StringFormat("; the %s hour read %.2f or less, so they're off for today.",
-                                  TimeToString(PcTime(q), TIME_MINUTES), InpVolAbove) : "."));
+   ca = StringSubstr(g_rows[p].name, 0, 3);
+   cb = StringSubstr(g_rows[p].name, 3, 3);
+   int ia = CcyIndex(ca), ib = CcyIndex(cb);
+   a = (g_fxvLive && ia >= 0) ? g_fxvCcy[ia] : -1.0;
+   b = (g_fxvLive && ib >= 0) ? g_fxvCcy[ib] : -1.0;
+  }
+
+//+------------------------------------------------------------------+
+// a figure is busy: above InpVolAbove once rounded to 2 decimals, as
+// FXVolIndex shows it, so a currency at 1.00x on its panel isn't busy
+bool CcyBusy(const double v)
+  {
+   return(v >= 0.0 && MathRound(v * 100.0) / 100.0 > InpVolAbove + 1e-9);
+  }
+
+//+------------------------------------------------------------------+
+// the volatility filter lets this pair alert: it is off, or both the
+// pair's currencies are busy (so FXVolIndex is live and has read them)
+bool VolOk(const int p)
+  {
+   if(!InpVolFilter)
+      return(true);
+   string ca, cb;
+   double a, b;
+   PairVol(p, ca, cb, a, b);
+   return(CcyBusy(a) && CcyBusy(b));
+  }
+
+//+------------------------------------------------------------------+
+// why the filter stops this pair, for the Experts log: "" when it doesn't,
+// "no FXVolIndex", "no vol reading", "USD not busy", "EUR and USD not busy"
+string VolBlock(const int p)
+  {
+   if(VolOk(p))
+      return("");
+   if(!g_fxvLive)
+      return("no FXVolIndex");
+   string ca, cb;
+   double a, b;
+   PairVol(p, ca, cb, a, b);
+   if(a < 0.0 || b < 0.0)
+      return("no vol reading");
+   if(!CcyBusy(a) && !CcyBusy(b))
+      return(ca + " and " + cb + " not busy");
+   return((CcyBusy(a) ? cb : ca) + " not busy");
+  }
+
+//+------------------------------------------------------------------+
+// a figure as FXVolIndex shows it, "1.32x", or "-" without one
+string FigText(const double v)
+  {
+   return(v >= 0.0 ? StringFormat("%.2fx", v) : "-");
+  }
+
+//+------------------------------------------------------------------+
+// " | EUR 1.32x, USD 1.15x" for the popup; "" with the filter off
+string VolText(const int p)
+  {
+   if(!InpVolFilter)
+      return("");
+   string ca, cb;
+   double a, b;
+   PairVol(p, ca, cb, a, b);
+   return(" | " + ca + " " + FigText(a) + ", " + cb + " " + FigText(b));
+  }
+
+//+------------------------------------------------------------------+
+// ", vol 1.32/1.15" for the phone; "" with the filter off
+string VolShort(const int p)
+  {
+   if(!InpVolFilter)
+      return("");
+   string ca, cb;
+   double a, b;
+   PairVol(p, ca, cb, a, b);
+   return(StringFormat(", vol %.2f/%.2f", MathMax(a, 0.0), MathMax(b, 0.0)));
+  }
+
+//+------------------------------------------------------------------+
+// the pair's volatility in a sentence, for the tooltips: "EUR 1.32x, USD
+// 0.94x (FXVolIndex, last hour vs normal for the hour). USD isn't above
+// 1.00: no alert."
+string VolSentence(const int p)
+  {
+   int st = FxvState();
+   if(st == LIST_WAIT)
+      return("FXVolIndex: waiting for an update (off after a minute)" + (InpVolFilter ? ": no alert yet." : "."));
+   if(st == LIST_OFF)
+      return("FXVolIndex isn't running in this terminal" + (InpVolFilter ? ", so nothing alerts." : "."));
+   string ca, cb;
+   double a, b;
+   PairVol(p, ca, cb, a, b);
+   if(a < 0.0 || b < 0.0)
+      return("FXVolIndex has no reading for " + (a < 0.0 ? ca : cb) + " (loading, the market opening or closed, or not one of its currencies)"
+             + (InpVolFilter ? ": no alert." : "."));
+   string s   = ca + " " + FigText(a) + ", " + cb + " " + FigText(b) + " (FXVolIndex, last hour vs normal for the hour). ";
+   string lvl = StringFormat("%.2f", InpVolAbove);
+   if(!InpVolFilter)
+      return(s + "The volatility filter is off.");
+   if(CcyBusy(a) && CcyBusy(b))
+      return(s + "Both above " + lvl + ": alerts can go out.");
+   if(!CcyBusy(a) && !CcyBusy(b))
+      return(s + "Neither is above " + lvl + ": no alert.");
+   return(s + (CcyBusy(a) ? cb : ca) + " isn't above " + lvl + ": no alert.");
+  }
+
+//+------------------------------------------------------------------+
+// the V column: a dot when both currencies are busy, a middle dot when
+// not, ? without a reading
+string VolMark(const int p)
+  {
+   if(FxvState() != LIST_LIVE)
+      return("?");
+   string ca, cb;
+   double a, b;
+   PairVol(p, ca, cb, a, b);
+   if(a < 0.0 || b < 0.0)
+      return("?");
+   return(CcyBusy(a) && CcyBusy(b) ? "\x25CF" : "\x00B7");
+  }
+
+//+------------------------------------------------------------------+
+color VolColor(const int p)
+  {
+   int st = FxvState();
+   if(st == LIST_OFF && InpVolFilter)
+      return(InpTouchColor);
+   if(st != LIST_LIVE)
+      return(InpDimColor);
+   return(VolMark(p) == "\x25CF" ? InpPairColor : InpDimColor);
+  }
+
+//+------------------------------------------------------------------+
+// each currency's figure now, for the info tooltip: " Now: EUR 1.32,
+// GBP 1.10, ..." busiest first
+string FxvNow()
+  {
+   if(FxvState() == LIST_OFF)
+      return(" It isn't running in this terminal now.");
+   if(!g_fxvLive)
+      return(" It hasn't updated for a few seconds.");
+   int ord[FXV_CCYS];
+   int n = 0;
+   for(int c = 0; c < FXV_CCYS; c++)
+      if(g_fxvCcy[c] >= 0.0)
+         ord[n++] = c;
+   if(n == 0)
+      return(" It has no reading now (loading, the market opening or closed, or a version before 1.04).");
+   for(int i = 0; i < n - 1; i++)                         // busiest first
+      for(int j = i + 1; j < n; j++)
+         if(g_fxvCcy[ord[j]] > g_fxvCcy[ord[i]])
+           {
+            int t = ord[i];
+            ord[i] = ord[j];
+            ord[j] = t;
+           }
+   string s = "";
+   for(int i = 0; i < n; i++)
+      s += (i == 0 ? "" : ", ") + g_ccyName[ord[i]] + " " + DoubleToString(g_fxvCcy[ord[i]], 2);
+   return(" Now: " + s + ".");
   }
 
 //+------------------------------------------------------------------+
 // a signal whose candle closed at server time `closeSrv` may be decided
-// (1.29): in the busy-day part, once FXVolIndex has read the bars up to
-// the hour its candle closed in, so an hour that just ended counts; it
-// recalculates 5 s into a bar. After FXV_WAIT s it goes ahead anyway.
-// Anywhere else at once.
+// (1.29; at every hour since 1.31): once FXVolIndex has read the M5 bar
+// that ended at or before the close (FXV_UPTO, GMT, has reached the last
+// 5-minute boundary at or before it), so the figures include the
+// candle's last bar. FXVolIndex recalculates 1 s into a bar (1.04).
+// After FXV_WAIT s it goes ahead on what it has, logged once per bar.
+// At once with the filter off or without a reading (no alert then).
 bool VolCaughtUp(const datetime closeSrv)
   {
-   if(!InpAlertWindow || !InpVolExtend || !g_fxvLive)
-      return(true);
-   datetime now = TimeGMT(), o, c, e;
-   if(!NextWindow(now, o, c, e) || now < c)
+   if(!InpVolFilter || !g_fxvLive || g_fxvUpto == 0)
       return(true);
    long off = (long)TimeTradeServer() - (long)TimeGMT();
    off = (long)(MathRound(off / 900.0) * 900);          // the server's offset from GMT, whole quarter hours
    long closeGmt = (long)closeSrv - off;
-   return((long)g_fxvUpto >= closeGmt - closeGmt % 3600 || (long)now - closeGmt > FXV_WAIT);
+   long need     = closeGmt - closeGmt % FXV_BAR;
+   if((long)g_fxvUpto >= need)
+      return(true);
+   if((long)TimeGMT() - closeGmt <= FXV_WAIT)
+      return(false);
+   if(g_fxvBehind != need)
+     {
+      g_fxvBehind = need;
+      PrintFormat("SmaEngulfScanner: FXVolIndex hadn't read the bar to %s GMT %d s after the close; deciding on its figures to %s GMT",
+                  TimeToString((datetime)need, TIME_MINUTES), FXV_WAIT, TimeToString(g_fxvUpto, TIME_MINUTES));
+     }
+   return(true);
   }
 
 //+------------------------------------------------------------------+
@@ -1172,9 +1310,11 @@ bool Allowed(const int p, const int dir)
 
 //+------------------------------------------------------------------+
 // the mode has no list to go by: what it needs is off (Either: both), not
-// just waiting for an update
+// just waiting for an update; or (1.31) the volatility filter's FXVolIndex is off
 bool ListsPaused()
   {
+   if(InpVolFilter && FxvState() == LIST_OFF)
+      return(true);
    bool c = (CsmState() == LIST_OFF);
    bool f = (FmmState() == LIST_OFF);
    switch(InpPairSource)
@@ -1201,7 +1341,8 @@ string ModeText()
   }
 
 //+------------------------------------------------------------------+
-// the lists the mode needs that aren't live, e.g. "FxMomentumMatrix_H1"
+// the lists the mode needs that aren't live, e.g. "FxMomentumMatrix_H1";
+// since 1.31 also FXVolIndex while the volatility filter is on
 string MissingText()
   {
    string s = "";
@@ -1209,174 +1350,119 @@ string MissingText()
       s = "CurrencyStrengthMatrix";
    if(UsesFmm() && !g_fmmLive)
       s += (s == "" ? "" : " and ") + "FxMomentumMatrix_H1";
+   if(InpVolFilter && !g_fxvLive)
+      s += (s == "" ? "" : " and ") + "FXVolIndex";
    return(s);
   }
 
 //+------------------------------------------------------------------+
-//| Alert window (1.08): since 1.22 from InpStartMinutes (60; 120 in  |
-//| 1.23-1.26) minutes before the London open to InpStopBefore        |
-//| (60, 1.17) minutes before the London close, in London time with   |
-//| its daylight saving                                               |
-//| (IndexSessions' ZoneOffsetSec: GMT+0 / +1). 1.08-1.21 opened at   |
-//| the Tokyo open. Worked out in GMT from this PC's clock, so the    |
-//| broker's own DST change doesn't move it. The window of date `day` |
-//| in GMT: [day + start - London offset, day + end - London offset), |
-//| a day longer if the end comes first. Monday to Friday only        |
-//| (1.10): `day` is also the window's date in London.                |
-//| Busy days (1.28): [c, e) is open too while VolBusy(). e is        |
-//| InpNyClose - InpNyStopBefore in New York time with its daylight   |
-//| saving (15:00 New York, 19:00 / 20:00 GMT); e = c when it's off   |
-//| or the New York end comes first.                                  |
+//| Quiet hours (1.31): no alerts for a candle closing from           |
+//| InpQuietFrom up to InpQuietTo, MT5 (server) time, every day, so  |
+//| 22:00 is quiet and 02:00 alerts. They replace 1.08-1.30's alert   |
+//| window (around the London session, Mondays off since 1.25, busy   |
+//| days to 15:00 New York since 1.28).                               |
 //+------------------------------------------------------------------+
-void WindowOn(const datetime day, datetime &o, datetime &c, datetime &e)
+// server time t is in the quiet hours: [from, to), across midnight when from > to
+bool InQuietHours(const datetime t)
   {
-   o = (datetime)((long)day + g_lonOpenMin * 60 - ZoneOffsetSec(Z_LON, day));
-   c = (datetime)((long)day + g_lonCloseMin * 60 - ZoneOffsetSec(Z_LON, day));
-   if(c <= o)
-      c += 86400;
-   e = c;
-   if(InpVolExtend)
-     {
-      datetime ny = (datetime)((long)day + g_nyEndMin * 60 - ZoneOffsetSec(Z_NY, day));
-      if(ny > c)
-         e = ny;
-     }
+   int m = (int)(((long)t % 86400) / 60);
+   if(g_quietFrom < g_quietTo)
+      return(m >= g_quietFrom && m < g_quietTo);
+   return(m >= g_quietFrom || m < g_quietTo);
   }
 
 //+------------------------------------------------------------------+
-// GMT date `day` has a window: Monday to Friday (1.10), Tuesday to Friday with InpNoMonday (1.25)
-bool WindowDay(const datetime day)
+// a server minute of the day on this PC's clock, "04:00"
+string LocalHM(const int serverMin)
   {
-   MqlDateTime dt;
-   TimeToStruct(day, dt);
-   return(dt.day_of_week >= (InpNoMonday ? 2 : 1) && dt.day_of_week <= 5);
-  }
-
-//+------------------------------------------------------------------+
-// Mondays are off and it is Monday in London now (1.25): also with InpAlertWindow off
-bool MondayOff()
-  {
-   if(!InpNoMonday)
-      return(false);
-   datetime    now = TimeGMT();
-   MqlDateTime dt;
-   TimeToStruct((datetime)((long)now + ZoneOffsetSec(Z_LON, DayStart(now))), dt);
-   return(dt.day_of_week == 1);
-  }
-
-//+------------------------------------------------------------------+
-// the window open at `now` (o <= now < e, its busy-day part included),
-// or else the next one; false if none in the next week. Windows never
-// overlap, so the first one still open at `now` is it.
-bool NextWindow(const datetime now, datetime &o, datetime &c, datetime &e)
-  {
-   for(int k = -1; k <= 8; k++)
-     {
-      datetime day = DayStart(now) + k * 86400;
-      if(!WindowDay(day))
-         continue;
-      WindowOn(day, o, c, e);
-      if(e > now)
-         return(true);
-     }
-   return(false);
-  }
-
-//+------------------------------------------------------------------+
-// alerts may go out now (with InpAlertWindow off: always, except on a
-// Monday that is off); in the busy-day part only while VolBusy() (1.28)
-bool InAlertWindow()
-  {
-   if(!InpAlertWindow)
-      return(!MondayOff());
-   datetime now = TimeGMT(), o, c, e;
-   if(!NextWindow(now, o, c, e) || now < o)
-      return(false);
-   return(now < c || VolBusy(c));
-  }
-
-//+------------------------------------------------------------------+
-// a GMT time on this PC's clock
-datetime PcTime(const datetime gmt)
-  {
-   long off = (long)TimeLocal() - (long)TimeGMT();
+   long off = (long)TimeLocal() - (long)TimeTradeServer();
    off = (long)(MathRound(off / 900.0) * 900);          // whole quarter hours
-   return((datetime)((long)gmt + off));
+   long t   = (((long)serverMin * 60 + off) % 86400 + 86400) % 86400;
+   return(TimeToString((datetime)t, TIME_MINUTES));
   }
 
 //+------------------------------------------------------------------+
-// the current or next window on this PC's clock, e.g. "now Tue
-// 11:00-19:00, on busy days to 00:00"
-string WindowText()
+// the "alerts paused / resumed" notices go to the phone Monday to Friday
+// outside the quiet hours (1.31; inside the alert window before)
+bool PushHours()
   {
-   datetime now = TimeGMT(), o, c, e;
-   if(!NextWindow(now, o, c, e))
-      return("none in the next week");
-   return((now >= o ? "now " : "next ") + CandleTime(PcTime(o)) + "-" + TimeToString(PcTime(c), TIME_MINUTES)
-          + (e > c ? ", on busy days to " + TimeToString(PcTime(e), TIME_MINUTES) : ""));
+   datetime    srv = TimeTradeServer();
+   MqlDateTime d;
+   TimeToStruct(srv, d);
+   return(d.day_of_week >= 1 && d.day_of_week <= 5 && !(InpQuietHours && InQuietHours(srv)));
   }
 
 //+------------------------------------------------------------------+
-// "quiet till 11:00" (PC clock), with the day when it is more than a
-// day off: after Friday's window "quiet till Mon 11:00" ("Tue" with
-// InpNoMonday, and all through a Monday that is off)
-string QuietTill(const datetime now, const datetime o)
+// the info line's alert state (1.31):
+// - in the quiet hours: "quiet till 02:00 MT5 \x00B7 04:00 PC"
+// - with the volatility filter: "NO FXVOLINDEX", "FXV wait",
+//   "FXV no reading", or the busy currencies, busiest first: "busy: EUR
+//   GBP JPY", "busy: 5 of 8" (more than 4), "busy: none"
+// - otherwise "click a cell to open"
+string AlertState()
   {
-   return("quiet till " + (o - now > 86400 || MondayOff() ? CandleTime(PcTime(o)) : TimeToString(PcTime(o), TIME_MINUTES)));
+   if(InpQuietHours && InQuietHours(TimeTradeServer()))
+      return("quiet till " + StringFormat("%02d:%02d", g_quietTo / 60, g_quietTo % 60) + " MT5 \x00B7 " + LocalHM(g_quietTo) + " PC");
+   if(!InpVolFilter)
+      return("click a cell to open");
+   int st = FxvState();
+   if(st == LIST_OFF)
+      return("NO FXVOLINDEX");
+   if(st == LIST_WAIT)
+      return("FXV wait");
+   int    ord[FXV_CCYS];
+   int    n = 0, read = 0;
+   for(int c = 0; c < FXV_CCYS; c++)
+     {
+      if(g_fxvCcy[c] >= 0.0)
+         read++;
+      if(CcyBusy(g_fxvCcy[c]))
+         ord[n++] = c;
+     }
+   if(read == 0)
+      return("FXV no reading");
+   if(n == 0)
+      return("busy: none");
+   if(n > 4)
+      return(StringFormat("busy: %d of %d", n, read));
+   for(int i = 0; i < n - 1; i++)                         // busiest first
+      for(int j = i + 1; j < n; j++)
+         if(g_fxvCcy[ord[j]] > g_fxvCcy[ord[i]])
+           {
+            int t = ord[i];
+            ord[i] = ord[j];
+            ord[j] = t;
+           }
+   string s = "busy:";
+   for(int i = 0; i < n; i++)
+      s += " " + g_ccyName[ord[i]];
+   return(s);
   }
 
 //+------------------------------------------------------------------+
-// the info line's window state, PC clock:
-// - inside the window: "alerts till 19:00 (busy: 00:00)", or "(no FXVolIndex)"
-// - after it, on a busy day (1.28): "busy day: alerts till 00:00"
-// - after it, on any other day: "not busy: quiet till 11:00", or
-//   "no FXVolIndex: ..." / "no vol reading: ..."; "cooled off: ..."
-//   once an hour since read at or below the level (1.29)
-// - outside: "quiet till 11:00"
-string WindowState()
-  {
-   datetime now = TimeGMT(), o, c, e;
-   if(!NextWindow(now, o, c, e))
-      return("quiet");
-   if(now < o)
-      return(QuietTill(now, o));
-   if(now < c)
-      return("alerts till " + TimeToString(PcTime(c), TIME_MINUTES)
-             + (e > c ? (g_fxvLive ? " (busy: " + TimeToString(PcTime(e), TIME_MINUTES) + ")" : " (no FXVolIndex)") : ""));
-   if(VolBusy(c))
-      return("busy day: alerts till " + TimeToString(PcTime(e), TIME_MINUTES));
-   string why = !g_fxvLive ? "no FXVolIndex" : (g_fxvToday < 0.0 ? "no vol reading"
-                : (QuietHourSince(c) > 0 ? "cooled off" : "not busy"));
-   datetime o2, c2, e2;
-   if(!NextWindow(e, o2, c2, e2))
-      return(why + ": quiet");
-   return(why + ": " + QuietTill(now, o2));
-  }
-
-//+------------------------------------------------------------------+
-// one popup (and push) when list mode has no list left, one when it's back;
-// silent on a Monday that is off (1.25): a state that lasts is told on Tuesday
+// one popup (and push) when list mode has no list left, or (1.31) the
+// volatility filter has no FXVolIndex, and one when it's back
 void CheckPause()
   {
-   if(InpPairSource == SRC_ALL || (!InpAlerts && !InpPush) || MondayOff())
+   if((InpPairSource == SRC_ALL && !InpVolFilter) || (!InpAlerts && !InpPush))
       return;
    bool paused = ListsPaused();
    if(paused && !g_pauseShown)
      {
       g_pauseShown = true;
       if(InpAlerts)
-         Alert("SMA engulf: alerts paused, no list from ", MissingText(),
-               " (not running, still loading, or its list is turned off)");
-      if(InpPush && InAlertWindow())
-         QueuePush("alerts paused, no list from " + MissingText());
+         Alert("SMA engulf: alerts paused, nothing from ", MissingText(),
+               " (not running in this terminal, still loading, or its list is turned off)");
+      if(InpPush && PushHours())
+         QueuePush("alerts paused, nothing from " + MissingText());
      }
    else if(!paused && g_pauseShown)
      {
       g_pauseShown = false;
       if(InpAlerts)
-         Alert("SMA engulf: alerts resumed (", ModeText(), ")");
-      if(InpPush && InAlertWindow())
-         QueuePush("alerts resumed (" + ModeText() + ")");
+         Alert("SMA engulf: alerts resumed (", ModeText(), InpVolFilter ? " + vol)" : ")");
+      if(InpPush && PushHours())
+         QueuePush("alerts resumed (" + ModeText() + (InpVolFilter ? " + vol)" : ")"));
      }
   }
 
@@ -1453,9 +1539,9 @@ void Scan()
                g_cells[k].seenTime = g_cells[k].sigTime;
                g_cells[k].seenAt   = TimeLocal();
               }
-            // once CSM / FMM have updated after the close (1.14), and on busy days
-            // FXVolIndex has read the hour it closed in (1.29): alert it if the
-            // lists allow it, and log the alert (1.20: alerts only)
+            // once CSM / FMM have updated after the close (1.14) and FXVolIndex has
+            // read the bar it closed on (1.31): alert it if the lists and the
+            // volatility filter allow it, and log the alert (1.20: alerts only)
             if(ListsUpdatedSince(g_cells[k].seenAt) && VolCaughtUp(g_cells[k].sigTime + PeriodSeconds(g_tfs[t]))
                && Notifies(p, g_cells[k])
                && CheckNew(p, t) == "alert" && InpLogSignals)
@@ -1888,10 +1974,11 @@ string TlTip(const Cell &c, const int digits)
   }
 
 //+------------------------------------------------------------------+
-// a signal goes out only if the lists allow it and, with InpTlOnly, it broke a trendline
+// a signal goes out only if the lists allow it, with InpTlOnly it broke a
+// trendline, and (1.31) the volatility filter lets the pair through
 bool Notifies(const int p, const Cell &c)
   {
-   return(Allowed(p, c.sigDir) && (!InpTlOnly || c.tlState != TL_NONE));
+   return(Allowed(p, c.sigDir) && (!InpTlOnly || c.tlState != TL_NONE) && VolOk(p));
   }
 
 //+------------------------------------------------------------------+
@@ -2297,8 +2384,9 @@ string CheckNew(const int p, const int t)
    if(g_firstScan && !exists)
       return("start-up");
 
-   // outside the alert window: recorded above, so it doesn't fire when the window opens
-   if(!InAlertWindow())
+   // in the quiet hours (1.31, by the candle's close in MT5 time): recorded
+   // above, so it doesn't fire when they end
+   if(InpQuietHours && InQuietHours(bt + PeriodSeconds(tf)))
       return("quiet hours");
 
    // too long after the close to be taken at the next candle's open (1.15): a pair
@@ -2309,16 +2397,16 @@ string CheckNew(const int p, const int t)
    int dir = g_cells[k].sigDir;
    int n   = ArraySize(g_newMsgs);
    ArrayResize(g_newMsgs, n + 1);
-   g_newMsgs[n] = StringFormat("%s %s %s | %s after SMA%d touch, %s%s | %s%s",
+   g_newMsgs[n] = StringFormat("%s %s %s | %s after SMA%d touch, %s%s | %s%s%s",
                                TfName(tf), g_rows[p].name, dir > 0 ? "BUY" : "SELL",
                                TriggerText(g_cells[k].sigKind, g_cells[k].sigMid), InpMAPeriod, DirText(dir),
-                               StochText(g_cells[k]), TlText(g_cells[k]), ListsAgree(p, dir));
+                               StochText(g_cells[k]), TlText(g_cells[k]), VolText(p), ListsAgree(p, dir));
 
    // the phone gets a shorter line, so several fit in one push
    if(InpPush)
-      QueuePush(StringFormat("%s %s %s (%s%s, %s%s)", g_rows[p].name, TfName(tf), dir > 0 ? "BUY" : "SELL",
+      QueuePush(StringFormat("%s %s %s (%s%s, %s%s%s)", g_rows[p].name, TfName(tf), dir > 0 ? "BUY" : "SELL",
                              DirText(dir), InpStochFilter ? StringFormat(", sto %.0f", g_cells[k].sigSto) : "",
-                             TlShort(g_cells[k]), ListsShort(p, dir)));
+                             TlShort(g_cells[k]), VolShort(p), ListsShort(p, dir)));
    return("alert");
   }
 
@@ -2743,7 +2831,9 @@ void PrintSignals()
          string line = StringFormat("%-4s %-8s %-4s %s  %s, close %.0f%%, %s%s, %s%s", TfName(g_tfs[t]), g_rows[p].name,
                                     dir > 0 ? "BUY" : "SELL", CandleTime(g_cells[k].sigTime), TriggerText(g_cells[k].sigKind, g_cells[k].sigMid),
                                     g_cells[k].sigClose, DirText(dir), StochText(g_cells[k]), TlShort(g_cells[k]),
-                                    !Allowed(p, dir) ? "  (not on the lists)" : (Notifies(p, g_cells[k]) ? "" : "  (no alert: trendlines only)"));
+                                    !Allowed(p, dir) ? "  (not on the lists)"
+                                    : (!VolOk(p) ? "  (no alert: " + VolBlock(p) + ")"
+                                       : (Notifies(p, g_cells[k]) ? "" : "  (no alert: trendlines only)")));
          int n = ArraySize(lines);
          ArrayResize(lines, n + 1);
          lines[n] = line;
@@ -2813,34 +2903,33 @@ void DrawPanel()
       info = "Scan " + TimeToString(g_lastScan, TIME_MINUTES | TIME_SECONDS)
              + (g_pending > 0 ? StringFormat("  |  loading: %d", g_pending) : "")
              + (!InpPush ? "" : (g_pushState == PUSH_OK ? "  |  push on" : "  |  PUSH NOT SET UP"))
-             + (InpAlertWindow ? "  |  " + WindowState() : (MondayOff() ? "  |  no alerts on Mondays" : "  |  click a cell to open"))
+             + "  |  " + AlertState()
              + (InpLedgerLink ? "  |  " + LedgerText() : "");
    bool pushWarn   = InpPush && g_pushState != PUSH_OK;
    bool ledgerWarn = InpLedgerLink && g_ledgerState != LEDGER_OK;
+   bool fxvWarn    = InpVolFilter && FxvState() == LIST_OFF;
    string infoTip = !InpPush ? "Phone notifications are off (input \"Push to your phone\")."
                     : (pushWarn ? "Phone notifications can't be sent: " + PushProblem() + ". " + PushHowTo()
                        : "BUY / SELL alerts also go to the MT5 app on your phone (MetaQuotes ID in Tools > Options > Notifications). "
                          "At most 10 pushes a minute; several signals share one push.");
-   if(InpAlertWindow)
-      infoTip += " Alerts run " + (InpNoMonday ? "Tuesday" : "Monday") + " to Friday from "
-                 + (InpStartMinutes > 0 ? StringFormat("%d min before ", InpStartMinutes) : "") + "the London open (" + InpLondonOpen + " London) to "
-                 + (InpStopBefore > 0 ? StringFormat("%d min before ", InpStopBefore) : "") + "the London close (" + InpLondonClose
-                 + " London), " + WindowText() + " on this PC's clock; daylight saving is followed. "
-                 "Outside it the grid still shows every signal, but there's no popup or push.";
-   if(InpAlertWindow && InpVolExtend)
-      infoTip += StringFormat(" Busy days: after that, alerts carry on until %d min before the New York close (%s New York) "
-                              "while FXVolIndex's Today is above %.2f, and stop for the day after the first full hour that reads "
-                              "%.2f or less", InpNyStopBefore, InpNyClose, InpVolAbove, InpVolAbove)
-                 + (!g_fxvLive ? "; FXVolIndex isn't running in this terminal, so they stop at the usual time." : VolTip());
-   if(InpNoMonday)
-      infoTip += " On Mondays (London time) the grid still shows every signal, but nothing alerts or goes to the alert log, so Ledger doesn't record them.";
+   if(InpVolFilter)
+      infoTip += StringFormat(" Volatility filter: a BUY / SELL alerts only when both of the pair's currencies read above %.2f "
+                              "in FXVolIndex (each currency's last hour against normal for that hour: the median of its 7 pairs, "
+                              "as in FXVolIndex's WHO'S MOVING box; the V column). FXVolIndex must run in this terminal; without "
+                              "it nothing alerts.", InpVolAbove) + FxvNow();
+   if(InpQuietHours)
+      infoTip += StringFormat(" Quiet hours: no popup or push for candles closing from %s to %s MT5 time, every day "
+                              "(%s to %s on this PC's clock); the grid still shows them.", InpQuietFrom, InpQuietTo,
+                              LocalHM(g_quietFrom), LocalHM(g_quietTo));
+   else
+      infoTip += " No quiet hours: alerts at any hour the market is open.";
    if(InpLedgerLink)
       infoTip += LedgerTip();
-   string legend = StringFormat("+ strong ~ weak TL break | n candles ago | touch: SMA%d | D C F", InpMAPeriod);
+   string legend = StringFormat("+ strong ~ weak TL break | n candles ago | touch: SMA%d | D C F V", InpMAPeriod);
    string foot   = scroll ? StringFormat("Rows %d-%d of %d  |  mouse wheel or arrows to scroll", first + 1, first + visible, total) : "";
    int    csmSt     = CsmState();
    int    fmmSt     = FmmState();
-   bool   listsWarn = (UsesCsm() && csmSt == LIST_OFF) || (UsesFmm() && fmmSt == LIST_OFF);
+   bool   listsWarn = (UsesCsm() && csmSt == LIST_OFF) || (UsesFmm() && fmmSt == LIST_OFF) || fxvWarn;
 
    // width: the grid, or a wider text line
    int  rowChars = COL_TF0 + g_nTf * TF_PITCH - 1;
@@ -2880,7 +2969,7 @@ void DrawPanel()
    y += g_lineH;
    CreateLabel(PREFIX + "lists", x, y, lists, listsWarn ? InpTouchColor : InpInfoColor, ListsTip());
    y += g_lineH;
-   CreateLabel(PREFIX + "info", x, y, info, (pushWarn || ledgerWarn) ? InpTouchColor : InpInfoColor, infoTip);
+   CreateLabel(PREFIX + "info", x, y, info, (pushWarn || ledgerWarn || fxvWarn) ? InpTouchColor : InpInfoColor, infoTip);
    y += g_lineH;
 
    // column headers
@@ -2889,6 +2978,9 @@ void DrawPanel()
                "Daily bias now, DailyPivots' rule: price above (\x25B2) / below (\x25BC) today's PP");
    CreateLabel(PREFIX + "h_c", x + CX(COL_CSM), y, "C", InpInfoColor, "CurrencyStrengthMatrix's POTENTIAL TRADES");
    CreateLabel(PREFIX + "h_f", x + CX(COL_FMM), y, "F", InpInfoColor, "FxMomentumMatrix_H1's UPTRENDS / DOWNTRENDS");
+   CreateLabel(PREFIX + "h_v", x + CX(COL_VOL), y, "V", InpInfoColor,
+               StringFormat("Volatility (FXVolIndex): \x25CF both currencies above %.2f (busier than normal for the hour), \x00B7 not, ? no reading"
+                            + (InpVolFilter ? "" : "; the filter is off, so this doesn't stop alerts"), InpVolAbove));
    for(int t = 0; t < g_nTf; t++)
       CreateLabel(PREFIX + "h_t" + IntegerToString(t), x + CX(COL_TF0 + t * TF_PITCH), y, TfName(g_tfs[t]), InpInfoColor,
                   "Click a cell to open that pair on " + TfName(g_tfs[t]));
@@ -2903,7 +2995,7 @@ void DrawPanel()
       string slot = PREFIX + "r" + IntegerToString(s) + "_";
       g_slotRow[s] = p;
 
-      bool anyAllowed = Allowed(p, 1) || Allowed(p, -1);
+      bool anyAllowed = (Allowed(p, 1) || Allowed(p, -1)) && VolOk(p);
       color nameClr = (g_rows[p].ok && anyAllowed) ? InpPairColor : InpDimColor;
       CreateLabel(slot + "n", x, y, StringFormat("%-7s", g_rows[p].name), nameClr, PairTip(p));
       CreateLabel(slot + "d", x + CX(COL_BIAS), y, BiasMark(g_rows[p]), BiasColor(g_rows[p]), BiasTip(g_rows[p]));
@@ -2911,6 +3003,7 @@ void DrawPanel()
                   ListColor(csmSt, g_rows[p].csm), ListTip("CurrencyStrengthMatrix's POTENTIAL TRADES", csmSt, g_rows[p].csm, "buy", "sell"));
       CreateLabel(slot + "f", x + CX(COL_FMM), y, ListMark(fmmSt, g_rows[p].fmm),
                   ListColor(fmmSt, g_rows[p].fmm), ListTip("FxMomentumMatrix_H1", fmmSt, g_rows[p].fmm, "UPTRENDS", "DOWNTRENDS"));
+      CreateLabel(slot + "v", x + CX(COL_VOL), y, VolMark(p), VolColor(p), g_rows[p].name + ": " + VolSentence(p));
       for(int t = 0; t < g_nTf; t++)
         {
          int k = p * g_nTf + t;
@@ -2931,7 +3024,8 @@ void DrawPanel()
       legendTip += "\x00B7: no setup. ";
    else
       legendTip += "\x25B2 / \x25BC / \x2500: direction up / down / none. ";
-   legendTip += "D: daily bias. C / F: CurrencyStrengthMatrix's / FxMomentumMatrix_H1's list. Grey: not on the lists (no alert).";
+   legendTip += "D: daily bias. C / F: CurrencyStrengthMatrix's / FxMomentumMatrix_H1's list. V: both currencies busier than normal "
+                "(FXVolIndex). Grey: no alert (not on the lists" + (InpVolFilter ? ", or a currency not busy" : "") + ").";
    CreateLabel(PREFIX + "legend", x, y, legend, InpInfoColor, legendTip);
    y += g_lineH;
    if(scroll)
@@ -3199,11 +3293,14 @@ string BiasTip(const PairRow &r)
 // "Alerts: CSM or FMM list  |  CSM live  |  FMM not running"
 string ListsLine()
   {
+   string more = (InpTlOnly ? " + TL" : "") + (InpVolFilter ? " + vol" : "");
+   string s;
    if(InpPairSource == SRC_ALL)
-      return("Alerts: all pairs" + (InpTlOnly ? " + TL" : "") + " (CSM / FMM lists ignored)");
-   string s = "Alerts: " + ModeText() + (InpTlOnly ? " + TL" : "")
-              + "  |  CSM " + StateText(CsmState())
-              + "  |  FMM " + StateText(FmmState());
+      s = "Alerts: all pairs" + more + " (CSM / FMM lists ignored)";
+   else
+      s = "Alerts: " + ModeText() + more
+          + "  |  CSM " + StateText(CsmState())
+          + "  |  FMM " + StateText(FmmState());
    if(ListsPaused())
       s += "  |  PAUSED";
    return(s);
@@ -3213,12 +3310,15 @@ string ListsLine()
 string ListsTip()
   {
    string tl = InpTlOnly ? " + TL: only signals whose pattern broke a trendline alert (\"Alert only when the pattern broke a trendline\")." : "";
+   if(InpVolFilter)
+      tl += StringFormat(" + vol: only when both of the pair's currencies read above %.2f in FXVolIndex (the V column); "
+                         "without FXVolIndex for a minute, alerts pause.", InpVolAbove);
    if(InpPairSource == SRC_ALL)
       return("Every pair alerts. Set \"Alert only for pairs listed by\" to use CurrencyStrengthMatrix's or FxMomentumMatrix_H1's list." + tl);
    return("A BUY alerts only when the " + ModeText() + " has the pair as a buy / uptrend, a SELL as a sell / downtrend." + tl + " "
           "wait = no update for a few seconds (the PC just woke up, or the indicator is reloading): its alerts wait. "
           "off = no update for a minute: the indicator isn't running on this terminal, is still loading, or its list is turned off. "
-          "PAUSED = no list to go by, so no alerts.");
+          "PAUSED = no list" + (InpVolFilter ? " or no FXVolIndex" : "") + " to go by, so no alerts.");
   }
 
 //+------------------------------------------------------------------+
@@ -3305,9 +3405,9 @@ color CellColor(const int p, const Cell &c)
             return(c.sigAge == 0 ? InpBuyColor : InpBuyOldColor);
          return(c.sigAge == 0 ? InpSellColor : InpSellOldColor);
       case CELL_TOUCH:
-         return(Allowed(p, c.trend) ? InpTouchColor : InpDimColor);
+         return(Allowed(p, c.trend) && VolOk(p) ? InpTouchColor : InpDimColor);
      }
-   if(InpDirFrom == DIR_BIAS || c.trend == 0 || !Allowed(p, c.trend))
+   if(InpDirFrom == DIR_BIAS || c.trend == 0 || !Allowed(p, c.trend) || !VolOk(p))
       return(InpDimColor);
    return(c.trend > 0 ? InpUpColor : InpDownColor);
   }
@@ -3347,6 +3447,8 @@ string CellTip(const int p, const int t)
          s += Allowed(p, dir) ? " On the " + ModeText() + "." : " Not on the " + ModeText() + ": no alert.";
       if(InpTlOnly && g_cells[k].tlState == TL_NONE)
          s += " Alerts are set to trendline breaks only: no alert.";
+      if(InpVolFilter)
+         s += " " + VolSentence(p);
       return(s + " " + ClickText(p, t));
      }
    if(g_cells[k].state == CELL_TOUCH)
@@ -3368,7 +3470,7 @@ string CellTip(const int p, const int t)
   }
 
 //+------------------------------------------------------------------+
-// candle open time in server time, e.g. "Fri 23:40" (also the alert window's day and time)
+// candle open time in server time, e.g. "Fri 23:40"
 string CandleTime(const datetime t)
   {
    static const string days[] = {"Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"};
