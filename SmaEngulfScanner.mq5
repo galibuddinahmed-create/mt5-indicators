@@ -10,7 +10,9 @@
 //|  slope (1.00-1.01's rule) or both are options.                   |
 //|  Stochastic filter (1.01): StochDivergence's blue Sto Main line  |
 //|  (5,3,3) below 20 for a BUY / above 80 for a SELL on the         |
-//|  engulfing candle or the 2 before it, recomputed here.           |
+//|  engulfing candle or the 2 before it, recomputed here. 1.33: at  |
+//|  or below 20 / at or above 80, and the signal candle's own line  |
+//|  below 50 for a BUY / above 50 for a SELL.                       |
 //|  1.07: an engulfing may come 1-2 pin bars / hanging men after    |
 //|  the candle it engulfs (CandleSetups' PB / HM rules), and a      |
 //|  trigger touching the middle and an outer Bollinger band is out. |
@@ -67,11 +69,11 @@
 //|  Design notes: docs/SmaEngulfScanner.md.                         |
 //+------------------------------------------------------------------+
 #property copyright   "Galib"
-#property version     "1.32"
-#define   SES_VERSION   "1.32"   // keep equal to #property version: the heartbeat tells Ledger which copy runs
+#property version     "1.33"
+#define   SES_VERSION   "1.33"   // keep equal to #property version: the heartbeat tells Ledger which copy runs
 #property description "The 28 FX pairs on the timeframes you pick: pullbacks to the SMA 20, then an engulfing or outside bar"
-#property description "in the daily bias' direction (CandleSetups' rules), with StochDivergence's blue line below 20 (BUY) /"
-#property description "above 80 (SELL). Alerts on a new one, optionally"
+#property description "in the daily bias' direction (CandleSetups' rules), with StochDivergence's blue line at or below 20 (BUY) /"
+#property description "at or above 80 (SELL), and below / above 50 on the signal candle. Alerts on a new one, optionally"
 #property description "only for pairs CurrencyStrengthMatrix or FxMomentumMatrix_H1 list. Click a cell to open that chart."
 #property indicator_chart_window
 #property indicator_plots 0
@@ -149,12 +151,14 @@ input double InpCloseFib      = 78.6;      // Trigger must close at or beyond th
 input int   InpShowBars       = 5;         // Keep BUY / SELL in the grid for N candles (1-10)
 
 input group "Stochastic filter (StochDivergence's blue Sto Main line)"
-input bool   InpStochFilter  = true;       // BUY only after the line was below the low level, SELL above the high level
+input bool   InpStochFilter  = true;       // BUY only after the line reached the low level, SELL the high level
 input int    InpStochK       = 5;          // %K period (StochDivergence's KPeriod)
 input int    InpStochSlowing = 3;          // Slowing (StochDivergence's Slowing)
-input double InpStochHigh    = 80.0;       // SELL: the line above this
-input double InpStochLow     = 20.0;       // BUY: the line below this
+input double InpStochHigh    = 80.0;       // SELL: the line at or above this (above until 1.32)
+input double InpStochLow     = 20.0;       // BUY: the line at or below this (below until 1.32)
 input int    InpStochBars    = 3;          // ... on the engulfing candle or the N-1 before it
+input bool   InpStochSigSide = true;       // ...and the signal candle's own line past the middle level (1.33)
+input double InpStochMid     = 50.0;       // Middle level: a SELL's signal candle above it, a BUY's below it
 
 input group "Engulfing (CandleSetups 3.10's rule)"
 input EEngulfRule EngulfRule     = EB_RULE_TUNED;
@@ -355,6 +359,7 @@ struct Cell
    datetime          sigTime;   // signal candle's open time
    int               sigKind;   // PAT_ENGULF | PAT_OUTSIDE
    double            sigSto;    // the stochastic's low (BUY) / high (SELL) in the signal's window
+   double            sigStoBar; // the stochastic on the signal candle itself (1.33)
    double            sigPP;     // the signal day's PP
    double            sigClose;  // where the trigger closed in its range, % from its low (BUY) / high (SELL)
    int               sigMid;    // indecision candles between the engulfed candle and the engulfing (0-2)
@@ -505,9 +510,10 @@ int OnInit()
       return(INIT_PARAMETERS_INCORRECT);
      }
    if(InpStochK < 1 || InpStochSlowing < 1 || InpStochBars < 1
-      || InpStochLow < 0.0 || InpStochHigh > 100.0 || InpStochLow >= InpStochHigh)
+      || InpStochLow < 0.0 || InpStochHigh > 100.0 || InpStochLow >= InpStochHigh
+      || InpStochMid < 0.0 || InpStochMid > 100.0)
      {
-      Print("SmaEngulfScanner: stochastic %K, slowing and candles >= 1, and 0 <= low level < high level <= 100.");
+      Print("SmaEngulfScanner: stochastic %K, slowing and candles >= 1, 0 <= low level < high level <= 100, middle level 0 to 100.");
       return(INIT_PARAMETERS_INCORRECT);
      }
 
@@ -535,6 +541,7 @@ int OnInit()
          g_cells[k].sigTime    = 0;
          g_cells[k].sigKind    = 0;
          g_cells[k].sigSto     = 0.0;
+         g_cells[k].sigStoBar  = 0.0;
          g_cells[k].sigPP      = 0.0;
          g_cells[k].sigClose   = 0.0;
          g_cells[k].sigMid     = 0;
@@ -1719,6 +1726,7 @@ void EvalCell(const PairRow &pr, const ENUM_TIMEFRAMES tf, const MqlRates &r[], 
    c.sigTime = 0;
    c.sigKind = 0;
    c.sigSto  = 0.0;
+   c.sigStoBar = 0.0;
    c.sigPP   = 0.0;
    c.sigClose = 0.0;
    c.sigMid  = 0;
@@ -1753,6 +1761,7 @@ void EvalCell(const PairRow &pr, const ENUM_TIMEFRAMES tf, const MqlRates &r[], 
          c.sigTime = r[i].time;
          c.sigKind = kind;
          c.sigSto  = stoX;
+         c.sigStoBar = sto[i];
          c.sigPP   = pp[i];
          c.sigClose = ClosePct(r[i], dir);
          c.sigMid  = mid;
@@ -2014,9 +2023,11 @@ int DirAt(const MqlRates &r[], const double &sma[], const double &pp[], const in
   }
 
 //+------------------------------------------------------------------+
-// the stochastic went below InpStochLow (BUY, dir +1) / above InpStochHigh
-// (SELL) on bar i or the bars-1 before it; extreme = its lowest / highest
-// value there. Always true with the filter off.
+// the stochastic reached InpStochLow or below (BUY, dir +1) / InpStochHigh
+// or above (SELL) on bar i or the bars-1 before it (strictly beyond until
+// 1.32), and (InpStochSigSide, 1.33) bar i's own value is below / above
+// InpStochMid; extreme = its lowest / highest value there. Always true with
+// the filter off.
 bool StochReached(const double &sto[], const int i, const int dir, const int bars, double &extreme)
   {
    extreme = sto[i];
@@ -2024,7 +2035,9 @@ bool StochReached(const double &sto[], const int i, const int dir, const int bar
       extreme = (dir > 0) ? MathMin(extreme, sto[j]) : MathMax(extreme, sto[j]);
    if(!InpStochFilter)
       return(true);
-   return(dir > 0 ? extreme < InpStochLow : extreme > InpStochHigh);
+   if(InpStochSigSide && (dir > 0 ? sto[i] >= InpStochMid : sto[i] <= InpStochMid))
+      return(false);
+   return(dir > 0 ? extreme <= InpStochLow + 1e-9 : extreme >= InpStochHigh - 1e-9);
   }
 
 //+------------------------------------------------------------------+
@@ -2876,9 +2889,12 @@ void DrawPanel()
                    + (InpEmaFilter ? " A BUY's trigger closes above the " + EmaName() + ", a SELL's below it." : "")
                    + " Touch: the SMA" + TolText() + ".";
    if(InpStochFilter)
-      hdrTip += StringFormat(" STO: StochDivergence's blue Sto Main line (%d,%d) below %.0f for a BUY / above %.0f for a SELL "
-                             "on the trigger candle or the %d before it.", InpStochK, InpStochSlowing,
+     {
+      hdrTip += StringFormat(" STO: StochDivergence's blue Sto Main line (%d,%d) at or below %.0f for a BUY / at or above %.0f"
+                             " for a SELL on the trigger candle or the %d before it", InpStochK, InpStochSlowing,
                              InpStochLow, InpStochHigh, InpStochBars - 1);
+      hdrTip += InpStochSigSide ? StringFormat(", and below / above %.0f on the trigger candle itself.", InpStochMid) : ".";
+     }
    CreateLabel(PREFIX + "hdr", x, y, title, InpHeaderColor, hdrTip);
    y += g_lineH;
    CreateLabel(PREFIX + "lists", x, y, lists, listsWarn ? InpTouchColor : InpInfoColor, ListsTip());
@@ -2927,7 +2943,8 @@ void DrawPanel()
    legendTip += InpOutsideTrigger ? "engulfing or outside bar" : "engulfing";
    legendTip += " in the direction (" + DirRuleText() + ") after price touched the SMA";
    if(InpStochFilter)
-      legendTip += " and the stochastic's blue line went below / above its level";
+      legendTip += " and the stochastic's blue line reached its level"
+                   + (InpStochSigSide ? StringFormat(" (and is below / above %.0f on the signal candle)", InpStochMid) : "");
    legendTip += " (n = candles closed since). "
                 "touch: everything but the trigger is in place, a trigger on this candle would count. ";
    if(InpDirFrom == DIR_BIAS)
@@ -3338,8 +3355,13 @@ string CellTip(const int p, const int t)
                    + " on " + CandleTime(g_cells[k].sigTime) + " after a " + sma + "touch" + TolText() + ", "
                    + DirText(dir, g_cells[k].sigPP > 0.0 ? DoubleToString(g_cells[k].sigPP, g_rows[p].digits) : "");
       if(InpStochFilter)
+        {
          s += StringFormat(", stoch %s %.0f (%.0f)", dir > 0 ? "down to" : "up to", g_cells[k].sigSto,
                            dir > 0 ? InpStochLow : InpStochHigh);
+         if(InpStochSigSide)
+            s += StringFormat(" and %.0f on the signal candle (%s %.0f)", g_cells[k].sigStoBar,
+                              dir > 0 ? "below" : "above", InpStochMid);
+        }
       s += StringFormat(", closed at %.0f%% of its range", g_cells[k].sigClose);
       if(InpEmaFilter)
          s += StringFormat(" and %s the %s (%s)", dir > 0 ? "above" : "below", EmaName(),
@@ -3354,8 +3376,9 @@ string CellTip(const int p, const int t)
      }
    if(g_cells[k].state == CELL_TOUCH)
       return(pre + now + ", price reached the SMA" + TolText()
-             + (InpStochFilter ? StringFormat(" and the stoch went %s %.0f", g_cells[k].trend > 0 ? "below" : "above",
-                                              g_cells[k].trend > 0 ? InpStochLow : InpStochHigh) : "")
+             + (InpStochFilter ? StringFormat(" and the stoch reached %.0f", g_cells[k].trend > 0 ? InpStochLow : InpStochHigh)
+                                 + (InpStochSigSide ? StringFormat(" and is %s %.0f now", g_cells[k].trend > 0 ? "below" : "above",
+                                                                   InpStochMid) : "") : "")
              + (InpEmaFilter ? ", price " + (g_cells[k].trend > 0 ? "above" : "below") + " the " + EmaName() : "")
              + ": a " + (g_cells[k].trend > 0 ? "bullish" : "bearish")
              + (InpOutsideTrigger ? " engulfing or outside bar" : " engulfing") + " closing on this candle would signal" + click);

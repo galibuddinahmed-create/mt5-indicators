@@ -69,6 +69,17 @@ Versions match `#property version` in each `.mq5`.
 
 ## SmaEngulfScanner
 
+### 1.33 (2026-11-07)
+- **Stochastic rule** (Galib's choice):
+  - **At or beyond:** a SELL needs StochDivergence's blue line at or above 80 on the engulfing candle or the 2 before it, a BUY at or below 20. Until 1.32 it had to be strictly beyond.
+  - **The signal candle:** the engulfing candle's own line must also be above 50 for a SELL, below 50 for a BUY (`InpStochSigSide`, `InpStochMid`). The `touch` display applies it to the forming candle.
+- **What it changes:**
+  - **Replay:** 9.6 alerts a day (95% range 7.5–12.0) against 11.2 (8.6–13.9). That is direction Both, both lists, 07:00–15:00 London, Tuesday to Friday, 15 September – 30 October, n=28 days.
+  - **Logged alerts:** 152 of 169 would still alert, including all 36 setups Galib took.
+  - **His 37 trend continuation trades:** none lost.
+- **The forward test splits at 1.33:** the 50 rule removes signals that alerted before.
+- **Tooltip:** the cell tooltip gives the signal candle's own value. Alerts, pushes and the alert CSV are unchanged.
+
 ### 1.32 (2026-11-06)
 - **Back to 1.30's alert rules** (Galib's choice): 07:00–15:00 London, Tuesday to Friday, and busy days to 15:00 New York.
   - **Why:** on his 78 M5–M30 trend continuation trades, 1.30's hours would have alerted 47 at +0.36R. 1.31's volatility filter would have alerted 29 at −0.38R.
