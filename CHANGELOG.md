@@ -69,6 +69,14 @@ Versions match `#property version` in each `.mq5`.
 
 ## SmaEngulfScanner
 
+### 1.34 (2026-11-07)
+- **Mondays alert again by default** (Galib's request): "Alerts on Mondays too" (`InpMondays`), on. It replaces 1.25's "No alerts on Mondays" (`InpNoMonday`, on).
+  - **Why a new name:** MT5 keeps a chart's saved inputs, so a changed default alone would have left charts that saved the old setting, FTMO's chart03 among them, with Mondays off. The new name loads Mondays on. Turn it off to keep Mondays quiet.
+  - **On a Monday:** popups, pushes and alert-log lines in the usual hours (07:00–15:00 London, busy days to 15:00 New York), so Ledger records Monday's setups.
+  - **Panel:** `quiet till Mon 11:00` after Friday's window; the info tooltip says "Monday to Friday".
+- **What it adds:** on the replay (1.33 rules, 15 September – 30 October), Mondays would send 15.4 alerts a day (n=7 Mondays) against 9.6 on Tuesday to Friday. That is 10.8 a day over all weekdays (95% range 8.6–13.2, n=35), about 40% more a week. Most of the extra comes 12:00–15:00 London, as the lists fill during Monday.
+- **The forward test** gains Monday alerts from 1.34. Tuesday to Friday are unchanged. Galib's Monday trades so far are too few to judge: 7 M5–M30 decisions, 2 of them in these hours.
+
 ### 1.33 (2026-11-07)
 - **Stochastic rule** (Galib's choice):
   - **At or beyond:** a SELL needs StochDivergence's blue line at or above 80 on the engulfing candle or the 2 before it, a BUY at or below 20. Until 1.32 it had to be strictly beyond.

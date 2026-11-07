@@ -39,8 +39,9 @@
 //|  the London open (07:00 London in 1.22 and since 1.27; 06:00 in  |
 //|  1.23-1.26; the Tokyo open before) to an hour before the         |
 //|  London close (15:00 London since 1.17), DST followed, Monday to |
-//|  Friday (1.10). Mondays off by default (1.25): no popup, push or |
-//|  alert-log line, so nothing reaches Ledger.                      |
+//|  Friday (1.10). Mondays were off by default in 1.25-1.33 (no     |
+//|  popup, push or alert-log line, so nothing reached Ledger); on   |
+//|  by default again since 1.34 (InpMondays).                       |
 //|  Busy days (1.28): after 15:00 London, alerts carry on until 2   |
 //|  hours before the New York close (15:00 New York) while          |
 //|  FXVolIndex's Today is above 1.0 (FXV_TODAY / FXV_TIME). Without |
@@ -69,8 +70,8 @@
 //|  Design notes: docs/SmaEngulfScanner.md.                         |
 //+------------------------------------------------------------------+
 #property copyright   "Galib"
-#property version     "1.33"
-#define   SES_VERSION   "1.33"   // keep equal to #property version: the heartbeat tells Ledger which copy runs
+#property version     "1.34"
+#define   SES_VERSION   "1.34"   // keep equal to #property version: the heartbeat tells Ledger which copy runs
 #property description "The 28 FX pairs on the timeframes you pick: pullbacks to the SMA 20, then an engulfing or outside bar"
 #property description "in the daily bias' direction (CandleSetups' rules), with StochDivergence's blue line at or below 20 (BUY) /"
 #property description "at or above 80 (SELL), and below / above 50 on the signal candle. Alerts on a new one, optionally"
@@ -220,7 +221,8 @@ input bool  InpPrintToLog      = true;     // Print the signals to the Experts l
 input bool  InpLogSignals      = true;     // Alert log: every alert to a CSV (Common\Files\SmaEngulfScanner\<server>_alerts.csv)
 input bool  InpLedgerLink      = true;     // Ledger link: a heartbeat for Ledger, and Ledger's status on the info line
 input bool   InpAlertWindow    = true;     // Alerts only Monday to Friday, around the London session (daylight saving followed)
-input bool   InpNoMonday       = true;     // No alerts on Mondays: no popup or push, nothing in the alert log, so nothing reaches Ledger
+// "No alerts on Mondays" (InpNoMonday, on) in 1.25-1.33: the new name makes charts that saved it load Mondays on
+input bool   InpMondays        = true;     // Alerts on Mondays too (off: no popup, push or alert-log line on Mondays, so nothing reaches Ledger)
 input string InpLondonOpen     = "08:00";  // London open, London time
 input string InpLondonClose    = "16:00";  // London close, London time
 // named InpStartBefore until 1.26: the new name makes charts that saved 120 load 60
@@ -1254,19 +1256,19 @@ void WindowOn(const datetime day, datetime &o, datetime &c, datetime &e)
   }
 
 //+------------------------------------------------------------------+
-// GMT date `day` has a window: Monday to Friday (1.10), Tuesday to Friday with InpNoMonday (1.25)
+// GMT date `day` has a window: Monday to Friday (1.10), Tuesday to Friday with InpMondays off (1.25)
 bool WindowDay(const datetime day)
   {
    MqlDateTime dt;
    TimeToStruct(day, dt);
-   return(dt.day_of_week >= (InpNoMonday ? 2 : 1) && dt.day_of_week <= 5);
+   return(dt.day_of_week >= (InpMondays ? 1 : 2) && dt.day_of_week <= 5);
   }
 
 //+------------------------------------------------------------------+
 // Mondays are off and it is Monday in London now (1.25): also with InpAlertWindow off
 bool MondayOff()
   {
-   if(!InpNoMonday)
+   if(InpMondays)
       return(false);
    datetime    now = TimeGMT();
    MqlDateTime dt;
@@ -1329,7 +1331,7 @@ string WindowText()
 //+------------------------------------------------------------------+
 // "quiet till 11:00" (PC clock), with the day when it is more than a
 // day off: after Friday's window "quiet till Mon 11:00" ("Tue" with
-// InpNoMonday, and all through a Monday that is off)
+// InpMondays off, and all through a Monday that is off)
 string QuietTill(const datetime now, const datetime o)
   {
    return("quiet till " + (o - now > 86400 || MondayOff() ? CandleTime(PcTime(o)) : TimeToString(PcTime(o), TIME_MINUTES)));
@@ -2838,7 +2840,7 @@ void DrawPanel()
                        : "BUY / SELL alerts also go to the MT5 app on your phone (MetaQuotes ID in Tools > Options > Notifications). "
                          "At most 10 pushes a minute; several signals share one push.");
    if(InpAlertWindow)
-      infoTip += " Alerts run " + (InpNoMonday ? "Tuesday" : "Monday") + " to Friday from "
+      infoTip += " Alerts run " + (InpMondays ? "Monday" : "Tuesday") + " to Friday from "
                  + (InpStartMinutes > 0 ? StringFormat("%d min before ", InpStartMinutes) : "") + "the London open (" + InpLondonOpen + " London) to "
                  + (InpStopBefore > 0 ? StringFormat("%d min before ", InpStopBefore) : "") + "the London close (" + InpLondonClose
                  + " London), " + WindowText() + " on this PC's clock; daylight saving is followed. "
@@ -2848,7 +2850,7 @@ void DrawPanel()
                               "while FXVolIndex's Today is above %.2f, and stop for the day after the first full hour that reads "
                               "%.2f or less", InpNyStopBefore, InpNyClose, InpVolAbove, InpVolAbove)
                  + (!g_fxvLive ? "; FXVolIndex isn't running in this terminal, so they stop at the usual time." : VolTip());
-   if(InpNoMonday)
+   if(!InpMondays)
       infoTip += " On Mondays (London time) the grid still shows every signal, but nothing alerts or goes to the alert log, so Ledger doesn't record them.";
    if(InpLedgerLink)
       infoTip += LedgerTip();
