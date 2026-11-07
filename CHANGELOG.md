@@ -69,6 +69,17 @@ Versions match `#property version` in each `.mq5`.
 
 ## SmaEngulfScanner
 
+### 1.35 (2026-11-07)
+- **Busy days off by default** (Galib's choice): alerts stop at 15:00 London (19:00 UAE) every day, whatever FXVolIndex says. "Busy days" (`InpBusyDays`, off) replaces 1.28's `InpVolExtend` (on).
+  - **Why a new name:** a changed default alone would have left charts that saved the old setting, FTMO's chart03 among them, with busy days on. The new name loads them off. Turn it on to get 1.29's busy days back; the level and New York end inputs are unchanged.
+- **Why:** a replay of 1.34's alerts from 07:00 London to 15:00 New York (15 September – 30 October, n=35 days), each scored with Ledger's what-if rule plus Fusion's spread and commission (`research/ses_test/ses_after_close.js`). At a 1.4R target:
+  - **The window (07:00–15:00 London):** −0.09R (n=378, 95% range −0.29 to +0.10).
+  - **After 15:00 London:** −0.27R (n=154, 95% range −0.45 to −0.07), and worse each hour later.
+  - **The busy days' own:** −0.33R for the 25 that 1.29's rule kept, against −0.26R for the 129 it cut, so FXVolIndex didn't pick better ones.
+  - **His trades:** only 2 after 15:00 London.
+- **The forward test:** no alerts after 15:00 London from 1.35. Before it, they came only on busy days from 1.28 (5 November).
+- **FXVolIndex is unchanged** and still publishes `FXV_TODAY` and the hours, for a chart with busy days on.
+
 ### 1.34 (2026-11-07)
 - **Mondays alert again by default** (Galib's request): "Alerts on Mondays too" (`InpMondays`), on. It replaces 1.25's "No alerts on Mondays" (`InpNoMonday`, on).
   - **Why a new name:** MT5 keeps a chart's saved inputs, so a changed default alone would have left charts that saved the old setting, FTMO's chart03 among them, with Mondays off. The new name loads Mondays on. Turn it off to keep Mondays quiet.

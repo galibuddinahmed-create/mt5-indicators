@@ -48,7 +48,9 @@
 //|  a live FXVolIndex in this terminal they stop at 15:00. 1.29:    |
 //|  they stop for the day after the first finished hour from 15:00  |
 //|  London whose own reading (FXVolIndex's Last 12h bar) is 1.0 or  |
-//|  below.                                                          |
+//|  below. Off by default since 1.35 (InpBusyDays): on the replay,  |
+//|  alerts after 15:00 London did worse than the window's, and the  |
+//|  busy days didn't pick better ones.                              |
 //|  1.32: back to these rules. 1.31 (6 Nov) replaced them with a    |
 //|  per-currency FXVolIndex filter and quiet hours 22:00-02:00 MT5; |
 //|  on Galib's trades it kept the weaker ones, so it was undone.    |
@@ -70,8 +72,8 @@
 //|  Design notes: docs/SmaEngulfScanner.md.                         |
 //+------------------------------------------------------------------+
 #property copyright   "Galib"
-#property version     "1.34"
-#define   SES_VERSION   "1.34"   // keep equal to #property version: the heartbeat tells Ledger which copy runs
+#property version     "1.35"
+#define   SES_VERSION   "1.35"   // keep equal to #property version: the heartbeat tells Ledger which copy runs
 #property description "The 28 FX pairs on the timeframes you pick: pullbacks to the SMA 20, then an engulfing or outside bar"
 #property description "in the daily bias' direction (CandleSetups' rules), with StochDivergence's blue line at or below 20 (BUY) /"
 #property description "at or above 80 (SELL), and below / above 50 on the signal candle. Alerts on a new one, optionally"
@@ -228,7 +230,8 @@ input string InpLondonClose    = "16:00";  // London close, London time
 // named InpStartBefore until 1.26: the new name makes charts that saved 120 load 60
 input int    InpStartMinutes   = 60;       // Start alerts this many minutes before the London open
 input int    InpStopBefore     = 60;       // ...and stop them this many minutes before the London close (no new trades then)
-input bool   InpVolExtend      = true;     // Busy days: after that, carry on while FXVolIndex says today is busier than normal
+// named InpVolExtend (on) in 1.28-1.34: the new name makes charts that saved it load busy days off
+input bool   InpBusyDays       = false;    // Busy days: after that, carry on while FXVolIndex says today is busier than normal
 input double InpVolAbove       = 1.0;      // ...busier: FXVolIndex's Today above this (1.0 = normal); an hour at or below it ends the day
 input string InpNyClose        = "17:00";  // ...until the New York close, New York time
 input int    InpNyStopBefore   = 120;      // ...less this many minutes
@@ -494,8 +497,8 @@ int OnInit()
       return(INIT_PARAMETERS_INCORRECT);
      }
    g_nyEndMin = ParseHHMM(InpNyClose) - InpNyStopBefore;   // 1.28: busy days carry on to here
-   if(InpAlertWindow && InpVolExtend && (ParseHHMM(InpNyClose) < 0 || ParseHHMM(InpNyClose) >= 1440 || InpNyStopBefore < 0
-                                         || g_nyEndMin < 0 || InpVolAbove < 0.0))
+   if(InpAlertWindow && InpBusyDays && (ParseHHMM(InpNyClose) < 0 || ParseHHMM(InpNyClose) >= 1440 || InpNyStopBefore < 0
+                                        || g_nyEndMin < 0 || InpVolAbove < 0.0))
      {
       Print("SmaEngulfScanner: the New York close must be a time like 17:00, busy-day alerts must stop 0 or more minutes "
             "before it and not before midnight New York time, and the busy level must be 0 or more.");
@@ -1081,7 +1084,7 @@ string VolTip()
 // Anywhere else at once.
 bool VolCaughtUp(const datetime closeSrv)
   {
-   if(!InpAlertWindow || !InpVolExtend || !g_fxvLive)
+   if(!InpAlertWindow || !InpBusyDays || !g_fxvLive)
       return(true);
    datetime now = TimeGMT(), o, c, e;
    if(!NextWindow(now, o, c, e) || now < c)
@@ -1247,7 +1250,7 @@ void WindowOn(const datetime day, datetime &o, datetime &c, datetime &e)
    if(c <= o)
       c += 86400;
    e = c;
-   if(InpVolExtend)
+   if(InpBusyDays)
      {
       datetime ny = (datetime)((long)day + g_nyEndMin * 60 - ZoneOffsetSec(Z_NY, day));
       if(ny > c)
@@ -2845,7 +2848,7 @@ void DrawPanel()
                  + (InpStopBefore > 0 ? StringFormat("%d min before ", InpStopBefore) : "") + "the London close (" + InpLondonClose
                  + " London), " + WindowText() + " on this PC's clock; daylight saving is followed. "
                  "Outside it the grid still shows every signal, but there's no popup or push.";
-   if(InpAlertWindow && InpVolExtend)
+   if(InpAlertWindow && InpBusyDays)
       infoTip += StringFormat(" Busy days: after that, alerts carry on until %d min before the New York close (%s New York) "
                               "while FXVolIndex's Today is above %.2f, and stop for the day after the first full hour that reads "
                               "%.2f or less", InpNyStopBefore, InpNyClose, InpVolAbove, InpVolAbove)
