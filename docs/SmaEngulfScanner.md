@@ -2,7 +2,7 @@
 
 Everything needed to change this indicator safely: what it does, how each part works, why it works that way, and what to test. User-facing basics are in the [README](../README.md#smaengulfscanner). Version history is in [CHANGELOG.md](../CHANGELOG.md).
 
-Current version: **1.35** (`#property version` in `SmaEngulfScanner.mq5`). Object prefix `SES_`.
+Current version: **1.36** (`#property version` in `SmaEngulfScanner.mq5`). Object prefix `SES_`.
 ## Purpose
 
 Galib trades pullbacks in the direction of the bigger picture. On the BUY side (price above today's pivot point and the 20 SMA higher than 5 candles ago, since 1.26), price pulls back to the 20 SMA (or within a hair of it) and StochDivergence's blue line reaches 20 or below. Then a bullish engulfing closes at or beyond the 78.6% fib level of its own range, with the blue line still below 50 on that candle (1.33). The SELL side is the mirror case, with the blue line at 80 or above, and above 50 on the engulfing candle. The trigger also closes on the trade side of the M30 EMA 200: above it for a BUY, below for a SELL. Once the day has reached DailyPivots' R3 or S3, nothing more on that pair until the next day. The scanner watches for that on the 28 FX pairs:
@@ -55,7 +55,7 @@ The FX template `regular currency pair ltf fx (clean)` has Bollinger Bands (20, 
 OnInit ──> pairs resolved, first scan after 1 s
 OnTimer ─> Scan() ─> DrawPanel() ─> set next timer
              │
-             ├─ ReadLists()                            CSM_L_* / FMMH1_L_* global variables
+             ├─ UpdateLists()                          CSM's and FMM's lists, built here (1.36)
              ├─ for each pair found
              │    ├─ CopyRates(D1, 10 bars)            today's PP, bias, R3 / S3 (D column)
              │    ├─ UpdateEma()                       M30 EMA200, recomputed when an M30 bar closes
@@ -332,9 +332,33 @@ A port of `Detect()` in CandleSetups 3.10 (separate repo, `CandleSetups.mq5`): i
 - **`EB_SkipIfOutside`:** when on, a candle that also passes the outside-bar rule isn't an engulfing. That matches where CandleSetups draws a yellow EB arrow and not a white OB arrow. With outside bars as triggers the candle still signals, as an outside bar.
 - **Not ported:** pin bars, the other patterns, levels, combos, `*_MustFollow`, the session hours, the bar-height filters and the follow-colour filters. At CandleSetups' defaults those filters pass everything.
 
-### List mode (`ReadLists`, `Allowed`, `ListState`, `ListsPaused`, `CheckPause`)
+### List mode (`UpdateLists`, `Allowed`, `ListState`, `ListsPaused`, `CheckPause`)
 
-CSM (2.92+) and FMM (1.07+) publish their lists as temporary terminal global variables on every recalc:
+**Built in since 1.36 (Galib's request):** the scanner builds CurrencyStrengthMatrix's POTENTIAL TRADES and FxMomentumMatrix_H1's UPTRENDS / DOWNTRENDS itself, so neither indicator has to run. Until 1.35 it read the global variables they publish (below).
+- **The same code:** it includes `Include/CurrencyStrengthCore.mqh` and `Include/IndexMomentumCore.mqh` unchanged, each inside its own namespace (`SesCsm`, `SesFmm`). The two files use the same global names (`g_tfPrim`, `g_useMTF` …), so one program can't include both any other way. A change to either file changes the scanner's lists as it changes the indicators'.
+- **The settings:** the inputs those files read are constants in the namespaces, equal to CSM 2.93's and FMM_H1 1.11's defaults:
+  - a 14-bar log return over ATR(14), EMA(3) across bars, 65% H1;
+  - CSM blends H4, z-scores the 8 currencies (cap 10) and lists a gap of at least 1.0;
+  - FMM blends H2 and lists a VALUE of at least 0.5 either way.
+
+  They are also the settings on Galib's FTMO charts (chart01 CSM, chart02 FMM, checked 10 November 2026). If he changes them on a chart, the scanner doesn't follow: change the constant.
+- **The list rules on top, copied:**
+  - CSM's `ComputeScanner` as `SesCsm::BuildList`: every strong (> 0) vs weak (< 0) currency with a gap of at least 1.0, as the pair `FindTradablePair` finds. `InpScanCount` is 0, so there's no cap.
+  - FMM's `SectionOf` as `SesFmm::ListOf`: +1 at VALUE ≥ +0.5, −1 at ≤ −0.5.
+- **Loading, as the indicators:**
+  - CSM's list is built only once `CalculateStrength` has stopped loading: every pair on H1 and H4, or 60 s.
+  - FMM's once every pair found has momentum on H1 and H2, or 60 s (`FMM_LOAD_TIMEOUT`, FxMomentumMatrix.mqh's `LOAD_TIMEOUT`).
+  - Until then the list isn't live.
+- **Pairs:** CSM's part resolves its 28 pairs its own way (`CS_Init`: the bare name, or with its suffix), as the indicator does. FMM's part uses the scanner's rows, whose lookup (`ResolveRow`) is FMM's own. Only the 28 standard pairs can be listed.
+- **When:** at the start of every scan (`UpdateLists`): every second in a minute's first 15 seconds, otherwise every `InpRescanSeconds`.
+  - **Heartbeat:** a live list gets the scan's time as its heartbeat. So `ListsUpdatedSince` still waits for the first build after a candle was seen closed, a second later, as it waited for CSM's / FMM's first update.
+  - **Cost:** 112 ATR handles (H1, H4, H2) and about 220 small copies a scan.
+- **Check against the indicators (`InpListCheck`, on; `CheckLists`):** while CSM or FMM still run in the same terminal, the scanner compares every pair each time one of them published in the same second as its own build.
+  - **Experts log:** a difference goes there with the numbers behind it (the two currencies' strengths and gap, or the VALUE), once a pair per 10 minutes. A count goes there every hour.
+  - **Tooltip:** the lists tooltip gives the totals since start-up.
+  - **Read:** both use the forming H1 bar, so a pair right at the line can differ when a tick comes between the two calculations. Anything else is a bug.
+
+**Until 1.35** CSM (2.92+) and FMM (1.07+) published their lists as temporary terminal global variables on every recalc, and the scanner read them. Since 1.36 only the check reads them:
 
 | Variable | Value | Published by |
 |---|---|---|
@@ -345,7 +369,7 @@ CSM (2.92+) and FMM (1.07+) publish their lists as temporary terminal global var
 
 `<PAIR>` is the 6-letter name (`EURUSD`), not the broker symbol, so suffixes don't matter. The scanner looks up its own pair names, so a pair it lists under a different name (`NAS100=...`) is never on a list.
 
-- **A list is live** while its `_TIME` is at most 30 s old (`LIST_STALE`). It isn't live when its indicator isn't running, is still loading (neither publishes while loading), or has its list turned off (CSM's `Show POTENTIAL TRADES list`).
+- **A list is live** (1.36) once its data has loaded. Until 1.35: while its `_TIME` was at most 30 s old (`LIST_STALE`). It wasn't live when its indicator wasn't running, is still loading (neither publishes while loading), or has its list turned off (CSM's `Show POTENTIAL TRADES list`).
 - **`InpPairSource`** sets when a BUY (+1) / SELL (−1) may alert:
 
   | Value | Allowed when |
@@ -361,7 +385,7 @@ CSM (2.92+) and FMM (1.07+) publish their lists as temporary terminal global var
   - **off:** not live for a minute or more.
   - **Why:** when the PC wakes from sleep, CSM's and FMM's last updates are hours old until their 1-second timers run again, a few seconds later. Before 1.10 the scanner's timer sometimes ran first and popped up "alerts paused" and, seconds later, "alerts resumed", and could push both. This happened twice on Saturday 24 October, at the PC's 02:50 and 07:46 wakes (Experts log and Windows' power log). Reloading CSM or FMM could do the same, since they delete their variables when they unload.
   - **Gaps in the scanner's own reading:** if it didn't read the lists for more than a minute (PC asleep, terminal frozen), the minute starts again. A PC that wakes, sleeps and wakes again before the lists update doesn't count its sleep as missing time.
-- **When lists are missing:** the header's lists line shows each list as `live`, `wait` or `off`, and `PAUSED` when the lists the mode needs are off (`ListsPaused`). With Both, that is either list off, so CSM and FMM must both run. With Either, it is both off. The line is amber while a list it needs is off. When it goes `PAUSED`, one popup says alerts are paused, and another says when they resume. Start-up gets the same minute.
+- **When lists are missing:** the header's lists line shows each list as `live`, `wait` or `off`, and `PAUSED` when the lists the mode needs are off (`ListsPaused`). With Both, that is either list off (until 1.35, CSM and FMM both had to run). With Either, it is both off. The line is amber while a list it needs is off. When it goes `PAUSED`, one popup says alerts are paused, and another says when they resume. Start-up gets the same minute.
 - **Grid:** signals and touches that the mode wouldn't alert on are grey. A pair with neither direction allowed has a grey name. The `C` / `F` columns show `▲` / `▼` / `·`, or `?` when that list isn't live.
 
 ## Alerts (`CheckNew`, `IsFresh`, `SendAlerts`)
@@ -370,8 +394,8 @@ A signal alerts only when **all** of these hold:
 
 1. **It's on the last closed candle** (`sigAge == 0`).
 2. **The list mode allows it** (`Allowed`, within `Notifies`, which with `InpTlOnly` on also needs a trendline break, 1.24), by lists worked out after the candle closed (1.14).
-   - **Waiting for fresh lists:** the scanner notes when it first sees a signal's candle closed (`Cell.seenTime`, `seenAt`). It decides only once each live list the mode uses has a heartbeat newer than that (`ListsUpdatedSince`). With CSM 2.93 / FMM 1.11 that's a second or two; with older builds up to 5 s.
-   - **Lists read:** at the start of each scan.
+   - **Waiting for fresh lists:** the scanner notes when it first sees a signal's candle closed (`Cell.seenTime`, `seenAt`). It decides only once each live list the mode uses has a heartbeat newer than that (`ListsUpdatedSince`). With CSM 2.93 / FMM 1.11 that was a second or two; with older builds up to 5 s. Since 1.36 it's the next scan's build, a second later.
+   - **Lists built:** at the start of each scan (read until 1.35).
    - **Late joins:** a pair that joins a list later used to alert while the candle was fresh. Example: CADCHF M10 / M12 alerted at 15:15:32 on 26 October, 5 and 3 minutes after their candles closed, when CADCHF joined both lists. Since 1.15 that's item 7.
 3. **The candle is fresh:** it closed less than one bar ago in server time (TrendPatternScanner's `IsFresh`). Weekend and late-loaded candles are shown but never alerted.
 4. **It hasn't alerted before:** `SES_A_<symbol>_<tf>` stores the open time of the last candle alerted for that pair and timeframe.
@@ -623,6 +647,7 @@ CSM and FMM open charts with different templates, and the scanner follows the li
 | | Pairs in alphabetical order (1.30) | on | `InpSortPairs`; off = the order listed |
 | | Broker suffix | "" | tried first; common suffixes are found anyway |
 | | Alert only for pairs listed by | Both lists (1.12; Either before) | All pairs / CSM / FMM / Either / Both |
+| | Compare the lists with CSM / FMM when they run (1.36) | on | `InpListCheck`: differences and an hourly count in the Experts log, totals in the lists tooltip |
 | Timeframes | Scan M1 … W1 | M5, M6, M10, M12, M15, M20, M30 on | at least one needed |
 | Setup | BUY / SELL direction from (1.02; `InpDirFrom`, named `InpDirRule` until 1.25) | Both (since 1.26) | Daily bias / SMA slope / Both |
 | | SMA period | 20 | minimum 2 |
@@ -690,7 +715,7 @@ CSM and FMM open charts with different templates, and the scanner follows the li
 | `Common\Files\SmaEngulfScanner\<server>_alerts.csv` | the alert log (1.20; `<server>.csv` held every signal in 1.13–1.19) | kept; appended to, never cleared |
 | `Common\Files\SmaEngulfScanner\<server>_scanner.json` | the heartbeat for Ledger (1.21; `.tmp` while being written) | rewritten every 10 s |
 | `Common\Files\SmaEngulfScanner\ledger.txt` | read only: Ledger's heartbeat (Ledger 1.10+) | Ledger's |
-| `CSM_L_*`, `FMMH1_L_*` | read only: the lists CSM and FMM publish | theirs |
+| `CSM_L_*`, `FMMH1_L_*` | read only, while CSM / FMM run: the list check (1.36; the lists themselves until 1.35) | theirs |
 | `FXV_TODAY`, `FXV_TIME` | read only: FXVolIndex's Today and its heartbeat (1.28) | FXVolIndex's |
 | `FXV_UPTO`, `FXV_HN`, `FXV_H<i>`, `FXV_HT<i>` | read only: how far FXVolIndex has read, and its finished hours (1.29) | FXVolIndex's |
 | Market Watch | the resolved pairs are selected; nothing else is added | |
@@ -704,7 +729,7 @@ These don't collide with any other indicator in this repo, so all can run on one
 | Lifecycle | `OnInit`, `OnDeinit`, `OnCalculate` (does nothing), `OnTimer` |
 | Interaction | `OnChartEvent` (mouse move / wheel, chart change, scroll buttons, track, cell click), `TemplateFor`, `ClickText`, `OpenChart`, `TemplatePath` |
 | Pairs | `LoadBrokerSymbols`, `TrySymbol`, `ScanSymbol`, `ResolveRow`, `InitRow`, `ParseSymbols` (from `Include/FxMomentumMatrix.mqh`); `Trim`, `Upper`, `SuffixOk` from `Include/IndexSessions.mqh` |
-| Lists | `ReadLists` (also FXVolIndex's Today, 1.28), `VolBusy` (1.28), `GvOr`, `QuietHourSince`, `VolCaughtUp`, `VolTip` (1.29), `ListBeat`, `ListsUpdatedSince` (1.14), `ListValue`, `ListState`, `CsmState`, `FmmState`, `StateText` (1.10), `UsesCsm`, `UsesFmm`, `Allowed`, `ListsPaused` (1.10, was `ListsUsable`), `ModeText`, `MissingText`, `CheckPause` |
+| Lists | `InitLists`, `UpdateLists` (1.36; `ReadLists` until 1.35; also FXVolIndex's Today, 1.28), `SesCsm::BuildList`, `SesFmm::ListOf`, `CheckLists`, `CheckText` (1.36), `VolBusy` (1.28), `GvOr`, `QuietHourSince`, `VolCaughtUp`, `VolTip` (1.29), `ListBeat`, `ListsUpdatedSince` (1.14), `ListValue`, `ListState`, `CsmState`, `FmmState`, `StateText` (1.10), `UsesCsm`, `UsesFmm`, `Allowed`, `ListsPaused` (1.10, was `ListsUsable`), `ModeText`, `MissingText`, `CheckPause` |
 | Scanning | `Scan` (daily bars, today's bias and R3 / S3), `BarsNeeded`, `DayPP`, `DayR3S3` (1.09), `PivotExtremeHit` (1.09), `UpdateEma`, `EmaAt`, `EmaSideOk`, `EmaName` (1.11), `EvalCell` (PP, SMA, stochastic and ATR per bar), `SignalAt`, `DirAt`, `StochReached`, `TrendAt`, `Touched` (with the tolerance), `ClosePct` |
 | Triggers (CandleSetups port) | `BodyPct`, `InBody`, `CloseTop`, `CloseBot`, `PatternsAt`, `EngulfOf`, `IndecisionAt` (1.07), `PatternText`, `TriggerText` (1.07), `DirText`, `TolText` |
 | Trigger and Bollinger rules (1.07) | `TriggerAt`, `BandInvalid` |
@@ -727,7 +752,10 @@ Data:
 - **DailyPivots:** the daily bias is its rule, close against `(H + L + C) / 3` of the day before (`DayPP`). If DailyPivots' PP or bias rule changes, change `DayPP` / `DirAt` / the `D` column too. `DayR3S3` is its Fibonacci R3 / S3, the same rule as `Include/DailyPivotHit.mqh` (CSM's and FMM's PIVOT); if that changes, change both.
 - **The templates' 200 EMA:** the EMA filter's defaults (200, Exponential, Close, M30) are the white Moving Average in both LTF templates, read on the M30 chart. If Galib changes that line or the chart he reads it on, change `InpEmaPeriod` / `InpEmaTf`.
 - **StochDivergence:** the stochastic in `EvalCell` is its Sto Main formula (MT5's Stochastic, Low/High). If StochDivergence's formula changes, port it here. If its default %K / slowing change, change `InpStochK` / `InpStochSlowing` too.
-- **CurrencyStrengthMatrix and FxMomentumMatrix_H1:** the scanner reads the global variables their `PublishList` writes. Keep the names (`CSM_L_`, `FMMH1_L_`, `<PAIR>`, `TIME`), the values (+1 / −1 / 0) and the heartbeat. If FMM's prefix changes, change `GV_FMM` here.
+- **CurrencyStrengthMatrix and FxMomentumMatrix_H1 (1.36):** the scanner includes `CurrencyStrengthCore.mqh` and `IndexMomentumCore.mqh` and copies the list rules on top (CSM's `ComputeScanner`; FMM's `SectionOf` and loading rule).
+  - **Math changes** in either include change the scanner's lists with the indicators'. `deploy.ps1` recompiles the scanner too, since its text names both.
+  - **By hand:** a change to the list rules or to the indicators' defaults must be copied into `SesCsm` / `SesFmm`. A new input in an include stops the scanner compiling until it's added there.
+  - **The check** reads the global variables their `PublishList` writes: keep the names (`CSM_L_`, `FMMH1_L_`, `<PAIR>`, `TIME`), the values (+1 / −1 / 0) and the heartbeat. If FMM's prefix changes, change `GV_FMM` here.
 - **FXVolIndex:** busy days read the `FXV_TODAY` / `FXV_TIME` its `Publish` writes (1.01+), and since 1.29 `FXV_UPTO`, `FXV_HN`, `FXV_H<i>`, `FXV_HT<i>` (1.02+). Keep the names, the values (its Today ratio and strip bars, 1.0 = normal, −1 = none; times in GMT) and the heartbeat. After a change to its Today rule, update `research/fxvol_test/fxv_rules.js` and rerun `ses_vol_window.js`.
 - **TrendPatternScanner:** the alert rules (`CheckNew`, `IsFresh`, start-up silence), `OpenChart` / `TemplatePath` and the scrollbar come from there. A fix to one usually belongs in both.
 - **FxMomentumMatrix:** the pair lookup is a copy of its `Include/FxMomentumMatrix.mqh` functions.
@@ -863,7 +891,7 @@ These are 1.11's rules on 12–23 October (9.5 trading days).
 - **EMA filter, the chart's white line:** on an M5 or M6 chart the templates' white Moving Average is that chart's own EMA 200, not the M30 one the scanner uses. Compare on an M30 chart, or with the D tooltip.
 - **Pivot stop, Fibonacci only:** the scanner always uses DailyPivots' Fibonacci R3 / S3. With DailyPivots set to Standard pivots, the R3 / S3 lines on the chart are different levels.
 - **Pivot stop after a signal:** a signal that closed before the day reached R3 / S3 stays in the grid and has alerted; only later triggers are stopped.
-- **One CSM and one FMM per terminal:** a second instance writes the same global variables, and removing either deletes them until the other writes again (within 5 s). CSM in "Chart timeframe" mode publishes the list for its chart's timeframe.
+- **One CSM and one FMM per terminal (until 1.35; since 1.36 only for the check):** a second instance writes the same global variables, and removing either deletes them until the other writes again (within 5 s). CSM in "Chart timeframe" mode publishes the list for its chart's timeframe.
 - **Lists change during the day:** a pair can leave a list after its signal closed; it alerted if it was on the lists' first update after the close (1.14; before, the update before the close).
 - **FMM's RANGE rows count** as listed: they're in UPTRENDS / DOWNTRENDS, only dimmed.
 - **Touch on the forming candle:** `touch` can appear and disappear within a candle; signals use closed candles only.
@@ -913,7 +941,8 @@ These are 1.11's rules on 12–23 October (9.5 trading days).
 | `EB_PrevOppColor` off again (1.19, Galib's choice) | 1.18 turned it on (row below), but that dropped his EURCAD M6 winner of 23 Oct with nothing else alerting it. Off by default; on is one input away. |
 | `EB_PrevOppColor` on (1.18 only, Galib's strict requirement then) | A bearish engulfing means a bearish candle engulfing a bullish one; CandleSetups' default also counted a big candle swallowing a smaller one of the same colour. On the replay it cut about a third of signals and alerts. It dropped two of his trades: EURCAD M6 on 23 Oct (+2.65 R), and EURNZD M3, which isn't scanned. |
 | `EB_SkipIfOutside` off (Galib's choice) | An engulfing that also takes out the previous high and low is still a pullback entry; CandleSetups only hides it to avoid two arrows on one candle. |
-| Lists via global variables written by CSM and FMM | Galib keeps both open. Recomputing their lists here would need their inputs copied and kept equal; reading their panels' text would break with any layout change. A heartbeat shows when one isn't running. |
+| Lists built in with the indicators' own include files (1.36, Galib's request) | He wants the scanner to work alone. Including the two math files unchanged keeps the lists the indicators' by construction, where a copy could drift; namespaces let both files live in one program. The list rules on top are a few lines, copied; the live check against the indicators catches a slip. |
+| Lists via global variables written by CSM and FMM (1.00–1.35) | Galib keeps both open. Recomputing their lists here would need their inputs copied and kept equal; reading their panels' text would break with any layout change. A heartbeat shows when one isn't running. |
 | Both lists by default (1.12, Galib's choice; Either list 1.00–1.11) | Galib first chose Either for more alerts. In his trading hours the replay gave Either about 48 alerts a day and Both about 29, so he switched to Both. It still alerts on 23 of the 27 trades the scanner catches; the other 4 had FMM just under its gate. Either is one input away. |
 | Alerts pause when no list is usable | In list mode an alert means "on the list"; alerting on everything because a list went missing would break that. The header and one popup say so. |
 | Grid of every pair (Galib's choice) | Shows where pullbacks are building (`touch`) before a signal, not only finished signals. |
@@ -928,8 +957,11 @@ These are 1.11's rules on 12–23 October (9.5 trading days).
 There is no way to run MT5 from a script, so test on a chart after deploying.
 
 1. `deploy.ps1` ends with `0 errors, 0 warnings` in every terminal.
-2. With CurrencyStrengthMatrix and FxMomentumMatrix_H1 open, add the scanner to any chart. Within seconds the grid shows 28 pairs × 7 timeframes, `··` clears, and the lists line shows `CSM live | FMM live`.
-3. The `C` column matches CSM's POTENTIAL TRADES (▲ for BUY rows, ▼ for SELL rows); the `F` column matches FMM's UPTRENDS / DOWNTRENDS. F3 (Global Variables) shows `CSM_L_*` and `FMMH1_L_*`, with `_TIME` updating.
+2. Add the scanner to any chart; CurrencyStrengthMatrix and FxMomentumMatrix_H1 don't need to run (1.36). Within seconds the grid shows 28 pairs × 7 timeframes, `··` clears, and the lists line shows `CSM live | FMM live` (`wait` for a few seconds while H4 / H2 load).
+3. With CSM and FMM open too: the `C` column matches CSM's POTENTIAL TRADES (▲ for BUY rows, ▼ for SELL rows); the `F` column matches FMM's UPTRENDS / DOWNTRENDS.
+   - **Experts log:** it says the scanner is checking against them.
+   - **Lists tooltip:** it counts the comparisons, with `none differed`.
+   - **A difference:** a `list check:` line names the pair, with its numbers (expected only for a value right at the line).
 4. Hover a cell: the tooltip names the template. Click a cell whose `C` mark agrees with its direction: the chart opens with CSM's template (PairStrengthSpread top-right). Click one where only `F` agrees: FMM's template (FxMomentumPanel). Either way it opens on that timeframe with Bollinger Bands (20) and DailyPivots. The `D` column matches DailyPivots' "Daily bias" label, and its tooltip's PP matches the PP line. Candles marked `touch` / `BUY n` reached the middle line as described, on the BUY side of the PP (SELL: below). Add CandleSetups (default inputs): each BUY / SELL candle carries its yellow EB or white OB arrow.
 5. On the same chart, with StochDivergence (5,3,3) on it: for each BUY, the blue line was at or below 20 on the trigger candle or one of the 2 before it; for each SELL, at or above 80. On the trigger candle itself it was below 50 for a BUY, above 50 for a SELL (1.33; the tooltip's second figure). The cell tooltip's `stoch` value is the Data Window's Sto Main on one of those 3 candles (the lowest for a BUY, the highest for a SELL), rounded. Turn the stochastic filter off: more BUY / SELL appear, and the header loses `+ STO 20/80`.
    - **Close rule:** draw a Fibonacci on a BUY candle from its low to its high (SELL: high to low). The close is at or beyond the 78.6% line, and the tooltip's "closed at n% of its range" matches. Set the close level to 0: more BUY / SELL appear.

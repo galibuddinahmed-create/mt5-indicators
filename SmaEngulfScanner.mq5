@@ -25,8 +25,13 @@
 //|  by default in 1.18 only; off again since 1.19.                   |
 //|  List mode: alerts only for pairs that CurrencyStrengthMatrix's  |
 //|  POTENTIAL TRADES and / or FxMomentumMatrix_H1's UPTRENDS /      |
-//|  DOWNTRENDS list in that direction, read from the terminal       |
-//|  global variables they publish (CSM_L_*, FMMH1_L_*).             |
+//|  DOWNTRENDS list in that direction. Since 1.36 the scanner builds|
+//|  both lists itself with the indicators' own math files           |
+//|  (CurrencyStrengthCore.mqh, IndexMomentumCore.mqh, included      |
+//|  unchanged) and their default settings, so neither has to run;   |
+//|  until 1.35 it read the global variables they publish            |
+//|  (CSM_L_*, FMMH1_L_*). While they run, it checks its lists       |
+//|  against theirs (InpListCheck, Experts log).                     |
 //|  Pivot stop (1.09): no signal once the day's high reached its    |
 //|  Fibonacci R3 or its low its S3 (DailyPivots' levels).           |
 //|  EMA filter (1.11): a BUY's trigger closes above the M30 EMA 200 |
@@ -72,12 +77,12 @@
 //|  Design notes: docs/SmaEngulfScanner.md.                         |
 //+------------------------------------------------------------------+
 #property copyright   "Galib"
-#property version     "1.35"
-#define   SES_VERSION   "1.35"   // keep equal to #property version: the heartbeat tells Ledger which copy runs
+#property version     "1.36"
+#define   SES_VERSION   "1.36"   // keep equal to #property version: the heartbeat tells Ledger which copy runs
 #property description "The 28 FX pairs on the timeframes you pick: pullbacks to the SMA 20, then an engulfing or outside bar"
 #property description "in the daily bias' direction (CandleSetups' rules), with StochDivergence's blue line at or below 20 (BUY) /"
 #property description "at or above 80 (SELL), and below / above 50 on the signal candle. Alerts on a new one, optionally"
-#property description "only for pairs CurrencyStrengthMatrix or FxMomentumMatrix_H1 list. Click a cell to open that chart."
+#property description "only for pairs on CurrencyStrengthMatrix's or FxMomentumMatrix_H1's list, built in. Click a cell to open it."
 #property indicator_chart_window
 #property indicator_plots 0
 
@@ -119,6 +124,7 @@ input string InpSymbols      = "EURUSD,GBPUSD,AUDUSD,NZDUSD,USDJPY,USDCAD,USDCHF
 input bool   InpSortPairs    = true;          // Pairs in alphabetical order (off = in the order listed)
 input string InpSymbolSuffix = "";            // Broker suffix, e.g. .a (common ones are found anyway)
 input ENUM_PAIR_SOURCE InpPairSource = SRC_BOTH;   // Alert only for pairs listed by
+input bool   InpListCheck    = true;          // Compare the lists with CSM / FMM when they run (differences in the Experts log)
 
 input group "Timeframes"
 input bool  InpM1  = false;                // Scan M1
@@ -262,6 +268,106 @@ input string InpTemplate    = "regular currency pair ltf fx (clean)"; // Click: 
 
 #include <IndexSessions.mqh>       // Trim, Upper, SuffixOk (broker names, as FxMomentumMatrix)
 
+//+------------------------------------------------------------------+
+//| The lists, built in (1.36): CurrencyStrengthMatrix's and          |
+//| FxMomentumMatrix_H1's own math files, included unchanged, each in |
+//| its own namespace (the two use the same global names, so they     |
+//| can't share one). The "inputs" those files read are constants     |
+//| here, equal to CSM 2.93's and FMM_H1 1.11's defaults, which are   |
+//| also the settings on Galib's FTMO charts (checked 10 Nov 2026).   |
+//| A change to either file changes these lists too, as it changes    |
+//| the indicators'. The list rules on top are copied from            |
+//| CurrencyStrengthMatrix.mq5 (ComputeScanner) and                   |
+//| FxMomentumMatrix.mqh (SectionOf, Recalc's loading rule).          |
+//+------------------------------------------------------------------+
+namespace SesCsm
+  {
+   const int             InpROCPeriod     = 14;         // Return lookback (bars)
+   const ENUM_TIMEFRAMES InpTimeframe     = PERIOD_H1;  // Primary timeframe
+   const bool            InpUseMTF        = true;       // Blend a confirmation timeframe
+   const ENUM_TIMEFRAMES InpConfirmTF     = PERIOD_H4;  // Confirmation timeframe
+   const double          InpPrimaryWeight = 0.65;       // Weight on primary TF
+   const bool            InpVolNormalize  = true;       // ATR-normalize returns
+   const int             InpATRPeriod     = 14;         // ATR period for normalization
+   const bool            InpZScoreScale   = true;       // Scale output to bounded z-score
+   const double          InpScaleCap      = 10.0;       // Output clamp (+/-)
+   const int             InpSmoothPeriod  = 3;          // EMA smoothing on strength (bars)
+   const string          InpSuffix        = "";         // Broker symbol suffix
+   const double          InpMinSpread     = 1.0;        // Potential trade: min strength gap (strong - weak)
+#include <CurrencyStrengthCore.mqh>
+
+   int g_list[PAIR_COUNT];   // POTENTIAL TRADES per g_pairs index: +1 BUY, -1 SELL, 0 not listed
+
+   //+---------------------------------------------------------------+
+   //| CurrencyStrengthMatrix 2.93's ComputeScanner + PublishList:     |
+   //| every strong (> 0) vs weak (< 0) currency with a gap >=         |
+   //| InpMinSpread, as the pair FindTradablePair finds. Its move      |
+   //| state, pivots and order are display only; InpScanCount is 0     |
+   //| (every pair), so no cap.                                        |
+   //+---------------------------------------------------------------+
+   void BuildList()
+     {
+      ArrayInitialize(g_list, 0);
+      for(int sCi = 0; sCi < CCY_COUNT; sCi++)
+        {
+         if(!g_valid[sCi] || g_strength[sCi] <= 0.0)
+            continue;
+         for(int wCi = 0; wCi < CCY_COUNT; wCi++)
+           {
+            if(!g_valid[wCi] || g_strength[wCi] >= 0.0)
+               continue;
+            double gap = g_strength[sCi] - g_strength[wCi];
+            if(gap < InpMinSpread)
+               continue;
+            int pIdx, dir;
+            if(!FindTradablePair(g_ccy[sCi], g_ccy[wCi], pIdx, dir))
+               continue;
+            g_list[pIdx] = dir;
+           }
+        }
+     }
+  }
+
+namespace SesFmm
+  {
+   enum ENUM_IMM_TF_MODE
+     {
+      IMM_TF_FIXED = 0,
+      IMM_TF_CHART = 1
+     };
+   const ENUM_IMM_TF_MODE InpTFMode        = IMM_TF_FIXED;
+   const int              InpROCPeriod     = 14;          // Return lookback (bars)
+   const ENUM_TIMEFRAMES  InpTimeframe     = PERIOD_H1;   // Primary timeframe
+   const bool             InpUseMTF        = true;        // Blend a confirmation timeframe
+   const ENUM_TIMEFRAMES  InpConfirmTF     = PERIOD_H2;   // Confirmation timeframe
+   const double           InpPrimaryWeight = 0.65;        // Weight on primary TF
+   const int              InpATRPeriod     = 14;          // ATR period for normalization
+   const int              InpSmoothPeriod  = 3;           // EMA smoothing on momentum (bars)
+   const double           InpMinValue      = 0.5;         // Sections from this |VALUE|
+   const int              InpADXPeriod     = 14;          // move state only (not used for the list)
+   const double           InpADXTrend      = 23.0;
+   const int              InpADXSlope      = 3;
+   const int              InpExtEMA        = 50;
+   const double           InpStretchEarly  = 3.0;
+   const double           InpStretchMax    = 5.5;
+#include <IndexMomentumCore.mqh>
+
+#define FMM_LOAD_TIMEOUT 60   // s, FxMomentumMatrix.mqh's LOAD_TIMEOUT
+
+   //+---------------------------------------------------------------+
+   //| FxMomentumMatrix.mqh's SectionOf, as PublishList writes it: +1  |
+   //| UPTRENDS (VALUE >= +InpMinValue), -1 DOWNTRENDS, 0 otherwise.   |
+   //+---------------------------------------------------------------+
+   int ListOf(const bool ok, const IMC_State &s)
+     {
+      if(!ok || !s.primOk)
+         return(0);
+      if(MathAbs(s.value) < InpMinValue)
+         return(0);
+      return((s.value >= 0.0) ? 1 : -1);
+     }
+  }
+
 //--- constants
 #define PREFIX        "SES_"
 #define GV_PREFIX     "SES_A_"
@@ -276,7 +382,7 @@ input string InpTemplate    = "regular currency pair ltf fx (clean)"; // Click: 
 #define GV_FXV        "FXV_"       // FXV_TODAY / FXV_TIME, published by FXVolIndex 1.01+ (1.28); FXV_UPTO, FXV_HN, FXV_H<i>, FXV_HT<i> 1.02+ (1.29)
 #define FXV_HOURS     12           // FXVolIndex's strip: at most this many finished hours
 #define FXV_WAIT      10           // s a busy-day signal on the hour waits for FXVolIndex to read that hour (it recalculates 5 s in)
-#define LIST_STALE    30           // s: a list whose heartbeat is older is not used
+#define LIST_STALE    30           // s: FXVolIndex's heartbeat older than this is not used (CSM / FMM's too until 1.35)
 #define LIST_GRACE    60           // s a list may be gone (PC waking up, indicator reloading) before it counts as off
 #define CLOSE_SECONDS 15           // scan every second in the first N seconds of each minute (1.14; 15 since 1.16, as InpAlertWithin)
 #define FONT_NAME     "Consolas"
@@ -398,7 +504,19 @@ datetime        g_csmBeat      = 0;      // CSM's / FMM's heartbeat: local time 
 datetime        g_fmmBeat      = 0;
 datetime        g_csmLost      = 0;      // local time CSM's list was first seen not live, 0 while live
 datetime        g_fmmLost      = 0;      // the same for FMM's
-datetime        g_lastRead     = 0;      // local time of the last ReadLists
+datetime        g_lastRead     = 0;      // local time of the last UpdateLists
+SesFmm::IMC_State g_fmmM[];              // FMM's momentum per row (1.36: the lists are built here)
+bool            g_fmmPair[];             // ...the row is found and one of FMM_H1's 28 pairs
+int             g_csmIdx[];              // row -> CurrencyStrengthCore's g_pairs index, -1 = not one of its 28
+datetime        g_fmmInit      = 0;      // local time FMM's part started loading (its 60 s timeout)
+bool            g_listsInit    = false;  // InitLists ran: handles to release
+bool            g_chkOn[2];              // list check (1.36): CSM's / FMM's indicator seen running
+int             g_chkN[2];               // ...comparisons since g_chkSince
+int             g_chkDiff[2];            // ...of those, how many had a pair that differed
+int             g_chkAll[2];             // ...comparisons since start-up, and with a difference
+int             g_chkAllDiff[2];
+datetime        g_chkSince     = 0;      // start of the current hourly count
+datetime        g_chkWarned[];           // per list and row: when a difference was last logged
 bool            g_pauseShown   = false;
 string          g_lastLog      = "";
 string          g_newMsgs[];
@@ -530,6 +648,7 @@ int OnInit()
    ParseSymbols();
    ArrayFree(g_bkName);
    ArrayFree(g_bkUpper);
+   InitLists();
 
    ArrayResize(g_cells, g_nRows * g_nTf);
    for(int p = 0; p < g_nRows; p++)
@@ -573,7 +692,7 @@ int OnInit()
 
    g_started  = TimeGMT();
    g_lastBeat = 0;           // first heartbeat with the first timer
-   ReadLists();
+   UpdateLists();
    DrawPanel();
    SetTimer(1);              // first scan almost immediately
    return(INIT_SUCCEEDED);
@@ -589,6 +708,12 @@ void OnDeinit(const int reason)
    ChartSetInteger(0, CHART_EVENT_MOUSE_WHEEL, g_origWheel);
    if(reason == REASON_REMOVE)
       GlobalVariableDel(ScrollGv());
+   if(g_listsInit)
+     {
+      SesCsm::CS_Release();
+      for(int p = 0; p < ArraySize(g_fmmM); p++)
+         SesFmm::IMC_Release(g_fmmM[p]);
+     }
    ObjectsDeleteAll(0, PREFIX);
    ChartRedraw();
   }
@@ -987,30 +1112,107 @@ void ParseSymbols()
   }
 
 //+------------------------------------------------------------------+
-//| Lists published by CurrencyStrengthMatrix and FxMomentumMatrix_H1 |
-//| as terminal global variables: <prefix><PAIR> = +1 / -1 / 0 and    |
-//| the heartbeat <prefix>TIME = local time of the last update.       |
+//| The built-in lists (1.36), set up as the indicators do: CSM's 28  |
+//| pairs and ATR handles (CS_Init, as CurrencyStrengthMatrix's       |
+//| OnInit), and for FMM each row's ATR on H1 and H2 (IMC_Setup, then |
+//| IMC_CreateHandles' calls without the ADX / EMA its move state     |
+//| uses; the list doesn't need them). FxMomentumMatrix_H1's pair     |
+//| list is the same 28 pairs as CurrencyStrengthCore's g_pairs.      |
 //+------------------------------------------------------------------+
-void ReadLists()
+void InitLists()
   {
-   g_csmBeat = ListBeat(GV_CSM);
-   g_fmmBeat = ListBeat(GV_FMM);
-   g_csmLive = (g_csmBeat > 0 && TimeLocal() - g_csmBeat <= LIST_STALE);
-   g_fmmLive = (g_fmmBeat > 0 && TimeLocal() - g_fmmBeat <= LIST_STALE);
+   SesCsm::CS_Init(true, false);
+   SesFmm::IMC_Setup();
+   g_fmmInit = TimeLocal();
+   ArrayResize(g_fmmM, g_nRows);
+   ArrayResize(g_fmmPair, g_nRows);
+   ArrayResize(g_csmIdx, g_nRows);
+   ArrayResize(g_chkWarned, 2 * g_nRows);
+   ArrayInitialize(g_chkWarned, 0);
+   ArrayInitialize(g_chkOn, false);
+   ArrayInitialize(g_chkN, 0);
+   ArrayInitialize(g_chkDiff, 0);
+   ArrayInitialize(g_chkAll, 0);
+   ArrayInitialize(g_chkAllDiff, 0);
    for(int p = 0; p < g_nRows; p++)
      {
-      g_rows[p].csm = g_csmLive ? ListValue(GV_CSM, g_rows[p].name) : 0;
-      g_rows[p].fmm = g_fmmLive ? ListValue(GV_FMM, g_rows[p].name) : 0;
+      SesFmm::IMC_Reset(g_fmmM[p]);
+      g_csmIdx[p] = -1;
+      for(int i = 0; i < PAIR_COUNT; i++)
+         if(SesCsm::g_pairs[i] == g_rows[p].name)
+            g_csmIdx[p] = i;
+      g_fmmPair[p] = (g_rows[p].ok && g_csmIdx[p] >= 0);
+      if(!g_fmmPair[p])
+         continue;
+      string sym = g_rows[p].sym;
+      double tmp[];
+      CopyClose(sym, SesFmm::g_tfPrim, 0, SesFmm::g_roc + 2, tmp);
+      if(SesFmm::g_useMTF)
+         CopyClose(sym, SesFmm::g_tfConf, 0, SesFmm::g_roc + 2, tmp);
+      g_fmmM[p].hAtrP = iATR(sym, SesFmm::g_tfPrim, SesFmm::g_atrN);
+      if(SesFmm::g_useMTF)
+         g_fmmM[p].hAtrC = iATR(sym, SesFmm::g_tfConf, SesFmm::g_atrN);
+     }
+   g_listsInit = true;
+   g_chkSince  = TimeLocal();
+  }
+
+//+------------------------------------------------------------------+
+//| The lists, built here since 1.36 (until 1.35 read from the        |
+//| terminal global variables CurrencyStrengthMatrix and              |
+//| FxMomentumMatrix_H1 publish, so both had to run).                 |
+//| - CSM: CalculateStrength, then the list once it has stopped       |
+//|   loading (CSM publishes nothing while it loads).                 |
+//| - FMM: each pair's momentum, and FxMomentumMatrix.mqh's loading   |
+//|   rule: every pair found has momentum on H1 and H2, or 60 s have  |
+//|   passed.                                                         |
+//| A live list gets this build's time as its heartbeat, so           |
+//| ListsUpdatedSince still waits for the first build after a candle  |
+//| was seen closed, as it waited for CSM's / FMM's first update.     |
+//+------------------------------------------------------------------+
+void UpdateLists()
+  {
+   datetime now = TimeLocal();
+
+   SesCsm::CalculateStrength();
+   g_csmLive = !SesCsm::g_csLoading;
+   if(g_csmLive)
+     {
+      SesCsm::BuildList();
+      g_csmBeat = now;
      }
 
-   // when each list was first seen gone; a gap in our own reading (PC asleep,
-   // terminal frozen) starts its grace again, as CSM / FMM couldn't update either
-   datetime now    = TimeLocal();
-   int      maxGap = MathMax(LIST_GRACE, 3 * MathMax(2, InpRescanSeconds));
-   bool     gap    = (g_lastRead > 0 && now - g_lastRead > maxGap);
+   int found = 0, ready = 0;
+   for(int p = 0; p < g_nRows; p++)
+     {
+      if(!g_fmmPair[p])
+         continue;
+      found++;
+      SesFmm::IMC_CalcMomentum(g_fmmM[p], g_rows[p].sym);
+      if(g_fmmM[p].primOk && (!SesFmm::g_useMTF || g_fmmM[p].confOk))
+         ready++;
+     }
+   bool complete = (ready >= found);
+   bool timedOut = (now - g_fmmInit >= FMM_LOAD_TIMEOUT);
+   g_fmmLive = !(found > 0 && (ready == 0 || (!complete && !timedOut)));
+   if(g_fmmLive)
+      g_fmmBeat = now;
+
+   for(int p = 0; p < g_nRows; p++)
+     {
+      g_rows[p].csm = (g_csmLive && g_csmIdx[p] >= 0) ? SesCsm::g_list[g_csmIdx[p]] : 0;
+      g_rows[p].fmm = g_fmmLive ? SesFmm::ListOf(g_fmmPair[p], g_fmmM[p]) : 0;
+     }
+
+   // when each list was first seen not built; a gap in our own scanning (PC
+   // asleep, terminal frozen) starts its grace again
+   int  maxGap = MathMax(LIST_GRACE, 3 * MathMax(2, InpRescanSeconds));
+   bool gap    = (g_lastRead > 0 && now - g_lastRead > maxGap);
    g_csmLost = g_csmLive ? 0 : ((g_csmLost > 0 && !gap) ? g_csmLost : now);
    g_fmmLost = g_fmmLive ? 0 : ((g_fmmLost > 0 && !gap) ? g_fmmLost : now);
    g_lastRead = now;
+
+   CheckLists(now);
 
    // FXVolIndex's Today (1.28): FXV_TODAY, with the same heartbeat rule;
    // since 1.29 also its finished hours and how far its bars go
@@ -1024,6 +1226,100 @@ void ReadLists()
       g_fxvHour[i]   = GvOr(GV_FXV + "H" + IntegerToString(i), -1.0);
       g_fxvHourAt[i] = (datetime)GvOr(GV_FXV + "HT" + IntegerToString(i), 0.0);
      }
+  }
+
+//+------------------------------------------------------------------+
+//| InpListCheck (1.36): while CurrencyStrengthMatrix /               |
+//| FxMomentumMatrix_H1 still run in this terminal, compare the lists |
+//| they publish (CSM_L_*, FMMH1_L_*) with the built-in ones, when    |
+//| both were worked out in the same second. A difference goes to the |
+//| Experts log with the numbers behind it, once a pair per 10        |
+//| minutes; a count goes there every hour. Both use the forming H1   |
+//| bar, so a value right at the line can differ when a tick comes    |
+//| between the two.                                                  |
+//+------------------------------------------------------------------+
+void CheckLists(const datetime now)
+  {
+   if(!InpListCheck)
+      return;
+   for(int src = 0; src < 2; src++)
+     {
+      string prefix = (src == 0) ? GV_CSM : GV_FMM;
+      string who    = (src == 0) ? "CurrencyStrengthMatrix" : "FxMomentumMatrix_H1";
+      bool   live   = (src == 0) ? g_csmLive : g_fmmLive;
+      if(!live || ListBeat(prefix) != now)
+         continue;
+      if(!g_chkOn[src])
+        {
+         g_chkOn[src] = true;
+         PrintFormat("SmaEngulfScanner: %s runs in this terminal too: checking the built-in %s list against it",
+                     who, src == 0 ? "CSM" : "FMM");
+        }
+      bool differs = false;
+      for(int p = 0; p < g_nRows; p++)
+        {
+         if(g_csmIdx[p] < 0)
+            continue;
+         int theirs = ListValue(prefix, g_rows[p].name);
+         int ours   = (src == 0) ? g_rows[p].csm : g_rows[p].fmm;
+         if(theirs == ours)
+            continue;
+         differs = true;
+         int w = src * g_nRows + p;
+         if(now - g_chkWarned[w] < 600)
+            continue;
+         g_chkWarned[w] = now;
+         string why;
+         if(src == 0)
+           {
+            int i = g_csmIdx[p], b = SesCsm::g_bi[i], q = SesCsm::g_qi[i];
+            why = StringFormat("%s %+.3f, %s %+.3f, gap %.3f, min %.1f", SesCsm::g_ccy[b], SesCsm::g_strength[b],
+                               SesCsm::g_ccy[q], SesCsm::g_strength[q],
+                               MathAbs(SesCsm::g_strength[b] - SesCsm::g_strength[q]), SesCsm::InpMinSpread);
+           }
+         else
+            why = g_fmmM[p].primOk ? StringFormat("VALUE %+.3f, line %.1f", g_fmmM[p].value, SesFmm::InpMinValue)
+                                   : "no momentum yet";
+         PrintFormat("SmaEngulfScanner: list check: %s %s list built-in %+d, %s %+d (%s)",
+                     g_rows[p].name, src == 0 ? "CSM" : "FMM", ours, who, theirs, why);
+        }
+      g_chkN[src]++;
+      g_chkAll[src]++;
+      if(differs)
+        {
+         g_chkDiff[src]++;
+         g_chkAllDiff[src]++;
+        }
+     }
+   if(now - g_chkSince >= 3600)
+     {
+      if(g_chkN[0] + g_chkN[1] > 0)
+         PrintFormat("SmaEngulfScanner: list check, last hour: CSM %d comparisons, %d with a difference; FMM %d, %d",
+                     g_chkN[0], g_chkDiff[0], g_chkN[1], g_chkDiff[1]);
+      ArrayInitialize(g_chkN, 0);
+      ArrayInitialize(g_chkDiff, 0);
+      g_chkSince = now;
+     }
+  }
+
+//+------------------------------------------------------------------+
+// " List check: CSM 1200 comparisons, none differed; FMM not running."
+string CheckText()
+  {
+   if(!InpListCheck)
+      return("");
+   string s = " Check against the indicators since start-up:";
+   for(int src = 0; src < 2; src++)
+     {
+      string who = (src == 0) ? "CSM" : "FMM";
+      if(!g_chkOn[src])
+         s += StringFormat(" %s not running here, nothing to compare%s", who, src == 0 ? ";" : ".");
+      else
+         s += StringFormat(" %s %d comparisons, %s%s", who, g_chkAll[src],
+                           g_chkAllDiff[src] == 0 ? "none differed" : IntegerToString(g_chkAllDiff[src]) + " differed (Experts log)",
+                           src == 0 ? ";" : ".");
+     }
+   return(s);
   }
 
 //+------------------------------------------------------------------+
@@ -1097,7 +1393,8 @@ bool VolCaughtUp(const datetime closeSrv)
 
 //+------------------------------------------------------------------+
 // LIST_LIVE / LIST_WAIT / LIST_OFF (1.10): a list that stops updating
-// gets LIST_GRACE to come back before it counts as off
+// gets LIST_GRACE to come back before it counts as off. Since 1.36 a
+// list is not live only while its data loads (UpdateLists)
 int ListState(const bool live, const datetime lost)
   {
    if(live)
@@ -1137,7 +1434,8 @@ datetime ListBeat(const string prefix)
 // the live lists the mode uses were updated after t (1.14): a signal
 // waits for CSM's / FMM's first update after its candle was seen
 // closed, so a list that changes as the candle closes (a new H1 bar on
-// the hour) is the new one
+// the hour) is the new one. Since 1.36 that update is the next scan's
+// build (UpdateLists), a second later in the first seconds of a minute
 bool ListsUpdatedSince(const datetime t)
   {
    if(UsesCsm() && g_csmLive && g_csmBeat <= t)
@@ -1216,15 +1514,15 @@ string ModeText()
   }
 
 //+------------------------------------------------------------------+
-// the lists the mode needs that aren't live, e.g. "FxMomentumMatrix_H1"
+// the lists the mode needs that aren't built yet, e.g. "FMM list" (1.36;
+// the indicators' names until 1.35)
 string MissingText()
   {
-   string s = "";
-   if(UsesCsm() && !g_csmLive)
-      s = "CurrencyStrengthMatrix";
-   if(UsesFmm() && !g_fmmLive)
-      s += (s == "" ? "" : " and ") + "FxMomentumMatrix_H1";
-   return(s);
+   bool c = UsesCsm() && !g_csmLive;
+   bool f = UsesFmm() && !g_fmmLive;
+   if(c && f)
+      return("CSM and FMM lists");
+   return(c ? "CSM list" : (f ? "FMM list" : ""));
   }
 
 //+------------------------------------------------------------------+
@@ -1380,10 +1678,10 @@ void CheckPause()
      {
       g_pauseShown = true;
       if(InpAlerts)
-         Alert("SMA engulf: alerts paused, no list from ", MissingText(),
-               " (not running, still loading, or its list is turned off)");
+         Alert("SMA engulf: alerts paused, no ", MissingText(),
+               " yet (its H1 / H4 / H2 bars haven't loaded after a minute)");
       if(InpPush && InAlertWindow())
-         QueuePush("alerts paused, no list from " + MissingText());
+         QueuePush("alerts paused, no " + MissingText() + " yet");
      }
    else if(!paused && g_pauseShown)
      {
@@ -1402,7 +1700,7 @@ void Scan()
   {
    ArrayResize(g_newMsgs, 0);
    g_pending = 0;
-   ReadLists();
+   UpdateLists();
 
    int      need = BarsNeeded();
    MqlRates r[], d1[];
@@ -2911,8 +3209,8 @@ void DrawPanel()
    CreateLabel(PREFIX + "h_pair", x, y, "PAIR", InpInfoColor, "Click a timeframe cell to open that chart");
    CreateLabel(PREFIX + "h_d", x + CX(COL_BIAS), y, "D", InpInfoColor,
                "Daily bias now, DailyPivots' rule: price above (\x25B2) / below (\x25BC) today's PP");
-   CreateLabel(PREFIX + "h_c", x + CX(COL_CSM), y, "C", InpInfoColor, "CurrencyStrengthMatrix's POTENTIAL TRADES");
-   CreateLabel(PREFIX + "h_f", x + CX(COL_FMM), y, "F", InpInfoColor, "FxMomentumMatrix_H1's UPTRENDS / DOWNTRENDS");
+   CreateLabel(PREFIX + "h_c", x + CX(COL_CSM), y, "C", InpInfoColor, "CurrencyStrengthMatrix's POTENTIAL TRADES, built in");
+   CreateLabel(PREFIX + "h_f", x + CX(COL_FMM), y, "F", InpInfoColor, "FxMomentumMatrix_H1's UPTRENDS / DOWNTRENDS, built in");
    for(int t = 0; t < g_nTf; t++)
       CreateLabel(PREFIX + "h_t" + IntegerToString(t), x + CX(COL_TF0 + t * TF_PITCH), y, TfName(g_tfs[t]), InpInfoColor,
                   "Click a cell to open that pair on " + TfName(g_tfs[t]));
@@ -2956,7 +3254,7 @@ void DrawPanel()
       legendTip += "\x00B7: no setup. ";
    else
       legendTip += "\x25B2 / \x25BC / \x2500: direction up / down / none. ";
-   legendTip += "D: daily bias. C / F: CurrencyStrengthMatrix's / FxMomentumMatrix_H1's list. Grey: not on the lists (no alert).";
+   legendTip += "D: daily bias. C / F: CurrencyStrengthMatrix's / FxMomentumMatrix_H1's list, built in. Grey: not on the lists (no alert).";
    CreateLabel(PREFIX + "legend", x, y, legend, InpInfoColor, legendTip);
    y += g_lineH;
    if(scroll)
@@ -3241,9 +3539,11 @@ string ListsTip()
    if(InpPairSource == SRC_ALL)
       return("Every pair alerts. Set \"Alert only for pairs listed by\" to use CurrencyStrengthMatrix's or FxMomentumMatrix_H1's list." + tl);
    return("A BUY alerts only when the " + ModeText() + " has the pair as a buy / uptrend, a SELL as a sell / downtrend." + tl + " "
-          "wait = no update for a few seconds (the PC just woke up, or the indicator is reloading): its alerts wait. "
-          "off = no update for a minute: the indicator isn't running on this terminal, is still loading, or its list is turned off. "
-          "PAUSED = no list to go by, so no alerts.");
+          "The scanner builds both lists itself (1.36) with CurrencyStrengthMatrix's and FxMomentumMatrix_H1's own code "
+          "and default settings, so neither has to run. "
+          "wait = its H1 / H4 (CSM) or H1 / H2 (FMM) bars are still loading: its alerts wait. "
+          "off = still loading after a minute. "
+          "PAUSED = no list to go by, so no alerts." + CheckText());
   }
 
 //+------------------------------------------------------------------+
@@ -3274,9 +3574,9 @@ color ListColor(const int st, const int v)
 string ListTip(const string source, const int st, const int v, const string up, const string down)
   {
    if(st == LIST_WAIT)
-      return(source + ": waiting for an update (off after a minute)");
+      return(source + ": its data is loading (off after a minute)");
    if(st == LIST_OFF)
-      return(source + ": not available (not running, still loading, or turned off)");
+      return(source + ": not available, its data hasn't loaded");
    if(v > 0)
       return(source + ": " + up);
    if(v < 0)

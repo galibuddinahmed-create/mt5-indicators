@@ -69,6 +69,16 @@ Versions match `#property version` in each `.mq5`.
 
 ## SmaEngulfScanner
 
+### 1.36 (2026-11-10)
+- **The lists are built in** (Galib's request): the scanner builds CurrencyStrengthMatrix's POTENTIAL TRADES and FxMomentumMatrix_H1's UPTRENDS / DOWNTRENDS itself, so neither has to run. Until 1.35 it read the global variables they publish.
+  - **Their own code:** `Include/CurrencyStrengthCore.mqh` and `Include/IndexMomentumCore.mqh`, included unchanged, each in its own namespace (`SesCsm`, `SesFmm`), because the two use the same global names. A math change in either changes the scanner's lists with the indicators'.
+  - **Their settings:** constants equal to CSM 2.93's and FMM_H1 1.11's defaults, which are also the settings on Galib's FTMO charts.
+  - **The list rules on top, copied:** CSM's `ComputeScanner` (strong vs weak with a gap of at least 1.0) and FMM's `SectionOf` (VALUE at least 0.5 either way), with both loading rules (all pairs ready, or 60 s).
+  - **Same timing:** the lists are rebuilt at every scan, and a signal still goes by the first build after its candle was seen closed, a second later, as it went by CSM's / FMM's first update.
+- **Checked against the indicators** (`InpListCheck`, on): while CSM or FMM still run in the terminal, the scanner compares each pair whenever one of them published in the same second as its own build. Differences go to the Experts log with the numbers behind them, with a count every hour; the lists tooltip gives the totals.
+- **Texts:** `wait` / `off` and the "alerts paused" popup now mean a list's H1 / H4 / H2 candles are still loading, not a missing indicator.
+- **Signal rules unchanged:** the same pattern, stochastic, EMA, pivot and list rules; the lists come from the same code with the same settings.
+
 ### 1.35 (2026-11-07)
 - **Busy days off by default** (Galib's choice): alerts stop at 15:00 London (19:00 UAE) every day, whatever FXVolIndex says. "Busy days" (`InpBusyDays`, off) replaces 1.28's `InpVolExtend` (on).
   - **Why a new name:** a changed default alone would have left charts that saved the old setting, FTMO's chart03 among them, with busy days on. The new name loads them off. Turn it on to get 1.29's busy days back; the level and New York end inputs are unchanged.
