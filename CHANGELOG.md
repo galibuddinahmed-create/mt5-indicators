@@ -4,6 +4,13 @@ Versions match `#property version` in each `.mq5`.
 
 ## BandReversalScanner
 
+### 1.03 (2026-11-11)
+- **Alerts at any hour by default** (Galib's choice, after an EURUSD M5 BUY closed at 10:15 UAE, 15 minutes after the window, and didn't alert). The info line says `alerts any hour`, and the tooltip says the hours are off.
+- **The window is still an input:** "Alerts only in the Asian session" (`InpSessionOnly`, off) brings back 1.00–1.02's 09:00 Tokyo to 07:00 Frankfurt, Monday to Friday.
+- **Charts pick it up on reload:** the input was renamed (was `InpAlertWindow`, on), so a chart that saved "on" loads "off". A chart set by hand goes to off too.
+- **How many** (replay, 15 September – 30 October, 1.5x, on neither list, `research/brs_test/all_day.js`): about 37 alerts a day (95% range 32.2–41.3) against 6.9 in the window. About 18 a day fall in SmaEngulfScanner's 07:00–15:00 London, so the two share MT5's 10-pushes-a-minute limit there.
+- **Nothing else changed:** the signal, list and Ledger rules are 1.02's.
+
 ### 1.02 (2026-11-11)
 - **Ledger link** (Galib's request: Ledger should pick up its alerts as it does SmaEngulfScanner's): SmaEngulfScanner 1.21's link, copied. Every 10 s, and right after each alert, it writes a heartbeat `<server>_scanner.json` beside its alert log, and it reads Ledger's `ledger.txt` back from the same folder.
 - **Info line:** ends with `Ledger OK`, or in the warning colour `LEDGER OFF` / `LEDGER BEHIND` / `RESTART MT5`; the tooltip says what each means. New input "Ledger link" (on).

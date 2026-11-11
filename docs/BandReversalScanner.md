@@ -2,7 +2,7 @@
 
 Everything needed to change this indicator safely: what it does, how each part works, why it works that way, and what to test. User-facing basics are in the [README](../README.md#bandreversalscanner). Version history is in [CHANGELOG.md](../CHANGELOG.md).
 
-Current version: **1.02** (`#property version` and `BRS_VERSION` in `BandReversalScanner.mq5`; keep them equal, as the heartbeat tells Ledger which copy runs). Object / global-variable prefix `BRS_`.
+Current version: **1.03** (`#property version` and `BRS_VERSION` in `BandReversalScanner.mq5`; keep them equal, as the heartbeat tells Ledger which copy runs). Object / global-variable prefix `BRS_`.
 
 ## Purpose
 
@@ -14,7 +14,7 @@ For a SELL (a BUY is the mirror):
 2. the next candle is a **bearish engulfing** of it (or the engulfing comes 1–2 pin bars / hanging men later) that hasn't already reached the middle band from the upper one;
 3. StochDivergence's blue line reached **80** around it and is still above 50 on the engulfing candle;
 4. the pair is on **neither** CurrencyStrengthMatrix's nor FxMomentumMatrix_H1's list;
-5. the engulfing closes between the **Asia (Tokyo) open and an hour before the Frankfurt open**.
+5. alerts come **at any hour** (since 1.03, Galib's choice). An input (`InpSessionOnly`, off) limits them to the **Asia (Tokyo) open to an hour before the Frankfurt open**, 1.00–1.02's default.
 
 It is a separate indicator, not a mode of SES. SES's rules are frozen for Galib's forward test, and SES is already 3,720 lines.
 
@@ -25,7 +25,7 @@ Decisions Galib made (2026-11-11):
 | Which candle closes outside | the **engulfed candle**. In a 3- / 4-candle engulfing, it or one of the indecision candles after it, so any candle from the engulfed one to the one before the engulfing. |
 | Wide bands | the band width (upper − lower) at that candle is at least `InpWideX` × its own average over the `InpWideBars` (100) candles before it: wider than usual for that chart. Galib picked this over a width in ATR or in pips, and 1.5× from the replay's alert counts (below) over 1.25×. |
 | Lists | **on neither list** by default: CSM and FMM both leave the pair out, either way. "Not on both lists", "Not on both lists the other way" and "All pairs" are options (`InpListRule`). |
-| Alert window | 09:00 Tokyo (the Asian open, as SES 1.08–1.21 used it) to 07:00 Frankfurt time (an hour before its 08:00 open), Monday to Friday |
+| Alert window | 1.00–1.02: 09:00 Tokyo (the Asian open, as SES 1.08–1.21 used it) to 07:00 Frankfurt time (an hour before its 08:00 open), Monday to Friday. **Off by default since 1.03** (Galib's choice, 11 Nov, after an EURUSD M5 BUY closed at 10:15 UAE, 15 minutes after the window, and didn't alert): alerts at any hour. |
 | Kept from SES | the stochastic 80 / 20 with the engulfing candle past 50, the close at or beyond 78.6% of its range, and the 3- / 4-candle engulfing |
 | Bollinger rule (kept on Galib's second answer) | an engulfing that touches the middle band and an outer band is invalid, as in SES (`InpBandRule`). Galib trades mostly mean-reverting pairs in the Asian session that run to the outer end of their range and are then more likely to come back to the mean. The middle band is the target, so an engulfing that has already reached it has no move left. 1.00's first draft dropped it. |
 | Dropped from SES | the direction rule (daily bias and SMA slope), the SMA touch, closing on the trade side of the SMA, the R3 / S3 stop, the M30 EMA 200. Galib's answer. |
@@ -126,16 +126,18 @@ A math change in either include changes these lists with the indicators' and SES
 
 ## Alerts (`CheckNew`, `IsFresh`, `SendAlerts`, `SendPushes`)
 
-SES's conditions, unchanged: the signal is on the last closed candle, the lists allow it (`Notifies`, after a list build newer than when the candle was first seen closed), the candle is fresh, it hasn't alerted before (`BRS_A_<symbol>_<tf>` holds the last candle alerted), not start-up silence, inside the alert window, and within `InpAlertWithin` (15) seconds of the close.
+SES's conditions, unchanged: the signal is on the last closed candle, the lists allow it (`Notifies`, after a list build newer than when the candle was first seen closed), the candle is fresh, it hasn't alerted before (`BRS_A_<symbol>_<tf>` holds the last candle alerted), not start-up silence, inside the alert window when it's on (`InpSessionOnly`, off since 1.03), and within `InpAlertWithin` (15) seconds of the close.
 
 - **Popup:** `Band reversal: M15 EURUSD SELL | engulfing after a close above the upper band (1.8x wide), stoch 86 | trendline weak | on neither list`.
 - **Push:** `EURUSD M15 SELL (band 1.8x, sto 86, TL weak, no lists)` behind `Band rev:`, queued as SES's (10 a minute, several per push).
-  - **Sharing MT5's limit:** with SES on the same terminal, the two share that limit. Their windows don't overlap: this one ends at 07:00 Frankfurt = 06:00 London, SES starts at 07:00 London.
+  - **Sharing MT5's limit:** with SES on the same terminal, the two share that limit. With the window on, they don't overlap: this one ends at 07:00 Frankfurt = 06:00 London, SES starts at 07:00 London. With it off (1.03's default), both alert during SES's 07:00–15:00 London, about 18 of this scanner's a day on the replay (below).
 - **Experts log:** every BUY / SELL in the grid when the list changes, with `(lists: no alert)` where the rule says no.
 
 ### Alert window (`WindowOn`, `NextWindow`, `InAlertWindow`, `WindowState`)
 
-From `InpAsiaOpen` (09:00) Tokyo time to `InpFrankfurtOpen` (08:00) − `InpStopBefore` (60) Frankfurt time, Monday to Friday (`InpMondays` on).
+**Off by default since 1.03** (`InpSessionOnly`, Galib's choice). Off, alerts go out at any hour, Mondays included unless `InpMondays` is off, and the info line says `alerts any hour`. 1.03 renamed the input (was `InpAlertWindow`, on), so a chart that saved 1.02's "on" loads "off". A chart set by hand goes to off too.
+
+With it on: from `InpAsiaOpen` (09:00) Tokyo time to `InpFrankfurtOpen` (08:00) − `InpStopBefore` (60) Frankfurt time, Monday to Friday (`InpMondays` on).
 - **Clocks:** Tokyo is GMT+9 all year. Frankfurt is GMT+1, or GMT+2 from the last Sunday of March to the last Sunday of October (IndexSessions' `ZoneOffsetSec(Z_EU)` / `EuDst`).
 - **In GMT:** 00:00–06:00 in European winter, 00:00–05:00 in summer.
 - **In UAE time:** 04:00–10:00 on weekdays from 26 October 2026 to 26 March 2027, 04:00–09:00 while Europe is on summer time.
@@ -201,6 +203,17 @@ Frequency only, never outcomes (Galib's forward-test rule).
 - **By timeframe at 1.50,** alerts a day: M5 2.9, M6 1.7, M10 0.8, M12 0.6, M15 0.3, M20 0.3, M30 0.2.
 - **By GMT hour of the close at 1.50,** whole period: 00h 45, 01h 76, 02h 43, 03h 46, 04h 21, 05h 2 (05h is winter only).
 - **3- / 4-candle engulfings:** 20 of the 2,406 candidates in the window (any width).
+- **With the window off (1.03's default)** at 1.50 on neither list (`all_day.js`, `out_all_day.txt`; a Sunday-evening close counts for Monday):
+
+  | When | Alerts a day | 95% range | Median | Fewest–most |
+  |---|---|---|---|---|
+  | **Any hour** (1.03) | **36.7** | 32.2–41.3 | 35 | 15–58 |
+  | 1.02's window | 6.9 | 4.9–9.1 | 5 | 0–28 |
+  | Outside it | 29.8 | 25.4–34.3 | 29 | 8–57 |
+  | During SES's 07:00–15:00 London | 17.8 | 14.9–20.9 | 16 | 3–39 |
+
+  - **By GMT hour of the close,** whole period: 00h 45, 01h 76, 02h 43, 03h 49, 04h 21, 05h 18, 06h 91, 07h 92, 08h 117, 09h 52, 10h 27, 11h 55, 12h 78, 13h 77, 14h 119, 15h 56, 16h 30, 17h 21, 18h 25, 19h 36, 20h 6, 21h 96, 22h 11, 23h 7. 21h GMT is 00:00 server time, the daily rollover.
+  - **By timeframe,** a day: M5 11.9, M6 9.6, M10 5.4, M12 4.1, M15 2.6, M20 2.0, M30 1.0.
 
 The replay prints the last 12 alerts at 1.50 (pair, timeframe, candle open in UTC, the band candle, the width) so they can be checked against the panel's tooltips on a chart.
 
@@ -238,5 +251,5 @@ Port changes by hand; nothing here is shared through an include except the two l
 1. `deploy.ps1`: 0 errors, 0 warnings in every terminal.
 2. **A rule change:** change `research/brs_test/brs_replay.js` the same way, rerun it (`SES_STITCH=1 SES_FROM=2026-09-14T00:00:00Z SES_TO=2026-10-31T00:00:00Z node brs_replay.js`), and update the table above.
 3. **A window change:** update and rerun `window_check.js`.
-4. **On a chart (Galib):** the grid fills, the lists line says ready, a `▼ band` cell matches a close above the upper band on that chart, and alerts come only in the window.
+4. **On a chart (Galib):** the grid fills, the lists line says ready, a `▼ band` cell matches a close above the upper band on that chart, and the info line says `alerts any hour` (with "Alerts only in the Asian session" on: alerts come only in the window).
 5. **Ledger link (1.02):** after closing and reopening MT5, with Ledger 1.17+ running, the info line ends with `Ledger OK` within 10 s and Ledger's sidebar shows `Band reversal · live`. An alert appears on Ledger's Rejected trades, labelled "Band reversal", within a second or two. Quit Ledger: `LEDGER OFF` within about a minute.
