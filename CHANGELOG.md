@@ -4,6 +4,13 @@ Versions match `#property version` in each `.mq5`.
 
 ## BandReversalScanner
 
+### 1.01 (2026-11-11)
+- **The panel counts the eligible pairs** (Galib's request): the lists line reads `Eligible: 15/28 pairs, on neither list  |  CSM ready  |  FMM ready` (1.00: `Alerts: pairs on neither list (built in)  |  ...`).
+  - **The count:** pairs found at the broker that the list rule lets alert now, at least one way; `?` while a list loads.
+  - **Tooltip:** names them, marking any allowed one way only.
+- **On the replay** (`research/brs_test/eligible_count.js`, every half hour of the window, 15 September – 30 October): 15.8 of 28 pairs on neither list on average (quartiles 13 / 16 / 18, lowest 8, highest 24).
+- **Nothing else changed:** display only; the signal, list and alert rules are 1.00's.
+
 ### 1.00 (2026-11-11)
 - **New** (Galib's request): SmaEngulfScanner turned around for reversals in the Asian session. Design notes: [docs/BandReversalScanner.md](docs/BandReversalScanner.md).
 - **The setup, for a SELL:** the engulfed candle (or a pin bar / hanging man after it, in a 3- / 4-candle engulfing) closes above the upper Bollinger Band (20, 2) while the bands are wide. Then comes a bearish engulfing closing at or beyond 78.6% of its range, with StochDivergence's blue line at or above 80 in the window and above 50 on the engulfing candle. A BUY is the mirror.

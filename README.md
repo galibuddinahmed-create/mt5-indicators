@@ -228,7 +228,7 @@ SmaEngulfScanner turned around, for reversals in the Asian session (1.00). For a
 
 ```
 BB REVERSAL + STO 20/80  |  28 pairs x 7 TF  |  1 buy  1 sell
-Alerts: pairs on neither list (built in)  |  CSM ready  |  FMM ready
+Eligible: 15/28 pairs, on neither list  |  CSM ready  |  FMM ready
 Scan 04:41:05  |  push on  |  alerts till 10:00
 PAIR    C F  M5      M6      M10     M12     M15     M20     M30
 AUDCAD  · ·  SELL~   ·       ▼ band  ·       ·       ·       ·
@@ -248,6 +248,7 @@ AUDCHF  ▼ ▼  ·       BUY 2   ·       ·       ·       ·       ·
 - **Bollinger rule (your choice):** an engulfing that touches both the middle band and an outer band doesn't count. The trade aims at the middle band, so an engulfing that has already got there has no move left. With bands at 1.5x it removed no alerts on the replay; it matters when "Wide bands" is set lower. "Invalid if the engulfing touches the middle band..." turns it off.
 - **No trend rules:** no daily bias, SMA slope, SMA touch, M30 EMA 200 or R3 / S3 stop.
 - **Lists:** by default only pairs that neither list has, either way. "Alert only for pairs" can switch to "Not on both lists", "Not on both lists the other way" (don't fade a trend both agree on) or all pairs. The lists are built in, as in SmaEngulfScanner, so neither indicator has to run.
+- **Eligible pairs (1.01):** the second line counts the pairs the list rule lets alert right now (`Eligible: 15/28 pairs`), and its tooltip names them. The others have grey names. On the replay about 16 of the 28 were eligible during the Asian window (half the time 13–18, never fewer than 8).
 - **Alert hours:** from the Asia open (09:00 Tokyo) to an hour before the Frankfurt open (07:00 Frankfurt), Monday to Friday. In UAE time that's 04:00–10:00 in winter and 04:00–09:00 while Europe is on summer time; the clock changes are followed. It ends an hour before SmaEngulfScanner's alerts start. Outside the hours the grid still shows everything.
 - **How many alerts:** on the replay (15 September – 30 October, M5–M30), about 7 a day at 1.5x (95% range 4.8–9.0), mostly M5 and M6, and none on 5 of 34 days. At 1.25x about 11, at 2.0x about 3.
 - **Alerts:** a popup (`Band reversal: M15 EURUSD SELL | engulfing after a close above the upper band (1.8x wide), stoch 86 | trendline weak | on neither list`) and a push, within 15 seconds of the close, once per candle.

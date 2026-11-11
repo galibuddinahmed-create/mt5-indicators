@@ -24,10 +24,12 @@
 //|  trendline-break code,                                           |
 //|  the built-in CSM / FMM lists, the pair lookup, alerts and push. |
 //|  If those change there, port the change here by hand.            |
+//|  1.01: the lists line counts the pairs the list rule lets alert  |
+//|  ("Eligible: 15/28 pairs"), and its tooltip names them.          |
 //|  Design notes: docs/BandReversalScanner.md.                      |
 //+------------------------------------------------------------------+
 #property copyright   "Galib"
-#property version     "1.00"
+#property version     "1.01"
 #property description "The 28 FX pairs on the timeframes you pick: a close outside the outer Bollinger Band while the bands are"
 #property description "wide, then an engulfing back the other way (SmaEngulfScanner's rules), with StochDivergence's blue line at or"
 #property description "above 80 (SELL) / at or below 20 (BUY). Alerts from the Asia open to an hour before the Frankfurt open, by"
@@ -2654,17 +2656,69 @@ void SetTimer(const int seconds)
   }
 
 //+------------------------------------------------------------------+
-// "Alerts: pairs on neither list (built in)  |  CSM ready  |  FMM ready"
+// "Eligible: 15/28 pairs, on neither list  |  CSM ready  |  FMM ready"
+// (1.01; "Alerts: pairs on neither list (built in)  |  ..." in 1.00)
 string ListsLine()
   {
    if(!UsesLists())
       return("Alerts: all pairs" + string(InpTlOnly ? " + TL" : "") + " (CSM / FMM lists ignored)");
-   string s = "Alerts: " + ModeText() + " (built in)" + (InpTlOnly ? " + TL" : "")
+   int    e = EligibleCount();
+   string s = "Eligible: " + (e < 0 ? "?" : IntegerToString(e)) + "/" + IntegerToString(g_nRows) + " pairs, "
+              + RuleShort() + (InpTlOnly ? " + TL" : "")
               + "  |  CSM " + StateText(CsmState())
               + "  |  FMM " + StateText(FmmState());
    if(ListsPaused())
       s += "  |  PAUSED";
    return(s);
+  }
+
+//+------------------------------------------------------------------+
+// the list rule in a few words, for the lists line
+string RuleShort()
+  {
+   switch(InpListRule)
+     {
+      case LST_NEITHER:  return("on neither list");
+      case LST_NOT_BOTH: return("not on both lists");
+     }
+   return("not both the other way");
+  }
+
+//+------------------------------------------------------------------+
+// pairs found at this broker that the list rule lets alert now, at least
+// one way (1.01); -1 while a list isn't built. All found pairs with
+// "All pairs".
+int EligibleCount()
+  {
+   if(UsesLists() && (!g_csmLive || !g_fmmLive))
+      return(-1);
+   int n = 0;
+   for(int p = 0; p < g_nRows; p++)
+      if(g_rows[p].ok && (Allowed(p, 1) || Allowed(p, -1)))
+         n++;
+   return(n);
+  }
+
+//+------------------------------------------------------------------+
+// "Eligible now (15 of 28): AUDCAD, AUDCHF, EURUSD (BUY only), ..." for
+// the lists tooltip (1.01)
+string EligibleText()
+  {
+   int e = EligibleCount();
+   if(e < 0)
+      return("Eligible: not known until both lists are ready. ");
+   string names = "";
+   for(int p = 0; p < g_nRows; p++)
+     {
+      if(!g_rows[p].ok)
+         continue;
+      bool buy = Allowed(p, 1), sell = Allowed(p, -1);
+      if(!buy && !sell)
+         continue;
+      names += (names == "" ? "" : ", ") + g_rows[p].name
+               + (buy && sell ? "" : (buy ? " (BUY only)" : " (SELL only)"));
+     }
+   return(StringFormat("Eligible now (%d of %d): %s. ", e, g_nRows, e == 0 ? "none" : names));
   }
 
 //+------------------------------------------------------------------+
@@ -2689,7 +2743,7 @@ string ListsTip()
                 "the pair as a buy / uptrend (a BUY: as a sell / downtrend): no fading a trend both agree on.";
          break;
      }
-   return(rule + tl + " The scanner builds both lists itself with CurrencyStrengthMatrix's and FxMomentumMatrix_H1's own code "
+   return(EligibleText() + rule + tl + " Pairs it rules out have grey names. The scanner builds both lists itself with CurrencyStrengthMatrix's and FxMomentumMatrix_H1's own code "
           "and default settings (as SmaEngulfScanner does), so neither has to run. "
           "ready = its H1 / H4 (CSM) or H1 / H2 (FMM) bars have loaded and the list is rebuilt every scan. "
           "loading = those bars are still loading: alerts wait. "

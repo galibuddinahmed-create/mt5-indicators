@@ -2,7 +2,7 @@
 
 Everything needed to change this indicator safely: what it does, how each part works, why it works that way, and what to test. User-facing basics are in the [README](../README.md#bandreversalscanner). Version history is in [CHANGELOG.md](../CHANGELOG.md).
 
-Current version: **1.00** (`#property version` in `BandReversalScanner.mq5`). Object / global-variable prefix `BRS_`.
+Current version: **1.01** (`#property version` in `BandReversalScanner.mq5`). Object / global-variable prefix `BRS_`.
 
 ## Purpose
 
@@ -113,7 +113,13 @@ A math change in either include changes these lists with the indicators' and SES
 
 - **Not built yet:** every rule but "All pairs" needs both lists built. Until then nothing is allowed. A signal waits while its candle is fresh and the 15-second limit allows.
 - **Loading, off, paused:** a list that isn't built counts as `loading` for a minute (`LIST_GRACE`), then `off`, and the lists line says `PAUSED` with one popup (SES's rule, both lists needed).
-- **Lists line:** `Alerts: pairs on neither list (built in)  |  CSM ready  |  FMM ready`.
+- **Lists line (1.01, Galib's request):** `Eligible: 15/28 pairs, on neither list  |  CSM ready  |  FMM ready` (`ListsLine`, `EligibleCount`, `RuleShort`). 1.00 read `Alerts: pairs on neither list (built in)  |  ...`.
+  - **The count:** pairs found at the broker that the rule lets alert now, at least one way, of the pairs listed. It is the same test that greys a pair's name.
+  - **While a list loads:** `?/28`.
+  - **Tooltip:** names them (`EligibleText`); with "Not on both lists the other way" it marks pairs allowed one way only (`EURUSD (BUY only)`). Under that rule nearly every pair counts, since a pair both lists call a trend may still alert with it.
+  - **"All pairs":** the line keeps `Alerts: all pairs (CSM / FMM lists ignored)`.
+  - **Width:** 66 characters (70 while both lists say `loading`).
+  - **On the replay** (`research/brs_test/eligible_count.js`, every half hour of the window, 34 weekdays, 15 September – 30 October): on neither list 15.8 pairs on average (quartiles 13 / 16 / 18, lowest 8, highest 24), about the same at every hour; not on both lists 21.6.
 - **The `C` / `F` columns** show `▲` / `▼` / `·` per list, `?` while it isn't built.
 
 **Why "neither" (inference):** on the replay, 603 of the 2,406 candidates in the window were on both lists. 488 of those were against the trade: fading a move both lists call a trend. "Neither" also drops the 471 on one list.
@@ -215,6 +221,7 @@ Port changes by hand; nothing here is shared through an include except the two l
 | `TriggerAt`, `PatternsAt`, `EngulfOf`, `IndecisionAt`, `StochReached`, `ClosePct`, `BandInvalid`, `TlBreakAt` | copied rules |
 | `CheckNew`, `LogAlert`, `SendAlerts`, `SendPushes`, `PrintSignals` | alerts |
 | `DrawPanel`, `CellText`, `CellColor`, `CellTip`, `ListsLine`, `ListsTip`, `ListsVerdict` | panel |
+| `EligibleCount`, `EligibleText`, `RuleShort` | the lists line's eligible count and its tooltip (1.01) |
 
 ## Testing a change
 
