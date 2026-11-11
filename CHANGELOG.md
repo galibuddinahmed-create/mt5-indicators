@@ -2,6 +2,20 @@
 
 Versions match `#property version` in each `.mq5`.
 
+## BandReversalScanner
+
+### 1.00 (2026-11-11)
+- **New** (Galib's request): SmaEngulfScanner turned around for reversals in the Asian session. Design notes: [docs/BandReversalScanner.md](docs/BandReversalScanner.md).
+- **The setup, for a SELL:** the engulfed candle (or a pin bar / hanging man after it, in a 3- / 4-candle engulfing) closes above the upper Bollinger Band (20, 2) while the bands are wide. Then comes a bearish engulfing closing at or beyond 78.6% of its range, with StochDivergence's blue line at or above 80 in the window and above 50 on the engulfing candle. A BUY is the mirror.
+- **Bollinger rule** (Galib's choice): an engulfing touching the middle band and an outer band is invalid, as in SmaEngulfScanner (`InpBandRule`). He trades mean-reverting pairs back to the middle band, so an engulfing that has already reached it has no move left.
+- **Wide bands:** the width at the candle that closed outside is at least `InpWideX` (1.5) times its average over the 100 candles before (`InpWideBars`).
+- **Lists:** by default only pairs on neither CSM's nor FMM's list (`InpListRule`). The lists are built in as in SmaEngulfScanner 1.36.
+- **Alert window:** 09:00 Tokyo to 07:00 Frankfurt time (an hour before its open), Monday to Friday: 04:00–10:00 UAE in winter, 04:00–09:00 in European summer time.
+- **Copied from SmaEngulfScanner 1.37:** the engulfing, indecision, close-in-range, Bollinger-rule, stochastic and trendline-break code, the built-in lists, pair lookup, alerts, push and panel.
+- **Left out of the copy:** the direction rule, SMA touch, close side, R3 / S3 stop, M30 EMA, busy days and the Ledger link.
+- **Alert log:** `Common\Files\BandReversalScanner\<server>_alerts.csv`.
+- **Replay** (`research/brs_test/`, Fusion's caches, M5–M30, 15 September – 30 October, n=34 weekdays): 6.9 alerts a day at 1.5x on neither list (95% range 4.8–9.0); 11.0 at 1.25x, 2.6 at 2.0x. The Bollinger rule removes none of them at 1.25x or wider, and about 5% at any width (41.4 → 39.2).
+
 ## FXVolIndex
 
 ### 1.05 (2026-11-06)

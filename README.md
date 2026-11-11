@@ -7,6 +7,7 @@ MetaTrader 5 indicators. Each `.mq5` is the source; the `.ex5` next to it is the
 | `TrendPatternScanner.mq5` | Scans every Market Watch symbol on M5, M6, M10, M12, M15, M20, M30 and H1 for bullish / bearish engulfing and outside bars on the last closed candle, and lists only the ones that point the same way as the TSMomentum v4 trend (bull patterns in an uptrend, bear patterns in a downtrend). The TSM v4 trend engine is built in. |
 | `EngulfingOutsideScanner.mq5` | The original pattern scanner: engulfings on H2 to W1, no trend filter. Its engulfings follow SmaEngulfScanner's rules (2.80): CandleSetups' engulfing closing at or beyond the 78.6% fib of its range, including the 3- and 4-candle engulfing. Since 2.90 it lists them only when StochDivergence's blue line is above 50 (bearish) / below 50 (bullish; 80 / 20 in 2.90), on the engulfing candle itself since 2.93, and outside bars are off by default. Its list shows the signals on each timeframe's latest closed candle (2.97), and a tab per timeframe holds that timeframe's last 30 (2.96), with a countdown to that timeframe's candle close under it (2.98). Guide: [docs/EngulfingOutsideScanner.md](docs/EngulfingOutsideScanner.md). |
 | `SmaEngulfScanner.mq5` | A grid of the 28 FX pairs × the timeframes you pick (M5 to M30 by default). Each cell shows a pullback to the 20 SMA (`touch`) or a BUY / SELL: an engulfing (CandleSetups' rule) closing at or beyond the 78.6% fib of its range, after price touched the SMA (within 0.15 ATR), in the daily bias' direction (DailyPivots: above / below today's PP), with StochDivergence's blue line at or below 20 (BUY) / at or above 80 (SELL) and, on the engulfing candle itself, below / above 50, closing on the trade side of the M30 EMA 200, and nothing once the day has reached R3 / S3. It alerts when one closes; by default only for pairs CurrencyStrengthMatrix and FxMomentumMatrix_H1 both list that way, lists it builds itself with their code (since 1.36, so neither has to run). See [SmaEngulfScanner](#smaengulfscanner). |
+| `BandReversalScanner.mq5` | SmaEngulfScanner turned around for reversals in the Asian session: the same grid, but a BUY / SELL is a close outside a wide Bollinger Band (width at least 1.5x its 100-candle average) followed by an engulfing back the other way, with the blue line at 20 / 80. It alerts from the Asia open to an hour before the Frankfurt open, by default only for pairs on neither CSM's nor FMM's list. See [BandReversalScanner](#bandreversalscanner). |
 | `TSMomentum_v4.mq5` | Time Series Momentum for one chart: return-based trend t-stat with adaptive lookback, Baz et al. conviction signal, and a two-state trend (UPTREND / DOWNTREND or NO TREND) with a dashboard. |
 | `StochDivergence.mq5` | Stochastic (5,3,3) with regular and hidden divergence: arrows in the indicator window, trendlines on price and oscillator. Non-repainting and light enough to load from a template without lag. |
 | `DailyPivots.mq5` | Today's daily pivot points (Fibonacci by default, or standard) as full-width lines, a bullish / bearish bias label with yesterday's H / L / C, and round-number lines (00 and 50 levels) spaced to suit each symbol. Needs `Include/RoundNumberStep.mqh`. |
@@ -220,6 +221,39 @@ AUDCHF  ▼ · ▼  ▼       SELL~ 2 ─       ▼       ▼ touch ▼       �
 - **Timeframes:** every MT5 timeframe from M1 to W1 has an on/off input; M5 to M30 are on. Each extra timeframe makes the panel 8 characters wider.
 
 Every rule, input, the list mode's global variables, and a test checklist: [docs/SmaEngulfScanner.md](docs/SmaEngulfScanner.md).
+
+## BandReversalScanner
+
+SmaEngulfScanner turned around, for reversals in the Asian session (1.00). For a SELL, a candle closes above the upper Bollinger Band (20, 2) while the bands are wide, and the next candle engulfs it the other way. StochDivergence's blue line reached 80 around it and is still above 50 on the engulfing candle. The pair must be on neither CurrencyStrengthMatrix's nor FxMomentumMatrix_H1's list. A BUY is the mirror, below the lower band with the line at 20. Attach it to any chart:
+
+```
+BB REVERSAL + STO 20/80  |  28 pairs x 7 TF  |  1 buy  1 sell
+Alerts: pairs on neither list (built in)  |  CSM ready  |  FMM ready
+Scan 04:41:05  |  push on  |  alerts till 10:00
+PAIR    C F  M5      M6      M10     M12     M15     M20     M30
+AUDCAD  · ·  SELL~   ·       ▼ band  ·       ·       ·       ·
+AUDCHF  ▼ ▼  ·       BUY 2   ·       ·       ·       ·       ·
+```
+
+| Column / cell | Means |
+|---|---|
+| `▼ band` / `▲ band` | a candle closed above / below a wide band (the last closed candle, or 1–2 back with only pin bars / hanging men since) and the blue line reached 80 / 20: a bearish / bullish engulfing on this candle would count |
+| `SELL` / `BUY 2` | the engulfing back after the close outside. The number is candles closed since (none = the last closed candle). |
+| `SELL+` / `SELL~` | the pattern broke a trendline: `+` strong, `~` weak (SmaEngulfScanner's rule, information only) |
+| grey | the list rule says no alert (by default: CSM or FMM lists the pair) |
+
+- **The close outside:** the engulfed candle closes beyond the band. In a 3- or 4-candle engulfing (1–2 pin bars / hanging men before the engulfing, SmaEngulfScanner's rule) it may be one of those candles instead.
+- **Wide bands:** at that candle, the band width (upper − lower) is at least 1.5x its own average over the 100 candles before. "Wide bands" sets the 1.5 (0 = any width); the tooltips show each one's ratio (`1.8x`).
+- **The engulfing** is SmaEngulfScanner's: CandleSetups' engulfing closing at or beyond the 78.6% fib of its own range, with the same inputs and defaults. The stochastic is SmaEngulfScanner's too.
+- **Bollinger rule (your choice):** an engulfing that touches both the middle band and an outer band doesn't count. The trade aims at the middle band, so an engulfing that has already got there has no move left. With bands at 1.5x it removed no alerts on the replay; it matters when "Wide bands" is set lower. "Invalid if the engulfing touches the middle band..." turns it off.
+- **No trend rules:** no daily bias, SMA slope, SMA touch, M30 EMA 200 or R3 / S3 stop.
+- **Lists:** by default only pairs that neither list has, either way. "Alert only for pairs" can switch to "Not on both lists", "Not on both lists the other way" (don't fade a trend both agree on) or all pairs. The lists are built in, as in SmaEngulfScanner, so neither indicator has to run.
+- **Alert hours:** from the Asia open (09:00 Tokyo) to an hour before the Frankfurt open (07:00 Frankfurt), Monday to Friday. In UAE time that's 04:00–10:00 in winter and 04:00–09:00 while Europe is on summer time; the clock changes are followed. It ends an hour before SmaEngulfScanner's alerts start. Outside the hours the grid still shows everything.
+- **How many alerts:** on the replay (15 September – 30 October, M5–M30), about 7 a day at 1.5x (95% range 4.8–9.0), mostly M5 and M6, and none on 5 of 34 days. At 1.25x about 11, at 2.0x about 3.
+- **Alerts:** a popup (`Band reversal: M15 EURUSD SELL | engulfing after a close above the upper band (1.8x wide), stoch 86 | trendline weak | on neither list`) and a push, within 15 seconds of the close, once per candle.
+- **Alert log:** every alert goes to `BandReversalScanner\<server>_alerts.csv` in MT5's Common\Files folder, with SmaEngulfScanner's ID format. Ledger doesn't read it yet.
+
+Every rule, the replay table and what is copied from SmaEngulfScanner: [docs/BandReversalScanner.md](docs/BandReversalScanner.md).
 
 ## TSMomentum_v4
 
