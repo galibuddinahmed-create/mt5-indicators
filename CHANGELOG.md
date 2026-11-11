@@ -4,6 +4,13 @@ Versions match `#property version` in each `.mq5`.
 
 ## BandReversalScanner
 
+### 1.04 (2026-11-11)
+- **The Asian-session window is back on by default** (Galib's choice): alerts from 09:00 Tokyo to 07:00 Frankfurt, Monday to Friday (04:00–10:00 UAE in winter), as in 1.00–1.02.
+  - **Why (inference, no outcomes):** fading a close outside the band suits the quiet Asian hours. At the Frankfurt and London opens and around US data, such a close more often starts a move. On the replay, 24% of the any-hour alerts closed at 06:00–09:00 GMT and 22% at 12:00–15:00 GMT, against 19% in the window (6.9 of 36.7 a day).
+- **Charts pick it up on reload:** the input is `InpAlertWindow` again (1.03: `InpSessionOnly`), so a chart that saved 1.03's "off" loads "on".
+- **Kept from 1.03:** with "Alerts only in the Asian session" off, the info line says `alerts any hour` and the tooltip says so.
+- **Nothing else changed:** the signal, list and Ledger rules are 1.02's.
+
 ### 1.03 (2026-11-11)
 - **Alerts at any hour by default** (Galib's choice, after an EURUSD M5 BUY closed at 10:15 UAE, 15 minutes after the window, and didn't alert). The info line says `alerts any hour`, and the tooltip says the hours are off.
 - **The window is still an input:** "Alerts only in the Asian session" (`InpSessionOnly`, off) brings back 1.00–1.02's 09:00 Tokyo to 07:00 Frankfurt, Monday to Friday.

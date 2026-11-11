@@ -2,11 +2,10 @@
 //|                                          BandReversalScanner.mq5 |
 //|  One panel for the 28 FX pairs: per pair and timeframe, a close  |
 //|  outside the outer Bollinger Band followed by an engulfing back  |
-//|  the other way (a reversal). SmaEngulfScanner turned around,     |
-//|  made for the Asian session. By default it alerts at any hour    |
-//|  (1.03), only for pairs on neither CurrencyStrengthMatrix's nor  |
-//|  FxMomentumMatrix_H1's list. An input limits alerts to the Asia  |
-//|  (Tokyo) open to an hour before the Frankfurt open.              |
+//|  the other way (a reversal). SmaEngulfScanner turned around:     |
+//|  alerts from the Asia (Tokyo) open to an hour before the         |
+//|  Frankfurt open, by default only for pairs on neither            |
+//|  CurrencyStrengthMatrix's nor FxMomentumMatrix_H1's list.        |
 //|                                                                  |
 //|  A SELL (a BUY is the mirror):                                   |
 //|  - the engulfed candle (in a 3- / 4-candle engulfing, it or one  |
@@ -30,13 +29,14 @@
 //|  1.02: the Ledger link, as SmaEngulfScanner's: a heartbeat for   |
 //|  Ledger (<server>_scanner.json in the log folder), Ledger's      |
 //|  ledger.txt read back, and its status on the info line.          |
-//|  1.03: the alert window is off by default (InpSessionOnly, was   |
-//|  InpAlertWindow on): alerts at any hour, Galib's choice.         |
+//|  1.03: the alert window was off by default (alerts at any hour). |
+//|  1.04: on again (InpAlertWindow, renamed back from 1.03's        |
+//|  InpSessionOnly), Galib's choice: alerts in Asian hours only.    |
 //|  Design notes: docs/BandReversalScanner.md.                      |
 //+------------------------------------------------------------------+
 #property copyright   "Galib"
-#property version     "1.03"
-#define   BRS_VERSION   "1.03"   // keep equal to #property version: the heartbeat tells Ledger which copy runs
+#property version     "1.04"
+#define   BRS_VERSION   "1.04"   // keep equal to #property version: the heartbeat tells Ledger which copy runs
 #property description "The 28 FX pairs on the timeframes you pick: a close outside the outer Bollinger Band while the bands are"
 #property description "wide, then an engulfing back the other way (SmaEngulfScanner's rules), with StochDivergence's blue line at or"
 #property description "above 80 (SELL) / at or below 20 (BUY). Alerts from the Asia open to an hour before the Frankfurt open, by"
@@ -163,7 +163,7 @@ input bool   InpPush           = true;     // Push to your phone (MT5 app; MetaQ
 input bool   InpPrintToLog     = true;     // Print the signals to the Experts log when they change
 input bool   InpLogSignals     = true;     // Alert log: every alert to a CSV (Common\Files\BandReversalScanner\<server>_alerts.csv)
 input bool   InpLedgerLink     = true;     // Ledger link: a heartbeat for Ledger, and Ledger's status on the info line
-input bool   InpSessionOnly    = false;    // Alerts only in the Asian session: Monday to Friday, Asia open to before the Frankfurt open
+input bool   InpAlertWindow    = true;     // Alerts only in the Asian session: Monday to Friday, Asia open to before the Frankfurt open
 input bool   InpMondays        = true;     // Alerts on Mondays too
 input string InpAsiaOpen       = "09:00";  // Asia (Tokyo) open, Tokyo time
 input string InpFrankfurtOpen  = "08:00";  // Frankfurt open, Frankfurt time
@@ -495,13 +495,13 @@ int OnInit()
      }
    g_openMin  = ParseHHMM(InpAsiaOpen);
    g_closeMin = ParseHHMM(InpFrankfurtOpen);
-   if(InpSessionOnly && (g_openMin < 0 || g_openMin >= 1440 || g_closeMin < 0 || g_closeMin >= 1440))
+   if(InpAlertWindow && (g_openMin < 0 || g_openMin >= 1440 || g_closeMin < 0 || g_closeMin >= 1440))
      {
       Print("BandReversalScanner: the Asia open and the Frankfurt open must be times like 09:00 and 08:00.");
       return(INIT_PARAMETERS_INCORRECT);
      }
    g_closeMin -= InpStopBefore;              // no new trades in the last hour before Frankfurt opens
-   if(InpSessionOnly && (InpStopBefore < 0 || g_closeMin < 0))
+   if(InpAlertWindow && (InpStopBefore < 0 || g_closeMin < 0))
      {
       Print("BandReversalScanner: stop alerts 0 or more minutes before the Frankfurt open, and not before midnight Frankfurt time.");
       return(INIT_PARAMETERS_INCORRECT);
@@ -1179,7 +1179,7 @@ bool WindowDay(const datetime day)
   }
 
 //+------------------------------------------------------------------+
-// Mondays are off and it is Monday in Tokyo now: also with InpSessionOnly off
+// Mondays are off and it is Monday in Tokyo now: also with InpAlertWindow off
 bool MondayOff()
   {
    if(InpMondays)
@@ -1209,11 +1209,11 @@ bool NextWindow(const datetime now, datetime &o, datetime &c)
   }
 
 //+------------------------------------------------------------------+
-// alerts may go out now (with InpSessionOnly off: always, except on a
+// alerts may go out now (with InpAlertWindow off: always, except on a
 // Monday that is off)
 bool InAlertWindow()
   {
-   if(!InpSessionOnly)
+   if(!InpAlertWindow)
       return(!MondayOff());
    datetime now = TimeGMT(), o, c;
    if(!NextWindow(now, o, c))
@@ -2581,7 +2581,7 @@ void DrawPanel()
       info = "Scan " + TimeToString(g_lastScan, TIME_MINUTES | TIME_SECONDS)
              + (g_pending > 0 ? StringFormat("  |  loading: %d", g_pending) : "")
              + (!InpPush ? "" : (g_pushState == PUSH_OK ? "  |  push on" : "  |  PUSH NOT SET UP"))
-             + (InpSessionOnly ? "  |  " + WindowState() : (MondayOff() ? "  |  no alerts on Mondays" : "  |  alerts any hour"))
+             + (InpAlertWindow ? "  |  " + WindowState() : (MondayOff() ? "  |  no alerts on Mondays" : "  |  alerts any hour"))
              + (InpLedgerLink ? "  |  " + LedgerText() : "");
    bool pushWarn   = InpPush && g_pushState != PUSH_OK;
    bool ledgerWarn = InpLedgerLink && g_ledgerState != LEDGER_OK;
@@ -2589,7 +2589,7 @@ void DrawPanel()
                     : (pushWarn ? "Phone notifications can't be sent: " + PushProblem() + ". " + PushHowTo()
                        : "BUY / SELL alerts also go to the MT5 app on your phone (MetaQuotes ID in Tools > Options > Notifications). "
                          "At most 10 pushes a minute; several signals share one push.");
-   if(InpSessionOnly)
+   if(InpAlertWindow)
       infoTip += " Alerts run " + (InpMondays ? "Monday" : "Tuesday") + " to Friday from the Asia open (" + InpAsiaOpen
                  + " Tokyo) to " + (InpStopBefore > 0 ? StringFormat("%d min before ", InpStopBefore) : "")
                  + "the Frankfurt open (" + InpFrankfurtOpen + " Frankfurt), " + WindowText()
