@@ -2,7 +2,7 @@
 
 Everything needed to change this indicator safely: what it does, how each part works, why it works that way, and what to test. User-facing basics are in the [README](../README.md#smaengulfscanner). Version history is in [CHANGELOG.md](../CHANGELOG.md).
 
-Current version: **1.37** (`#property version` in `SmaEngulfScanner.mq5`). Object prefix `SES_`.
+Current version: **1.38** (`#property version` in `SmaEngulfScanner.mq5`). Object prefix `SES_`.
 ## Purpose
 
 Galib trades pullbacks in the direction of the bigger picture. On the BUY side (price above today's pivot point and the 20 SMA higher than 5 candles ago, since 1.26), price pulls back to the 20 SMA (or within a hair of it) and StochDivergence's blue line reaches 20 or below. Then a bullish engulfing closes at or beyond the 78.6% fib level of its own range, with the blue line still below 50 on that candle (1.33). The SELL side is the mirror case, with the blue line at 80 or above, and above 50 on the engulfing candle. The trigger also closes on the trade side of the M30 EMA 200: above it for a BUY, below for a SELL. Once the day has reached DailyPivots' R3 or S3, nothing more on that pair until the next day. The scanner watches for that on the 28 FX pairs:
@@ -386,7 +386,7 @@ A port of `Detect()` in CandleSetups 3.10 (separate repo, `CandleSetups.mq5`): i
   - **Why:** when the PC wakes from sleep, CSM's and FMM's last updates are hours old until their 1-second timers run again, a few seconds later. Before 1.10 the scanner's timer sometimes ran first and popped up "alerts paused" and, seconds later, "alerts resumed", and could push both. This happened twice on Saturday 24 October, at the PC's 02:50 and 07:46 wakes (Experts log and Windows' power log). Reloading CSM or FMM could do the same, since they delete their variables when they unload.
   - **Gaps in the scanner's own reading:** if it didn't read the lists for more than a minute (PC asleep, terminal frozen), the minute starts again. A PC that wakes, sleeps and wakes again before the lists update doesn't count its sleep as missing time.
 - **When lists are missing:** the header's lists line shows `(built in)` after the mode and each list as `ready`, `loading` or `off` (1.37; `live`, `wait` or `off` until 1.36, which read as if CSM and FMM were running), and `PAUSED` when the lists the mode needs are off (`ListsPaused`). With Both, that is either list off (until 1.35, CSM and FMM both had to run). With Either, it is both off. The line is amber while a list it needs is off. When it goes `PAUSED`, one popup says alerts are paused, and another says when they resume. Start-up gets the same minute.
-- **Grid:** signals and touches that the mode wouldn't alert on are grey. A pair with neither direction allowed has a grey name. The `C` / `F` columns show `▲` / `▼` / `·`, or `?` when that list isn't live.
+- **Grid:** signals and touches that the mode wouldn't alert on are grey. A pair with neither direction allowed has a grey name; the header counts the others as eligible (1.38). The `C` / `F` columns show `▲` / `▼` / `·`, or `?` when that list isn't live.
 
 ## Alerts (`CheckNew`, `IsFresh`, `SendAlerts`)
 
@@ -594,7 +594,7 @@ MT5's `SendNotification` sends a push to the MT5 app of the MetaQuotes ID entere
 ## Panel
 
 ```
-SMA20 ENGULF + STO 20/80  |  28 pairs x 7 TF  |  2 buy  1 sell
+SMA20 ENGULF + STO 20/80  |  6/28 pairs eligible  |  2 buy  1 sell
 Alerts: CSM and FMM lists (built in)  |  CSM ready  |  FMM ready
 Scan 09:41:05  |  push on  |  click a cell to open
 PAIR    D C F  M5      M6      M10     M12     M15     M20     M30
@@ -607,7 +607,7 @@ AUDJPY  ▲ · ·  ·       ·       ·       ·       ·       ·       ·
 
 | Part | Detail |
 |---|---|
-| Header | SMA period, `+ STO 20/80` while the stochastic filter is on, pairs × timeframes, the BUY / SELL count the lists allow. Tooltip: the direction rule, the trigger and its close rule, the touch tolerance and the stochastic settings. |
+| Header | SMA period, `+ STO 20/80` while the stochastic filter is on, the eligible pairs out of all (1.38, Galib's request; pairs × timeframes until 1.37), the BUY / SELL count the lists allow. Eligible: a pair the list mode lets alert now in either direction (`Allowed`), the bright names; with Both, `C` and `F` show the same arrow. `?` while a list the mode uses is loading; with All pairs, every pair found. Tooltip: the eligible pairs under BUY / SELL, then the direction rule, the trigger and its close rule, the touch tolerance and the stochastic settings. |
 | Lists line | the mode with `(built in)` and each list's state, `ready` / `loading` / `off` (1.37; `live` / `wait` / `off` 1.10–1.36; amber when a list the mode needs is off). Tooltip: what each word means and the list check's totals |
 | Info | last scan (local time), history still loading, `push on` / `PUSH NOT SET UP` (amber; tooltip: the fix), "click a cell to open" |
 | Columns | PAIR (8), D (2), C (2), F (3), one 8-character column per timeframe: 70 characters with 7 timeframes |
@@ -941,6 +941,7 @@ These are 1.11's rules on 12–23 October (9.5 trading days).
 | `EB_PrevOppColor` off again (1.19, Galib's choice) | 1.18 turned it on (row below), but that dropped his EURCAD M6 winner of 23 Oct with nothing else alerting it. Off by default; on is one input away. |
 | `EB_PrevOppColor` on (1.18 only, Galib's strict requirement then) | A bearish engulfing means a bearish candle engulfing a bullish one; CandleSetups' default also counted a big candle swallowing a smaller one of the same colour. On the replay it cut about a third of signals and alerts. It dropped two of his trades: EURCAD M6 on 23 Oct (+2.65 R), and EURNZD M3, which isn't scanned. |
 | `EB_SkipIfOutside` off (Galib's choice) | An engulfing that also takes out the previous high and low is still a pullback entry; CandleSetups only hides it to avoid two arrows on one candle. |
+| Eligible pairs in the header instead of pairs × timeframes (1.38, Galib's request) | He wanted to see how many pairs can alert. The timeframes are the column headers anyway, and the header stays under 70 characters (69 at most, with 12 buy and 12 sell). Eligible goes by the lists alone, the same rule as the bright names; the daily bias, EMA and R3 / S3 can still stop a signal on an eligible pair, and the `D` column shows those. |
 | `ready` / `loading` and `(built in)` on the lists line (1.37) | With the lists built in, 1.36's `CSM live | FMM live` read as if the two indicators were running; Galib asked why it still said live. The words now describe the built-in lists. |
 | Lists built in with the indicators' own include files (1.36, Galib's request) | He wants the scanner to work alone. Including the two math files unchanged keeps the lists the indicators' by construction, where a copy could drift; namespaces let both files live in one program. The list rules on top are a few lines, copied; the live check against the indicators catches a slip. |
 | Lists via global variables written by CSM and FMM (1.00–1.35) | Galib keeps both open. Recomputing their lists here would need their inputs copied and kept equal; reading their panels' text would break with any layout change. A heartbeat shows when one isn't running. |
@@ -958,7 +959,7 @@ These are 1.11's rules on 12–23 October (9.5 trading days).
 There is no way to run MT5 from a script, so test on a chart after deploying.
 
 1. `deploy.ps1` ends with `0 errors, 0 warnings` in every terminal.
-2. Add the scanner to any chart; CurrencyStrengthMatrix and FxMomentumMatrix_H1 don't need to run (1.36). Within seconds the grid shows 28 pairs × 7 timeframes, `··` clears, and the lists line shows `CSM ready | FMM ready` (`loading` for a few seconds while H4 / H2 load).
+2. Add the scanner to any chart; CurrencyStrengthMatrix and FxMomentumMatrix_H1 don't need to run (1.36). Within seconds the grid shows 28 pairs × 7 timeframes, `··` clears, and the lists line shows `CSM ready | FMM ready` (`loading` for a few seconds while H4 / H2 load). The header's `n/28 pairs eligible` equals the number of bright pair names (with Both, the rows whose `C` and `F` show the same arrow), and its tooltip names them under BUY / SELL; `?/28` while loading (1.38).
 3. With CSM and FMM open too: the `C` column matches CSM's POTENTIAL TRADES (▲ for BUY rows, ▼ for SELL rows); the `F` column matches FMM's UPTRENDS / DOWNTRENDS.
    - **Experts log:** it says the scanner is checking against them.
    - **Lists tooltip:** it counts the comparisons, with `none differed`.

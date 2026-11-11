@@ -128,7 +128,7 @@ Full details (how scanning, the trend engine and alerts work, every input, desig
 Pullback entries on the 28 FX pairs, in the direction of the daily bias with the 20 SMA sloping the same way. Above today's pivot point (DailyPivots' BULLISH) with the SMA rising, price dips to the 20 SMA (or within a hair of it) and StochDivergence's blue line reaches 20 or below. Then a bullish engulfing closes with the blue line still below 50: BUY. Below the pivot point with the SMA falling it's the mirror case, with the blue line at 80 or above, and above 50 on the engulfing candle: SELL. Attach it to any chart (the chart's symbol doesn't matter):
 
 ```
-SMA20 ENGULF + STO 20/80  |  28 pairs x 7 TF  |  2 buy  1 sell
+SMA20 ENGULF + STO 20/80  |  6/28 pairs eligible  |  2 buy  1 sell
 Alerts: CSM and FMM lists (built in)  |  CSM ready  |  FMM ready
 Scan 09:41:05  |  push on  |  alerts till 19:00  |  Ledger OK
 PAIR    D C F  M5      M6      M10     M12     M15     M20     M30
@@ -175,7 +175,8 @@ AUDCHF  ▼ · ▼  ▼       SELL~ 2 ─       ▼       ▼ touch ▼       �
   - **Built in (1.36):** the scanner builds both lists itself with CSM's and FMM's own code (`CurrencyStrengthCore.mqh`, `IndexMomentumCore.mqh`, included unchanged) and their default settings, the same as on your FTMO charts. So neither indicator has to run. Until 1.35 both had to be open on the same terminal.
   - **Checked against them:** while CSM or FMM still run, the scanner compares its lists with theirs. A `list check:` line in the Experts log names any pair that differed, with its numbers, and the lists tooltip counts the comparisons. A pair right at the line can differ for a second, because both use the forming H1 candle.
   - On your trades: of the 27 the scanner catches, "Both" still alerts on 23. On the other 4, FMM was just under its 0.5 threshold.
-  - The header shows each list as `ready` once its H1 / H4 (CSM) or H1 / H2 (FMM) candles have loaded, `loading` before that, and after a minute `off` (1.37; `live` / `wait` / `off` until 1.36). When the lists the mode needs are off, alerts pause, with one popup.
+  - The header shows each list as `ready` once its H1 / H4 (CSM) or H1 / H2 (FMM) candles have loaded, `loading` before that, and after a minute `off` (1.37; `live` / `wait` / `off` until 1.36).
+  - **Eligible (1.38):** the header's `6/28 pairs eligible` counts the pairs the lists let alert now, the bright names (with Both, `C` and `F` agree). Hover it for the pairs under BUY / SELL. The daily bias, EMA and R3 / S3 can still stop a signal on one of them; the `D` column shows that. When the lists the mode needs are off, alerts pause, with one popup.
 - **Alerts:** one MT5 popup when a BUY / SELL candle closes, only while it's the latest closed candle. Reloading doesn't repeat an alert.
   - **Timing (1.14):** the alert comes about 1–3 seconds after the candle closes. In the first seconds of each minute the scanner checks every second and rebuilds the lists each time; it goes by the first build after the close (until 1.35, CSM's and FMM's first update), so the lists are the ones you see.
   - **Late joins (1.15–1.16):** no popup or push more than 15 seconds after the candle close. That's a pair that joined the lists after the close, like CADCHF on 26 October, 3–5 minutes late. Those signals go into the forward-test log as `late`. "Alert only within N seconds of the candle close" sets the limit (0 = none).

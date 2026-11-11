@@ -90,6 +90,13 @@ Versions match `#property version` in each `.mq5`.
 
 ## SmaEngulfScanner
 
+### 1.38 (2026-11-11)
+- **The header counts the eligible pairs** (Galib's request): `SMA20 ENGULF + STO 20/80  |  6/28 pairs eligible  |  2 buy  1 sell`, instead of `28 pairs x 7 TF`.
+  - **Eligible:** a pair the list mode lets alert now in either direction, the same rule as the bright pair names. With Both (the default), CSM and FMM have it the same way.
+  - **`?/28`** while a list the mode uses is still loading; with All pairs, every pair found at the broker.
+  - **Tooltip:** the eligible pairs under BUY / SELL, before the direction rule.
+- **Display only:** the signal, list and alert rules are 1.37's.
+
 ### 1.37 (2026-11-11)
 - **The lists line describes the built-in lists** (Galib asked why it still said `CSM live | FMM live`): it reads `Alerts: CSM and FMM lists (built in)  |  CSM ready  |  FMM ready`. `ready` means the list's H1 / H4 (CSM) or H1 / H2 (FMM) candles have loaded and it is rebuilt every scan; `loading` (was `wait`) means they are still loading, and `off` still loading after a minute. Until 1.36 the words were `live` / `wait` / `off`, from when the lists came from the running indicators.
 - **Lists tooltip:** explains `ready` too.
