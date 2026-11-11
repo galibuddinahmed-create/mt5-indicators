@@ -4,6 +4,12 @@ Versions match `#property version` in each `.mq5`.
 
 ## BandReversalScanner
 
+### 1.02 (2026-11-11)
+- **Ledger link** (Galib's request: Ledger should pick up its alerts as it does SmaEngulfScanner's): SmaEngulfScanner 1.21's link, copied. Every 10 s, and right after each alert, it writes a heartbeat `<server>_scanner.json` beside its alert log, and it reads Ledger's `ledger.txt` back from the same folder.
+- **Info line:** ends with `Ledger OK`, or in the warning colour `LEDGER OFF` / `LEDGER BEHIND` / `RESTART MT5`; the tooltip says what each means. New input "Ledger link" (on).
+- **Ledger 1.17** reads `BandReversalScanner\<server>_alerts.csv` beside SmaEngulfScanner's log and keeps the two scanners' alerts apart. Each scanner can be turned off in Ledger's Settings → Scanner alerts.
+- **Nothing else changed:** the signal, list, window and alert rules are 1.01's.
+
 ### 1.01 (2026-11-11)
 - **The panel counts the eligible pairs** (Galib's request): the lists line reads `Eligible: 15/28 pairs, on neither list  |  CSM ready  |  FMM ready` (1.00: `Alerts: pairs on neither list (built in)  |  ...`).
   - **The count:** pairs found at the broker that the list rule lets alert now, at least one way; `?` while a list loads.

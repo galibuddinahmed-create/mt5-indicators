@@ -26,10 +26,14 @@
 //|  If those change there, port the change here by hand.            |
 //|  1.01: the lists line counts the pairs the list rule lets alert  |
 //|  ("Eligible: 15/28 pairs"), and its tooltip names them.          |
+//|  1.02: the Ledger link, as SmaEngulfScanner's: a heartbeat for   |
+//|  Ledger (<server>_scanner.json in the log folder), Ledger's      |
+//|  ledger.txt read back, and its status on the info line.          |
 //|  Design notes: docs/BandReversalScanner.md.                      |
 //+------------------------------------------------------------------+
 #property copyright   "Galib"
-#property version     "1.01"
+#property version     "1.02"
+#define   BRS_VERSION   "1.02"   // keep equal to #property version: the heartbeat tells Ledger which copy runs
 #property description "The 28 FX pairs on the timeframes you pick: a close outside the outer Bollinger Band while the bands are"
 #property description "wide, then an engulfing back the other way (SmaEngulfScanner's rules), with StochDivergence's blue line at or"
 #property description "above 80 (SELL) / at or below 20 (BUY). Alerts from the Asia open to an hour before the Frankfurt open, by"
@@ -155,6 +159,7 @@ input bool   InpAlerts         = true;     // Popup alert on a new BUY / SELL
 input bool   InpPush           = true;     // Push to your phone (MT5 app; MetaQuotes ID in Tools > Options > Notifications)
 input bool   InpPrintToLog     = true;     // Print the signals to the Experts log when they change
 input bool   InpLogSignals     = true;     // Alert log: every alert to a CSV (Common\Files\BandReversalScanner\<server>_alerts.csv)
+input bool   InpLedgerLink     = true;     // Ledger link: a heartbeat for Ledger, and Ledger's status on the info line
 input bool   InpAlertWindow    = true;     // Alerts only Monday to Friday, from the Asia open to before the Frankfurt open (daylight saving followed)
 input bool   InpMondays        = true;     // Alerts on Mondays too
 input string InpAsiaOpen       = "09:00";  // Asia (Tokyo) open, Tokyo time
@@ -287,6 +292,10 @@ namespace BrsFmm
 #define GV_PREFIX     "BRS_A_"
 #define GV_SCROLL     "BRS_S_"
 #define LOG_DIR       "BandReversalScanner"   // alert log folder in Common\Files
+#define LEDGER_FILE   "ledger.txt"            // Ledger's heartbeat in LOG_DIR (1.02)
+#define BEAT_SECONDS  10                      // heartbeat written and ledger.txt read every N seconds
+#define LEDGER_FRESH  60                      // s: Ledger counts as running while it rewrote ledger.txt this recently
+#define LEDGER_LAG    30                      // s Ledger may take to read an alert before it counts as behind
 #define POP_TAG       "Band reversal: "       // popups start with this
 #define PUSH_TAG      "Band rev: "            // pushes start with this
 #define LIST_GRACE    60           // s a list may be gone (PC waking up) before it counts as off
@@ -304,6 +313,12 @@ namespace BrsFmm
 #define PUSH_OK       0
 #define PUSH_OFF      1            // "Enable Push notifications" is off in MT5's options
 #define PUSH_NO_ID    2            // no MetaQuotes ID entered in MT5's options
+
+//--- Ledger (LedgerState, 1.02)
+#define LEDGER_OK     0            // Ledger is running and has the last alert
+#define LEDGER_OFF    1            // no ledger.txt from Ledger for LEDGER_FRESH s
+#define LEDGER_BEHIND 2            // the last alert is LEDGER_LAG s old and Ledger doesn't have it
+#define LEDGER_NEWER  3            // Ledger found a newer BandReversalScanner installed: MT5 must reload it
 
 //--- a CSM / FMM list (ListState)
 #define LIST_LIVE     0
@@ -406,6 +421,18 @@ string          g_pushQueue[];           // phone messages waiting to be sent, o
 datetime        g_lastPush     = 0;      // local time of the last push attempt
 int             g_pushState    = PUSH_OK; // PUSH_*, checked every scan while push is on
 bool            g_pushWarned   = false;  // the "not set up" popup has been shown
+datetime        g_started      = 0;      // Ledger link (1.02): TimeGMT() at start-up
+datetime        g_lastBeat     = 0;      // local time of the last heartbeat
+string          g_lastAlertId  = "";     // the last alert written to the log
+datetime        g_lastAlertUtc = 0;      // ...when it went out, UTC
+int             g_alertsToday  = 0;      // alerts logged since midnight, this PC's clock
+int             g_alertsDay    = 0;      // the day they count for, yyyymmdd
+int             g_ledgerState  = LEDGER_OFF;
+long            g_ledgerSent   = 0;      // ledger.txt: when Ledger last wrote it, UTC ms
+string          g_ledgerVer    = "";     // ...Ledger's version
+string          g_ledgerHas    = "";     // ...the newest alert it holds for this server
+long            g_ledgerHasUtc = 0;      // ...when that alert went out, UTC ms
+string          g_installed    = "";     // ...the newest BandReversalScanner it found installed
 int             g_openMin      = 540;    // when alerts start: InpAsiaOpen, minutes after midnight Tokyo time
 int             g_closeMin     = 420;    // when alerts end: InpFrankfurtOpen - InpStopBefore, minutes after midnight Frankfurt time
 string          g_bkName[];              // broker symbols, for the name scan at start-up
@@ -523,6 +550,8 @@ int OnInit()
    if(GlobalVariableCheck(gv))
       g_scroll = (int)GlobalVariableGet(gv);
 
+   g_started  = TimeGMT();
+   g_lastBeat = 0;           // first heartbeat with the first timer
    UpdateLists();
    DrawPanel();
    SetTimer(1);              // first scan almost immediately
@@ -570,6 +599,7 @@ void OnTimer()
    // a 1-second timer: scan every second in the first seconds of each
    // minute, when candles close, otherwise every InpRescanSeconds (at
    // most 5 s while history for some pairs is still downloading)
+   LinkTick();
    int  normal  = MathMax(InpRescanSeconds, 2);
    bool loading = (g_pending > 0 && g_retries < MAX_RETRIES);
    bool due     = (g_lastScan == 0 || TimeLocal() - g_lastScan >= (loading ? MathMin(5, normal) : normal));
@@ -2115,8 +2145,9 @@ void LogAlert(const int p, const int t)
                          "close_pct,band,width_x,stoch,csm,fmm,list_mode\r\n");
    int      dg   = g_rows[p].digits;
    int      dir  = g_cells[k].sigDir;
+   datetime sent = TimeGMT();
    FileWriteString(h, StringFormat("%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%.0f,%s,%.2f,%.1f,%s,%s,%s\r\n",
-                                   id, IsoTime(TimeGMT()), IsoTime(TimeLocal()), IsoTime(btUtc),
+                                   id, IsoTime(sent), IsoTime(TimeLocal()), IsoTime(btUtc),
                                    g_rows[p].name, g_rows[p].sym, TfName(g_tfs[t]), dir > 0 ? "BUY" : "SELL",
                                    TriggerText(g_cells[k].sigKind, g_cells[k].sigMid),
                                    DoubleToString(g_cells[k].sigPx, dg), DoubleToString(g_cells[k].sigHi, dg),
@@ -2124,6 +2155,195 @@ void LogAlert(const int p, const int t)
                                    DoubleToString(g_cells[k].bandLevel, dg), g_cells[k].bandX, g_cells[k].sigSto,
                                    LogList(g_csmLive, g_rows[p].csm), LogList(g_fmmLive, g_rows[p].fmm), ModeText()));
    FileClose(h);
+
+   // tell Ledger at once (1.02), so the panel can show whether it got this one
+   g_lastAlertId  = id;
+   g_lastAlertUtc = sent;
+   CountToday();
+   g_alertsToday++;
+   if(InpLedgerLink)
+      WriteStatus();
+  }
+
+//+------------------------------------------------------------------+
+//| Ledger link (1.02, SmaEngulfScanner 1.21's). The channel is files |
+//| in Common\Files\LOG_DIR, as an indicator can't use sockets or     |
+//| WebRequest:                                                       |
+//|   <server>_scanner.json  here -> Ledger: a heartbeat every        |
+//|                          BEAT_SECONDS and after each alert        |
+//|   ledger.txt             Ledger -> here: what it has received     |
+//| Ledger (1.17+) watches the folder, so an alert reaches it in about|
+//| a second.                                                         |
+//+------------------------------------------------------------------+
+void LinkTick()
+  {
+   if(!InpLedgerLink || TimeLocal() - g_lastBeat < BEAT_SECONDS)
+      return;
+   g_lastBeat = TimeLocal();
+   WriteStatus();
+   int before = g_ledgerState;
+   ReadLedger();
+   if(g_ledgerState != before)
+      DrawPanel();
+  }
+
+//+------------------------------------------------------------------+
+// g_alertsToday counts from this PC's midnight, as Ledger's count does
+void CountToday()
+  {
+   MqlDateTime d;
+   TimeToStruct(TimeLocal(), d);
+   int day = d.year * 10000 + d.mon * 100 + d.day;
+   if(day != g_alertsDay)
+     {
+      g_alertsDay   = day;
+      g_alertsToday = 0;
+     }
+  }
+
+//+------------------------------------------------------------------+
+// The heartbeat: written to a .tmp file, then moved over the old one,
+// so Ledger never reads half of it. Times are UTC in ms (as Ledger's).
+// If Ledger has the file open just then, the next beat replaces it.
+void WriteStatus()
+  {
+   CountToday();
+   string base = LOG_DIR + "\\" + LogServer() + "_scanner";
+   int h = FileOpen(base + ".tmp", FILE_WRITE | FILE_TXT | FILE_ANSI | FILE_COMMON);
+   if(h == INVALID_HANDLE)
+      return;
+   long gmtOff = (long)TimeLocal() - (long)TimeGMT();
+   FileWriteString(h, StringFormat("{\"v\":1,\"scanner\":\"%s\",\"server\":\"%s\",\"terminal\":\"%s\",\"started\":%I64d,"
+                                   "\"sent\":%I64d,\"last_scan\":%I64d,\"alerts_today\":%d,\"last_alert_id\":\"%s\","
+                                   "\"last_alert_utc\":%I64d,\"alert_log\":%s}",
+                                   BRS_VERSION, LogServer(), TerminalId(), (long)g_started * 1000,
+                                   (long)TimeGMT() * 1000, g_lastScan == 0 ? 0 : ((long)g_lastScan - gmtOff) * 1000,
+                                   g_alertsToday, g_lastAlertId, (long)g_lastAlertUtc * 1000,
+                                   InpLogSignals ? "true" : "false"));
+   FileClose(h);
+   FileMove(base + ".tmp", FILE_COMMON, base + ".json", FILE_COMMON | FILE_REWRITE);
+  }
+
+//+------------------------------------------------------------------+
+// this terminal's data folder name (32 hex characters), which Ledger
+// matches to the MT5 windows it sees open
+string TerminalId()
+  {
+   string path = TerminalInfoString(TERMINAL_DATA_PATH);
+   int    cut  = -1;
+   for(int i = StringLen(path) - 1; i >= 0; i--)
+      if(StringGetCharacter(path, i) == '\\')
+        {
+         cut = i;
+         break;
+        }
+   return(StringSubstr(path, cut + 1));
+  }
+
+//+------------------------------------------------------------------+
+// Ledger's heartbeat: key=value lines (v, ledger, sent, scanner_installed,
+// then <server>.last_alert, .last_alert_utc, .received, .alerts_today).
+// While Ledger is rewriting it the file can't be opened; the values
+// read last time stay until the next beat.
+void ReadLedger()
+  {
+   int h = FileOpen(LOG_DIR + "\\" + LEDGER_FILE, FILE_READ | FILE_TXT | FILE_ANSI | FILE_COMMON | FILE_SHARE_READ | FILE_SHARE_WRITE);
+   if(h != INVALID_HANDLE)
+     {
+      string me = LogServer() + ".";
+      long   sent = 0, hasUtc = 0;
+      string ver = "", has = "", inst = "";
+      while(!FileIsEnding(h))
+        {
+         string line = FileReadString(h);
+         StringReplace(line, "\r", "");
+         int eq = StringFind(line, "=");
+         if(eq <= 0)
+            continue;
+         string key = StringSubstr(line, 0, eq), val = StringSubstr(line, eq + 1);
+         if(key == "sent")
+            sent = StringToInteger(val);
+         else if(key == "ledger")
+            ver = val;
+         else if(key == "scanner_installed")
+            inst = val;
+         else if(key == me + "last_alert")
+            has = val;
+         else if(key == me + "last_alert_utc")
+            hasUtc = StringToInteger(val);
+        }
+      FileClose(h);
+      if(sent > 0)
+        {
+         g_ledgerSent   = sent;
+         g_ledgerVer    = ver;
+         g_ledgerHas    = has;
+         g_ledgerHasUtc = hasUtc;
+         g_installed    = inst;
+        }
+     }
+   g_ledgerState = LedgerState();
+  }
+
+//+------------------------------------------------------------------+
+int LedgerState()
+  {
+   long now = (long)TimeGMT() * 1000;
+   if(g_ledgerSent == 0 || now - g_ledgerSent > LEDGER_FRESH * 1000)
+      return(LEDGER_OFF);
+   if(g_installed != "" && VersionNewer(g_installed, BRS_VERSION))
+      return(LEDGER_NEWER);
+   if(g_lastAlertId != "" && g_ledgerHasUtc < (long)g_lastAlertUtc * 1000 && TimeGMT() - g_lastAlertUtc > LEDGER_LAG)
+      return(LEDGER_BEHIND);
+   return(LEDGER_OK);
+  }
+
+//+------------------------------------------------------------------+
+// "1.03" newer than "1.02"? Dotted numbers compared part by part.
+bool VersionNewer(const string a, const string b)
+  {
+   string pa[], pb[];
+   int na = StringSplit(a, '.', pa), nb = StringSplit(b, '.', pb);
+   for(int i = 0; i < MathMax(na, nb); i++)
+     {
+      long x = i < na ? StringToInteger(pa[i]) : 0;
+      long y = i < nb ? StringToInteger(pb[i]) : 0;
+      if(x != y)
+         return(x > y);
+     }
+   return(false);
+  }
+
+//+------------------------------------------------------------------+
+// the info line's last part, and its tooltip
+string LedgerText()
+  {
+   switch(g_ledgerState)
+     {
+      case LEDGER_OK:     return("Ledger OK");
+      case LEDGER_BEHIND: return("LEDGER BEHIND");
+      case LEDGER_NEWER:  return("RESTART MT5");
+     }
+   return("LEDGER OFF");
+  }
+
+string LedgerTip()
+  {
+   switch(g_ledgerState)
+     {
+      case LEDGER_OK:
+         return(" Ledger " + g_ledgerVer + " is receiving the alerts"
+                + (g_ledgerHas != "" ? " (newest it has: " + g_ledgerHas + ")." : "."));
+      case LEDGER_BEHIND:
+         return(" Ledger hasn't received the last alert (" + g_lastAlertId + ") after " + IntegerToString(LEDGER_LAG)
+                + " s. Check Ledger's sidebar; the alert is in the log, so Ledger reads it later.");
+      case LEDGER_NEWER:
+         return(" BandReversalScanner " + g_installed + " is installed, but this chart still runs " + BRS_VERSION
+                + ". Close and reopen MT5 to load it.");
+     }
+   return(" Ledger isn't running (no word from it for over a minute), it is older than 1.17, or BandReversalScanner is"
+          " turned off in Ledger's Settings > Scanner alerts. Alerts still go to the log, and Ledger reads them when it"
+          " starts or the scanner is turned on again (alerts from while it was off stay out of Ledger's figures).");
   }
 
 //+------------------------------------------------------------------+
@@ -2358,8 +2578,10 @@ void DrawPanel()
       info = "Scan " + TimeToString(g_lastScan, TIME_MINUTES | TIME_SECONDS)
              + (g_pending > 0 ? StringFormat("  |  loading: %d", g_pending) : "")
              + (!InpPush ? "" : (g_pushState == PUSH_OK ? "  |  push on" : "  |  PUSH NOT SET UP"))
-             + (InpAlertWindow ? "  |  " + WindowState() : (MondayOff() ? "  |  no alerts on Mondays" : "  |  click a cell to open"));
-   bool pushWarn = InpPush && g_pushState != PUSH_OK;
+             + (InpAlertWindow ? "  |  " + WindowState() : (MondayOff() ? "  |  no alerts on Mondays" : "  |  click a cell to open"))
+             + (InpLedgerLink ? "  |  " + LedgerText() : "");
+   bool pushWarn   = InpPush && g_pushState != PUSH_OK;
+   bool ledgerWarn = InpLedgerLink && g_ledgerState != LEDGER_OK;
    string infoTip = !InpPush ? "Phone notifications are off (input \"Push to your phone\")."
                     : (pushWarn ? "Phone notifications can't be sent: " + PushProblem() + ". " + PushHowTo()
                        : "BUY / SELL alerts also go to the MT5 app on your phone (MetaQuotes ID in Tools > Options > Notifications). "
@@ -2371,7 +2593,9 @@ void DrawPanel()
                  + " on this PC's clock; daylight saving is followed. "
                  "Outside it the grid still shows every signal, but there's no popup or push.";
    if(!InpMondays)
-      infoTip += " On Mondays (Tokyo time) the grid still shows every signal, but nothing alerts or goes to the alert log.";
+      infoTip += " On Mondays (Tokyo time) the grid still shows every signal, but nothing alerts or goes to the alert log, so Ledger doesn't record them.";
+   if(InpLedgerLink)
+      infoTip += LedgerTip();
    string legend = "+ strong ~ weak TL break | n candles ago | band: closed outside | C F";
    string foot   = scroll ? StringFormat("Rows %d-%d of %d  |  mouse wheel or arrows to scroll", first + 1, first + visible, total) : "";
    int    csmSt     = CsmState();
@@ -2421,7 +2645,7 @@ void DrawPanel()
    y += g_lineH;
    CreateLabel(PREFIX + "lists", x, y, lists, listsWarn ? InpBandColor : InpInfoColor, ListsTip());
    y += g_lineH;
-   CreateLabel(PREFIX + "info", x, y, info, pushWarn ? InpBandColor : InpInfoColor, infoTip);
+   CreateLabel(PREFIX + "info", x, y, info, (pushWarn || ledgerWarn) ? InpBandColor : InpInfoColor, infoTip);
    y += g_lineH;
 
    // column headers

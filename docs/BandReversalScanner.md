@@ -2,7 +2,7 @@
 
 Everything needed to change this indicator safely: what it does, how each part works, why it works that way, and what to test. User-facing basics are in the [README](../README.md#bandreversalscanner). Version history is in [CHANGELOG.md](../CHANGELOG.md).
 
-Current version: **1.01** (`#property version` in `BandReversalScanner.mq5`). Object / global-variable prefix `BRS_`.
+Current version: **1.02** (`#property version` and `BRS_VERSION` in `BandReversalScanner.mq5`; keep them equal, as the heartbeat tells Ledger which copy runs). Object / global-variable prefix `BRS_`.
 
 ## Purpose
 
@@ -32,7 +32,7 @@ Decisions Galib made (2026-11-11):
 
 Also dropped (Claude's choices, each easy to bring back):
 - **Busy days / FXVolIndex:** they belonged to SES's London window.
-- **The Ledger link:** Ledger watches SES's own folder.
+- **The Ledger link:** dropped in 1.00, back in 1.02 (Galib asked for Ledger to pick up these alerts as it does SES's). See [Ledger link](#ledger-link-linktick-writestatus-readledger-102).
 - **The check against the running CSM / FMM:** the lists are SES's code, which SES already checks.
 
 Kept as information only: the **trendline break** (`TlBreakAt`, `InpTlOnly` off). Most of Galib's reversal trades in Ledger carry the "short term trendline break" tag. SES's rule was tuned on his hand lines, reversals included (`research/tlb_test/`). It never adds or removes a signal.
@@ -163,7 +163,16 @@ From `InpAsiaOpen` (09:00) Tokyo time to `InpFrankfurtOpen` (08:00) − `InpStop
 | `stoch` | the stochastic's extreme in the window |
 | `csm`, `fmm`, `list_mode` | each list for the pair (`+1`, `-1`, `0`, `?`), and the rule |
 
-Ledger doesn't read this file. It reads SES's folder, and its parser isn't in this repo. Galib would add it on Ledger's side.
+Ledger 1.17+ reads this file (`parseAlertsCsv` with `scanner: 'brs'` in Ledger's `shared/alerts.js`). It stores these ids with `BRS:` in front, so the same pair, timeframe and candle from SES and from here are two alerts, and it never puts the two scanners' alerts in one setup. Keep the columns' names: Ledger reads them by name, not position.
+
+### Ledger link (`LinkTick`, `WriteStatus`, `ReadLedger`, 1.02)
+
+SES 1.21's link, copied with `BRS_VERSION` and this scanner's name in the texts. The channel is files in `Common\Files\BandReversalScanner`, as an indicator can't use sockets or WebRequest. Ledger watches the folder, so an alert reaches it in about a second.
+
+- **`<server>_scanner.json`** (here → Ledger): `{v, scanner, server, terminal, started, sent, last_scan, alerts_today, last_alert_id, last_alert_utc, alert_log}`, times UTC in ms. Written every `BEAT_SECONDS` (10) from `OnTimer` and right after each alert, to a `.tmp` file first, then moved over the old one. `terminal` is the data folder's name, which Ledger matches to the open MT5 windows.
+- **`ledger.txt`** (Ledger → here): SES's format, with `scanner_installed` the newest BandReversalScanner `#property version` Ledger finds in the terminals' `MQL5\Indicators`. Read every 10 s.
+- **Info line** (`LedgerText`, `LedgerTip`): `Ledger OK`; or in the band colour `LEDGER OFF` (no `ledger.txt` for over a minute: Ledger closed, older than 1.17, or this scanner turned off in its Settings → Scanner alerts), `LEDGER BEHIND` (the last alert is over 30 s old and Ledger's newest is older) or `RESTART MT5` (Ledger found a newer version installed than this chart runs). Input `InpLedgerLink` (on) turns the link off.
+- **On Ledger's side** (1.17): the sidebar says `Band reversal · live · 2 today`. Ledger warns (at most once an hour) when the heartbeat stops while MT5 is open, or when the alert log is written without a heartbeat after 1.02 is installed (an old copy still loaded).
 
 ## Tested on the replay (`research/brs_test/brs_replay.js`, not in git)
 
@@ -213,7 +222,8 @@ Port changes by hand; nothing here is shared through an include except the two l
 
 | Function | Does |
 |---|---|
-| `OnInit` / `OnDeinit` / `OnTimer` / `OnChartEvent` | as SES, without the Ledger link; a click opens the chart with `InpTemplate` |
+| `OnInit` / `OnDeinit` / `OnTimer` / `OnChartEvent` | as SES; a click opens the chart with `InpTemplate` |
+| `LinkTick`, `CountToday`, `WriteStatus`, `TerminalId`, `ReadLedger`, `LedgerState`, `VersionNewer`, `LedgerText`, `LedgerTip` | Ledger link (1.02), SES 1.21's |
 | `UpdateLists`, `Allowed`, `ListsUpdatedSince`, `ListsPaused`, `ModeText`, `ListsNote`, `ListsShort` | lists and the list rule |
 | `WindowOn`, `WindowDay`, `MondayOff`, `NextWindow`, `InAlertWindow`, `WindowText`, `QuietTill`, `WindowState` | alert window |
 | `Scan`, `BarsNeeded`, `EvalCell`, `ClearCell` | scanning |
@@ -229,3 +239,4 @@ Port changes by hand; nothing here is shared through an include except the two l
 2. **A rule change:** change `research/brs_test/brs_replay.js` the same way, rerun it (`SES_STITCH=1 SES_FROM=2026-09-14T00:00:00Z SES_TO=2026-10-31T00:00:00Z node brs_replay.js`), and update the table above.
 3. **A window change:** update and rerun `window_check.js`.
 4. **On a chart (Galib):** the grid fills, the lists line says ready, a `▼ band` cell matches a close above the upper band on that chart, and alerts come only in the window.
+5. **Ledger link (1.02):** after closing and reopening MT5, with Ledger 1.17+ running, the info line ends with `Ledger OK` within 10 s and Ledger's sidebar shows `Band reversal · live`. An alert appears on Ledger's Rejected trades, labelled "Band reversal", within a second or two. Quit Ledger: `LEDGER OFF` within about a minute.
