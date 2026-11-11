@@ -33,8 +33,10 @@
 //|  (CSM_L_*, FMMH1_L_*). While they run, it checks its lists       |
 //|  against theirs (InpListCheck, Experts log). 1.37: the lists line|
 //|  says "(built in)" and ready / loading / off, not live / wait.   |
-//|  1.38: the header counts the eligible pairs, those the lists let |
-//|  alert now (the bright names), instead of pairs x timeframes.    |
+//|  1.38: a count of the eligible pairs, those the lists let alert  |
+//|  now (the bright names); in the header in 1.38, at the start of  |
+//|  the lists line since 1.39 ("Eligible: 6/28 pairs, on both       |
+//|  lists"), as in BandReversalScanner 1.01. Its tooltip names them.|
 //|  Pivot stop (1.09): no signal once the day's high reached its    |
 //|  Fibonacci R3 or its low its S3 (DailyPivots' levels).           |
 //|  EMA filter (1.11): a BUY's trigger closes above the M30 EMA 200 |
@@ -80,8 +82,8 @@
 //|  Design notes: docs/SmaEngulfScanner.md.                         |
 //+------------------------------------------------------------------+
 #property copyright   "Galib"
-#property version     "1.38"
-#define   SES_VERSION   "1.38"   // keep equal to #property version: the heartbeat tells Ledger which copy runs
+#property version     "1.39"
+#define   SES_VERSION   "1.39"   // keep equal to #property version: the heartbeat tells Ledger which copy runs
 #property description "The 28 FX pairs on the timeframes you pick: pullbacks to the SMA 20, then an engulfing or outside bar"
 #property description "in the daily bias' direction (CandleSetups' rules), with StochDivergence's blue line at or below 20 (BUY) /"
 #property description "at or above 80 (SELL), and below / above 50 on the signal candle. Alerts on a new one, optionally"
@@ -3127,35 +3129,8 @@ void DrawPanel()
         }
 
    string sto   = InpStochFilter ? StringFormat(" + STO %.0f/%.0f", InpStochLow, InpStochHigh) : "";
-   // eligible pairs (1.38): the pairs the list mode lets alert now (the
-   // bright names); ? while a list the mode uses is still loading
-   int    elig    = 0;
-   string eligBuy = "", eligSell = "";
-   for(int p = 0; p < g_nRows; p++)
-     {
-      if(!g_rows[p].ok)
-         continue;
-      bool canBuy  = Allowed(p, 1);
-      bool canSell = Allowed(p, -1);
-      if(canBuy || canSell)
-         elig++;
-      if(canBuy)
-         eligBuy += (eligBuy == "" ? "" : ", ") + g_rows[p].name;
-      if(canSell)
-         eligSell += (eligSell == "" ? "" : ", ") + g_rows[p].name;
-     }
-   bool   eligKnown = (MissingText() == "");
-   string title = StringFormat("SMA%d ENGULF%s  |  %s/%d pairs eligible  |  %d buy  %d sell",
-                               InpMAPeriod, sto, eligKnown ? IntegerToString(elig) : "?", g_nRows, buys, sells);
-   string eligTip;
-   if(InpPairSource == SRC_ALL)
-      eligTip = StringFormat("Eligible: all %d pairs found at the broker (lists ignored). ", elig);
-   else if(!eligKnown)
-      eligTip = "Eligible: ? until the " + MissingText() + " has loaded. ";
-   else
-      eligTip = StringFormat("Eligible: %d of %d pairs are on the %s now as a buy or sell (bright names), the only ones that can alert."
-                             " BUY: %s. SELL: %s. ", elig, g_nRows, ModeText(),
-                             eligBuy == "" ? "none" : eligBuy, eligSell == "" ? "none" : eligSell);
+   string title = StringFormat("SMA%d ENGULF%s  |  %d pairs x %d TF  |  %d buy  %d sell",
+                               InpMAPeriod, sto, g_nRows, g_nTf, buys, sells);
    string lists = ListsLine();
    string info;
    if(g_lastScan == 0)
@@ -3216,7 +3191,7 @@ void DrawPanel()
 
    int x = InpX + pad;
    int y = InpY + pad;
-   string hdrTip = eligTip + "Direction: " + DirRuleText() + ". Trigger: CandleSetups' engulfing"
+   string hdrTip = "Direction: " + DirRuleText() + ". Trigger: CandleSetups' engulfing"
                    + (InpOutsideTrigger ? " or outside bar" : "")
                    + (InpCloseFib > 0.0 ? StringFormat(", closing at or beyond the %.1f%% fib level of its own range.", InpCloseFib) : ".")
                    + (InpMaxMiddle > 0 ? StringFormat(" The engulfed candle may be up to %d pin bars / hanging men back.", InpMaxMiddle) : "")
@@ -3551,12 +3526,16 @@ string BiasTip(const PairRow &r)
   }
 
 //+------------------------------------------------------------------+
-// "Alerts: CSM or FMM list (built in)  |  CSM ready  |  FMM loading"
+// "Eligible: 6/28 pairs, on both lists  |  CSM ready  |  FMM ready"
+// (1.39, BandReversalScanner 1.01's layout; "Alerts: CSM and FMM lists
+// (built in)  |  ..." in 1.37-1.38, the count in the header in 1.38)
 string ListsLine()
   {
    if(InpPairSource == SRC_ALL)
       return("Alerts: all pairs" + (InpTlOnly ? " + TL" : "") + " (CSM / FMM lists ignored)");
-   string s = "Alerts: " + ModeText() + " (built in)" + (InpTlOnly ? " + TL" : "")
+   int    e = EligibleCount();
+   string s = "Eligible: " + (e < 0 ? "?" : IntegerToString(e)) + "/" + IntegerToString(g_nRows) + " pairs, "
+              + RuleShort() + (InpTlOnly ? " + TL" : "")
               + "  |  CSM " + StateText(CsmState())
               + "  |  FMM " + StateText(FmmState());
    if(ListsPaused())
@@ -3565,12 +3544,64 @@ string ListsLine()
   }
 
 //+------------------------------------------------------------------+
+// the list mode in a few words, for the lists line (1.39)
+string RuleShort()
+  {
+   switch(InpPairSource)
+     {
+      case SRC_CSM:    return("on the CSM list");
+      case SRC_FMM:    return("on the FMM list");
+      case SRC_EITHER: return("on either list");
+      case SRC_BOTH:   return("on both lists");
+     }
+   return("all pairs");
+  }
+
+//+------------------------------------------------------------------+
+// pairs found at this broker that the list mode lets alert now, at least
+// one way (the bright names; 1.38, as BandReversalScanner 1.01); -1 while
+// a list the mode uses isn't built. All found pairs with All pairs.
+int EligibleCount()
+  {
+   if(MissingText() != "")
+      return(-1);
+   int n = 0;
+   for(int p = 0; p < g_nRows; p++)
+      if(g_rows[p].ok && (Allowed(p, 1) || Allowed(p, -1)))
+         n++;
+   return(n);
+  }
+
+//+------------------------------------------------------------------+
+// "Eligible now (6 of 28): AUDCAD (BUY only), EURJPY (SELL only), ..." for
+// the lists tooltip (1.39, BandReversalScanner 1.01's text)
+string EligibleText()
+  {
+   int e = EligibleCount();
+   if(e < 0)
+      return("Eligible: not known until the lists are ready. ");
+   string names = "";
+   for(int p = 0; p < g_nRows; p++)
+     {
+      if(!g_rows[p].ok)
+         continue;
+      bool buy = Allowed(p, 1), sell = Allowed(p, -1);
+      if(!buy && !sell)
+         continue;
+      names += (names == "" ? "" : ", ") + g_rows[p].name
+               + (buy && sell ? "" : (buy ? " (BUY only)" : " (SELL only)"));
+     }
+   return(StringFormat("Eligible now (%d of %d): %s. ", e, g_nRows, e == 0 ? "none" : names));
+  }
+
+//+------------------------------------------------------------------+
 string ListsTip()
   {
    string tl = InpTlOnly ? " + TL: only signals whose pattern broke a trendline alert (\"Alert only when the pattern broke a trendline\")." : "";
    if(InpPairSource == SRC_ALL)
       return("Every pair alerts. Set \"Alert only for pairs listed by\" to use CurrencyStrengthMatrix's or FxMomentumMatrix_H1's list." + tl);
-   return("A BUY alerts only when the " + ModeText() + " has the pair as a buy / uptrend, a SELL as a sell / downtrend." + tl + " "
+   return(EligibleText() + "A BUY alerts only when the " + ModeText() + " has the pair as a buy / uptrend, a SELL as a sell / downtrend." + tl + " "
+          "Pairs it rules out have grey names. "
           "The scanner builds both lists itself (1.36) with CurrencyStrengthMatrix's and FxMomentumMatrix_H1's own code "
           "and default settings, so neither has to run. "
           "ready = its H1 / H4 (CSM) or H1 / H2 (FMM) bars have loaded and the list is rebuilt every scan. "

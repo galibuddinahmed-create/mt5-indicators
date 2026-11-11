@@ -90,6 +90,12 @@ Versions match `#property version` in each `.mq5`.
 
 ## SmaEngulfScanner
 
+### 1.39 (2026-11-11)
+- **The eligible count moves to the lists line, as in BandReversalScanner 1.01** (Galib's choice: make them match): `Eligible: 6/28 pairs, on both lists  |  CSM ready  |  FMM ready`. The header is back to `28 pairs x 7 TF`.
+  - **The words after the count** name the mode: on both lists, on either list, on the CSM list or on the FMM list. With All pairs the line still says the lists are ignored.
+  - **Tooltip:** BandReversalScanner's text, `Eligible now (6 of 28): AUDCAD (BUY only), EURJPY (SELL only), ...`, then the rule.
+- **Display only:** the count is 1.38's (`EligibleCount`, the same rule as the bright names); the signal, list and alert rules are unchanged.
+
 ### 1.38 (2026-11-11)
 - **The header counts the eligible pairs** (Galib's request): `SMA20 ENGULF + STO 20/80  |  6/28 pairs eligible  |  2 buy  1 sell`, instead of `28 pairs x 7 TF`.
   - **Eligible:** a pair the list mode lets alert now in either direction, the same rule as the bright pair names. With Both (the default), CSM and FMM have it the same way.
