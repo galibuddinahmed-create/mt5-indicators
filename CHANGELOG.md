@@ -69,6 +69,11 @@ Versions match `#property version` in each `.mq5`.
 
 ## SmaEngulfScanner
 
+### 1.37 (2026-11-11)
+- **The lists line describes the built-in lists** (Galib asked why it still said `CSM live | FMM live`): it reads `Alerts: CSM and FMM lists (built in)  |  CSM ready  |  FMM ready`. `ready` means the list's H1 / H4 (CSM) or H1 / H2 (FMM) candles have loaded and it is rebuilt every scan; `loading` (was `wait`) means they are still loading, and `off` still loading after a minute. Until 1.36 the words were `live` / `wait` / `off`, from when the lists came from the running indicators.
+- **Lists tooltip:** explains `ready` too.
+- **Nothing else changed:** display only; the signal, list and alert rules are 1.36's.
+
 ### 1.36 (2026-11-10)
 - **The lists are built in** (Galib's request): the scanner builds CurrencyStrengthMatrix's POTENTIAL TRADES and FxMomentumMatrix_H1's UPTRENDS / DOWNTRENDS itself, so neither has to run. Until 1.35 it read the global variables they publish.
   - **Their own code:** `Include/CurrencyStrengthCore.mqh` and `Include/IndexMomentumCore.mqh`, included unchanged, each in its own namespace (`SesCsm`, `SesFmm`), because the two use the same global names. A math change in either changes the scanner's lists with the indicators'.

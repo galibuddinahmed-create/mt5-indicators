@@ -31,7 +31,8 @@
 //|  unchanged) and their default settings, so neither has to run;   |
 //|  until 1.35 it read the global variables they publish            |
 //|  (CSM_L_*, FMMH1_L_*). While they run, it checks its lists       |
-//|  against theirs (InpListCheck, Experts log).                     |
+//|  against theirs (InpListCheck, Experts log). 1.37: the lists line|
+//|  says "(built in)" and ready / loading / off, not live / wait.   |
 //|  Pivot stop (1.09): no signal once the day's high reached its    |
 //|  Fibonacci R3 or its low its S3 (DailyPivots' levels).           |
 //|  EMA filter (1.11): a BUY's trigger closes above the M30 EMA 200 |
@@ -77,8 +78,8 @@
 //|  Design notes: docs/SmaEngulfScanner.md.                         |
 //+------------------------------------------------------------------+
 #property copyright   "Galib"
-#property version     "1.36"
-#define   SES_VERSION   "1.36"   // keep equal to #property version: the heartbeat tells Ledger which copy runs
+#property version     "1.37"
+#define   SES_VERSION   "1.37"   // keep equal to #property version: the heartbeat tells Ledger which copy runs
 #property description "The 28 FX pairs on the timeframes you pick: pullbacks to the SMA 20, then an engulfing or outside bar"
 #property description "in the daily bias' direction (CandleSetups' rules), with StochDivergence's blue line at or below 20 (BUY) /"
 #property description "at or above 80 (SELL), and below / above 50 on the signal candle. Alerts on a new one, optionally"
@@ -1415,9 +1416,11 @@ int FmmState()
   }
 
 //+------------------------------------------------------------------+
+// the lists line's word for a built-in list (1.37; live / wait / off
+// until 1.36, from when the lists came from the indicators)
 string StateText(const int st)
   {
-   return(st == LIST_LIVE ? "live" : (st == LIST_WAIT ? "wait" : "off"));
+   return(st == LIST_LIVE ? "ready" : (st == LIST_WAIT ? "loading" : "off"));
   }
 
 //+------------------------------------------------------------------+
@@ -3519,12 +3522,12 @@ string BiasTip(const PairRow &r)
   }
 
 //+------------------------------------------------------------------+
-// "Alerts: CSM or FMM list  |  CSM live  |  FMM not running"
+// "Alerts: CSM or FMM list (built in)  |  CSM ready  |  FMM loading"
 string ListsLine()
   {
    if(InpPairSource == SRC_ALL)
       return("Alerts: all pairs" + (InpTlOnly ? " + TL" : "") + " (CSM / FMM lists ignored)");
-   string s = "Alerts: " + ModeText() + (InpTlOnly ? " + TL" : "")
+   string s = "Alerts: " + ModeText() + " (built in)" + (InpTlOnly ? " + TL" : "")
               + "  |  CSM " + StateText(CsmState())
               + "  |  FMM " + StateText(FmmState());
    if(ListsPaused())
@@ -3541,7 +3544,8 @@ string ListsTip()
    return("A BUY alerts only when the " + ModeText() + " has the pair as a buy / uptrend, a SELL as a sell / downtrend." + tl + " "
           "The scanner builds both lists itself (1.36) with CurrencyStrengthMatrix's and FxMomentumMatrix_H1's own code "
           "and default settings, so neither has to run. "
-          "wait = its H1 / H4 (CSM) or H1 / H2 (FMM) bars are still loading: its alerts wait. "
+          "ready = its H1 / H4 (CSM) or H1 / H2 (FMM) bars have loaded and the list is rebuilt every scan. "
+          "loading = those bars are still loading: its alerts wait. "
           "off = still loading after a minute. "
           "PAUSED = no list to go by, so no alerts." + CheckText());
   }

@@ -2,7 +2,7 @@
 
 Everything needed to change this indicator safely: what it does, how each part works, why it works that way, and what to test. User-facing basics are in the [README](../README.md#smaengulfscanner). Version history is in [CHANGELOG.md](../CHANGELOG.md).
 
-Current version: **1.36** (`#property version` in `SmaEngulfScanner.mq5`). Object prefix `SES_`.
+Current version: **1.37** (`#property version` in `SmaEngulfScanner.mq5`). Object prefix `SES_`.
 ## Purpose
 
 Galib trades pullbacks in the direction of the bigger picture. On the BUY side (price above today's pivot point and the 20 SMA higher than 5 candles ago, since 1.26), price pulls back to the 20 SMA (or within a hair of it) and StochDivergence's blue line reaches 20 or below. Then a bullish engulfing closes at or beyond the 78.6% fib level of its own range, with the blue line still below 50 on that candle (1.33). The SELL side is the mirror case, with the blue line at 80 or above, and above 50 on the engulfing candle. The trigger also closes on the trade side of the M30 EMA 200: above it for a BUY, below for a SELL. Once the day has reached DailyPivots' R3 or S3, nothing more on that pair until the next day. The scanner watches for that on the 28 FX pairs:
@@ -216,7 +216,7 @@ Galib tags "short term trendline break" on 92 of his 119 decisions. The scanner 
 - **Not drawn:** the scanner has no chart overlay. The tooltip gives the anchor's time and price so the line can be found.
 - **Not in the alert log:** the CSV is unchanged, because Ledger reads it and its parser isn't in this repo.
 
-**`InpTlOnly` (off by default):** a signal with no break gets no popup, push or log line, the same as a pair not on the lists (`Notifies`). Its cell turns grey, its tooltip says why, the header's count leaves it out, and the lists line reads `Alerts: CSM and FMM lists + TL`. Weak and strong both count.
+**`InpTlOnly` (off by default):** a signal with no break gets no popup, push or log line, the same as a pair not on the lists (`Notifies`). Its cell turns grey, its tooltip says why, the header's count leaves it out, and the lists line reads `Alerts: CSM and FMM lists (built in) + TL`. Weak and strong both count.
 
 **Tested** (`research/tlb_test/`, not in git, on Fusion's cache files):
 
@@ -380,12 +380,12 @@ A port of `Detect()` in CandleSetups 3.10 (separate repo, `CandleSetups.mq5`): i
   | Either (default until 1.11) | CSM or FMM does |
   | **Both (default since 1.12)** | both do |
 
-- **Live, wait, off (1.10, `ListState`):** a list that isn't live gets `LIST_GRACE` (60 s) to come back before it counts as off. It is timed from the first scan that found it not live (`g_csmLost`, `g_fmmLost`).
-  - **wait:** not live for less than a minute. Its alerts wait: a pair it lists isn't allowed yet. A signal that is still the last closed candle alerts once the list is back.
+- **Ready, loading, off (1.10, `ListState`; the lists line said live / wait / off until 1.36):** a list that isn't live (ready) gets `LIST_GRACE` (60 s) to come back before it counts as off. It is timed from the first scan that found it not live (`g_csmLost`, `g_fmmLost`).
+  - **loading** (`wait` until 1.36): not live for less than a minute. Its alerts wait: a pair it lists isn't allowed yet. A signal that is still the last closed candle alerts once the list is back.
   - **off:** not live for a minute or more.
   - **Why:** when the PC wakes from sleep, CSM's and FMM's last updates are hours old until their 1-second timers run again, a few seconds later. Before 1.10 the scanner's timer sometimes ran first and popped up "alerts paused" and, seconds later, "alerts resumed", and could push both. This happened twice on Saturday 24 October, at the PC's 02:50 and 07:46 wakes (Experts log and Windows' power log). Reloading CSM or FMM could do the same, since they delete their variables when they unload.
   - **Gaps in the scanner's own reading:** if it didn't read the lists for more than a minute (PC asleep, terminal frozen), the minute starts again. A PC that wakes, sleeps and wakes again before the lists update doesn't count its sleep as missing time.
-- **When lists are missing:** the header's lists line shows each list as `live`, `wait` or `off`, and `PAUSED` when the lists the mode needs are off (`ListsPaused`). With Both, that is either list off (until 1.35, CSM and FMM both had to run). With Either, it is both off. The line is amber while a list it needs is off. When it goes `PAUSED`, one popup says alerts are paused, and another says when they resume. Start-up gets the same minute.
+- **When lists are missing:** the header's lists line shows `(built in)` after the mode and each list as `ready`, `loading` or `off` (1.37; `live`, `wait` or `off` until 1.36, which read as if CSM and FMM were running), and `PAUSED` when the lists the mode needs are off (`ListsPaused`). With Both, that is either list off (until 1.35, CSM and FMM both had to run). With Either, it is both off. The line is amber while a list it needs is off. When it goes `PAUSED`, one popup says alerts are paused, and another says when they resume. Start-up gets the same minute.
 - **Grid:** signals and touches that the mode wouldn't alert on are grey. A pair with neither direction allowed has a grey name. The `C` / `F` columns show `▲` / `▼` / `·`, or `?` when that list isn't live.
 
 ## Alerts (`CheckNew`, `IsFresh`, `SendAlerts`)
@@ -595,7 +595,7 @@ MT5's `SendNotification` sends a push to the MT5 app of the MetaQuotes ID entere
 
 ```
 SMA20 ENGULF + STO 20/80  |  28 pairs x 7 TF  |  2 buy  1 sell
-Alerts: CSM and FMM lists  |  CSM live  |  FMM live
+Alerts: CSM and FMM lists (built in)  |  CSM ready  |  FMM ready
 Scan 09:41:05  |  push on  |  click a cell to open
 PAIR    D C F  M5      M6      M10     M12     M15     M20     M30
 AUDCAD  ▲ ▲ ▲  BUY+    ·       ▲ touch ·       ·       ·       ·
@@ -608,7 +608,7 @@ AUDJPY  ▲ · ·  ·       ·       ·       ·       ·       ·       ·
 | Part | Detail |
 |---|---|
 | Header | SMA period, `+ STO 20/80` while the stochastic filter is on, pairs × timeframes, the BUY / SELL count the lists allow. Tooltip: the direction rule, the trigger and its close rule, the touch tolerance and the stochastic settings. |
-| Lists line | the mode and each list's state, `live` / `wait` / `off` (1.10; amber when a list the mode needs is off); tooltip explains |
+| Lists line | the mode with `(built in)` and each list's state, `ready` / `loading` / `off` (1.37; `live` / `wait` / `off` 1.10–1.36; amber when a list the mode needs is off). Tooltip: what each word means and the list check's totals |
 | Info | last scan (local time), history still loading, `push on` / `PUSH NOT SET UP` (amber; tooltip: the fix), "click a cell to open" |
 | Columns | PAIR (8), D (2), C (2), F (3), one 8-character column per timeframe: 70 characters with 7 timeframes |
 | Colours | BUY lime on the last closed candle, sea green after; SELL tomato, then salmon; touch amber; D / C / F green ▲, red ▼; grey = not allowed by the lists, no trendline break with `InpTlOnly` on, no setup, loading, and the D mark once today reached R3 / S3 (1.09) or while the bid is on the other side of the M30 EMA 200 from the bias (1.11). C / F `?`: grey while that list waits, amber when it's off. With Both or the SMA slope rule, the arrows in the cells are dim green / red. |
@@ -729,7 +729,7 @@ These don't collide with any other indicator in this repo, so all can run on one
 | Lifecycle | `OnInit`, `OnDeinit`, `OnCalculate` (does nothing), `OnTimer` |
 | Interaction | `OnChartEvent` (mouse move / wheel, chart change, scroll buttons, track, cell click), `TemplateFor`, `ClickText`, `OpenChart`, `TemplatePath` |
 | Pairs | `LoadBrokerSymbols`, `TrySymbol`, `ScanSymbol`, `ResolveRow`, `InitRow`, `ParseSymbols` (from `Include/FxMomentumMatrix.mqh`); `Trim`, `Upper`, `SuffixOk` from `Include/IndexSessions.mqh` |
-| Lists | `InitLists`, `UpdateLists` (1.36; `ReadLists` until 1.35; also FXVolIndex's Today, 1.28), `SesCsm::BuildList`, `SesFmm::ListOf`, `CheckLists`, `CheckText` (1.36), `VolBusy` (1.28), `GvOr`, `QuietHourSince`, `VolCaughtUp`, `VolTip` (1.29), `ListBeat`, `ListsUpdatedSince` (1.14), `ListValue`, `ListState`, `CsmState`, `FmmState`, `StateText` (1.10), `UsesCsm`, `UsesFmm`, `Allowed`, `ListsPaused` (1.10, was `ListsUsable`), `ModeText`, `MissingText`, `CheckPause` |
+| Lists | `InitLists`, `UpdateLists` (1.36; `ReadLists` until 1.35; also FXVolIndex's Today, 1.28), `SesCsm::BuildList`, `SesFmm::ListOf`, `CheckLists`, `CheckText` (1.36), `VolBusy` (1.28), `GvOr`, `QuietHourSince`, `VolCaughtUp`, `VolTip` (1.29), `ListBeat`, `ListsUpdatedSince` (1.14), `ListValue`, `ListState`, `CsmState`, `FmmState`, `StateText` (1.10; ready / loading since 1.37), `UsesCsm`, `UsesFmm`, `Allowed`, `ListsPaused` (1.10, was `ListsUsable`), `ModeText`, `MissingText`, `CheckPause` |
 | Scanning | `Scan` (daily bars, today's bias and R3 / S3), `BarsNeeded`, `DayPP`, `DayR3S3` (1.09), `PivotExtremeHit` (1.09), `UpdateEma`, `EmaAt`, `EmaSideOk`, `EmaName` (1.11), `EvalCell` (PP, SMA, stochastic and ATR per bar), `SignalAt`, `DirAt`, `StochReached`, `TrendAt`, `Touched` (with the tolerance), `ClosePct` |
 | Triggers (CandleSetups port) | `BodyPct`, `InBody`, `CloseTop`, `CloseBot`, `PatternsAt`, `EngulfOf`, `IndecisionAt` (1.07), `PatternText`, `TriggerText` (1.07), `DirText`, `TolText` |
 | Trigger and Bollinger rules (1.07) | `TriggerAt`, `BandInvalid` |
@@ -900,7 +900,7 @@ These are 1.11's rules on 12–23 October (9.5 trading days).
 - **Saved inputs:** a chart keeps the inputs saved by an earlier version; only new inputs take their defaults. A chart that had 1.02 keeps outside bars **on**, and one that had 1.00–1.03 keeps push **off**. Remove and re-add the indicator (or reset the inputs) to get 1.04's defaults. 1.26 renamed the direction input (`InpDirRule` to `InpDirFrom`) so that charts pick up Both on reload; a chart set by hand to another rule goes to Both too. It worked: Galib's FTMO chart saved `InpDirFrom=2` after reloading. 1.27 renamed the alert start (`InpStartBefore` to `InpStartMinutes`) the same way, so a saved 120 or a hand-set value goes back to 60.
 - **Pushes need the PC and the terminal running:** they come from the terminal, not from a server. With the scanner in two terminals, both push.
 - **The alert window trusts the PC's clock** (its time zone and time). A wrong PC clock moves the window; the broker's clock doesn't matter.
-- **PC sleep:** while the PC sleeps nothing scans and nothing alerts; a signal that closed during the sleep is stale on waking and never alerts. On waking, the lists line shows `wait` for a few seconds. Windows put this PC to sleep after being idle at 23:50 UAE on Friday 23 October, with the market still open. For alerts during the week, set sleep to "Never" while plugged in.
+- **PC sleep:** while the PC sleeps nothing scans and nothing alerts; a signal that closed during the sleep is stale on waking and never alerts. On waking, the lists line may show `loading` for a few seconds. Windows put this PC to sleep after being idle at 23:50 UAE on Friday 23 October, with the market still open. For alerts during the week, set sleep to "Never" while plugged in.
 - **Busy minutes:** at the turn of an hour many timeframes close together, so several signals can wait a few pushes. A push can arrive up to a minute after the popup.
 
 ## Design decisions
@@ -941,6 +941,7 @@ These are 1.11's rules on 12–23 October (9.5 trading days).
 | `EB_PrevOppColor` off again (1.19, Galib's choice) | 1.18 turned it on (row below), but that dropped his EURCAD M6 winner of 23 Oct with nothing else alerting it. Off by default; on is one input away. |
 | `EB_PrevOppColor` on (1.18 only, Galib's strict requirement then) | A bearish engulfing means a bearish candle engulfing a bullish one; CandleSetups' default also counted a big candle swallowing a smaller one of the same colour. On the replay it cut about a third of signals and alerts. It dropped two of his trades: EURCAD M6 on 23 Oct (+2.65 R), and EURNZD M3, which isn't scanned. |
 | `EB_SkipIfOutside` off (Galib's choice) | An engulfing that also takes out the previous high and low is still a pullback entry; CandleSetups only hides it to avoid two arrows on one candle. |
+| `ready` / `loading` and `(built in)` on the lists line (1.37) | With the lists built in, 1.36's `CSM live | FMM live` read as if the two indicators were running; Galib asked why it still said live. The words now describe the built-in lists. |
 | Lists built in with the indicators' own include files (1.36, Galib's request) | He wants the scanner to work alone. Including the two math files unchanged keeps the lists the indicators' by construction, where a copy could drift; namespaces let both files live in one program. The list rules on top are a few lines, copied; the live check against the indicators catches a slip. |
 | Lists via global variables written by CSM and FMM (1.00–1.35) | Galib keeps both open. Recomputing their lists here would need their inputs copied and kept equal; reading their panels' text would break with any layout change. A heartbeat shows when one isn't running. |
 | Both lists by default (1.12, Galib's choice; Either list 1.00–1.11) | Galib first chose Either for more alerts. In his trading hours the replay gave Either about 48 alerts a day and Both about 29, so he switched to Both. It still alerts on 23 of the 27 trades the scanner catches; the other 4 had FMM just under its gate. Either is one input away. |
@@ -957,7 +958,7 @@ These are 1.11's rules on 12–23 October (9.5 trading days).
 There is no way to run MT5 from a script, so test on a chart after deploying.
 
 1. `deploy.ps1` ends with `0 errors, 0 warnings` in every terminal.
-2. Add the scanner to any chart; CurrencyStrengthMatrix and FxMomentumMatrix_H1 don't need to run (1.36). Within seconds the grid shows 28 pairs × 7 timeframes, `··` clears, and the lists line shows `CSM live | FMM live` (`wait` for a few seconds while H4 / H2 load).
+2. Add the scanner to any chart; CurrencyStrengthMatrix and FxMomentumMatrix_H1 don't need to run (1.36). Within seconds the grid shows 28 pairs × 7 timeframes, `··` clears, and the lists line shows `CSM ready | FMM ready` (`loading` for a few seconds while H4 / H2 load).
 3. With CSM and FMM open too: the `C` column matches CSM's POTENTIAL TRADES (▲ for BUY rows, ▼ for SELL rows); the `F` column matches FMM's UPTRENDS / DOWNTRENDS.
    - **Experts log:** it says the scanner is checking against them.
    - **Lists tooltip:** it counts the comparisons, with `none differed`.
@@ -970,8 +971,8 @@ There is no way to run MT5 from a script, so test on a chart after deploying.
    - **EMA filter:** open an M30 chart of a BUY / SELL pair. Its white Moving Average is the M30 EMA 200, and the signal candle's close (on its own timeframe) was above it for a BUY, below for a SELL. The cell tooltip's EMA value matches the Data Window's Moving Average on the M30 bar that was forming then, to within a few points. Hover `D`: it gives the EMA now; where it says "no BUYs now" / "no SELLs now", the D mark is grey and no `touch` shows. Turn "BUY only if the trigger closes above the EMA..." off: signals on the wrong side appear.
    - **Pivot stop:** on a pair whose day has reached DailyPivots' R3 or S3 line (Fibonacci), the `D` mark is grey and its tooltip says "hit today" with the same R3 / S3 as the chart's labels. No `touch` and no BUY / SELL after the candle that reached the line; a BUY / SELL from before it stays. Turn "No signals once the day's high reached R3..." off: the later ones appear.
 6. With the default Both, cells with no setup show ▲ / ▼ / ─, and a signal's tooltip reads `below PP 1.16600, SMA falling`. Set "BUY / SELL direction from" to Daily bias: those cells show `·` (1.02–1.25's behaviour). Turn "Outside bars count as triggers" on: outside bars signal too, named in the tooltip and alert. Set the touch tolerance to 0: only candles that reach the middle line count.
-7. Remove FMM: the lists line shows `FMM wait` and a grey `?` in the `F` column, then after a minute `FMM off` (amber). With Both (the default), that is also `PAUSED`, everything grey, and one popup; add FMM back: one "resumed" popup. With Either, CSM-listed pairs still alert, and only removing CSM too pauses. Change CSM's chart timeframe: `CSM wait` for a few seconds and no popup.
-   - **Sleep:** put the PC to sleep for a few minutes and wake it: the lists line may show `wait` for a few seconds, and no "paused / resumed" popup or push comes.
+7. Remove CSM and FMM (1.36): nothing changes. The lists line still shows `CSM ready | FMM ready`, the `C` / `F` columns keep their marks, and alerts carry on; only the lists tooltip's comparison counts stop growing. Reload the scanner: `loading` and a grey `?` in `C` / `F` for a few seconds, and no popup. (Until 1.35, removing FMM showed `FMM wait`, then `FMM off` and, with Both, `PAUSED` and one popup.)
+   - **Sleep:** put the PC to sleep for a few minutes and wake it: the lists line may show `loading` for a few seconds, and no "paused / resumed" popup or push comes.
 8. When an allowed BUY / SELL candle closes, one popup appears within the rescan interval, and a push reaches the phone's MT5 app (Messages) within about a minute. Reloading the indicator doesn't repeat either. At the weekend nothing alerts.
    - **Alert window:** in UAE time the info line shows `quiet till 11:00` before 11:00 and `alerts till 19:00` from 11:00 to 19:00 (UK winter time; 10:00 / 18:00 in UK summer time, 1.27), then `quiet till 11:00` again. A BUY / SELL that closes in the quiet hours shows on the grid but gives no popup or push, and nothing fires at 11:00. Turn the window off: it alerts at any hour.
    - **Busy days off (1.35):** at 19:00 UAE (UK winter time) the info line says `quiet till 11:00`, and nothing alerts after it, whatever FXVolIndex says. The info tooltip has no busy-day sentence.
