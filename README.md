@@ -27,6 +27,7 @@ MetaTrader 5 indicators. Each `.mq5` is the source; the `.ex5` next to it is the
 | `Scripts/IndexHistoryExport.mq5` | Script: loads the IndexMomentumMatrix indices' history from the broker (M15 from 2022 by default) and writes it to CSV for testing IMM outside MT5. See [IndexHistoryExport](#indexhistoryexport). |
 | `Scripts/FxHistoryExport.mq5` | Script: the same for the 28 major FX pairs, any list of timeframes in one run (H12 and D1 from 2000 by default), for testing FxMomentumMatrix outside MT5. See [FxHistoryExport](#fxhistoryexport). |
 | `Scripts/SpreadAudit.mq5` | Script: measures the usual spread of every broker symbol (median of the last 28 days' M1 bars) and writes it to `MQL5\Files\SpreadAudit-<server>.csv`, in points, as a % of the daily range and in basis points, so spreads compare across pairs, indices and metals. See [SpreadAudit](#spreadaudit). |
+| `Experts/RolloverClose.mq5` | EA: closes every open trade on the account 10 minutes before the 17:00 New York rollover, Monday to Friday, and keeps retrying until the rollover if a close fails. See [RolloverClose](#rolloverclose). |
 | `Include/RoundNumberStep.mqh` | Shared round-number spacing rule used by DailyPivots and RoundNumberAudit. |
 | `Include/CurrencyStrengthCore.mqh` | Shared currency-strength engine used by CurrencyStrengthMatrix and PairStrengthSpread, so both always show the same values. |
 | `Include/IndexMomentumCore.mqh` | Shared momentum and move-state engine used by IndexMomentumMatrix and IndexMomentumPanel, so both always show the same values. FxMomentumMatrix uses it too, with its own defaults. |
@@ -42,7 +43,7 @@ MetaTrader 5 indicators. Each `.mq5` is the source; the `.ex5` next to it is the
 
 On this PC, run the deploy script (see below). It installs into every MT5 terminal at once.
 
-On another PC or a VPS, use **MT5 Kit Installer.exe**. It holds everything you added to Fusion except TradeRelay: these indicators and scripts, your EAs (QuickLot Panel, SpreadSentinel), services (LedgerBridge), include files and the 4 `(clean)` chart templates.
+On another PC or a VPS, use **MT5 Kit Installer.exe**. It holds everything you added to Fusion except TradeRelay: these indicators and scripts, your EAs (QuickLot Panel, SpreadSentinel, RolloverClose), services (LedgerBridge), include files and the 4 `(clean)` chart templates.
 
 1. Here, run `deploy.ps1` first, then build the installer:
    ```
@@ -69,7 +70,7 @@ This folder is the master copy. Copies in `Documents` and in the terminals are o
    ```
    powershell -ExecutionPolicy Bypass -File .\deploy.ps1
    ```
-   This copies every changed indicator into `MQL5\Indicators` of every MT5 terminal on the PC and compiles it there (scripts from `Scripts\` go to `MQL5\Scripts`; include files from `Include\` go to `MQL5\Include`, and a changed include recompiles everything that uses it). If all terminals compile with 0 errors, it copies the `.ex5` back here and the `.mq5` + `.ex5` into Documents. Unchanged indicators are skipped.
+   This copies every changed indicator into `MQL5\Indicators` of every MT5 terminal on the PC and compiles it there (scripts from `Scripts\` go to `MQL5\Scripts`, EAs from `Experts\` to `MQL5\Experts`; include files from `Include\` go to `MQL5\Include`, and a changed include recompiles everything that uses it). If all terminals compile with 0 errors, it copies the `.ex5` back here and the `.mq5` + `.ex5` into Documents. Unchanged indicators are skipped.
    - `-Name TrendPatternScanner`: only that indicator (several: `-Name DailyPivots,RoundNumberAudit`).
    - `-Rebuild`: compile even if nothing changed.
    - `-Force`: overwrite copies that were edited outside this folder (in MetaEditor or Documents) since the last deploy. Without it, the script stops and lists them so an edit isn't lost.
@@ -585,6 +586,29 @@ Measures what each symbol at a broker usually costs to trade in spread, so you c
   - `spread_bps`: the median spread in basis points of price.
 - MT5 keeps one spread per bar, not every quote, so variable spreads (FX) read low: at FTMO, EURUSD's median is 0 points with a mean of 1.5. Fixed spreads (most CFDs) read true. Compare on the mean as well (`spread_mean_pts` × `point` ÷ `range_med`). Commission isn't included.
 - Read-only: no orders and no chart changes. Symbols it adds to Market Watch are removed again; the Experts tab lists any that wouldn't go.
+
+## RolloverClose
+
+EA that closes every open trade on the account a few minutes before the New York rollover, so nothing is held through the rollover's swap and wide spreads.
+
+1. Drag **RolloverClose** (Navigator > Expert Advisors) onto any one chart. On the **Common** tab tick **Allow Algo Trading**, then **OK**.
+2. Turn on **Algo Trading** in the toolbar. The chart's top-left corner shows when it will close, in New York, server and PC time, and a countdown.
+3. One chart per terminal is enough: it closes every symbol's trades. The terminal has to be running at that time (a VPS, or a PC left on).
+
+| Input | Default | |
+|---|---|---|
+| Close this many minutes before the rollover | 10 | |
+| Rollover, New York time | 17:00 | |
+| Also delete pending orders | off | on = limit and stop orders go too |
+| Max slippage when closing | 30 points | |
+| Pop-up | on | when everything is closed, at the first close that fails, and at the rollover if something is still open |
+| Push to your phone | on | the same messages, via the MT5 app |
+
+- **When:** Monday to Friday (Friday's is the weekly close). 16:50 New York is 01:50 UAE in winter and 00:50 in U.S. summer time; on Fusion's server it's 23:50.
+- **New York time** comes from the PC's clock and U.S. daylight saving, not from the broker, so it is right at any broker. Check the PC's clock is right.
+- **From 16:50 to 17:00** it closes everything it finds, trades opened in those minutes too. A close that fails (market closed for that symbol, requote) is retried every 3 seconds until 17:00.
+- **Logged** in the Experts tab: every trade it closes, with its lots and profit, and any close that failed.
+- **Netting and hedging accounts** both work: it closes each position by ticket.
 
 ## OpenAllCharts
 

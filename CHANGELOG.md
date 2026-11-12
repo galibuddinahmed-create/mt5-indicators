@@ -2,6 +2,17 @@
 
 Versions match `#property version` in each `.mq5`.
 
+## RolloverClose (EA)
+
+### 1.00 (2026-11-12)
+- **New** (Galib's request): an EA that closes every open trade on the account 10 minutes before the New York rollover (16:50 New York), Monday to Friday. In UAE time that is 01:50 in winter and 00:50 in U.S. summer time; on Fusion's server, 23:50.
+- **New York time comes from the PC's clock** and the U.S. daylight-saving rule (IndexSessions.mqh's `UsDst`, copied), so the broker's server time zone doesn't matter.
+- **Until the rollover** it keeps closing whatever is open, every symbol, including trades opened in those 10 minutes. A close that fails (market closed, requote) is retried every 3 seconds.
+- **Alerts and push:** once everything is closed; once at the first failure; and at the rollover if something is still open.
+- **Chart comment:** the close time in New York, server and PC time, a countdown, and the last result. It warns if Algo Trading is off.
+- **Inputs:** minutes before (10), rollover time (17:00 New York), also delete pending orders (off), max slippage (30 points), pop-up (on), push (on).
+- **`deploy.ps1`** now deploys `Experts\*.mq5` to `MQL5\Experts` as well.
+
 ## BandReversalScanner
 
 ### 1.06 (2026-11-12)

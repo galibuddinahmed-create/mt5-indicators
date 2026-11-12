@@ -5,10 +5,11 @@
 
 .DESCRIPTION
   This folder is the master copy: indicators in the root, scripts in
-  Scripts\, shared include files in Include\. Include files are copied to
-  MQL5\Include of every terminal first; a changed one makes every source
-  that #includes it recompile. Then for each .mq5 (or only the ones given
-  with -Name), deployed to MQL5\Indicators or MQL5\Scripts:
+  Scripts\, expert advisors in Experts\, shared include files in Include\.
+  Include files are copied to MQL5\Include of every terminal first; a
+  changed one makes every source that #includes it recompile. Then for
+  each .mq5 (or only the ones given with -Name), deployed to
+  MQL5\Indicators, MQL5\Scripts or MQL5\Experts:
 
     1. Skips it if every terminal and Documents already have this source
        and a compiled .ex5 (use -Rebuild to compile anyway). Sources are
@@ -20,7 +21,7 @@
        (recorded per PC in .deployed). With no record yet, it is a copy
        that differs and is newer than the repo file. Copy the edit into
        the repo first, or pass -Force to overwrite it.
-    3. Copies it to MQL5\Indicators of every MT5 terminal found under
+    3. Copies it to that MQL5 folder of every MT5 terminal found under
        %APPDATA%\MetaQuotes\Terminal and compiles it with that terminal's
        MetaEditor64.exe.
     4. If every terminal compiled with 0 errors, copies the .ex5 back into
@@ -96,12 +97,14 @@ function Save-State {
 $terminals = @(Get-Mt5Terminals)
 if ($terminals.Count -eq 0) { throw "No MT5 terminals found under $env:APPDATA\MetaQuotes\Terminal" }
 
-# indicators sit in the repo root, scripts in Scripts\; each goes to the
-# same-named folder under MQL5 in every terminal
+# indicators sit in the repo root, scripts in Scripts\, expert advisors in
+# Experts\; each goes to the same-named folder under MQL5 in every terminal
 $sources = @(Get-ChildItem $repo -Filter *.mq5 | ForEach-Object { [pscustomobject]@{ File = $_; Kind = 'Indicators' } })
-$scriptDir = Join-Path $repo 'Scripts'
-if (Test-Path $scriptDir) {
-    $sources += @(Get-ChildItem $scriptDir -Filter *.mq5 | ForEach-Object { [pscustomobject]@{ File = $_; Kind = 'Scripts' } })
+foreach ($kind in 'Scripts', 'Experts') {
+    $kindDir = Join-Path $repo $kind
+    if (Test-Path $kindDir) {
+        $sources += @(Get-ChildItem $kindDir -Filter *.mq5 | ForEach-Object { [pscustomobject]@{ File = $_; Kind = $kind } })
+    }
 }
 $sources = @($sources | Where-Object { -not $Name -or $Name -contains $_.File.BaseName })
 if ($sources.Count -eq 0) { throw "No matching .mq5 files in $repo" }
