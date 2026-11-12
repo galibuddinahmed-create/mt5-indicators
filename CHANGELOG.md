@@ -4,6 +4,13 @@ Versions match `#property version` in each `.mq5`.
 
 ## BandReversalScanner
 
+### 1.06 (2026-11-12)
+- **A second alert window, on by default** (Galib's request): from the London close (16:00 London) to an hour before the New York rollover (16:00 New York), Monday to Friday. In UAE time: 20:00–01:00 in winter, 19:00–00:00 in summer, 20:00–00:00 in the weeks when only New York is on summer time. Both edges count, as in 1.05. Inputs `InpLateWindow` (on), `InpLondonClose` (16:00), `InpRollover` (17:00), `InpLateStopBefore` (60).
+- **The Asian window is unchanged.** The info line runs across both windows (`alerts till 01:00`, `quiet till 20:00`); its tooltip names the next two.
+- **How often** (replay, 15 September – 30 October, 1.5x, on neither list; `research/brs_test/late_ny.js`): the late window adds 4.7 a day (95% 2.7–7.0, median 2, none on 11 of 34 days), so 11.6 a day with both. Mostly USD and CHF pairs, and M10–M30 more than M5.
+- **Watch out (inference):** in quiet hours, wide bands come mostly with news. 44 of the late window's 159 replay alerts came on two Fed afternoons (16 September and 28 October, 14:00–16:00 New York).
+- **Nothing else changed:** the signal, list and Ledger rules and the alert log's columns are 1.05's.
+
 ### 1.05 (2026-11-12)
 - **Both edges of the window count** (Galib's request): a signal alerts when its candle closed in the window, the candles closing exactly at 09:00 Tokyo and at 07:00 Frankfurt included (04:00 and 10:00 UAE in winter).
 - **The fix:** 1.04 judged the window by the clock a few seconds after the close. The candle closing at 07:00 Frankfurt was checked just after the window shut, so it showed in the grid but didn't alert. Now `CheckNew` judges by the candle's close (`CloseInWindow`).

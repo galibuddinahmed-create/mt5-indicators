@@ -4,7 +4,8 @@
 //|  outside the outer Bollinger Band followed by an engulfing back  |
 //|  the other way (a reversal). SmaEngulfScanner turned around:     |
 //|  alerts from the Asia (Tokyo) open to an hour before the         |
-//|  Frankfurt open, by default only for pairs on neither            |
+//|  Frankfurt open and from the London close to an hour before the  |
+//|  New York rollover, by default only for pairs on neither         |
 //|  CurrencyStrengthMatrix's nor FxMomentumMatrix_H1's list.        |
 //|                                                                  |
 //|  A SELL (a BUY is the mirror):                                   |
@@ -34,15 +35,19 @@
 //|  InpSessionOnly), Galib's choice: alerts in Asian hours only.    |
 //|  1.05: a signal alerts if its candle closed in the window, both  |
 //|  ends included, so the candle closing at 07:00 Frankfurt too.    |
+//|  1.06: a second window, on by default (InpLateWindow, Galib's    |
+//|  request): from the London close (16:00 London) to an hour       |
+//|  before the New York rollover (17:00 New York).                  |
 //|  Design notes: docs/BandReversalScanner.md.                      |
 //+------------------------------------------------------------------+
 #property copyright   "Galib"
-#property version     "1.05"
-#define   BRS_VERSION   "1.05"   // keep equal to #property version: the heartbeat tells Ledger which copy runs
+#property version     "1.06"
+#define   BRS_VERSION   "1.06"   // keep equal to #property version: the heartbeat tells Ledger which copy runs
 #property description "The 28 FX pairs on the timeframes you pick: a close outside the outer Bollinger Band while the bands are"
 #property description "wide, then an engulfing back the other way (SmaEngulfScanner's rules), with StochDivergence's blue line at or"
-#property description "above 80 (SELL) / at or below 20 (BUY). Alerts from the Asia open to an hour before the Frankfurt open, by"
-#property description "default only for pairs on neither CSM's nor FMM_H1's list (built in). Click a cell to open it."
+#property description "above 80 (SELL) / at or below 20 (BUY). Alerts from the Asia open to an hour before the Frankfurt open and"
+#property description "from the London close to an hour before the New York rollover, by default only for pairs on neither"
+#property description "CSM's nor FMM_H1's list (built in). Click a cell to open it."
 #property indicator_chart_window
 #property indicator_plots 0
 
@@ -165,11 +170,15 @@ input bool   InpPush           = true;     // Push to your phone (MT5 app; MetaQ
 input bool   InpPrintToLog     = true;     // Print the signals to the Experts log when they change
 input bool   InpLogSignals     = true;     // Alert log: every alert to a CSV (Common\Files\BandReversalScanner\<server>_alerts.csv)
 input bool   InpLedgerLink     = true;     // Ledger link: a heartbeat for Ledger, and Ledger's status on the info line
-input bool   InpAlertWindow    = true;     // Alerts only in the Asian session: Monday to Friday, Asia open to before the Frankfurt open
+input bool   InpAlertWindow    = true;     // Alerts only in the Asian session (and the late window below), Monday to Friday
 input bool   InpMondays        = true;     // Alerts on Mondays too
 input string InpAsiaOpen       = "09:00";  // Asia (Tokyo) open, Tokyo time
 input string InpFrankfurtOpen  = "08:00";  // Frankfurt open, Frankfurt time
 input int    InpStopBefore     = 60;       // Stop alerts this many minutes before the Frankfurt open
+input bool   InpLateWindow     = true;     // Late window too: from the London close to before the New York rollover
+input string InpLondonClose    = "16:00";  // London close, London time
+input string InpRollover       = "17:00";  // New York rollover, New York time
+input int    InpLateStopBefore = 60;       // Stop late alerts this many minutes before the rollover
 input int    InpAlertWithin    = 15;       // Alert only within N seconds of the candle close; later ones are not alerted (0 = no limit)
 
 input group "Panel"
@@ -440,6 +449,8 @@ long            g_ledgerHasUtc = 0;      // ...when that alert went out, UTC ms
 string          g_installed    = "";     // ...the newest BandReversalScanner it found installed
 int             g_openMin      = 540;    // when alerts start: InpAsiaOpen, minutes after midnight Tokyo time
 int             g_closeMin     = 420;    // when alerts end: InpFrankfurtOpen - InpStopBefore, minutes after midnight Frankfurt time
+int             g_lateOpenMin  = 960;    // late window start: InpLondonClose, minutes after midnight London time
+int             g_lateCloseMin = 960;    // late window end: InpRollover - InpLateStopBefore, minutes after midnight New York time
 string          g_bkName[];              // broker symbols, for the name scan at start-up
 string          g_bkUpper[];
 
@@ -506,6 +517,20 @@ int OnInit()
    if(InpAlertWindow && (InpStopBefore < 0 || g_closeMin < 0))
      {
       Print("BandReversalScanner: stop alerts 0 or more minutes before the Frankfurt open, and not before midnight Frankfurt time.");
+      return(INIT_PARAMETERS_INCORRECT);
+     }
+   g_lateOpenMin  = ParseHHMM(InpLondonClose);
+   g_lateCloseMin = ParseHHMM(InpRollover);
+   bool late = InpAlertWindow && InpLateWindow;
+   if(late && (g_lateOpenMin < 0 || g_lateOpenMin >= 1440 || g_lateCloseMin < 0 || g_lateCloseMin >= 1440))
+     {
+      Print("BandReversalScanner: the London close and the New York rollover must be times like 16:00 and 17:00.");
+      return(INIT_PARAMETERS_INCORRECT);
+     }
+   g_lateCloseMin -= InpLateStopBefore;      // no new trades in the last hour before the rollover
+   if(late && (InpLateStopBefore < 0 || g_lateCloseMin < 0))
+     {
+      Print("BandReversalScanner: stop late alerts 0 or more minutes before the rollover, and not before midnight New York time.");
       return(INIT_PARAMETERS_INCORRECT);
      }
    if(InpAlertWithin < 0)
@@ -1152,21 +1177,33 @@ string ListsShort(const int p)
   }
 
 //+------------------------------------------------------------------+
-//| Alert window: from InpAsiaOpen (09:00) Tokyo time, the Tokyo      |
-//| open, to InpStopBefore (60) minutes before InpFrankfurtOpen       |
-//| (08:00) Frankfurt time, with Frankfurt's daylight saving          |
-//| (IndexSessions' ZoneOffsetSec: Tokyo GMT+9 all year, Frankfurt    |
-//| GMT+1 / +2). Worked out in GMT from this PC's clock, so the       |
-//| broker's own DST change doesn't move it. The window of date `day` |
-//| (its Tokyo date) in GMT: [day + open - Tokyo offset, day + close  |
-//| - Frankfurt offset), a day longer if the end comes first. With    |
-//| the defaults: 00:00 to 06:00 GMT in winter, 00:00 to 05:00 GMT    |
-//| while Europe is on summer time. Monday to Friday only.            |
+//| Alert windows, worked out in GMT from this PC's clock, so the     |
+//| broker's own DST change doesn't move them. IndexSessions'         |
+//| ZoneOffsetSec follows each city's daylight saving. The windows of |
+//| GMT date `day`, each a day longer if its end comes first:         |
+//| w 0, Asian: InpAsiaOpen (09:00) Tokyo time, the Tokyo open, to    |
+//|   InpStopBefore (60) minutes before InpFrankfurtOpen (08:00)      |
+//|   Frankfurt time: 00:00 to 06:00 GMT in winter, 00:00 to 05:00    |
+//|   GMT while Europe is on summer time.                             |
+//| w 1, late (1.06, InpLateWindow): InpLondonClose (16:00) London    |
+//|   time to InpLateStopBefore (60) minutes before InpRollover       |
+//|   (17:00) New York time: 16:00 to 21:00 GMT in winter, 15:00 to   |
+//|   20:00 GMT in summer, 16:00 to 20:00 GMT in the weeks of March   |
+//|   and October / November when only New York is on summer time.    |
+//| Monday to Friday only.                                            |
 //+------------------------------------------------------------------+
-void WindowOn(const datetime day, datetime &o, datetime &c)
+void WindowOn(const datetime day, const int w, datetime &o, datetime &c)
   {
-   o = (datetime)((long)day + g_openMin * 60 - ZoneOffsetSec(Z_TKY, day));
-   c = (datetime)((long)day + g_closeMin * 60 - ZoneOffsetSec(Z_EU, day));
+   if(w == 0)
+     {
+      o = (datetime)((long)day + g_openMin * 60 - ZoneOffsetSec(Z_TKY, day));
+      c = (datetime)((long)day + g_closeMin * 60 - ZoneOffsetSec(Z_EU, day));
+     }
+   else
+     {
+      o = (datetime)((long)day + g_lateOpenMin * 60 - ZoneOffsetSec(Z_LON, day));
+      c = (datetime)((long)day + g_lateCloseMin * 60 - ZoneOffsetSec(Z_NY, day));
+     }
    if(c <= o)
       c += 86400;
   }
@@ -1194,20 +1231,30 @@ bool MondayOff()
 
 //+------------------------------------------------------------------+
 // the window open at `now` (o <= now < c), or else the next one; false
-// if none in the next week. Windows never overlap, so the first one
-// still open at `now` is it.
+// if none in the next week. Of the windows not yet over at `now`, the
+// one opening first: an open one if there is one.
 bool NextWindow(const datetime now, datetime &o, datetime &c)
   {
+   bool found = false;
+   int  nWin  = InpLateWindow ? 2 : 1;
    for(int k = -1; k <= 8; k++)
      {
       datetime day = DayStart(now) + k * 86400;
       if(!WindowDay(day))
          continue;
-      WindowOn(day, o, c);
-      if(c > now)
-         return(true);
+      for(int w = 0; w < nWin; w++)
+        {
+         datetime wo, wc;
+         WindowOn(day, w, wo, wc);
+         if(wc > now && (!found || wo < o))
+           {
+            o     = wo;
+            c     = wc;
+            found = true;
+           }
+        }
      }
-   return(false);
+   return(found);
   }
 
 //+------------------------------------------------------------------+
@@ -1226,7 +1273,8 @@ bool InAlertWindow()
 //+------------------------------------------------------------------+
 // a candle closing at `closeGmt` may alert (1.05): its close is in a
 // window, both ends included, so the candles closing at 09:00 Tokyo
-// and at 07:00 Frankfurt both alert. Judged by the close, not by the
+// and at 07:00 Frankfurt both alert (and at 16:00 London and 16:00
+// New York, the late window's ends). Judged by the close, not by the
 // clock a few seconds later, when the window may just have shut. With
 // InpAlertWindow off: always, except on a Monday that is off.
 bool CloseInWindow(const datetime closeGmt)
@@ -1258,13 +1306,17 @@ datetime PcTime(const datetime gmt)
   }
 
 //+------------------------------------------------------------------+
-// the current or next window on this PC's clock, e.g. "now Tue 04:00-10:00"
+// the current or next window on this PC's clock, e.g. "now Tue 04:00-10:00",
+// and with the late window the one after it, ", then Tue 20:00-01:00"
 string WindowText()
   {
-   datetime now = TimeGMT(), o, c;
+   datetime now = TimeGMT(), o, c, o2, c2;
    if(!NextWindow(now, o, c))
       return("none in the next week");
-   return((now >= o ? "now " : "next ") + CandleTime(PcTime(o)) + "-" + TimeToString(PcTime(c), TIME_MINUTES));
+   string s = (now >= o ? "now " : "next ") + CandleTime(PcTime(o)) + "-" + TimeToString(PcTime(c), TIME_MINUTES);
+   if(InpLateWindow && NextWindow(c, o2, c2))
+      s += ", then " + CandleTime(PcTime(o2)) + "-" + TimeToString(PcTime(c2), TIME_MINUTES);
+   return(s);
   }
 
 //+------------------------------------------------------------------+
@@ -2620,11 +2672,14 @@ void DrawPanel()
    if(InpAlertWindow)
       infoTip += " Alerts run " + (InpMondays ? "Monday" : "Tuesday") + " to Friday from the Asia open (" + InpAsiaOpen
                  + " Tokyo) to " + (InpStopBefore > 0 ? StringFormat("%d min before ", InpStopBefore) : "")
-                 + "the Frankfurt open (" + InpFrankfurtOpen + " Frankfurt), " + WindowText()
-                 + " on this PC's clock; daylight saving is followed. "
-                 "Outside it the grid still shows every signal, but there's no popup or push.";
+                 + "the Frankfurt open (" + InpFrankfurtOpen + " Frankfurt)"
+                 + (InpLateWindow ? " and from the London close (" + InpLondonClose + " London) to "
+                    + (InpLateStopBefore > 0 ? StringFormat("%d min before ", InpLateStopBefore) : "")
+                    + "the New York rollover (" + InpRollover + " New York)" : "")
+                 + ", " + WindowText() + " on this PC's clock; daylight saving is followed. "
+                 "Outside these hours the grid still shows every signal, but there's no popup or push.";
    else
-      infoTip += " Alerts come at any hour, whenever a BUY / SELL closes (input \"Alerts only in the Asian session\" is off).";
+      infoTip += " Alerts come at any hour, whenever a BUY / SELL closes (input \"Alerts only in the Asian session...\" is off).";
    if(!InpMondays)
       infoTip += " On Mondays (Tokyo time) the grid still shows every signal, but nothing alerts or goes to the alert log, so Ledger doesn't record them.";
    if(InpLedgerLink)
