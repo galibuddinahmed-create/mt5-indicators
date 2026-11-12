@@ -32,11 +32,13 @@
 //|  1.03: the alert window was off by default (alerts at any hour). |
 //|  1.04: on again (InpAlertWindow, renamed back from 1.03's        |
 //|  InpSessionOnly), Galib's choice: alerts in Asian hours only.    |
+//|  1.05: a signal alerts if its candle closed in the window, both  |
+//|  ends included, so the candle closing at 07:00 Frankfurt too.    |
 //|  Design notes: docs/BandReversalScanner.md.                      |
 //+------------------------------------------------------------------+
 #property copyright   "Galib"
-#property version     "1.04"
-#define   BRS_VERSION   "1.04"   // keep equal to #property version: the heartbeat tells Ledger which copy runs
+#property version     "1.05"
+#define   BRS_VERSION   "1.05"   // keep equal to #property version: the heartbeat tells Ledger which copy runs
 #property description "The 28 FX pairs on the timeframes you pick: a close outside the outer Bollinger Band while the bands are"
 #property description "wide, then an engulfing back the other way (SmaEngulfScanner's rules), with StochDivergence's blue line at or"
 #property description "above 80 (SELL) / at or below 20 (BUY). Alerts from the Asia open to an hour before the Frankfurt open, by"
@@ -1222,6 +1224,31 @@ bool InAlertWindow()
   }
 
 //+------------------------------------------------------------------+
+// a candle closing at `closeGmt` may alert (1.05): its close is in a
+// window, both ends included, so the candles closing at 09:00 Tokyo
+// and at 07:00 Frankfurt both alert. Judged by the close, not by the
+// clock a few seconds later, when the window may just have shut. With
+// InpAlertWindow off: always, except on a Monday that is off.
+bool CloseInWindow(const datetime closeGmt)
+  {
+   if(!InpAlertWindow)
+      return(!MondayOff());
+   datetime o, c;
+   if(!NextWindow(closeGmt - 1, o, c))                 // the first window ending at or after the close
+      return(false);
+   return(closeGmt >= o);
+  }
+
+//+------------------------------------------------------------------+
+// a trade-server time in GMT (the server's offset in whole quarter hours)
+datetime ServerToGmt(const datetime srv)
+  {
+   long off = (long)TimeTradeServer() - (long)TimeGMT();
+   off = (long)(MathRound(off / 900.0) * 900);
+   return((datetime)((long)srv - off));
+  }
+
+//+------------------------------------------------------------------+
 // a GMT time on this PC's clock
 datetime PcTime(const datetime gmt)
   {
@@ -2090,8 +2117,9 @@ string CheckNew(const int p, const int t)
    if(g_firstScan && !exists)
       return("start-up");
 
-   // outside the alert window: recorded above, so it doesn't fire when the window opens
-   if(!InAlertWindow())
+   // closed outside the alert window (both ends count, 1.05): recorded
+   // above, so it doesn't fire when the window opens
+   if(!CloseInWindow(ServerToGmt(bt + PeriodSeconds(tf))))
       return("quiet hours");
 
    // too long after the close to be taken at the next candle's open: a pair

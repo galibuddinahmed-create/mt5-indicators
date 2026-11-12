@@ -4,6 +4,12 @@ Versions match `#property version` in each `.mq5`.
 
 ## BandReversalScanner
 
+### 1.05 (2026-11-12)
+- **Both edges of the window count** (Galib's request): a signal alerts when its candle closed in the window, the candles closing exactly at 09:00 Tokyo and at 07:00 Frankfurt included (04:00 and 10:00 UAE in winter).
+- **The fix:** 1.04 judged the window by the clock a few seconds after the close. The candle closing at 07:00 Frankfurt was checked just after the window shut, so it showed in the grid but didn't alert. Now `CheckNew` judges by the candle's close (`CloseInWindow`).
+- **How often** (replay, 15 September – 30 October, `research/brs_test/end_candle.js`): at the defaults (1.5x, on neither list) it adds 1 alert in 34 weekdays; with the lists ignored, 7.
+- **Nothing else changed:** the signal, list and Ledger rules and the window's times are 1.04's.
+
 ### 1.04 (2026-11-11)
 - **The Asian-session window is back on by default** (Galib's choice): alerts from 09:00 Tokyo to 07:00 Frankfurt, Monday to Friday (04:00–10:00 UAE in winter), as in 1.00–1.02.
   - **Why (inference, no outcomes):** fading a close outside the band suits the quiet Asian hours. At the Frankfurt and London opens and around US data, such a close more often starts a move. On the replay, 24% of the any-hour alerts closed at 06:00–09:00 GMT and 22% at 12:00–15:00 GMT, against 19% in the window (6.9 of 36.7 a day).

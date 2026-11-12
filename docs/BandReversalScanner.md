@@ -2,7 +2,7 @@
 
 Everything needed to change this indicator safely: what it does, how each part works, why it works that way, and what to test. User-facing basics are in the [README](../README.md#bandreversalscanner). Version history is in [CHANGELOG.md](../CHANGELOG.md).
 
-Current version: **1.04** (`#property version` and `BRS_VERSION` in `BandReversalScanner.mq5`; keep them equal, as the heartbeat tells Ledger which copy runs). Object / global-variable prefix `BRS_`.
+Current version: **1.05** (`#property version` and `BRS_VERSION` in `BandReversalScanner.mq5`; keep them equal, as the heartbeat tells Ledger which copy runs). Object / global-variable prefix `BRS_`.
 
 ## Purpose
 
@@ -126,7 +126,7 @@ A math change in either include changes these lists with the indicators' and SES
 
 ## Alerts (`CheckNew`, `IsFresh`, `SendAlerts`, `SendPushes`)
 
-SES's conditions, unchanged: the signal is on the last closed candle, the lists allow it (`Notifies`, after a list build newer than when the candle was first seen closed), the candle is fresh, it hasn't alerted before (`BRS_A_<symbol>_<tf>` holds the last candle alerted), not start-up silence, inside the alert window (`InpAlertWindow`, on; off in 1.03 only), and within `InpAlertWithin` (15) seconds of the close.
+SES's conditions, unchanged: the signal is on the last closed candle, the lists allow it (`Notifies`, after a list build newer than when the candle was first seen closed), the candle is fresh, it hasn't alerted before (`BRS_A_<symbol>_<tf>` holds the last candle alerted), not start-up silence, the candle closed inside the alert window, both ends included (`InpAlertWindow`, on; off in 1.03 only; `CloseInWindow` since 1.05), and within `InpAlertWithin` (15) seconds of the close.
 
 - **Popup:** `Band reversal: M15 EURUSD SELL | engulfing after a close above the upper band (1.8x wide), stoch 86 | trendline weak | on neither list`.
 - **Push:** `EURUSD M15 SELL (band 1.8x, sto 86, TL weak, no lists)` behind `Band rev:`, queued as SES's (10 a minute, several per push).
@@ -143,12 +143,19 @@ From `InpAsiaOpen` (09:00) Tokyo time to `InpFrankfurtOpen` (08:00) − `InpStop
 - **In UAE time:** 04:00–10:00 on weekdays from 26 October 2026 to 26 March 2027, 04:00–09:00 while Europe is on summer time.
 - **The window's date:** a window belongs to its Tokyo date (`day` in `WindowOn`), which with 09:00 Tokyo is also its GMT date. Monday's window opens Monday 00:00 GMT.
 - **Worked out from the PC's clock** (`TimeGMT`), so the broker's own DST switch doesn't move it.
+- **Judged by the candle's close (1.05, Galib's request):** `CheckNew` asks `CloseInWindow` whether the candle closed in a window, both ends included. The close is converted from server time with `ServerToGmt`. So the candles closing at 09:00 Tokyo and at 07:00 Frankfurt both alert.
+  - **Up to 1.04** it asked `InAlertWindow` about the clock at the check, a few seconds after the close. The 09:00 Tokyo close alerted, but the 07:00 Frankfurt close was checked just after the window shut and counted as quiet hours.
+  - **The info line** still goes by the clock, so at 10:00:05 it can say `quiet till 04:00` while the 10:00 candle alerts.
 - **Outside the window:** the grid still shows everything, and a signal outside is recorded as alerted, so it doesn't fire when the window opens. The info line says `alerts till 10:00` or `quiet till 04:00` (`quiet till Mon 04:00` after Friday's window), on the PC's clock.
 - **Checked** with a JavaScript copy of `WindowOn` / `NextWindow` / `QuietTill` / `WindowState` (`research/brs_test/window_check.js`) at 17 times, all as expected:
   - Tuesday 10 Nov 03:59 / 04:00 / 09:59 / 10:00 UAE;
   - Friday 13 Nov after the window (`quiet till Mon 04:00`, `Tue` with Mondays off), the weekend, Monday 16 Nov;
   - Friday 23 Oct (summer, to 09:00), Monday 26 Oct (winter, to 10:00);
   - Friday 26 Mar 2027, Monday 29 Mar 2027 (summer again, to 09:00), Tuesday 30 Mar 2027.
+- **`CloseInWindow` checked** (1.05, the same script) at 16 candle closes, all as expected:
+  - Tuesday 10 Nov 03:55 / 04:00 / 09:55 / 10:00 / 10:05 UAE, and Friday 13 Nov 10:00 / 10:05;
+  - Monday 16 Nov 03:55 / 04:00, with Mondays on and off;
+  - Friday 23 Oct 09:00 / 09:05 (summer), Monday 26 Oct 10:00, Monday 29 Mar 2027 09:00 / 09:30.
 
 ### Alert log (`LogAlert`)
 
@@ -203,6 +210,9 @@ Frequency only, never outcomes (Galib's forward-test rule).
 - **By timeframe at 1.50,** alerts a day: M5 2.9, M6 1.7, M10 0.8, M12 0.6, M15 0.3, M20 0.3, M30 0.2.
 - **By GMT hour of the close at 1.50,** whole period: 00h 45, 01h 76, 02h 43, 03h 46, 04h 21, 05h 2 (05h is winter only).
 - **3- / 4-candle engulfings:** 20 of the 2,406 candidates in the window (any width).
+- **The window's end candle (1.05):** the replay's window now includes a close at exactly 07:00 Frankfurt (`end_candle.js`, `out_end_candle.txt`).
+  - **At 1.50 on neither list:** 1 alert in 34 weekdays (GBPUSD M30 BUY, 5 October). With the lists ignored, 7; at any width on neither list, 25.
+  - **The 12 November rerun** (`out_replay.txt`; 1.04's is `out_replay_104.txt`) gives 7.0 a day at 1.50 (95% 4.9–9.1). The window's figures rose with the end candles (by 1.4 a day at any width with the lists ignored); the 24-hour grid's moved by up to 0.9 a day because Fusion's cache files had changed since 11 November. The table above is 1.00's run.
 - **With the window off** (1.03's default) at 1.50 on neither list (`all_day.js`, `out_all_day.txt`; a Sunday-evening close counts for Monday):
 
   | When | Alerts a day | 95% range | Median | Fewest–most |
@@ -238,7 +248,7 @@ Port changes by hand; nothing here is shared through an include except the two l
 | `OnInit` / `OnDeinit` / `OnTimer` / `OnChartEvent` | as SES; a click opens the chart with `InpTemplate` |
 | `LinkTick`, `CountToday`, `WriteStatus`, `TerminalId`, `ReadLedger`, `LedgerState`, `VersionNewer`, `LedgerText`, `LedgerTip` | Ledger link (1.02), SES 1.21's |
 | `UpdateLists`, `Allowed`, `ListsUpdatedSince`, `ListsPaused`, `ModeText`, `ListsNote`, `ListsShort` | lists and the list rule |
-| `WindowOn`, `WindowDay`, `MondayOff`, `NextWindow`, `InAlertWindow`, `WindowText`, `QuietTill`, `WindowState` | alert window |
+| `WindowOn`, `WindowDay`, `MondayOff`, `NextWindow`, `InAlertWindow`, `CloseInWindow`, `ServerToGmt`, `WindowText`, `QuietTill`, `WindowState` | alert window; `CloseInWindow` judges a candle by its close, both ends included (1.05) |
 | `Scan`, `BarsNeeded`, `EvalCell`, `ClearCell` | scanning |
 | `SignalAt`, `BandCloseAt`, `BandLevel`, `WideRatio` | the band rules |
 | `TriggerAt`, `PatternsAt`, `EngulfOf`, `IndecisionAt`, `StochReached`, `ClosePct`, `BandInvalid`, `TlBreakAt` | copied rules |
