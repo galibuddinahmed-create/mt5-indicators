@@ -27,11 +27,15 @@
 //|   and FXV_UPTO, so the scanner can stop after a quiet hour.       |
 //|   1.05: the same as 1.03. 1.04's per-currency figures (FXV_C_*)   |
 //|   and 1 s recalculation went with SmaEngulfScanner 1.31's filter. |
+//|   1.06: the daily figures (5-day and 20-day vol, the week's word, |
+//|   the year's rank) for each of the last ~2 years of days, written |
+//|   once a day to Common\Files\FXVolIndex\<server>_daily.csv, so    |
+//|   Ledger can show each trade's volatility at entry.               |
 //|   Design notes: docs/FXVolIndex.md. The rules have a JavaScript   |
 //|   copy in research/fxvol_test/fxv_rules.js: change both.          |
 //+------------------------------------------------------------------+
 #property copyright   "Galib"
-#property version     "1.05"
+#property version     "1.06"
 #property description "FX volatility for the whole market, from the 28 major and minor pairs, in words."
 #property indicator_chart_window
 #property indicator_plots 0
@@ -74,6 +78,7 @@ input int              InpDailyShortDays     = 5;             // Short window fo
 input ENUM_FXV_AGG     InpDailyAggMethod     = FXV_AGG_MEAN;  // Across pairs: Mean, RMS or Median
 input int              InpPercentileDays     = 250;           // History for the percentile (days)
 input bool             InpSkipSundayBars     = true;          // Ignore short Sunday (weekend) D1 bars
+input bool             InpHistoryFile        = true;          // Daily figures to Common\Files\FXVolIndex\<server>_daily.csv (Ledger)
 input group "State"
 input int              InpIntradaySlopeBars  = 3;             // Lookback for the hour's direction (bars)
 input int              InpDailySlopeDays     = 3;             // Lookback for the week's direction (days)
@@ -112,6 +117,8 @@ input color            InpColorBuild         = C'38,190,170'; // Waking up (belo
 #define LATE_RECHECK   60        // s into the bar for a second pass (late crosses)
 #define TODAY_MIN_HRS  2         // hours of today's bars before "today" is judged
 #define DAILY_EXTRA    40        // dates beyond the percentile window, for the week's direction
+#define FILE_DIR       "FXVolIndex" // 1.06: the daily history file's folder in Common\Files
+#define FILE_DATES     500       // 1.06: days in the history file (about 2 years of weekdays)
 #define GV_TODAY       "FXV_TODAY" // 1.01: Today for SmaEngulfScanner, -1 = no reading
 #define GV_TIME        "FXV_TIME"  // ...and its heartbeat, local time (SmaEngulfScanner's list convention)
 #define GV_UPTO        "FXV_UPTO"  // 1.02: GMT end of the last bar the readings include, 0 = none
@@ -198,6 +205,13 @@ ENUM_TIMEFRAMES g_tf = PERIOD_M5;
 int      g_sec = 300, g_perDay = 288, g_perHour = 12;
 int      g_W = 12, g_SD = 20, g_minB = 10, g_smooth = 3, g_slope = 3;
 int      g_dLongN = 20, g_dShortN = 5, g_dPctN = 250, g_dSlope = 3;
+
+//--- 1.06: the daily series CalcDaily worked out, for the history file
+int      g_fhDay[];               // day number (server date / 86400)
+double   g_fhLng[], g_fhSht[], g_fhRatio[];
+int      g_fhPairs[];             // pairs in the 20-day figure
+int      g_fhN      = 0;
+bool     g_fhPending = false;     // a write failed (file in use): try again on the next recalculation
 
 //--- grid
 datetime g_T0   = 0;             // first slot (a day start)
@@ -957,6 +971,9 @@ void Recalc()
 
    if(!g_dOk || DayStart(now) != g_dCalcDay)
       CalcDaily(now);
+   else
+      if(g_fhPending)
+         WriteHistory();          // 1.06: the last write found the file in use
 
    if(g_nFound == 0)
       g_mode = MODE_NODATA;
@@ -1474,7 +1491,9 @@ double Aggregate(const double &v[], const int n)
 void CalcDaily(const datetime now)
   {
    datetime today = DayStart(now);
-   int M    = g_dPctN + DAILY_EXTRA;
+   // 1.06: with the history file, FILE_DATES more dates (older ones), so its oldest rows have a full year before them;
+   // each date's figures only use bars on or before it, so the panel's are the same either way
+   int M    = g_dPctN + DAILY_EXTRA + (InpHistoryFile ? FILE_DATES : 0);
    int need = (M + g_dLongN + 20) * 7 / 5 + 2;
    g_nD1 = 0;
    int ref = -1;
@@ -1497,9 +1516,11 @@ void CalcDaily(const datetime now)
    int first = MathMax(0, nd - M);
    int cnt   = nd - first;
    double lng[], sht[], ratio[];
+   int    used[];
    ArrayResize(lng, cnt);
    ArrayResize(sht, cnt);
    ArrayResize(ratio, cnt);
+   ArrayResize(used, cnt);
    double vl[FXV_PAIRS], vs[FXV_PAIRS];
    for(int i = 0; i < cnt; i++)
      {
@@ -1519,47 +1540,18 @@ void CalcDaily(const datetime now)
       lng[i]   = Aggregate(vl, nl);
       sht[i]   = Aggregate(vs, ns);
       ratio[i] = (lng[i] > 0.0 && sht[i] >= 0.0) ? sht[i] / lng[i] : NA;
+      used[i]  = nl;
      }
    if(cnt == 0 || lng[cnt - 1] < 0.0)
       return;
 
    //--- percentile: the share of the other values in the window below the newest
-   double win[];
-   ArrayResize(win, g_dPctN);
    int nw = 0;
-   for(int i = MathMax(0, cnt - g_dPctN); i < cnt; i++)
-      if(lng[i] >= 0.0)
-         win[nw++] = lng[i];
+   g_dPct    = YearPctAt(lng, cnt - 1, nw);
    g_dSeries = nw;
-   g_dPct = NA;
-   if(nw >= 2)
-     {
-      int below = 0;
-      for(int i = 0; i < nw - 1; i++)
-         if(win[i] < win[nw - 1])
-            below++;
-      g_dPct = 100.0 * below / (nw - 1);
-     }
 
    //--- week: direction of the 5-day / 20-day ratio over the last DAILY_EXTRA dates
-   int start = MathMax(0, cnt - DAILY_EXTRA);
-   int dir = 0;
-   for(int i = start; i < cnt; i++)
-     {
-      int j = i - start;
-      if(j >= g_dSlope && ratio[i] >= 0.0 && ratio[i - g_dSlope] >= 0.0)
-        {
-         double d = ratio[i] - ratio[i - g_dSlope];
-         if(dir == 0)
-            dir = (d >= 0.0) ? 1 : -1;
-         else
-            if(d > InpSlopeDeadband)
-               dir = 1;
-            else
-               if(d < -InpSlopeDeadband)
-                  dir = -1;
-        }
-     }
+   int dir = WeekDirAt(ratio, cnt - 1);
    g_dLong     = lng[cnt - 1];
    g_dShort    = sht[cnt - 1];
    g_dRatio    = ratio[cnt - 1];
@@ -1578,6 +1570,27 @@ void CalcDaily(const datetime now)
       g_dDt[i]  = (datetime)((long)g_p[ref].dDay[first + i] * 86400);
      }
    g_dValN = cnt;
+
+   //--- 1.06: the series for the history file
+   if(InpHistoryFile)
+     {
+      ArrayResize(g_fhDay, cnt);
+      ArrayResize(g_fhLng, cnt);
+      ArrayResize(g_fhSht, cnt);
+      ArrayResize(g_fhRatio, cnt);
+      ArrayResize(g_fhPairs, cnt);
+      for(int i = 0; i < cnt; i++)
+        {
+         g_fhDay[i]   = g_p[ref].dDay[first + i];
+         g_fhLng[i]   = lng[i];
+         g_fhSht[i]   = sht[i];
+         g_fhRatio[i] = ratio[i];
+         g_fhPairs[i] = used[i];
+        }
+      g_fhN = cnt;
+      WriteHistory();
+     }
+
    g_dDayN = 0;
    for(int i = MathMax(0, nd - 5); i < nd; i++)
      {
@@ -1598,6 +1611,116 @@ void CalcDaily(const datetime now)
       g_dDayD[g_dDayN] = (datetime)((long)D * 86400);
       g_dDayN++;
      }
+  }
+//+------------------------------------------------------------------+
+//| The year's rank of lng[last]: the share of the other values in    |
+//| the g_dPctN dates ending at it that are below it (0-100), NA with |
+//| fewer than 2. nw: how many values the window held.                |
+//+------------------------------------------------------------------+
+double YearPctAt(const double &lng[], const int last, int &nw)
+  {
+   double win[];
+   ArrayResize(win, g_dPctN);
+   nw = 0;
+   for(int i = MathMax(0, last + 1 - g_dPctN); i <= last; i++)
+      if(lng[i] >= 0.0)
+         win[nw++] = lng[i];
+   if(nw < 2)
+      return(NA);
+   int below = 0;
+   for(int i = 0; i < nw - 1; i++)
+      if(win[i] < win[nw - 1])
+         below++;
+   return(100.0 * below / (nw - 1));
+  }
+//+------------------------------------------------------------------+
+//| The week's direction at ratio[last]: +1 rising, -1 easing, 0 not  |
+//| known, walked over the DAILY_EXTRA dates ending at it. A move     |
+//| over g_dSlope dates sets it; later it changes only by more than   |
+//| InpSlopeDeadband.                                                 |
+//+------------------------------------------------------------------+
+int WeekDirAt(const double &ratio[], const int last)
+  {
+   int start = MathMax(0, last + 1 - DAILY_EXTRA);
+   int dir = 0;
+   for(int i = start; i <= last; i++)
+     {
+      int j = i - start;
+      if(j >= g_dSlope && ratio[i] >= 0.0 && ratio[i - g_dSlope] >= 0.0)
+        {
+         double d = ratio[i] - ratio[i - g_dSlope];
+         if(dir == 0)
+            dir = (d >= 0.0) ? 1 : -1;
+         else
+            if(d > InpSlopeDeadband)
+               dir = 1;
+            else
+               if(d < -InpSlopeDeadband)
+                  dir = -1;
+        }
+     }
+   return(dir);
+  }
+//+------------------------------------------------------------------+
+//| 1.06: the daily history file for Ledger,                          |
+//| Common\Files\FXVolIndex\<server>_daily.csv, one row per date of   |
+//| the last FILE_DATES, oldest first:                                |
+//|   date      server date of the newest completed D1 bar included   |
+//|   vol_5d    5-day FX vol, % a year (the week box's "5 days")       |
+//|   vol_20d   20-day FX vol, % a year (its "20 days")                |
+//|   ratio     vol_5d / vol_20d, and week, the THIS WEEK words        |
+//|   year_pct  the 20-day vol's rank among the g_dPctN dates ending   |
+//|             at it, and year, the THIS YEAR words; empty without a  |
+//|             full window                                            |
+//|   pairs     pairs in the 20-day figure                             |
+//| The figures are the panel's for each date: the same series and    |
+//| rules (YearPctAt, WeekDirAt). Written through a .tmp file and      |
+//| moved over the old one, so Ledger never reads half of it; if the   |
+//| move fails (Ledger reading it), the next recalculation tries again.|
+//+------------------------------------------------------------------+
+void WriteHistory()
+  {
+   g_fhPending = false;
+   if(!InpHistoryFile || g_fhN == 0)
+      return;
+   string base = FILE_DIR + "\\" + FileServer() + "_daily";
+   int h = FileOpen(base + ".tmp", FILE_WRITE | FILE_TXT | FILE_ANSI | FILE_COMMON);
+   if(h == INVALID_HANDLE)
+     {
+      g_fhPending = true;
+      return;
+     }
+   FileWriteString(h, "date,vol_5d,vol_20d,ratio,week,year_pct,year,pairs\r\n");
+   for(int i = MathMax(0, g_fhN - FILE_DATES); i < g_fhN; i++)
+     {
+      if(g_fhLng[i] <= 0.0 || g_fhSht[i] < 0.0 || g_fhRatio[i] < 0.0)
+         continue;
+      int    nw  = 0;
+      double pct = YearPctAt(g_fhLng, i, nw);
+      bool   yr  = (nw >= g_dPctN && pct >= 0.0);
+      string day = TimeToString((datetime)((long)g_fhDay[i] * 86400), TIME_DATE);
+      StringReplace(day, ".", "-");
+      FileWriteString(h, StringFormat("%s,%.2f,%.2f,%.3f,%s,%s,%s,%d\r\n", day, g_fhSht[i], g_fhLng[i], g_fhRatio[i],
+                                      WeekText(StateOf(g_fhRatio[i] >= 1.0, WeekDirAt(g_fhRatio, i))),
+                                      yr ? StringFormat("%.1f", pct) : "", yr ? YearText(YearBucket(pct)) : "", g_fhPairs[i]));
+     }
+   FileClose(h);
+   if(!FileMove(base + ".tmp", FILE_COMMON, base + ".csv", FILE_COMMON | FILE_REWRITE))
+      g_fhPending = true;
+  }
+//+------------------------------------------------------------------+
+//| The trade server's name as a file name, e.g. "FusionMarkets-Demo" |
+//| (SmaEngulfScanner's LogServer rule).                              |
+//+------------------------------------------------------------------+
+string FileServer()
+  {
+   string s = AccountInfoString(ACCOUNT_SERVER);
+   if(s == "")
+      return("unknown");
+   string bad = "\\/:*?\"<>|";
+   for(int i = 0; i < StringLen(bad); i++)
+      StringReplace(s, StringSubstr(bad, i, 1), "_");
+   return(s);
   }
 //+------------------------------------------------------------------+
 //| 1.03: one pair's day D against its own last 20 days:              |

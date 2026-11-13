@@ -69,6 +69,11 @@ Versions match `#property version` in each `.mq5`.
 
 ## FXVolIndex
 
+### 1.06 (2026-11-13)
+- **Daily history file for Ledger** (Galib's request: each trade tagged with the weekly and monthly figures as they stood when it opened). Once a day, and at start-up, it writes `Common\Files\FXVolIndex\<server>_daily.csv`: one row per day for about the last 2 years, with the 5-day and 20-day volatility (% a year), their ratio and the THIS WEEK words, and the 20-day figure's rank in the year with the THIS YEAR words. Ledger 1.18 matches each trade to its day, past trades included.
+- **The panel is unchanged:** the year's rank and the week's direction moved into `YearPctAt` / `WeekDirAt`, shared by the panel and the file. With the file on it loads about 2 more years of D1 bars, which doesn't change any figure.
+- New input "Daily figures to ... (Ledger)" (on).
+
 ### 1.05 (2026-11-06)
 - **The same as 1.03:** 1.04's per-currency figures (`FXV_C_<CCY>`) and 1 s recalculation went with SmaEngulfScanner 1.31's filter. It recalculates 5 s into each bar again.
 

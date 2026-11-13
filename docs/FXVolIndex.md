@@ -1,8 +1,8 @@
 # FXVolIndex: design and maintenance notes
 
-Current version: **1.05**, object prefix `FXV_`. One file, `FXVolIndex.mq5`; it includes `Include/IndexSessions.mqh` for its string and date helpers.
+Current version: **1.06**, object prefix `FXV_`. One file, `FXVolIndex.mq5`; it includes `Include/IndexSessions.mqh` for its string and date helpers.
 
-1.05 is 1.03 again. 1.04 (6 November) published each currency's figure (`FXV_C_<CCY>`) and recalculated 1 s into each bar for SmaEngulfScanner 1.31's volatility filter, which SmaEngulfScanner 1.32 undid. 1.04's code is at commit `de0203e`.
+1.06 writes the daily figures, day by day, to a file for Ledger ([Daily history file](#daily-history-file-for-ledger-106)). 1.05 is 1.03 again. 1.04 (6 November) published each currency's figure (`FXV_C_<CCY>`) and recalculated 1 s into each bar for SmaEngulfScanner 1.31's volatility filter, which SmaEngulfScanner 1.32 undid. 1.04's code is at commit `de0203e`.
 
 These notes cover what the panel shows and how every word is chosen, the engine, every input, the replay on Fusion's data that set the defaults, where it departs from Galib's spec, the code map and how to test a change. Read them before changing it.
 
@@ -208,6 +208,7 @@ A full recalculation reads about 28 × 7,500 bars. The first one logs its time (
 | | `InpDailyAggMethod` | Mean | Mean, RMS, Median |
 | | `InpPercentileDays` | 250 | |
 | | `InpSkipSundayBars` | true | |
+| | `InpHistoryFile` | true | the [daily history file](#daily-history-file-for-ledger-106) for Ledger (1.06) |
 | State | `InpIntradaySlopeBars` | 3 | |
 | | `InpDailySlopeDays` | 3 | |
 | | `InpSlopeDeadband` | 0.05 | the spec's 0.02 flickers; see the replay |
@@ -294,6 +295,27 @@ The default is the middle row. The chip changes about every 50 minutes on averag
 
 SmaEngulfScanner 1.28+ reads them: while `FXV_TODAY` is above 1.0, its alerts carry on after 15:00 London until 15:00 New York. Since 1.29 they stop for the day after the first finished hour from 15:00 London at 1.0 or below, and a candle closing on the hour waits until `FXV_UPTO` has reached that hour. A heartbeat older than 30 s counts as no FXVolIndex, so removing the panel ends that within 30 s. Keep the names and the value; the scanner's `GV_FXV` and `VolBusy` depend on them. Several FXVolIndex panels in one terminal write the same value.
 
+## Daily history file for Ledger (1.06)
+
+Galib's request (13 November 2026): Ledger should tag each trade with the weekly and monthly figures as they stood when it opened. Those figures (THIS WEEK's 5-day and 20-day vol, its words, THIS YEAR's rank) are worked out once per server day from completed D1 bars, so they are fixed all day: the figure for a trade is the row for its day. `WriteHistory` writes that history, so Ledger tags past and imported trades too, for accounts in any terminal.
+
+- **File:** `Common\Files\FXVolIndex\<server>_daily.csv` (`FileServer`: the trade server's name with `\/:*?"<>|` as `_`). ANSI, CRLF. Written at the end of `CalcDaily` (start-up and each new server day) to a `.tmp` file and moved over the old one, so Ledger never reads half of it. If the move fails (Ledger reading it just then), each recalculation tries again (`g_fhPending`).
+- **One row per date**, oldest first, the last `FILE_DATES` (500, about 2 years of weekdays):
+
+| Column | What |
+|---|---|
+| `date` | the server date (yyyy-mm-dd) of the newest completed D1 bar the figures include. The panel shows this row all the next server day. |
+| `vol_5d`, `vol_20d` | 5-day and 20-day FX vol, % a year (THIS WEEK's "5 days" / "20 days"), 2 decimals |
+| `ratio` | `vol_5d / vol_20d`, 3 decimals |
+| `week` | the THIS WEEK words for that date (`WeekText(StateOf(ratio >= 1, WeekDirAt))`), e.g. `Busier than the month · rising` |
+| `year_pct`, `year` | the 20-day vol's rank among the 250 dates ending at it (`YearPctAt`, as THIS YEAR) and its words; empty without a full 250 |
+| `pairs` | pairs in the 20-day figure |
+
+- **Same rules as the panel:** `YearPctAt` and `WeekDirAt` are the code `CalcDaily` used inline until 1.05, moved out so the panel's newest values and every row use one copy. The newest row equals the panel's THIS WEEK and THIS YEAR.
+- **Longer history:** with the file on, `CalcDaily` loads `FILE_DATES` more dates of D1 (about 1,160 bars per pair), so the oldest row still has a full year before it. Each date's figures use only bars on or before it, so the panel's are the same. Fusion's D1 goes back to 2012; FTMO's starts in January 2025, so its oldest rows have no year rank.
+- **Checked against the JS copy:** `dailySeries` / `percentile` / `directions` in `research/fxvol_test/fxv_rules.js` on Fusion's `Daily.hc` rebuild the same file (Ledger's tests use its format).
+- **Ledger 1.18** reads it (`electron/vol-watch.js`, `shared/fxvol.js`): a trade opened on server day X gets the latest row before X. Keep the folder, file name and column names; Ledger reads columns by name.
+
 ## Details on click (1.03)
 
 Clicking a row opens its box under the panel at the same width. When it doesn't fit below (a bottom corner or a short chart), it opens above.
@@ -340,6 +362,7 @@ Clicking a row opens its box under the panel at the same width. When it doesn't 
 | `LocalOff`, `LocalHM`, `Both`, `DateText`, `ClockText` | MT5 and local times (1.03) |
 | `DebugLine` | `InpDebugLog` |
 | `Publish`, `SetGv` | `FXV_TODAY` / `FXV_TIME` for SmaEngulfScanner (1.01); `FXV_UPTO`, `FXV_HN`, `FXV_H<i>`, `FXV_HT<i>` (1.02) |
+| `YearPctAt`, `WeekDirAt`, `WriteHistory`, `FileServer` | the year's rank and the week's direction for any date (shared by the panel and the file), and the daily history file for Ledger (1.06) |
 
 ## Volatility by hour and weekday
 
@@ -375,4 +398,5 @@ The chip compares each hour with the same hour on past days, so it never says wh
    - F3 shows `FXV_TODAY` equal to the Today row's figure (−1 for the first 2 hours of the server day) and `FXV_TIME` updating every second (1.01). `FXV_HN` finished hours, each `FXV_H<i>` equal to that hour's ratio in the LAST 12 HOURS box, `FXV_HT<i>` its start in GMT (server time minus 2 or 3 hours on Fusion and FTMO), and `FXV_UPTO` the end of the last closed M5 bar in GMT (1.02).
    - With `InpDebugLog` on for an hour, the log lines should match `node fxv_replay.js "<dir>" dump=<YYYY-MM-DD>` for the same bars. Run the dump once the terminal has written the new bars to its `M5.hc`, which happens when MT5 closes.
    - Clicking each row opens its box under the panel, another row switches it, and the same row or `×` closes it. In a bottom corner it opens above. The figures match the boxes (1.03).
+   - `Common\Files\FXVolIndex\<server>_daily.csv` exists after a restart, and its last row matches the THIS WEEK box (5 days, 20 days, the ratio and the words) and the THIS YEAR rank (1.06). Ledger's Settings → MT5 connection counts its days.
 5. **Docs:** update these notes, the README row and section, and CHANGELOG.
