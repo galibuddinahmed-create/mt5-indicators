@@ -771,6 +771,12 @@ Versions match `#property version` in each `.mq5`.
 
 ## CurrencyStrengthMatrix
 
+### 3.01 (2026-11-14)
+- **POTENTIAL TRADES scrolls** (Galib's request; with SGD and gold the list can run far below the strength rows). It shows as many rows as fit beside the strength column, and the last line reads `11-21 of 27` with page arrows ▲ ▼. A thin bar in the right margin shows where you are.
+- **Mouse wheel** over the list scrolls it a row at a time. While the mouse is over a scrolling list the chart's own mouse scrolling is off, so the chart doesn't move with it; it comes back on when the mouse leaves the list or CSM is removed (only if CSM turned it off).
+- New input "Rows shown, scroll for more" (0 = as tall as the strength column, at least 5); a number shows that many rows, e.g. 99 to show the whole list.
+- The list stays where you scrolled it while it updates; when it gets shorter it moves up to fit. OPEN opens the pair drawn in that row.
+
 ### 3.00 (2026-11-14)
 - **SGD and XAU (gold) as two more rows** (Galib's request), from the SGD pairs (AUDSGD, CHFSGD, EURSGD, GBPSGD, NZDSGD, SGDJPY, USDSGD) and gold (XAUUSD, XAUEUR, XAUAUD). The missing pairs are filled from crosses (CADSGD, XAUGBP, XAUJPY, XAUNZD, XAUCAD, XAUCHF); see CurrencyStrengthExtra below. Hover an SGD / XAU row for which pairs are real and which are filled.
 - **The 8 don't change** (Galib's choice): SGD and XAU are each measured against the 8 and placed on their scale, but they never enter the 8's averages or z-scores. USD … CHF keep 2.93's values, and so do the POTENTIAL TRADES rows and `CSM_L_<PAIR>` values of the 28 FX pairs. SmaEngulfScanner's and BandReversalScanner's built-in CSM list keeps matching, and `CurrencyStrengthCore.mqh` is untouched.

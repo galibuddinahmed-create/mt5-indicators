@@ -16,11 +16,13 @@
 //|            the 8 with missing pairs filled from crosses          |
 //|            (Include\CurrencyStrengthExtra.mqh). The 8's values   |
 //|            and their list rows don't change.                     |
+//|   v3.01  POTENTIAL TRADES scrolls (mouse wheel over it, or the   |
+//|            page arrows) when longer than the strength column.    |
 //|   Strength engine: Include\CurrencyStrengthCore.mqh (shared with |
 //|   PairStrengthSpread so both show the same numbers).             |
 //+------------------------------------------------------------------+
 #property copyright "Galib"
-#property version   "3.00"
+#property version   "3.01"
 #property indicator_chart_window
 #property indicator_plots 0
 
@@ -48,6 +50,7 @@ input bool              InpExtraCcy       = true;        // Add SGD and XAU (gol
 input bool              InpShowScanner    = true;        // Show POTENTIAL TRADES list
 input double            InpMinSpread      = 1.0;         // Potential trade: min strength gap (strong - weak)
 input int               InpScanCount      = 0;           // Max pairs to list (0 = all)
+input int               InpListRows       = 0;           // Rows shown, scroll for more (0 = as tall as the strength column)
 input int               InpADXPeriod      = 14;          // ADX period (trend strength)
 input double            InpADXTrend       = 23.0;        // ADX >= this = trending
 input int               InpADXSlope       = 3;           // Bars to gauge ADX rising
@@ -106,6 +109,16 @@ struct ScanRes
 ScanRes g_scan[];
 int     g_scanN = 0;
 
+//--- scrolling the list (3.01)
+#define LIST_SLOTS 64                // most rows drawn at once
+int     g_listTop    = 0;            // g_scan index of the first row shown
+int     g_listVis    = 0;            // rows shown
+bool    g_listScroll = false;        // longer than the rows shown
+int     g_listL = 0, g_listT = 0, g_listR = 0, g_listB = 0;   // list area, px
+string  g_slotSym[LIST_SLOTS];       // symbol drawn in each row, for its OPEN button
+bool    g_overList       = false;    // mouse over the list
+bool    g_chartScrollOff = false;    // CSM turned the chart's mouse scrolling off
+
 //--- market activity output
 enum ENUM_ACT_STATE { ACT_LOADING, ACT_QUIET, ACT_NORMAL, ACT_ACTIVE, ACT_CLOSED };
 ENUM_ACT_STATE g_actState = ACT_LOADING;
@@ -123,6 +136,8 @@ int OnInit()
    // with the template so the panel is rebuilt fresh and correctly layered
    ObjectsDeleteAll(0, g_prefix);
    ChartSetInteger(0, CHART_EVENT_OBJECT_DELETE, true);
+   ChartSetInteger(0, CHART_EVENT_MOUSE_WHEEL, true);   // scroll the list (3.01)
+   ChartSetInteger(0, CHART_EVENT_MOUSE_MOVE, true);
 
    CS_Init(InpShowScanner, InpTFMode == CS_TF_CHART);
    CSX_Init(InpExtraCcy, InpShowScanner);
@@ -164,6 +179,7 @@ void OnDeinit(const int reason)
       if(g_emaP[p] != INVALID_HANDLE) IndicatorRelease(g_emaP[p]);
      }
    GlobalVariablesDeleteAll(CSM_LIST_GV);
+   if(g_chartScrollOff) ChartSetInteger(0, CHART_MOUSE_SCROLL, true);
    ObjectsDeleteAll(0, g_prefix);
    ChartRedraw();
   }
@@ -230,23 +246,85 @@ void PublishList()
    GlobalVariableSet(hb, (double)TimeLocal());
   }
 //+------------------------------------------------------------------+
-//| OPEN buttons are named CSM_sr<row>_o                              |
+//| OPEN buttons are named CSM_sr<shown row>_o; the page arrows       |
+//| CSM_sc_s_up / CSM_sc_s_dn. The wheel scrolls the list while the   |
+//| mouse is over it (3.01).                                          |
 //+------------------------------------------------------------------+
 void OnChartEvent(const int id, const long &lparam, const double &dparam,
                   const string &sparam)
   {
    // a template swap can let the outgoing instance delete our panel
    if(id == CHARTEVENT_OBJECT_DELETE && sparam == g_prefix+"bg") { DrawPanel(); return; }
+
+   if(id == CHARTEVENT_MOUSE_WHEEL)
+     {
+      int mx = (int)(short)lparam;
+      int my = (int)(short)(lparam >> 16);
+      if(!OverList(mx, my)) return;
+      int notches = (int)(dparam / 120.0);
+      if(notches == 0) notches = (dparam > 0.0) ? 1 : -1;
+      ScrollList(-notches);                              // wheel up = towards the top
+      return;
+     }
+   if(id == CHARTEVENT_MOUSE_MOVE) { HoverList(OverList((int)lparam, (int)dparam)); return; }
    if(id != CHARTEVENT_OBJECT_CLICK) return;
+
+   if(sparam == g_prefix+"sc_s_up" || sparam == g_prefix+"sc_s_dn")
+     {
+      ObjectSetInteger(0, sparam, OBJPROP_STATE, false);
+      int page = MathMax(1, g_listVis - 1);
+      ScrollList((sparam == g_prefix+"sc_s_up") ? -page : page);
+      ChartRedraw();
+      return;
+     }
+
    string head = g_prefix + "sr";
    int    tail = StringLen(sparam) - 2;
    if(StringFind(sparam, head) != 0 || tail <= StringLen(head)) return;
    if(StringSubstr(sparam, tail) != "_o") return;
 
    ObjectSetInteger(0, sparam, OBJPROP_STATE, false);   // un-press the button
-   int r = (int)StringToInteger(StringSubstr(sparam, StringLen(head), tail - StringLen(head)));
-   if(r >= 0 && r < g_scanN) OpenPairChart(g_scan[r].sym);
+   int v = (int)StringToInteger(StringSubstr(sparam, StringLen(head), tail - StringLen(head)));
+   if(v >= 0 && v < g_listVis) OpenPairChart(g_slotSym[v]);
    ChartRedraw();
+  }
+//+------------------------------------------------------------------+
+bool OverList(const int x, const int y)
+  {
+   return(g_listScroll && x >= g_listL && x < g_listR && y >= g_listT && y < g_listB);
+  }
+//+------------------------------------------------------------------+
+//| Move the first row shown by delta rows and redraw.                |
+//+------------------------------------------------------------------+
+void ScrollList(const int delta)
+  {
+   int top = MathMax(0, MathMin(g_listTop + delta, g_scanN - g_listVis));
+   if(top == g_listTop) return;
+   g_listTop = top;
+   DrawPanel();
+  }
+//+------------------------------------------------------------------+
+//| While the mouse is over a scrolling list the wheel scrolls it, so |
+//| the chart's own mouse scrolling is off; it's put back on leaving  |
+//| (and when CSM is removed), only if CSM turned it off.             |
+//+------------------------------------------------------------------+
+void HoverList(const bool over)
+  {
+   if(over == g_overList) return;
+   g_overList = over;
+   if(over)
+     {
+      if(ChartGetInteger(0, CHART_MOUSE_SCROLL) != 0)
+        {
+         ChartSetInteger(0, CHART_MOUSE_SCROLL, false);
+         g_chartScrollOff = true;
+        }
+     }
+   else if(g_chartScrollOff)
+     {
+      ChartSetInteger(0, CHART_MOUSE_SCROLL, true);
+      g_chartScrollOff = false;
+     }
   }
 //+------------------------------------------------------------------+
 //| Bring an existing chart of sym/TF to the front, else open one.    |
@@ -746,7 +824,9 @@ void DrawPanel()
                 CLR_MUTED, InpFontSize);
       DelPrefix("r"); DelPrefix("axis"); DelPrefix("sg_"); DelPrefix("lh_");
       DelPrefix("div"); DelPrefix("sc_h"); DelPrefix("sc_empty"); DelPrefix("sr");
-      DelPrefix("mk_");
+      DelPrefix("mk_"); DelPrefix("sc_s");
+      g_listScroll = false;
+      g_listVis    = 0;
       ObjectSetInteger(0, g_prefix+"bg", OBJPROP_YSIZE, y + g_lh + pad - y0);
       ChartRedraw();
       return;
@@ -920,23 +1000,37 @@ void DrawPanel()
       int zebraRX = divX + 1;
       int zebraRW = (x0 + pw - 1) - zebraRX;
 
+      bool scroll = false;
       if(g_scanN == 0)
         {
          MakeLabel(g_prefix+"sc_empty", cxR+CX(1), rowsTop + (rowH - g_lh)/2,
                    StringFormat("none with gap >= %.2f", InpMinSpread), CLR_MUTED, InpFontSize);
          DelPrefix("sr");
+         g_listVis = 0;
+         g_listTop = 0;
          yR += rowH;
         }
       else
         {
          ObjectDelete(0, g_prefix+"sc_empty");
-         for(int r = 0; r < g_scanN; r++)
+         // rows shown: InpListRows, or as many as fit beside the strength
+         // column (the scroll line then takes one of them); the rest scroll
+         int fit = (InpListRows > 0) ? InpListRows : MathMax(5, (yL - rowsTop) / rowH);
+         scroll  = (g_scanN > fit);
+         int vis = !scroll ? g_scanN : (InpListRows > 0) ? fit : MathMax(3, fit - 1);
+         vis = MathMin(vis, LIST_SLOTS);
+         g_listVis = vis;
+         g_listTop = MathMax(0, MathMin(g_listTop, g_scanN - vis));
+
+         for(int v = 0; v < vis; v++)
            {
-            int ry = rowsTop + r * rowH;
+            int r  = g_listTop + v;
+            int ry = rowsTop + v * rowH;
             int ty = ry + (rowH - g_lh) / 2;
-            string p = g_prefix + "sr" + (string)r + "_";
+            string p = g_prefix + "sr" + (string)v + "_";
             ScanRes s = g_scan[r];
             string tip = ScanTip(s);
+            g_slotSym[v] = s.sym;
 
             color stCol = PivotColor(s.pivLevel);
             color axCol = (s.adx >= InpADXTrend) ? CLR_TEXT : CLR_MUTED;
@@ -944,7 +1038,9 @@ void DrawPanel()
                         : (s.stretch < -0.3)          ? CLR_PULLC : CLR_TEXT;
             color gpCol = StrengthColor(s.spread, maxAbs * 2.0);
 
-            if(r % 2 == 1) MakeRect(p+"z", zebraRX, ry, zebraRW, rowH, cZebra);
+            // stripes stay with the shown row, so scrolling never creates a
+            // stripe after (and so above) a row's text
+            if(v % 2 == 1) MakeRect(p+"z", zebraRX, ry, zebraRW, rowH, cZebra);
             else           ObjectDelete(0, p+"z");
             MakeRect(p+"m", cxR, ry + 3, 3, rowH - 6, stCol);
             MakeLabel(p+"p", cxR+CX(1),  ty, CSX_PairName(s.pidx), CLR_TEXT, InpFontSize,
@@ -964,9 +1060,42 @@ void DrawPanel()
                        StringFormat("Open %s %s chart", CSX_PairName(s.pidx), OpenTFName()),
                        Mix(cBg, clrWhite, 0.10), cLine);
            }
-         for(int r = g_scanN; r < 64; r++) DelPrefix("sr" + (string)r + "_");
-         yR += g_scanN * rowH;
+         for(int v = vis; v < LIST_SLOTS; v++) DelPrefix("sr" + (string)v + "_");
+         yR += vis * rowH;
+
+         if(scroll)
+           {
+            //--- scroll line: position, page arrows; position bar in the margin
+            int  fy    = yR;
+            bool atTop = (g_listTop == 0);
+            bool atEnd = (g_listTop + vis >= g_scanN);
+            color bBg  = Mix(cBg, clrWhite, 0.10);
+            MakeLabel(g_prefix+"sc_s_pos", cxR+CX(1), fy + (rowH - g_lhs) / 2,
+                      StringFormat("%d-%d of %d", g_listTop + 1, g_listTop + vis, g_scanN),
+                      CLR_MUTED, g_fsS, FONT_MONO, ANCHOR_LEFT_UPPER,
+                      "Scroll the list with the mouse wheel over it, or page with the arrows");
+            MakeButton(g_prefix+"sc_s_up", cxR+CX(25.5), fy + 2, CX(4), rowH - 4, "\x25B2",
+                       "Page up", bBg, cLine);
+            ObjectSetInteger(0, g_prefix+"sc_s_up", OBJPROP_COLOR, atTop ? CLR_DIM : CLR_TEXT);
+            MakeButton(g_prefix+"sc_s_dn", cxR+CX(30), fy + 2, rightR - (cxR+CX(30)), rowH - 4, "\x25BC",
+                       "Page down", bBg, cLine);
+            ObjectSetInteger(0, g_prefix+"sc_s_dn", OBJPROP_COLOR, atEnd ? CLR_DIM : CLR_TEXT);
+
+            int trkX = rightR + MathMax(2, (pad - 3) / 2);
+            int trkH = vis * rowH;
+            int thmH = MathMax(rowH / 2, trkH * vis / g_scanN);
+            int thmY = rowsTop + (trkH - thmH) * g_listTop / MathMax(1, g_scanN - vis);
+            MakeRect(g_prefix+"sc_s_trk", trkX, rowsTop, 3, trkH, cTrack);
+            MakeRect(g_prefix+"sc_s_thm", trkX, thmY, 3, thmH, Mix(cBg, clrWhite, 0.35));
+            yR += rowH;
+           }
         }
+      if(!scroll) DelPrefix("sc_s");
+      g_listScroll = scroll;
+      g_listL = divX;
+      g_listT = rowsTop;
+      g_listR = x0 + pw;
+      g_listB = yR;
      }
 
    int bottom = MathMax(yL, yR) + pad;
