@@ -771,6 +771,14 @@ Versions match `#property version` in each `.mq5`.
 
 ## CurrencyStrengthMatrix
 
+### 3.00 (2026-11-14)
+- **SGD and XAU (gold) as two more rows** (Galib's request), from the SGD pairs (AUDSGD, CHFSGD, EURSGD, GBPSGD, NZDSGD, SGDJPY, USDSGD) and gold (XAUUSD, XAUEUR, XAUAUD). The missing pairs are filled from crosses (CADSGD, XAUGBP, XAUJPY, XAUNZD, XAUCAD, XAUCHF); see CurrencyStrengthExtra below. Hover an SGD / XAU row for which pairs are real and which are filled.
+- **The 8 don't change** (Galib's choice): SGD and XAU are each measured against the 8 and placed on their scale, but they never enter the 8's averages or z-scores. USD … CHF keep 2.93's values, and so do the POTENTIAL TRADES rows and `CSM_L_<PAIR>` values of the 28 FX pairs. SmaEngulfScanner's and BandReversalScanner's built-in CSM list keeps matching, and `CurrencyStrengthCore.mqh` is untouched.
+- **POTENTIAL TRADES** covers the 10, with real pairs only: an SGD / gold row appears only for a pair the broker has (XAUUSD ↑, never XAUGBP). `PublishList` also writes `CSM_L_XAUUSD` and the rest for the pairs found (no reader yet). With "Max pairs to list" set, gold / SGD rows count toward it (default 0 = all).
+- **Panel:** 10 strength rows, with the bar scale over all 10. A currency with no pair on the broker isn't shown; one pair is enough (FTMO has USDSGD and three gold pairs). The header count adds the SGD / gold pairs (tooltip splits them). The strongest-vs-weakest strip can now show gold or SGD (`LONG XAU/JPY` when there's no pair). The MARKET line stays the 28 FX pairs.
+- **New input** "Add SGD and XAU (gold), missing pairs filled from crosses" (on). Off = 2.93's panel.
+- **Market Watch:** like the 28, the SGD / gold pairs the broker has are added to Market Watch so their prices load.
+
 ### 2.93 (2026-10-26)
 - **Recalcs every second in the first 5 seconds of each minute** (server time, `CloseSeconds`), as candles close, besides the `InpRefreshSeconds` (5) throttle. SmaEngulfScanner 1.14 waits for the published list's first update after a candle closes, so its alerts come within a second or two with the new candle's list. Nothing on the panel changes.
 
@@ -810,6 +818,12 @@ Versions match `#property version` in each `.mq5`.
 
 ## PairStrengthSpread
 
+### 1.40 (2026-11-14)
+- **SGD and gold pairs** (Galib's choice, so CurrencyStrengthMatrix's OPEN button lands on a panel with numbers): on AUDSGD … USDSGD and XAUUSD / XAUEUR / XAUAUD charts it shows CurrencyStrengthMatrix 3.00's SGD / XAU values (`CurrencyStrengthExtra.mqh`). Any pair of the 10 works, e.g. XAUJPY if a broker has it.
+- Worked out only on charts with SGD or XAU; every other chart does exactly what 1.30 did.
+- When the broker reports the same currency for base and profit (some gold CFDs say USD / USD), the currencies come from the symbol name.
+- **New input** "Add SGD and XAU (gold), missing pairs filled from crosses" (on), the same as CurrencyStrengthMatrix's.
+
 ### 1.30 (2026-10-16)
 - Candle close timer removed (CandleCountdown does that job).
 - More compact: three rows instead of five. The strength gap moved from its own large-font row onto the right of the status chip, the "opposed but gap too small" status is now "GAP < 1.00", and padding / spacing are tighter. Hover the chip for the full reason and the gap sum.
@@ -823,6 +837,21 @@ Versions match `#property version` in each `.mq5`.
 
 ### 2026-10-09
 - Added to the repo (2026-10-16). Strength engine shared by CurrencyStrengthMatrix and PairStrengthSpread: resolves the 28 pairs, ATR-normalized log-returns, z-score per bar, EMA across bars, H1 + H4 blend or chart timeframe. Values stay hidden until every pair has loaded (60 s timeout).
+
+## CurrencyStrengthExtra (include)
+
+### 2026-11-14
+- **New:** SGD and XAU for CurrencyStrengthMatrix 3.00 and PairStrengthSpread 1.40, outside the core's 8 so the 8's values don't change.
+- **How each is measured:** against the same 8 currencies the core uses, one normalized 14-bar return per currency (log return ÷ (ATR% × √14)):
+  - **real pair** when the broker has one: the core's `PairReturnSeries`, sign flipped when SGD / XAU is the quote;
+  - **filled pair** otherwise, from two real legs through a hub currency, USD first, then EUR, then the rest: ln(XAU/GBP) = ln XAUUSD − ln GBPUSD. The other leg's closes are lined up to the SGD / XAU leg's bar times (gold's daily break). A filled pair has no highs and lows, so its ATR% is its mean absolute close-to-close move times its two legs' average ratio of ATR% to that same measure. One SGD or gold pair is enough to fill the rest.
+- **Per bar:** the mean of the 8 returns × 8/7, z-scored as a 9th member (the 8 core rows plus its own; the 8's own z-scores aren't touched), capped, EMA-smoothed across bars and blended H1 / H4 as the core does. The 8/7: a core currency is left out of its own basket, so its average is 8/7 × its move against the 8's mean, while a currency outside the basket gets 1 ×.
+- **Why as a 9th member:** scored against the 8's spread alone (the first draft), gold read beyond ±2 on 22% of Fusion's 2025–26 H1 bars, against 2% for the 8, and squeezed the 8's bars. As a member its z has the same kind of bound as theirs: beyond ±2 on 6%, spread 1.17 vs the 8's 0.94; SGD 0.63, never beyond ±2.
+- **Checked on Fusion's H1 / H4 caches, 2025-01-01 to 2026-11-12** (`research/csx_test/csx_check.js`, not in git; a math check, nothing tuned):
+  - each real SGD / gold pair, left out and filled through USD (EUR for USDSGD and XAUUSD), against the real one: correlation 0.94–0.99 on H1 and 0.97–0.99 on H4, typical gap 0.03–0.09 expected moves, same spread;
+  - SGD from USDSGD alone vs from all 7 SGD pairs: correlation 0.98 (H1) / 0.99 (H4); XAU from XAUUSD alone vs all 3: 1.00.
+- **Waits** for the core to finish loading and for every comparison to have data (or 60 s, then at least 4 of 8). Hidden when the broker has no pair with that currency.
+- `CSX_MajorStats` is a copy of `StrengthOnTF`'s averaging, since the core doesn't expose its per-bar rows. Keep them in step.
 
 ## ZScoreReversion
 

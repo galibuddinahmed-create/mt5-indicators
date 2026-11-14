@@ -7,9 +7,12 @@
 //|      (one > 0, the other < 0) and the gap clears the minimum      |
 //|   Keep the strength inputs equal to CurrencyStrengthMatrix's to   |
 //|   see identical values.                                           |
+//|   v1.40  SGD and XAU (gold) pairs too, CurrencyStrengthMatrix     |
+//|          3.00's numbers (Include\CurrencyStrengthExtra.mqh),      |
+//|          worked out only on charts with SGD or XAU.               |
 //+------------------------------------------------------------------+
 #property copyright "Galib"
-#property version   "1.30"
+#property version   "1.40"
 #property indicator_chart_window
 #property indicator_plots 0
 
@@ -32,6 +35,7 @@ input int               InpATRPeriod      = 14;          // ATR period for norma
 input bool              InpZScoreScale    = true;        // Scale output to bounded z-score
 input double            InpScaleCap       = 10.0;        // Output clamp (+/-)
 input int               InpSmoothPeriod   = 3;           // EMA smoothing on strength (bars)
+input bool              InpExtraCcy       = true;        // Add SGD and XAU (gold), missing pairs filled from crosses
 input double            InpMinSpread      = 1.0;         // Potential trade: min strength gap
 //--- display inputs
 input int               InpRefreshSeconds = 5;           // Strength recalc throttle (seconds)
@@ -43,6 +47,7 @@ input color             InpBgColor        = C'17,19,26'; // Panel background
 input color             InpAccentColor    = C'86,156,255'; // Accent (title bar)
 
 #include <CurrencyStrengthCore.mqh>
+#include <CurrencyStrengthExtra.mqh>
 
 #define FONT_MONO   "Consolas"
 #define FONT_BOLD   "Consolas Bold"
@@ -55,8 +60,8 @@ input color             InpAccentColor    = C'86,156,255'; // Accent (title bar)
 #define CONTENT_CHARS 21.0
 
 string g_prefix = "PSS_";
-int    g_base   = -1;      // currency index of the chart's base ccy
-int    g_quote  = -1;      // currency index of the chart's quote ccy
+int    g_base   = -1;      // g_ccyAll index of the chart's base ccy (8, 9 = SGD, XAU)
+int    g_quote  = -1;      // g_ccyAll index of the chart's quote ccy
 int    g_tick   = 0;       // 1-second timer ticks since last strength calc
 
 //--- font metrics (measured each draw: fits any font size / display scaling)
@@ -69,12 +74,13 @@ int OnInit()
   {
    string b = SymbolInfoString(_Symbol, SYMBOL_CURRENCY_BASE);
    string q = SymbolInfoString(_Symbol, SYMBOL_CURRENCY_PROFIT);
-   g_base  = CcyIndex(b);
-   g_quote = CcyIndex(q);
-   if(g_base < 0 || g_quote < 0)
+   g_base  = CSX_CcyIndex(b, InpExtraCcy);
+   g_quote = CSX_CcyIndex(q, InpExtraCcy);
+   // some brokers give gold CFDs USD for both: go by the name then
+   if(g_base < 0 || g_quote < 0 || g_base == g_quote)
      {
-      g_base  = CcyIndex(StringSubstr(_Symbol, 0, 3));
-      g_quote = CcyIndex(StringSubstr(_Symbol, 3, 3));
+      g_base  = CSX_CcyIndex(StringSubstr(_Symbol, 0, 3), InpExtraCcy);
+      g_quote = CSX_CcyIndex(StringSubstr(_Symbol, 3, 3), InpExtraCcy);
      }
 
    // templates save chart objects: drop any stale panel copy that came
@@ -83,9 +89,12 @@ int OnInit()
    ChartSetInteger(0, CHART_EVENT_OBJECT_DELETE, true);
 
    CS_Init(false, InpTFMode == CS_TF_CHART);
+   // SGD / XAU only on charts that show one, so other charts do no extra work
+   CSX_Init(g_base >= CCY_COUNT || g_quote >= CCY_COUNT, false);
    IndicatorSetString(INDICATOR_SHORTNAME, "Pair Strength Spread");
    EventSetTimer(1);
    CalculateStrength();
+   CSX_Calculate();
    DrawPanel();
    return(INIT_SUCCEEDED);
   }
@@ -94,6 +103,7 @@ void OnDeinit(const int reason)
   {
    EventKillTimer();
    CS_Release();
+   CSX_Release();
    ObjectsDeleteAll(0, g_prefix);
    ChartRedraw();
   }
@@ -107,10 +117,14 @@ int OnCalculate(const int rates_total,const int prev_calculated,
 //+------------------------------------------------------------------+
 void OnTimer()
   {
-   // poll every second while loading, then on the InpRefreshSeconds throttle
-   if(++g_tick < MathMax(1, InpRefreshSeconds) && !g_csLoading) return;
+   // poll every second while loading (SGD / XAU included), then on the
+   // InpRefreshSeconds throttle
+   bool xWait = g_xOn && ((g_base  >= CCY_COUNT && !g_validAll[g_base]) ||
+                          (g_quote >= CCY_COUNT && !g_validAll[g_quote]));
+   if(++g_tick < MathMax(1, InpRefreshSeconds) && !g_csLoading && !xWait) return;
    g_tick = 0;
    CalculateStrength();
+   CSX_Calculate();
    DrawPanel();
   }
 //+------------------------------------------------------------------+
@@ -246,14 +260,16 @@ void DrawPanel()
    if(!fx)
      {
       MakeLabel(P+"msg", cx, y, "not a major FX pair", CLR_MUTED, InpFontSize, FONT_MONO,
-                ANCHOR_LEFT_UPPER, "Strength covers USD EUR GBP JPY AUD NZD CAD CHF only");
+                ANCHOR_LEFT_UPPER, InpExtraCcy ? "Strength covers USD EUR GBP JPY AUD NZD CAD CHF, SGD and XAU only"
+                                               : "Strength covers USD EUR GBP JPY AUD NZD CAD CHF only");
       ObjectsDeleteAll(0, P+"st_");
       y += g_lh;
      }
-   else if(g_csLoading || !g_valid[g_base] || !g_valid[g_quote])
+   else if(g_csLoading || !g_validAll[g_base] || !g_validAll[g_quote])
      {
       MakeLabel(P+"msg", cx, y,
-                StringFormat("loading data\x2026 %d/%d pairs", g_readyPairs, g_resolvedPairs),
+                StringFormat("loading data\x2026 %d/%d pairs", g_readyPairs + g_xReadyPairs,
+                             g_resolvedPairs + g_xResolvedPairs),
                 CLR_MUTED, InpFontSize);
       ObjectsDeleteAll(0, P+"st_");
       y += g_lh;
@@ -261,9 +277,9 @@ void DrawPanel()
    else
      {
       ObjectDelete(0, P+"msg");
-      string bName = g_ccy[g_base], qName = g_ccy[g_quote];
-      double bv  = g_strength[g_base];
-      double qv  = g_strength[g_quote];
+      string bName = g_ccyAll[g_base], qName = g_ccyAll[g_quote];
+      double bv  = g_strAll[g_base];
+      double qv  = g_strAll[g_quote];
       double gp  = bv - qv;                 // > 0: base stronger -> buy bias
       color  bCol = StrengthColor(bv, 1.5);
       color  qCol = StrengthColor(qv, 1.5);

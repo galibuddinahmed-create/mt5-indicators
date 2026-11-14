@@ -12,11 +12,15 @@
 //|   v2.92  publishes POTENTIAL TRADES as terminal global variables |
 //|            CSM_L_<PAIR> (+1 buy, -1 sell, 0 not listed) and the  |
 //|            heartbeat CSM_L_TIME, read by SmaEngulfScanner.        |
+//|   v3.00  SGD and XAU (gold) as two more rows, measured against   |
+//|            the 8 with missing pairs filled from crosses          |
+//|            (Include\CurrencyStrengthExtra.mqh). The 8's values   |
+//|            and their list rows don't change.                     |
 //|   Strength engine: Include\CurrencyStrengthCore.mqh (shared with |
 //|   PairStrengthSpread so both show the same numbers).             |
 //+------------------------------------------------------------------+
 #property copyright "Galib"
-#property version   "2.93"
+#property version   "3.00"
 #property indicator_chart_window
 #property indicator_plots 0
 
@@ -39,6 +43,7 @@ input int               InpATRPeriod      = 14;          // ATR period for norma
 input bool              InpZScoreScale    = true;        // Scale output to bounded z-score
 input double            InpScaleCap       = 10.0;        // Output clamp (+/-)
 input int               InpSmoothPeriod   = 3;           // EMA smoothing on strength (bars)
+input bool              InpExtraCcy       = true;        // Add SGD and XAU (gold), missing pairs filled from crosses
 //--- move scanner inputs
 input bool              InpShowScanner    = true;        // Show POTENTIAL TRADES list
 input double            InpMinSpread      = 1.0;         // Potential trade: min strength gap (strong - weak)
@@ -71,10 +76,12 @@ input color             InpBgColor        = C'17,19,26'; // Panel background
 input color             InpAccentColor    = C'86,156,255'; // Accent (title bar)
 
 #include <CurrencyStrengthCore.mqh>
+#include <CurrencyStrengthExtra.mqh>
 
-//--- scanner indicator handles (primary TF)
-int     g_adxP[PAIR_COUNT];
-int     g_emaP[PAIR_COUNT];
+//--- scanner indicator handles (primary TF), by unified pair index:
+//    0..27 the core's pairs, 28..37 the SGD / gold pairs (3.00)
+int     g_adxP[CSX_PAIR_TOTAL];
+int     g_emaP[CSX_PAIR_TOTAL];
 
 string  g_prefix = "CSM_";
 #define CSM_LIST_GV "CSM_L_"   // published POTENTIAL TRADES: CSM_L_<PAIR>, CSM_L_TIME
@@ -118,14 +125,15 @@ int OnInit()
    ChartSetInteger(0, CHART_EVENT_OBJECT_DELETE, true);
 
    CS_Init(InpShowScanner, InpTFMode == CS_TF_CHART);
+   CSX_Init(InpExtraCcy, InpShowScanner);
 
-   for(int p = 0; p < PAIR_COUNT; p++)
+   for(int p = 0; p < CSX_PAIR_TOTAL; p++)
      {
       g_adxP[p] = INVALID_HANDLE;
       g_emaP[p] = INVALID_HANDLE;
-      if(!InpShowScanner || !g_resolved[p]) continue;
-      g_adxP[p] = iADX(g_sym[p], g_tfPrim, InpADXPeriod);
-      g_emaP[p] = iMA(g_sym[p], g_tfPrim, InpExtEMA, 0, MODE_EMA, PRICE_CLOSE);
+      if(!InpShowScanner || !CSX_PairResolved(p)) continue;
+      g_adxP[p] = iADX(CSX_PairSym(p), g_tfPrim, InpADXPeriod);
+      g_emaP[p] = iMA(CSX_PairSym(p), g_tfPrim, InpExtEMA, 0, MODE_EMA, PRICE_CLOSE);
      }
 
    // touch the activity series so the terminal starts loading history
@@ -149,7 +157,8 @@ void OnDeinit(const int reason)
   {
    EventKillTimer();
    CS_Release();
-   for(int p = 0; p < PAIR_COUNT; p++)
+   CSX_Release();
+   for(int p = 0; p < CSX_PAIR_TOTAL; p++)
      {
       if(g_adxP[p] != INVALID_HANDLE) IndicatorRelease(g_adxP[p]);
       if(g_emaP[p] != INVALID_HANDLE) IndicatorRelease(g_emaP[p]);
@@ -190,6 +199,7 @@ void Recalc()
   {
    g_tick = 0;
    CalculateStrength();
+   CSX_Calculate();
    ComputeScanner();
    PublishList();
    ComputeActivity();
@@ -200,16 +210,18 @@ void Recalc()
 //| temporary global variable per pair, CSM_L_<PAIR> = +1 listed as   |
 //| BUY, -1 as SELL, 0 not listed, then CSM_L_TIME = local time. Not  |
 //| updated while the strengths load, so the heartbeat goes stale.    |
+//| Since 3.00 also the SGD / gold pairs the broker has.              |
 //+------------------------------------------------------------------+
 void PublishList()
   {
    if(!InpShowScanner || g_csLoading) return;
-   for(int p = 0; p < PAIR_COUNT; p++)
+   for(int p = 0; p < CSX_PAIR_TOTAL; p++)
      {
+      if(p >= PAIR_COUNT && !CSX_PairResolved(p)) continue;
       int v = 0;
       for(int i = 0; i < g_scanN; i++)
          if(g_scan[i].pidx == p) { v = g_scan[i].dir; break; }
-      string gv = CSM_LIST_GV + g_pairs[p];
+      string gv = CSM_LIST_GV + CSX_PairName(p);
       if(!GlobalVariableCheck(gv)) GlobalVariableTemp(gv);
       GlobalVariableSet(gv, v);
      }
@@ -279,7 +291,7 @@ string OpenTemplatePath()
 bool PairMoveState(const int p, const int dir,
                    string &state, color &col, double &adxv, double &tStretch)
   {
-   string sym = g_sym[p];
+   string sym = CSX_PairSym(p);
    ENUM_TIMEFRAMES tf = g_tfPrim;
    if(!SeriesReady(sym, tf)) return(false);
 
@@ -291,9 +303,10 @@ bool PairMoveState(const int p, const int dir,
    double ema[]; ArraySetAsSeries(ema, true);
    if(CopyBuffer(g_emaP[p], 0, 0, 1, ema) < 1) return(false);
 
-   if(g_atrPrim[p] == INVALID_HANDLE || BarsCalculated(g_atrPrim[p]) < 1) return(false);
+   int atrH = CSX_PairAtr(p, false);
+   if(atrH == INVALID_HANDLE || BarsCalculated(atrH) < 1) return(false);
    double atr[]; ArraySetAsSeries(atr, true);
-   if(CopyBuffer(g_atrPrim[p], 0, 0, 1, atr) < 1 || atr[0] <= 0.0) return(false);
+   if(CopyBuffer(atrH, 0, 0, 1, atr) < 1 || atr[0] <= 0.0) return(false);
 
    double c[]; ArraySetAsSeries(c, true);
    if(CopyClose(sym, tf, 0, 1, c) < 1) return(false);
@@ -320,11 +333,12 @@ bool PairMoveState(const int p, const int dir,
 bool PairPivotHit(const int p, const int dir,
                   int &level, double &pp, double &lv[], double &extreme)
   {
+   string sym = CSX_PairSym(p);
    MqlRates d[];
    ArraySetAsSeries(d, true);
-   if(CopyRates(g_sym[p], PERIOD_D1, 0, 2, d) < 2) return(false);
+   if(CopyRates(sym, PERIOD_D1, 0, 2, d) < 2) return(false);
 
-   int    digits = (int)SymbolInfoInteger(g_sym[p], SYMBOL_DIGITS);
+   int    digits = (int)SymbolInfoInteger(sym, SYMBOL_DIGITS);
    double rawPP  = (d[1].high + d[1].low + d[1].close) / 3.0;
    double range  = d[1].high - d[1].low;
    double fib[3] = {0.382, 0.618, 1.000};
@@ -343,6 +357,8 @@ bool PairPivotHit(const int p, const int dir,
 //| Build the potential-trades list: every pair whose strong ccy is   |
 //| positive, weak ccy is negative, and gap >= InpMinSpread.          |
 //| Classified, sorted by gap, capped at InpScanCount (0 = all).      |
+//| Since 3.00 over the 10 currencies, real pairs only: SGD / gold    |
+//| rows appear only for pairs the broker has (never XAUGBP).         |
 //+------------------------------------------------------------------+
 void ComputeScanner()
   {
@@ -351,17 +367,17 @@ void ComputeScanner()
 
    ScanRes tmp[]; int n = 0;
 
-   for(int sCi = 0; sCi < CCY_COUNT; sCi++)
+   for(int sCi = 0; sCi < CCY_ALL; sCi++)
      {
-      if(!g_valid[sCi] || g_strength[sCi] <= 0.0) continue;
-      for(int wCi = 0; wCi < CCY_COUNT; wCi++)
+      if(!g_validAll[sCi] || g_strAll[sCi] <= 0.0) continue;
+      for(int wCi = 0; wCi < CCY_ALL; wCi++)
         {
-         if(!g_valid[wCi] || g_strength[wCi] >= 0.0) continue;
-         double gap = g_strength[sCi] - g_strength[wCi];
+         if(!g_validAll[wCi] || g_strAll[wCi] >= 0.0) continue;
+         double gap = g_strAll[sCi] - g_strAll[wCi];
          if(gap < InpMinSpread) continue;
 
          int pIdx, dir;
-         if(!FindTradablePair(g_ccy[sCi], g_ccy[wCi], pIdx, dir)) continue;
+         if(!CSX_FindPair(g_ccyAll[sCi], g_ccyAll[wCi], pIdx, dir)) continue;
 
          // still list the pair while its ADX/EMA data loads
          string state; color col; double adxv = 0.0, tstr = 0.0;
@@ -372,7 +388,7 @@ void ComputeScanner()
          if(!PairPivotHit(pIdx, dir, tmp[n].pivLevel, tmp[n].pivPP, tmp[n].pivLv, tmp[n].pivExt))
             tmp[n].pivLevel = -1;
          tmp[n].pidx    = pIdx;
-         tmp[n].sym     = g_sym[pIdx];
+         tmp[n].sym     = CSX_PairSym(pIdx);
          tmp[n].dir     = dir;
          tmp[n].state   = state;
          tmp[n].col     = col;
@@ -634,11 +650,11 @@ void DelPrefix(const string p) { ObjectsDeleteAll(0, g_prefix + p); }
 void DrawPanel()
   {
    int order[]; int validCount;
-   RankOrder(order, validCount);
+   int shownN = RankOrderAll(order, validCount);
 
    double maxAbs = 0.0;
-   for(int i = 0; i < CCY_COUNT; i++)
-      if(g_valid[i]) maxAbs = MathMax(maxAbs, MathAbs(g_strength[i]));
+   for(int i = 0; i < CCY_ALL; i++)
+      if(g_validAll[i]) maxAbs = MathMax(maxAbs, MathAbs(g_strAll[i]));
 
    MeasureFont();
 
@@ -690,12 +706,17 @@ void DrawPanel()
              StringFormat("%s %s, %d-bar log-return%s",
                           g_chartTF ? "Chart timeframe" : "Timeframes", CS_TFLabel(), InpROCPeriod,
                           InpVolNormalize ? ", ATR-normalized" : ""));
-   bool allReady = (g_resolvedPairs > 0 && g_readyPairs == g_resolvedPairs);
+   int  readyN   = g_readyPairs + g_xReadyPairs;
+   int  foundN   = g_resolvedPairs + g_xResolvedPairs;
+   bool allReady = (foundN > 0 && readyN == foundN);
    MakeLabel(g_prefix+"hd_cnt", rightL, subY,
-             StringFormat("%d/%d", g_readyPairs, g_resolvedPairs),
+             StringFormat("%d/%d", readyN, foundN),
              allReady ? Mix(CLR_POS, CLR_MUTED, 0.35) : CLR_WARN, g_fsS,
              FONT_MONO, ANCHOR_RIGHT_UPPER,
-             "Pairs with data / pairs found on this broker");
+             g_xOn ? StringFormat("Pairs with data / pairs found on this broker: %d/%d of the 28, "
+                                  "%d/%d with SGD or gold", g_readyPairs, g_resolvedPairs,
+                                  g_xReadyPairs, g_xResolvedPairs)
+                   : "Pairs with data / pairs found on this broker");
 
    if(InpShowScanner)
      {
@@ -765,37 +786,38 @@ void DrawPanel()
    int barHalf = trackW / 2 - 1;
    int zebraLW = (InpShowScanner ? divX : x0 + pw - 1) - (x0 + 1);
 
-   for(int rank = 0; rank < CCY_COUNT; rank++)
+   for(int rank = 0; rank < shownN; rank++)
      {
       int ci = order[rank];
       int ry = rowsTop + rank * rowH;
       int ty = ry + (rowH - g_lh) / 2;
       int by = ry + (rowH - barH) / 2;
       string p = g_prefix + "r" + (string)rank + "_";
+      string how = (ci >= CCY_COUNT) ? "\n" + CSX_Tip(ci - CCY_COUNT) : "";
 
       if(rank % 2 == 1) MakeRect(p+"z", x0+1, ry, zebraLW, rowH, cZebra);
       else              ObjectDelete(0, p+"z");
       MakeRect(p+"t", trackX, by, trackW, barH, cTrack);
 
-      if(!g_valid[ci])
+      if(!g_validAll[ci])
         {
-         MakeLabel(p+"n", cxL+CX(1), ty, "-",        CLR_DIM, InpFontSize, FONT_MONO, ANCHOR_RIGHT_UPPER);
-         MakeLabel(p+"c", cxL+CX(2), ty, g_ccy[ci],  CLR_DIM, InpFontSize);
-         MakeLabel(p+"v", cxL+CX(12), ty, "--",      CLR_DIM, InpFontSize, FONT_MONO, ANCHOR_RIGHT_UPPER,
-                   g_ccy[ci] + ": no data yet");
+         MakeLabel(p+"n", cxL+CX(1), ty, "-",          CLR_DIM, InpFontSize, FONT_MONO, ANCHOR_RIGHT_UPPER);
+         MakeLabel(p+"c", cxL+CX(2), ty, g_ccyAll[ci], CLR_DIM, InpFontSize);
+         MakeLabel(p+"v", cxL+CX(12), ty, "--",        CLR_DIM, InpFontSize, FONT_MONO, ANCHOR_RIGHT_UPPER,
+                   g_ccyAll[ci] + ": no data yet" + how);
          ObjectDelete(0, p+"b");
          continue;
         }
 
-      double v   = g_strength[ci];
+      double v   = g_strAll[ci];
       color  clr = StrengthColor(v, maxAbs);
       bool   edge= (rank == 0 || rank == validCount-1);
       string tip = StringFormat("%s  rank %d/%d  strength %+.2f (z-score)",
-                                g_ccy[ci], rank+1, validCount, v);
+                                g_ccyAll[ci], rank+1, validCount, v) + how;
 
       MakeLabel(p+"n", cxL+CX(1), ty, (string)(rank+1), CLR_MUTED, InpFontSize,
                 FONT_MONO, ANCHOR_RIGHT_UPPER);
-      MakeLabel(p+"c", cxL+CX(2), ty, g_ccy[ci], edge ? clr : CLR_TEXT, InpFontSize,
+      MakeLabel(p+"c", cxL+CX(2), ty, g_ccyAll[ci], edge ? clr : CLR_TEXT, InpFontSize,
                 edge ? FONT_BOLD : FONT_MONO, ANCHOR_LEFT_UPPER, tip);
       MakeLabel(p+"v", cxL+CX(12), ty, StringFormat("%+.2f", v), clr, InpFontSize,
                 FONT_MONO, ANCHOR_RIGHT_UPPER, tip);
@@ -810,8 +832,9 @@ void DrawPanel()
       else
          ObjectDelete(0, p+"b");
      }
-   MakeRect(g_prefix+"axis", midX, rowsTop+2, 1, CCY_COUNT*rowH-4, cLine);
-   int yL = rowsTop + CCY_COUNT * rowH + gap;
+   for(int rank = shownN; rank < CCY_ALL; rank++) DelPrefix("r" + (string)rank + "_");
+   MakeRect(g_prefix+"axis", midX, rowsTop+2, 1, shownN*rowH-4, cLine);
+   int yL = rowsTop + shownN * rowH + gap;
 
    //--- left: signal strip (strongest vs weakest) -------------------
    int sigH = rowH + 4;
@@ -819,13 +842,13 @@ void DrawPanel()
      {
       int    strongest = order[0];
       int    weakest   = order[validCount-1];
-      double spread    = g_strength[strongest] - g_strength[weakest];
+      double spread    = g_strAll[strongest] - g_strAll[weakest];
       string action, pair;
-      SuggestTrade(g_ccy[strongest], g_ccy[weakest], action, pair);
+      SuggestTrade(g_ccyAll[strongest], g_ccyAll[weakest], action, pair);
       color  dirCol = (action == "BUY") ? CLR_POS : (action == "SELL") ? CLR_NEG : CLR_MUTED;
       string tip = StringFormat("Strongest %s (%+.2f) vs weakest %s (%+.2f)",
-                                g_ccy[strongest], g_strength[strongest],
-                                g_ccy[weakest],   g_strength[weakest]);
+                                g_ccyAll[strongest], g_strAll[strongest],
+                                g_ccyAll[weakest],   g_strAll[weakest]);
       int ty = yL + (sigH - g_lh) / 2;
       string val = StringFormat("%.2f", spread);
 
@@ -924,7 +947,7 @@ void DrawPanel()
             if(r % 2 == 1) MakeRect(p+"z", zebraRX, ry, zebraRW, rowH, cZebra);
             else           ObjectDelete(0, p+"z");
             MakeRect(p+"m", cxR, ry + 3, 3, rowH - 6, stCol);
-            MakeLabel(p+"p", cxR+CX(1),  ty, g_pairs[s.pidx], CLR_TEXT, InpFontSize,
+            MakeLabel(p+"p", cxR+CX(1),  ty, CSX_PairName(s.pidx), CLR_TEXT, InpFontSize,
                       FONT_MONO, ANCHOR_LEFT_UPPER, tip);
             MakeLabel(p+"a", cxR+CX(8),  ty, (s.dir >= 0) ? "\x2191" : "\x2193",
                       (s.dir >= 0) ? CLR_POS : CLR_NEG, InpFontSize,
@@ -938,7 +961,7 @@ void DrawPanel()
             MakeLabel(p+"g", cxR+CX(29),  ty, StringFormat("%.2f", s.spread), gpCol, InpFontSize,
                       FONT_MONO, ANCHOR_RIGHT_UPPER, tip);
             MakeButton(p+"o", cxR+CX(30), ry + 2, rightR - (cxR+CX(30)), rowH - 4, "OPEN",
-                       StringFormat("Open %s %s chart", g_pairs[s.pidx], OpenTFName()),
+                       StringFormat("Open %s %s chart", CSX_PairName(s.pidx), OpenTFName()),
                        Mix(cBg, clrWhite, 0.10), cLine);
            }
          for(int r = g_scanN; r < 64; r++) DelPrefix("sr" + (string)r + "_");
@@ -1005,7 +1028,36 @@ string ScanTip(const ScanRes &s)
    else if(s.state == "WAIT")  why = "ADX/EMA data still loading";
    else                        why = StringFormat("ADX < %.0f: no trend", InpADXTrend);
    return(StringFormat("%s %s\n%s\nMove: %s, %s  (ADX %.0f, stretch %+.1f ATR, spread %.2f)",
-                       act, g_pairs[s.pidx], piv, s.state, why, s.adx, s.stretch, s.spread));
+                       act, CSX_PairName(s.pidx), piv, s.state, why, s.adx, s.stretch, s.spread));
+  }
+//+------------------------------------------------------------------+
+//| Rows on the panel: the core's 8, plus SGD / XAU when on and the   |
+//| broker has a pair with them (3.00).                               |
+//+------------------------------------------------------------------+
+bool ShownCcy(const int i)
+  {
+   return(i < CCY_COUNT || (g_xOn && g_xFound[i - CCY_COUNT]));
+  }
+//+------------------------------------------------------------------+
+//| The core's RankOrder over the 10: shown currencies with a value,  |
+//| strongest first, then those without. Returns the rows shown.      |
+//+------------------------------------------------------------------+
+int RankOrderAll(int &order[], int &validCount)
+  {
+   ArrayResize(order, CCY_ALL);
+   validCount = 0;
+   int n = 0;
+   for(int i = 0; i < CCY_ALL; i++) if(ShownCcy(i) && g_validAll[i])  { order[n++] = i; validCount++; }
+   for(int i = 0; i < CCY_ALL; i++) if(ShownCcy(i) && !g_validAll[i]) order[n++] = i;
+
+   for(int i = 1; i < validCount; i++)
+     {
+      int key = order[i]; int j = i-1;
+      while(j >= 0 && g_strAll[order[j]] < g_strAll[key])
+        { order[j+1] = order[j]; j--; }
+      order[j+1] = key;
+     }
+   return(n);
   }
 //+------------------------------------------------------------------+
 void SuggestTrade(const string strong, const string weak, string &action, string &pair)
