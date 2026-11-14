@@ -465,31 +465,29 @@ Run on 24 Oct 2026 with `research/fmm_test/fmm_htf_long.js` on FxHistoryExport 1
 
 Run on 14 Nov 2026 with `research/fmm_test/fmm_extra.js` (not in git; output `out_extra.txt`). The question: with the H1 version's settings unchanged, do the new pairs score as the 28 do? Nothing was tuned.
 
-- **Data:** the 28 from the FxHistoryExport M15 files, as in the main test. The new pairs from Fusion's M15 cache files, which start on 2 January 2026 (NZDSGD and gold: early July 2026). After warm-up, readings run from 26 January (27 July) to 22 October 2026.
+- **Data:** the 28 from the FxHistoryExport M15 files, as in the main test. The new pairs from Fusion's M15 cache files, which start on 2 January 2026 (NZDSGD and gold: early July 2026). After warm-up, the SGD pairs' readings run from 26 January and gold's from 23 July, to 22 October 2026. NZDSGD is left out of the group (its data starts 6 months later) and shown on its own.
 - **Same replay, legs and measures** as the main test (`replay.js`, `chosen.json`), on the same months for both groups, real and shuffled (the null test's shuffle).
 
 | January – October 2026 | Found | Wait | Left | Wrong-way | Label right (random arrow) | Rows labelled | Legs |
 |---|---|---|---|---|---|---|---|
-| the 28 | 95% | 17.3 h | 49% | 4.8% | 72.9% (38%) | 32% | 1,676 |
-| the 28, shuffled | 98% | 16.0 h | 50% | 4.8% | 77.1% (41%) | 37% | 1,657 |
+| the 28 | 95% | 17.3 h | 49% | 4.8% | 72.9% (38%) | 32% | 1,683 |
+| the 28, shuffled | 98% | 16.0 h | 50% | 4.8% | 76.9% (41%) | 37% | 1,657 |
 | SGD pairs (6, without NZDSGD) | 94% | 19.0 h | 49% | 4.4% | 72.9% (37%) | 28% | 319 |
-| SGD pairs, shuffled | 98% | 17.3 h | 50% | 4.6% | 78.1% (41%) | 35% | 355 |
+| SGD pairs, shuffled | 98% | 17.3 h | 50% | 4.6% | 78.1% (41%) | 35% | 356 |
 
 | July – October 2026 | Found | Wait | Left | Wrong-way | Label right (random arrow) | Rows labelled | Legs |
 |---|---|---|---|---|---|---|---|
-| the 28 | 93% | 17.3 h | 49% | 4.8% | 69.2% (37%) | 32% | 532 |
-| the 28, shuffled | 98% | 16.3 h | 49% | 4.9% | 74.7% (39%) | 36% | 535 |
-| SGD pairs (7) | 94% | 20.3 h | 54% | 4.1% | 71.9% (36%) | 29% | 107 |
-| SGD pairs, shuffled | 99% | 19.0 h | 49% | 5.6% | 76.8% (42%) | 34% | 137 |
-| gold (3) | 100% | 18.5 h | 44% | 5.9% | 72.7% (37%) | 35% | 51 |
-| gold, shuffled | 100% | 18.3 h | 51% | 7.2% | 75.6% (42%) | 41% | 60 |
+| the 28 | 93% | 17.5 h | 48% | 4.9% | 68.6% (36%) | 32% | 560 |
+| the 28, shuffled | 98% | 16.3 h | 49% | 4.8% | 74.3% (39%) | 36% | 551 |
+| gold (3) | 100% | 18.5 h | 44% | 6.0% | 70.0% (36%) | 36% | 57 |
+| gold, shuffled | 100% | 18.3 h | 51% | 7.1% | 74.8% (41%) | 41% | 62 |
 
 - **SGD pairs score as the 28 do:** within 1–2 points on every measure. They are a little quieter: 28% of readings labelled against 32%, and their label mix has more `—` (69% against 65%).
-- **Gold** labels a little more often (35%), with more wrong-way readings (5.9%, above the 5% the main test's selection rule allowed) and a higher label right. With 51 legs over three months, read it as about the same.
-- **Pair by pair** (January – October), the 28 range from found 86–98%, label right 66–80%, wrong-way 2.9–6.5% and labelled 26–38%. Every new pair falls inside those ranges, except EURSGD's found (84%). NZDSGD (13 legs) and each gold pair (16–18) have too few legs to read alone.
-- **The null result holds for them too:** shuffled, trendless prices score as well (SGD 78.1%, gold 75.6%, the 28 77.1%). As for the 28, the labels describe moves that have already happened. They don't separate trends from noise, on any of the pairs.
+- **Gold** labels a little more often (36%), with more wrong-way readings (6.0%, above the 5% the main test's selection rule allowed) and a slightly higher label right. With 57 legs over three months, read it as about the same.
+- **Pair by pair** (January – October), the 28 range from found 86–98%, label right 66–80%, wrong-way 2.9–6.5% and labelled 26–38%. Every new pair falls inside those ranges, except EURSGD's found (84%). NZDSGD (14 legs) and each gold pair (17–20) have too few legs to read alone.
+- **The null result holds for them too:** shuffled, trendless prices score as well (SGD 78.1%, gold 74.8%, the 28 76.9%). As for the 28, the labels describe moves that have already happened. They don't separate trends from noise, on any of the pairs.
 - **HTF version:** not tested on the new pairs. Their H12 history in the terminal is 2026 only for SGD (from late October 2025 for gold), about 6 legs a pair a year at that scale.
-- **More data:** an FxHistoryExport run for these 10 pairs with "Max bars in chart" set to Unlimited would give years of M15. The same script can then rerun on it.
+- **More data:** FxHistoryExport 1.20's pair set "SGD pairs and gold" exports these 10 on M15, H12 and D1 into the same folder. `fmm_extra.js` uses those files instead of the cache when they're there, and adds a by-year breakdown once the window passes a year.
 
 ## FxMomentumPanel (companion panel)
 

@@ -25,7 +25,7 @@ MetaTrader 5 indicators. Each `.mq5` is the source; the `.ex5` next to it is the
 | `Scripts/RoundNumberAudit.mq5` | Script: writes the round-number spacing DailyPivots would use for every broker symbol to `MQL5\Files\RoundNumberAudit.csv`. |
 | `Scripts/OpenAllCharts.mq5` | Script: opens one chart per Market Watch symbol on a chosen timeframe (H4 by default) with a template on each, optionally closing every other chart first. See [OpenAllCharts](#openallcharts). |
 | `Scripts/IndexHistoryExport.mq5` | Script: loads the IndexMomentumMatrix indices' history from the broker (M15 from 2022 by default) and writes it to CSV for testing IMM outside MT5. See [IndexHistoryExport](#indexhistoryexport). |
-| `Scripts/FxHistoryExport.mq5` | Script: the same for the 28 major FX pairs, any list of timeframes in one run (H12 and D1 from 2000 by default), for testing FxMomentumMatrix outside MT5. See [FxHistoryExport](#fxhistoryexport). |
+| `Scripts/FxHistoryExport.mq5` | Script: the same for the 28 major FX pairs, any list of timeframes in one run (H12 and D1 from 2000 by default), for testing FxMomentumMatrix outside MT5. Since 1.20 the pair set "SGD pairs and gold" exports those 10 on M15, H12 and D1 in one go. See [FxHistoryExport](#fxhistoryexport). |
 | `Scripts/SpreadAudit.mq5` | Script: measures the usual spread of every broker symbol (median of the last 28 days' M1 bars) and writes it to `MQL5\Files\SpreadAudit-<server>.csv`, in points, as a % of the daily range and in basis points, so spreads compare across pairs, indices and metals. See [SpreadAudit](#spreadaudit). |
 | `Scripts/SessionSpreads.mq5` | Script: measures a list of symbols' real spreads from every quote of the last 10 weekdays, by session (Asia, London, London + New York, New York afternoon, rollover hour) and by London hour, in pips, $ per lot and as a % of the daily ATR. Defaults to the SGD, MXN, ZAR and NOK pairs and gold. See [SessionSpreads](#sessionspreads). |
 | `Experts/RolloverClose.mq5` | EA: closes every open trade on the account 10 minutes before the 17:00 New York rollover, Monday to Friday, and keeps retrying until the rollover if a close fails. See [RolloverClose](#rolloverclose). |
@@ -553,8 +553,11 @@ IndexHistoryExport for the 28 major FX pairs: saves their price history as CSV s
 
 **M15 (the H1 version's test):** set Timeframes to `M15` and Export from to `2020.01.01`. First set **Tools > Options > Charts > Max bars in chart: Unlimited** and restart MT5: M15 from 2020 is about 170,000 bars per pair, and at the usual 100,000 the export stops around 2022. H12 and D1 from 2000 are under 15,000 bars, so they don't need it.
 
+**The SGD pairs and gold (1.20, FxMomentumMatrix 1.12's test):** in the Fusion terminal, set **Pair set** to "SGD pairs and gold" and press **OK**. It exports AUDSGD, CHFSGD, EURSGD, GBPSGD, NZDSGD, SGDJPY, USDSGD, XAUUSD, XAUEUR and XAUAUD on M15, H12 and D1 from 2000 (or as far back as the broker has), into the same folder, with manifests named `manifest_sgd_gold_<TF>.csv`. At 100,000 max bars, M15 reaches back about 4 years, the same span as the 28's M15 export; with Unlimited it goes as far as the broker has.
+
 | Input | Default | |
 |---|---|---|
+| Pair set | Pairs and timeframes below | "SGD pairs and gold" ignores the next two inputs (1.20) |
 | Pairs | the 28 majors | `NAME=BROKERSYMBOL` forces a broker name |
 | Broker suffix | "" | tried first; common suffixes are found anyway |
 | Timeframes | H12,D1 | comma-separated MT5 names: M1 … M30, H1 … H12, D1, W1, MN1 (1.00: one timeframe, M15) |

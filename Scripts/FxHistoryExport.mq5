@@ -20,11 +20,24 @@
 //|   input, the bare name, then the name with any broker suffix.     |
 //|   Read-only: no orders, no chart changes; only the pairs found    |
 //|   are added to Market Watch.                                      |
+//|   1.20: "Pair set" SGD pairs and gold exports FxMomentumMatrix    |
+//|   1.12's 10 extra pairs on M15, H12 and D1 in one go, with its    |
+//|   own manifests (manifest_sgd_gold_<TF>.csv), so the 28's files   |
+//|   are left as they are.                                           |
 //+------------------------------------------------------------------+
 #property copyright "Galib"
-#property version   "1.10"
+#property version   "1.20"
 #property script_show_inputs
 
+enum ENUM_PAIR_SET
+  {
+   PS_LIST     = 0,          // Pairs and timeframes below
+   PS_SGD_GOLD = 1           // SGD pairs and gold on M15, H12, D1 (ignores the two below)
+  };
+#define SGD_GOLD_PAIRS "AUDSGD,CHFSGD,EURSGD,GBPSGD,NZDSGD,SGDJPY,USDSGD,XAUUSD,XAUEUR,XAUAUD"
+#define SGD_GOLD_TFS   "M15,H12,D1"
+
+input ENUM_PAIR_SET InpPairSet = PS_LIST;      // Pair set
 input string   InpSymbols    = "EURUSD,GBPUSD,AUDUSD,NZDUSD,USDJPY,USDCAD,USDCHF,EURGBP,EURJPY,EURCHF,EURAUD,EURNZD,EURCAD,GBPJPY,GBPCHF,GBPAUD,GBPNZD,GBPCAD,AUDJPY,AUDNZD,AUDCAD,AUDCHF,NZDJPY,NZDCAD,NZDCHF,CADJPY,CADCHF,CHFJPY"; // Pairs (NAME=BROKERSYMBOL forces one)
 input string   InpSuffix     = "";             // Broker suffix, e.g. .a (common ones are found anyway)
 input string   InpTimeframes = "H12,D1";       // Timeframes, comma-separated (M15, H1, H12, D1 ...)
@@ -39,11 +52,18 @@ string g_bkUpper[];
 //+------------------------------------------------------------------+
 void OnStart()
   {
+   bool   extra   = (InpPairSet == PS_SGD_GOLD);
+   string symbols = extra ? SGD_GOLD_PAIRS : InpSymbols;
+   string tfText  = extra ? SGD_GOLD_TFS   : InpTimeframes;
+   string mtag    = extra ? "sgd_gold_"    : "";      // the 28's manifests stay as they are
+   if(extra)
+      PrintFormat("FxHistoryExport: pair set SGD pairs and gold: %s on %s", symbols, tfText);
+
    ENUM_TIMEFRAMES tfs[];
-   int ntf = ParseTimeframes(InpTimeframes, tfs);
+   int ntf = ParseTimeframes(tfText, tfs);
    if(ntf == 0)
      {
-      PrintFormat("FxHistoryExport: no timeframe to export in \"%s\" (use names such as M15, H12, D1)", InpTimeframes);
+      PrintFormat("FxHistoryExport: no timeframe to export in \"%s\" (use names such as M15, H12, D1)", tfText);
       return;
      }
    string tfList = "";
@@ -81,7 +101,7 @@ void OnStart()
    ArrayResize(mf, ntf);
    for(int j = 0; j < ntf; j++)
      {
-      string mname = "manifest_" + TfName(tfs[j]) + ".csv";
+      string mname = "manifest_" + mtag + TfName(tfs[j]) + ".csv";
       mf[j] = FileOpen(folder + mname, FILE_WRITE | FILE_CSV | FILE_ANSI | FILE_COMMON, ',');
       if(mf[j] == INVALID_HANDLE)
         {
@@ -97,7 +117,7 @@ void OnStart()
    bool capped = false;
    int  found = 0, listed = 0;
    string parts[];
-   int np = StringSplit(InpSymbols, ',', parts);
+   int np = StringSplit(symbols, ',', parts);
    for(int k = 0; k < np && !IsStopped(); k++)
      {
       string t = Trim(parts[k]);

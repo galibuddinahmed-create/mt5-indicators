@@ -515,9 +515,9 @@ Versions match `#property version` in each `.mq5`.
 - **Nothing else changes:** each pair is measured on its own move (no z-score), so the 28's values, sections and `FMMH1_L_<PAIR>` values are as before, and SmaEngulfScanner's built-in FMM list keeps matching. `PublishList` also writes the new pairs' names. Up to 38 rows (the limit is 40); the panel already scrolls.
 - **Same results as the 28** with the H1 version's settings unchanged (`research/fmm_test/fmm_extra.js`, not in git; the same replay and measures as the 2022–2026 test, on the same months for both groups). The terminal's M15 history for these pairs starts only in January 2026 (NZDSGD and gold: July), so the test covers January–October 2026:
   - SGD pairs: found 94% (the 28: 95%), label right 72.9% (72.9%), wrong-way 4.4% (4.8%), rows labelled 28% (32%); 319 legs.
-  - gold, July–October only: found 100% (93%), label right 72.7% (69.2%), wrong-way 5.9% (4.8%), labelled 35% (32%); 51 legs, too few for more than "about the same, a little busier".
+  - gold, July–October only: found 100% (93%), label right 70.0% (68.6%), wrong-way 6.0% (4.9%), labelled 36% (32%); 57 legs, too few for more than "about the same, a little busier". (The first run, from 27 July, had 72.7% (69.2%) on 51 legs.)
   - each new pair falls within the 28's pair-by-pair range, except EURSGD's found (84%, the 28: 86–98%).
-  - **The same null result:** shuffled, trendless prices score as well for the new pairs (SGD 78.1%, gold 75.6% label right) as for the 28 (77.1%). The labels describe moves that have happened. They don't separate trends from noise for any of the pairs.
+  - **The same null result:** shuffled, trendless prices score as well for the new pairs (SGD 78.1%, gold 74.8% label right) as for the 28 (76.9%). The labels describe moves that have happened. They don't separate trends from noise for any of the pairs.
 - **HTF version:** not tested on the new pairs. Their H12 history in the terminal is too short (SGD: 2026 only, about 6 legs a pair a year at that scale).
 
 ### 1.11 (2026-10-26)
@@ -949,6 +949,11 @@ On no template since 2026-11-01 (Galib's choice). From 2026-10-31 it was on Fusi
 - New: writes every broker symbol's usual spread to `MQL5\Files\SpreadAudit-<server>.csv`: median, mean and 90th percentile of the last 28 days' M1 bar spreads, in points, as a % of the median daily range and in basis points. Read-only; symbols it adds to Market Watch are removed again.
 
 ## FxHistoryExport (script)
+
+### 1.20 (2026-11-14)
+- **New input "Pair set"** (Galib's request, for a longer FxMomentumMatrix test of the SGD pairs and gold). "SGD pairs and gold" exports AUDSGD, CHFSGD, EURSGD, GBPSGD, NZDSGD, SGDJPY, USDSGD, XAUUSD, XAUEUR and XAUAUD on M15, H12 and D1 in one run, ignoring the pair and timeframe inputs. The default, "Pairs and timeframes below", works as 1.10 did.
+- Its files go to the same `FMM_export\<server>` folder (`<PAIR>_<TF>.csv`, names the 28 don't use), with their own manifests (`manifest_sgd_gold_<TF>.csv`), so the 28's export is left as it is.
+- `research/fmm_test/fmm_extra.js` picks the files up instead of the terminal's cache.
 
 ### 1.10 (2026-10-24)
 - **Several timeframes in one run** (Galib's request, for the HTF version's data): the Timeframe input is now `InpTimeframes`, a comma-separated list of MT5 names. Unknown names are logged and skipped.
