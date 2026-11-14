@@ -1,6 +1,6 @@
 # FxMomentumMatrix: design and maintenance notes
 
-Current version: **1.11**, two versions with one body and one version number:
+Current version: **1.12**, two versions with one body and one version number:
 - `FxMomentumMatrix_H1.mq5`, object prefix `FMMH1_`;
 - `FxMomentumMatrix_HTF.mq5` (since 1.08), the same matrix on H12 candles, prefix `FMMHTF_`. 1.08 blended in D1; since 1.09 that's an option.
 
@@ -12,7 +12,7 @@ These notes cover what the indicator shows, its settings, the panel, every input
 
 ## Purpose
 
-[IndexMomentumMatrix](IndexMomentumMatrix.md) (IMM) for the 28 major FX pairs. Galib picks pairs on H1 momentum and takes entries on M15 to M5. The HTF version (1.08, Galib's request) shows the same view on H12 candles (D1 blend optional), for the higher-timeframe picture. The panel:
+[IndexMomentumMatrix](IndexMomentumMatrix.md) (IMM) for the 28 major FX pairs, and since 1.12 the SGD pairs and gold ([tested](#tested-the-sgd-pairs-and-gold-112)). Galib picks pairs on H1 momentum and takes entries on M15 to M5. The HTF version (1.08, Galib's request) shows the same view on H12 candles (D1 blend optional), for the higher-timeframe picture. The panel:
 - splits the pairs into the ones moving up and the ones moving down;
 - shows whether each move is fresh, running, pulling back or stretched;
 - shows how far it has gone today in daily Fib pivots, as CurrencyStrengthMatrix's PIVOT column does (H1 version only since 1.10).
@@ -175,6 +175,7 @@ The input names are IMM's, because the core reads them. The defaults are FMM's o
 | Group | Input | Default | |
 |---|---|---|---|
 | Pairs | Pairs (`InpSymbols`) | the 28 majors | comma-separated; `NAME=BROKERSYMBOL` forces a broker name; up to 40 (`MAX_ROWS`) |
+| | Add the SGD pairs and gold (`InpExtraPairs`, 1.12) | on | AUDSGD, CHFSGD, EURSGD, GBPSGD, NZDSGD, SGDJPY, USDSGD, XAUUSD, XAUEUR, XAUAUD (`FMM_EXTRA`) after the list, those the broker has; the others are left out, not shown as without data |
 | | Broker suffix (`InpSymbolSuffix`) | "" | tried first; common suffixes are found anyway (IMM's `SuffixOk` rule) |
 | Momentum | Return lookback (`InpROCPeriod`) | 14 | |
 | | Primary timeframe (`InpTimeframe`) | H1 | also the move state's |
@@ -460,6 +461,36 @@ Run on 24 Oct 2026 with `research/fmm_test/fmm_htf_long.js` on FxHistoryExport 1
   - H12 + D1: 0.000 / −0.010 / +0.002, 48–49% (n = 1,002).
   - Every range includes 0. The slight drift against the arrow in 2023–2026 doesn't show here.
 
+## Tested: the SGD pairs and gold (1.12)
+
+Run on 14 Nov 2026 with `research/fmm_test/fmm_extra.js` (not in git; output `out_extra.txt`). The question: with the H1 version's settings unchanged, do the new pairs score as the 28 do? Nothing was tuned.
+
+- **Data:** the 28 from the FxHistoryExport M15 files, as in the main test. The new pairs from Fusion's M15 cache files, which start on 2 January 2026 (NZDSGD and gold: early July 2026). After warm-up, readings run from 26 January (27 July) to 22 October 2026.
+- **Same replay, legs and measures** as the main test (`replay.js`, `chosen.json`), on the same months for both groups, real and shuffled (the null test's shuffle).
+
+| January – October 2026 | Found | Wait | Left | Wrong-way | Label right (random arrow) | Rows labelled | Legs |
+|---|---|---|---|---|---|---|---|
+| the 28 | 95% | 17.3 h | 49% | 4.8% | 72.9% (38%) | 32% | 1,676 |
+| the 28, shuffled | 98% | 16.0 h | 50% | 4.8% | 77.1% (41%) | 37% | 1,657 |
+| SGD pairs (6, without NZDSGD) | 94% | 19.0 h | 49% | 4.4% | 72.9% (37%) | 28% | 319 |
+| SGD pairs, shuffled | 98% | 17.3 h | 50% | 4.6% | 78.1% (41%) | 35% | 355 |
+
+| July – October 2026 | Found | Wait | Left | Wrong-way | Label right (random arrow) | Rows labelled | Legs |
+|---|---|---|---|---|---|---|---|
+| the 28 | 93% | 17.3 h | 49% | 4.8% | 69.2% (37%) | 32% | 532 |
+| the 28, shuffled | 98% | 16.3 h | 49% | 4.9% | 74.7% (39%) | 36% | 535 |
+| SGD pairs (7) | 94% | 20.3 h | 54% | 4.1% | 71.9% (36%) | 29% | 107 |
+| SGD pairs, shuffled | 99% | 19.0 h | 49% | 5.6% | 76.8% (42%) | 34% | 137 |
+| gold (3) | 100% | 18.5 h | 44% | 5.9% | 72.7% (37%) | 35% | 51 |
+| gold, shuffled | 100% | 18.3 h | 51% | 7.2% | 75.6% (42%) | 41% | 60 |
+
+- **SGD pairs score as the 28 do:** within 1–2 points on every measure. They are a little quieter: 28% of readings labelled against 32%, and their label mix has more `—` (69% against 65%).
+- **Gold** labels a little more often (35%), with more wrong-way readings (5.9%, above the 5% the main test's selection rule allowed) and a higher label right. With 51 legs over three months, read it as about the same.
+- **Pair by pair** (January – October), the 28 range from found 86–98%, label right 66–80%, wrong-way 2.9–6.5% and labelled 26–38%. Every new pair falls inside those ranges, except EURSGD's found (84%). NZDSGD (13 legs) and each gold pair (16–18) have too few legs to read alone.
+- **The null result holds for them too:** shuffled, trendless prices score as well (SGD 78.1%, gold 75.6%, the 28 77.1%). As for the 28, the labels describe moves that have already happened. They don't separate trends from noise, on any of the pairs.
+- **HTF version:** not tested on the new pairs. Their H12 history in the terminal is 2026 only for SGD (from late October 2025 for gold), about 6 legs a pair a year at that scale.
+- **More data:** an FxHistoryExport run for these 10 pairs with "Max bars in chart" set to Unlimited would give years of M15. The same script can then rerun on it.
+
 ## FxMomentumPanel (companion panel)
 
 `FxMomentumPanel.mq5` (1.00) is a compact top-right panel for the chart's own pair. It is PairStrengthSpread's design, as IndexMomentumPanel is for IMM, with FxMomentumMatrix_H1's numbers. The matrix shows every pair; the panel shows the one you're looking at.
@@ -518,7 +549,7 @@ H1    +1.40   H2    +0.85
 |---|---|
 | Inputs, version name (`FMM_VERSION`), prefix (`PREFIX`), the title tooltip's test note (`FMM_TEST_NOTE`, 1.08), enums | `FxMomentumMatrix_H1.mq5`, `FxMomentumMatrix_HTF.mq5` |
 | Lifecycle | `OnInit`, `OnDeinit`, `OnCalculate` (nothing to draw), `OnTimer`, `CloseSeconds` (1.11), `OnChartEvent` (bg deleted, corner, row click via `g_disp`), `Recalc` |
-| Symbols | `LoadBrokerSymbols`, `TrySymbol`, `ScanSymbol`, `ResolveRow`, `InitRow`, `ParseSymbols`, `CreateHandles`, `LogSetup` |
+| Symbols | `LoadBrokerSymbols`, `TrySymbol`, `ScanSymbol`, `ResolveRow`, `InitRow`, `ParseSymbols` (with `FMM_EXTRA`, 1.12), `CreateHandles`, `LogSetup` |
 | Sections | `SectionOf`, `SortByValue`, `BuildSections`, `PublishList` (1.07) |
 | Pivots | `Include/DailyPivotHit.mqh`: `PivotHit` (CSM's `PairPivotHit`, shared with FxMomentumPanel since 1.04); in the body: `PivotText`, `PivotColor`, `PivotTip`; all of it only with `FMM_PIVOT` (1.10: true in H1, false in HTF) |
 | Output | `DebugLine`, `OpenChart`, `OpenTemplatePath`, `OpenTFName` |
@@ -526,7 +557,7 @@ H1    +1.40   H2    +0.85
 | List and scrolling (1.05) | `AddItem`, `BuildItems`, `ScrollBy`, `InPanel`, `HiddenRows`, `ScrollText`, `ScrollTip`, `MakeButton`; mouse events in `OnChartEvent` |
 | Math (shared with IMM) | `Include/IndexMomentumCore.mqh`: `IMC_Setup`, `IMC_CalcMomentum`, `IMC_CalcMove`, `IMC_MoveTip` … |
 | Helpers (shared with IMM) | `Include/IndexSessions.mqh`: `Trim`, `Upper`, `SuffixOk`, `UpdateServerOffset`, `GmtText` |
-| Test | `research/fmm_test/` (not in git): `PROTOCOL.md`, `check_data.js`, `replay.js`, `fmm_tune.js` (train → `chosen.json`), `fmm_check.js` (checks, breakdowns, follow-through, null test; run on Fusion and on FTMO), `fmm_htf.js` (the HTF version: replay, fallback grid, checks; 1.08), `check_htf.js` / `fmm_htf_long.js` (the HTF version on the H12 export: data check, calibration, unseen 2020–2022), `out_*.txt` |
+| Test | `research/fmm_test/` (not in git): `PROTOCOL.md`, `check_data.js`, `replay.js`, `fmm_tune.js` (train → `chosen.json`), `fmm_check.js` (checks, breakdowns, follow-through, null test; run on Fusion and on FTMO), `fmm_htf.js` (the HTF version: replay, fallback grid, checks; 1.08), `check_htf.js` / `fmm_htf_long.js` (the HTF version on the H12 export: data check, calibration, unseen 2020–2022), `fmm_extra.js` (the SGD pairs and gold against the 28, 1.12), `out_*.txt` |
 
 Each `.mq5` names all three includes directly. `deploy.ps1` only recompiles a source whose own text names a changed include.
 
@@ -563,14 +594,15 @@ Each `.mq5` names all three includes directly. `deploy.ps1` only recompiles a so
 | HTF kept the daily PIVOT (1.08–1.09) | Galib's tools all use daily Fib pivots (DailyPivots, CSM, SmaEngulfScanner's R3 / S3 stop), and his entries are intraday. Weekly pivots would fit H12 + D1 better, but would need a new function. |
 | HTF without PIVOT (1.10) | Galib's choice. Today's daily pivot says little about an H12 move, and the panel gets 6 characters narrower. The H1 version keeps it (Galib asked for it in 1.02). A per-version switch (`FMM_PIVOT`) keeps one body for both. |
 | Test note per version (`FMM_TEST_NOTE`, 1.08) | The title tooltip quotes what each version's test showed, so it lives in the `.mq5`, not in the shared include. |
+| SGD pairs and gold through a new input, not added to the pair list (1.12) | A new input reaches charts that already have FMM, while a changed default for `InpSymbols` wouldn't (MT5 keeps the saved list). A pair the broker lacks is dropped instead of sitting under "without data" on every broker without SGD pairs. Each pair is its own measure, so the 28's values and SmaEngulfScanner's FMM list don't change. |
 | Keep the panel although the null test shows no trend structure | It still answers "which pairs have moved most, which way, and how stretched" at a glance, which is what Galib uses it for. The docs and the title tooltip say plainly that it doesn't predict. |
 
 ## Testing a change
 
 MT5 can't run from the repo. Compile with `deploy.ps1` (`0 errors, 0 warnings` in every terminal), then check on a chart:
 
-- [ ] The Experts log at start has one settings line per version, any pair whose broker name differs, and "28 of 28 pairs found".
-- [ ] The UPTRENDS + DOWNTRENDS + NO CLEAR MOVE (+ without data) counts add up to 28.
+- [ ] The Experts log at start has one settings line per version, any pair whose broker name differs, the SGD / gold pairs left out (none on Fusion) and "38 of 38 pairs found" on Fusion (fewer where the broker lacks some SGD / gold pairs).
+- [ ] The UPTRENDS + DOWNTRENDS + NO CLEAR MOVE (+ without data) counts add up to the pairs found.
 - [ ] Typical share of pairs in the sections: about 1 in 3. If it is far off, the thresholds no longer match the test.
 - [ ] A pair with a clear move over its last 14 primary bars sits in its section; a choppy one is in the footer's list.
 - [ ] RANGE rows are dimmed, and their MOVE tooltip shows ADX below the trending level.

@@ -509,6 +509,17 @@ Versions match `#property version` in each `.mq5`.
 
 `FxMomentumMatrix_H1.mq5` and, since 1.08, `FxMomentumMatrix_HTF.mq5`, with their code in `Include/FxMomentumMatrix.mqh` and one version number. 1.00–1.05 also had `FxMomentumMatrix_M30.mq5`, which shared that include and the version number.
 
+### 1.12 (2026-11-14)
+- **The SGD pairs and gold** (Galib's request): AUDSGD, CHFSGD, EURSGD, GBPSGD, NZDSGD, SGDJPY, USDSGD, XAUUSD, XAUEUR and XAUAUD are added after the pair list, in both versions. New input "Add the SGD pairs and gold (those the broker has)" (on). Being a new input, it reaches charts that already have FMM; the saved pair list is left alone.
+- **Only pairs the broker has:** an SGD or gold pair the broker lacks is left out (one Experts line names them), not counted under "without data". FTMO, for one, has only USDSGD and the three gold pairs.
+- **Nothing else changes:** each pair is measured on its own move (no z-score), so the 28's values, sections and `FMMH1_L_<PAIR>` values are as before, and SmaEngulfScanner's built-in FMM list keeps matching. `PublishList` also writes the new pairs' names. Up to 38 rows (the limit is 40); the panel already scrolls.
+- **Same results as the 28** with the H1 version's settings unchanged (`research/fmm_test/fmm_extra.js`, not in git; the same replay and measures as the 2022–2026 test, on the same months for both groups). The terminal's M15 history for these pairs starts only in January 2026 (NZDSGD and gold: July), so the test covers January–October 2026:
+  - SGD pairs: found 94% (the 28: 95%), label right 72.9% (72.9%), wrong-way 4.4% (4.8%), rows labelled 28% (32%); 319 legs.
+  - gold, July–October only: found 100% (93%), label right 72.7% (69.2%), wrong-way 5.9% (4.8%), labelled 35% (32%); 51 legs, too few for more than "about the same, a little busier".
+  - each new pair falls within the 28's pair-by-pair range, except EURSGD's found (84%, the 28: 86–98%).
+  - **The same null result:** shuffled, trendless prices score as well for the new pairs (SGD 78.1%, gold 75.6% label right) as for the 28 (77.1%). The labels describe moves that have happened. They don't separate trends from noise for any of the pairs.
+- **HTF version:** not tested on the new pairs. Their H12 history in the terminal is too short (SGD: 2026 only, about 6 legs a pair a year at that scale).
+
 ### 1.11 (2026-10-26)
 - **Recalcs every second in the first 5 seconds of each minute** (server time, `CloseSeconds`), as candles close, besides every `InpRefreshSec` (5) seconds.
   - SmaEngulfScanner 1.14 waits for the list's first update after a candle closes, so this gets its alert out within a second or two.
@@ -852,8 +863,8 @@ Versions match `#property version` in each `.mq5`.
   - **real pair** when the broker has one: the core's `PairReturnSeries`, sign flipped when SGD / XAU is the quote;
   - **filled pair** otherwise, from two real legs through a hub currency, USD first, then EUR, then the rest: ln(XAU/GBP) = ln XAUUSD − ln GBPUSD. The other leg's closes are lined up to the SGD / XAU leg's bar times (gold's daily break). A filled pair has no highs and lows, so its ATR% is its mean absolute close-to-close move times its two legs' average ratio of ATR% to that same measure. One SGD or gold pair is enough to fill the rest.
 - **Per bar:** the mean of the 8 returns × 8/7, z-scored as a 9th member (the 8 core rows plus its own; the 8's own z-scores aren't touched), capped, EMA-smoothed across bars and blended H1 / H4 as the core does. The 8/7: a core currency is left out of its own basket, so its average is 8/7 × its move against the 8's mean, while a currency outside the basket gets 1 ×.
-- **Why as a 9th member:** scored against the 8's spread alone (the first draft), gold read beyond ±2 on 22% of Fusion's 2025–26 H1 bars, against 2% for the 8, and squeezed the 8's bars. As a member its z has the same kind of bound as theirs: beyond ±2 on 6%, spread 1.17 vs the 8's 0.94; SGD 0.63, never beyond ±2.
-- **Checked on Fusion's H1 / H4 caches, 2025-01-01 to 2026-11-12** (`research/csx_test/csx_check.js`, not in git; a math check, nothing tuned):
+- **Why as a 9th member:** scored against the 8's spread alone (the first draft), gold read beyond ±2 on 22% of Fusion's H1 bars, against 2% for the 8, and squeezed the 8's bars. As a member its z has the same kind of bound as theirs: beyond ±2 on 6%, spread 1.17 vs the 8's 0.94; SGD 0.63, never beyond ±2.
+- **Checked on Fusion's H1 / H4 caches** (`research/csx_test/csx_check.js`, not in git; a math check, nothing tuned). The terminal holds these pairs' history only from 2 January 2026 (SGD pairs), late October 2025 (XAUUSD, XAUAUD) and January 2025 (XAUEUR), to 23–30 October 2026:
   - each real SGD / gold pair, left out and filled through USD (EUR for USDSGD and XAUUSD), against the real one: correlation 0.94–0.99 on H1 and 0.97–0.99 on H4, typical gap 0.03–0.09 expected moves, same spread;
   - SGD from USDSGD alone vs from all 7 SGD pairs: correlation 0.98 (H1) / 0.99 (H4); XAU from XAUUSD alone vs all 3: 1.00.
 - **Waits** for the core to finish loading and for every comparison to have data (or 60 s, then at least 4 of 8). Hidden when the broker has no pair with that currency.

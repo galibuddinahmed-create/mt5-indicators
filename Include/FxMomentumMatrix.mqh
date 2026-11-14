@@ -26,7 +26,8 @@
 //|   ("FMMH1_" / "FMMHTF_"), FMM_TEST_NOTE (what the version's test  |
 //|   showed, for the title tooltip), FMM_PIVOT (true = PIVOT column),|
 //|   ENUM_FMM_SCHEME, InpTFMode (IMM_TF_FIXED) and these             |
-//|   inputs: InpSymbols, InpSymbolSuffix, the momentum and move-     |
+//|   inputs: InpSymbols, InpExtraPairs (1.12: the SGD pairs and gold |
+//|   after the list), InpSymbolSuffix, the momentum and move-        |
 //|   state inputs IndexMomentumCore.mqh reads, InpCorner, InpX, InpY,|
 //|   InpFontSize, InpRowHeight, InpScheme, InpBarFull, InpOpenTF,    |
 //|   InpOpenTemplate, InpRefreshSec, InpDebugLog. It includes        |
@@ -438,14 +439,24 @@ void InitRow(FxRow &r)
    ArrayInitialize(r.pivLv, 0.0);
   }
 //+------------------------------------------------------------------+
-//| InpSymbols -> rows.                                               |
+//| InpSymbols -> rows; then, with InpExtraPairs (1.12), the SGD      |
+//| pairs and gold this broker has (FMM_EXTRA; any it lacks are left  |
+//| out, not shown as "without data").                                |
 //+------------------------------------------------------------------+
+#define FMM_EXTRA "AUDSGD,CHFSGD,EURSGD,GBPSGD,NZDSGD,SGDJPY,USDSGD,XAUUSD,XAUEUR,XAUAUD"
+
 void ParseSymbols()
   {
    string names[], forced[];
+   bool   extra[];
    int n = 0;
+   string list = InpSymbols, own[];
+   int nUser = StringSplit(list, ',', own);      // entries from InpSymbols come first
+   if(InpExtraPairs)
+      list += "," + FMM_EXTRA;
+
    string parts[];
-   int np = StringSplit(InpSymbols, ',', parts);
+   int np = StringSplit(list, ',', parts);
    for(int k = 0; k < np; k++)
      {
       string t = Trim(parts[k]);
@@ -465,8 +476,10 @@ void ParseSymbols()
          continue;                               // empty or listed twice
       ArrayResize(names, n + 1);
       ArrayResize(forced, n + 1);
+      ArrayResize(extra, n + 1);
       names[n]  = Upper(nm);
       forced[n] = fz;
+      extra[n]  = (k >= nUser);                  // from FMM_EXTRA
       n++;
      }
    if(n > MAX_ROWS)
@@ -475,15 +488,25 @@ void ParseSymbols()
       n = MAX_ROWS;
      }
 
-   g_n = n;
+   string lacks = "";
+   g_n = 0;
    ArrayResize(g_rows, n);
    for(int i = 0; i < n; i++)
      {
-      InitRow(g_rows[i]);
-      g_rows[i].name   = names[i];
-      g_rows[i].forced = forced[i];
-      g_rows[i].ok     = ResolveRow(g_rows[i]);
+      InitRow(g_rows[g_n]);
+      g_rows[g_n].name   = names[i];
+      g_rows[g_n].forced = forced[i];
+      g_rows[g_n].ok     = ResolveRow(g_rows[g_n]);
+      if(!g_rows[g_n].ok && extra[i])
+        {
+         lacks += " " + names[i];
+         continue;
+        }
+      g_n++;
      }
+   ArrayResize(g_rows, g_n);
+   if(lacks != "")
+      PrintFormat("FMM %s: SGD / gold pairs not at this broker, left out:%s", FMM_VERSION, lacks);
   }
 //+------------------------------------------------------------------+
 //| Indicator handles per pair (IMC_CreateHandles).                   |
