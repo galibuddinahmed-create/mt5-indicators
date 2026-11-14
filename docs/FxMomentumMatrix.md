@@ -463,31 +463,50 @@ Run on 24 Oct 2026 with `research/fmm_test/fmm_htf_long.js` on FxHistoryExport 1
 
 ## Tested: the SGD pairs and gold (1.12)
 
-Run on 14 Nov 2026 with `research/fmm_test/fmm_extra.js` (not in git; output `out_extra.txt`). The question: with the H1 version's settings unchanged, do the new pairs score as the 28 do? Nothing was tuned.
+Run on 14 Nov 2026 with `research/fmm_test/fmm_extra.js` (H1 version; output `out_extra_export.txt`) and `fmm_htf_long.js` step `extra` (HTF version), not in git. The question: with each version's settings unchanged, do the new pairs score as the 28 do? Nothing was tuned.
 
-- **Data:** the 28 from the FxHistoryExport M15 files, as in the main test. The new pairs from Fusion's M15 cache files, which start on 2 January 2026 (NZDSGD and gold: early July 2026). After warm-up, the SGD pairs' readings run from 26 January and gold's from 23 July, to 22 October 2026. NZDSGD is left out of the group (its data starts 6 months later) and shown on its own.
-- **Same replay, legs and measures** as the main test (`replay.js`, `chosen.json`), on the same months for both groups, real and shuffled (the null test's shuffle).
+- **Data:** FxHistoryExport 1.20's "SGD pairs and gold" export from Fusion. M15 runs from about October 2022, 100,000 bars per pair, the same span as the 28's M15 export; it has no broken bars and no gaps over 4 days. H12 goes back to 2005–2014, but has one bar a day before mid-October 2019, as the 28's does.
+- **Same replay, legs and measures** as the main tests (`replay.js`, `chosen.json`; the HTF replay of the unseen-history check). Both groups run on the same months, to the end of the 28's export (22–24 October 2026), on real and on shuffled prices (the null test's shuffle).
 
-| January – October 2026 | Found | Wait | Left | Wrong-way | Label right (random arrow) | Rows labelled | Legs |
+### H1 version, November 2022 – October 2026
+
+| | Found | Wait | Left | Wrong-way | Label right (random arrow) | Rows labelled | Legs |
 |---|---|---|---|---|---|---|---|
-| the 28 | 95% | 17.3 h | 49% | 4.8% | 72.9% (38%) | 32% | 1,683 |
-| the 28, shuffled | 98% | 16.0 h | 50% | 4.8% | 76.9% (41%) | 37% | 1,657 |
-| SGD pairs (6, without NZDSGD) | 94% | 19.0 h | 49% | 4.4% | 72.9% (37%) | 28% | 319 |
-| SGD pairs, shuffled | 98% | 17.3 h | 50% | 4.6% | 78.1% (41%) | 35% | 356 |
+| the 28 | 96% | 17.8 h | 49% | 4.7% | 74.9% (39%) | 32% | 8,758 |
+| the 28, shuffled | 98% | 16.3 h | 51% | 4.9% | 77.4% (41%) | 36% | 8,889 |
+| SGD pairs (7) | 96% | 19.0 h | 49% | 4.1% | 74.9% (39%) | 29% | 2,048 |
+| SGD pairs, shuffled | 99% | 16.0 h | 52% | 4.7% | 78.0% (41%) | 36% | 2,178 |
+| gold (3) | 96% | 19.8 h | 50% | 5.3% | 74.6% (39%) | 35% | 942 |
+| gold, shuffled | 97% | 15.8 h | 50% | 5.2% | 77.5% (41%) | 38% | 978 |
 
-| July – October 2026 | Found | Wait | Left | Wrong-way | Label right (random arrow) | Rows labelled | Legs |
+The 28's rows are on the SGD window (from 23 November 2022). Gold's starts two weeks earlier, and on it the 28 score the same within 0.1 point.
+
+- **SGD pairs score as the 28 do.** Found and label right are identical, and wrong-way is a little lower (4.1% against 4.7%). They are a little quieter: 29% of readings labelled against 32%, with more `—` in the label mix (68% against 64%). Label right by year: 2023 73.3% (the 28: 75.6%), 2024 75.5% (75.7%), 2025 76.7% (74.9%), 2026 74.7% (73.4%).
+- **Gold scores as the 28 do too.** It labels a little more often (35%), with slightly more wrong-way readings (5.3%, just above the 5% the main test's selection rule allowed, and inside the 28's pair-by-pair range). Label right by year: 2023 73.7%, 2024 75.5%, 2025 79.3%, 2026 71.5%.
+- **Pair by pair,** the 28 range from found 93–98%, label right 70–78%, wrong-way 3.4–5.5% and labelled 27–36%. Every new pair falls inside, except EURSGD: it found 90% of its legs and labels 25% of its readings. That fits a quieter pair; its label right (70.9%) is at the 28's low end.
+- **The null result holds for them too:** shuffled, trendless prices score higher (SGD 78.0%, gold 77.5%, the 28 77.4%). As for the 28, the labels describe moves that have already happened. They don't separate trends from noise, on any of the pairs.
+
+### HTF version, February 2020 – October 2026 (`fmm_htf_long.js` step `extra`)
+
+One reading per H12 close, on FxHistoryExport 1.20's H12 export, from 21 October 2019 as in the [unseen-history check](#unseen-history-2020--october-2022-h12-export) (before that, Fusion's history has one bar a day for these pairs too). Output `out_htf_extra.txt`.
+
+| H12 alone, gate 0.75, ADX 23 (default) | Found | Wait | Left | Wrong-way | Label right (random arrow) | Rows labelled | Legs |
 |---|---|---|---|---|---|---|---|
-| the 28 | 93% | 17.5 h | 48% | 4.9% | 68.6% (36%) | 32% | 560 |
-| the 28, shuffled | 98% | 16.3 h | 49% | 4.8% | 74.3% (39%) | 36% | 551 |
-| gold (3) | 100% | 18.5 h | 44% | 6.0% | 70.0% (36%) | 36% | 57 |
-| gold, shuffled | 100% | 18.3 h | 51% | 7.1% | 74.8% (41%) | 41% | 62 |
+| the 28 | 93% | 12.5 d | 45% | 2.0% | 76.9% (39%) | 17% | 1,107 |
+| the 28, shuffled | 96% | 11.0 d | 50% | 2.2% | 78.6% (40%) | 21% | 1,044 |
+| SGD pairs (7) | 92% | 13.0 d | 46% | 1.8% | 75.8% (39%) | 16% | 253 |
+| SGD pairs, shuffled | 96% | 12.5 d | 50% | 2.1% | 79.2% (41%) | 21% | 255 |
+| gold (3) | 92% | 14.0 d | 46% | 2.0% | 80.1% (41%) | 21% | 126 |
+| gold, shuffled | 97% | 11.5 d | 46% | 2.3% | 80.0% (42%) | 24% | 126 |
 
-- **SGD pairs score as the 28 do:** within 1–2 points on every measure. They are a little quieter: 28% of readings labelled against 32%, and their label mix has more `—` (69% against 65%).
-- **Gold** labels a little more often (36%), with more wrong-way readings (6.0%, above the 5% the main test's selection rule allowed) and a slightly higher label right. With 57 legs over three months, read it as about the same.
-- **Pair by pair** (January – October), the 28 range from found 86–98%, label right 66–80%, wrong-way 2.9–6.5% and labelled 26–38%. Every new pair falls inside those ranges, except EURSGD's found (84%). NZDSGD (14 legs) and each gold pair (17–20) have too few legs to read alone.
-- **The null result holds for them too:** shuffled, trendless prices score as well (SGD 78.1%, gold 74.8%, the 28 76.9%). As for the 28, the labels describe moves that have already happened. They don't separate trends from noise, on any of the pairs.
-- **HTF version:** not tested on the new pairs. Their H12 history in the terminal is 2026 only for SGD (from late October 2025 for gold), about 6 legs a pair a year at that scale.
-- **More data:** FxHistoryExport 1.20's pair set "SGD pairs and gold" exports these 10 on M15, H12 and D1 into the same folder. `fmm_extra.js` uses those files instead of the cache when they're there, and adds a by-year breakdown once the window passes a year.
+- **The same reading as the H1 version:** SGD within about 1 point of the 28 and a little quieter; gold labelled more often (21% against 17%), with label right a few points higher. Shuffled prices score as well for each group.
+- **Gold by period:** 73.0% label right in 2020–2022 against 84.2% in 2023–2026 (60 and 63 legs). Gold's long rise since 2023 is the kind of one-way market these labels score well on. With about 20 legs a year, years swing by 5–10 points, as they did for the 28.
+- **With the D1 blend (1.08's setting):** the same picture. The 28 found 85% with label right 79.4%, SGD 83% / 78.1%, gold 85% / 82.4%. Shuffled: 82.2%, 82.4% and 83.4%.
+- **Pair by pair,** every new pair falls inside the 28's range (found 87–98%, label right 62–90%, labelled 12–22%).
+
+### First look on the terminal's cache (before the export)
+
+The same H1 test on Fusion's M15 cache files, which hold only 2026 for these pairs, came out the same: January – October, SGD found 94% (the 28: 95%) with label right 72.9% (72.9%). July – October, gold found 100% (93%) with label right 70.0% (68.6%), on 57 legs. `fmm_extra.js` still falls back on the cache when the export files are missing (output `out_extra.txt`).
 
 ## FxMomentumPanel (companion panel)
 
@@ -555,7 +574,7 @@ H1    +1.40   H2    +0.85
 | List and scrolling (1.05) | `AddItem`, `BuildItems`, `ScrollBy`, `InPanel`, `HiddenRows`, `ScrollText`, `ScrollTip`, `MakeButton`; mouse events in `OnChartEvent` |
 | Math (shared with IMM) | `Include/IndexMomentumCore.mqh`: `IMC_Setup`, `IMC_CalcMomentum`, `IMC_CalcMove`, `IMC_MoveTip` … |
 | Helpers (shared with IMM) | `Include/IndexSessions.mqh`: `Trim`, `Upper`, `SuffixOk`, `UpdateServerOffset`, `GmtText` |
-| Test | `research/fmm_test/` (not in git): `PROTOCOL.md`, `check_data.js`, `replay.js`, `fmm_tune.js` (train → `chosen.json`), `fmm_check.js` (checks, breakdowns, follow-through, null test; run on Fusion and on FTMO), `fmm_htf.js` (the HTF version: replay, fallback grid, checks; 1.08), `check_htf.js` / `fmm_htf_long.js` (the HTF version on the H12 export: data check, calibration, unseen 2020–2022), `fmm_extra.js` (the SGD pairs and gold against the 28, 1.12), `out_*.txt` |
+| Test | `research/fmm_test/` (not in git): `PROTOCOL.md`, `check_data.js`, `replay.js`, `fmm_tune.js` (train → `chosen.json`), `fmm_check.js` (checks, breakdowns, follow-through, null test; run on Fusion and on FTMO), `fmm_htf.js` (the HTF version: replay, fallback grid, checks; 1.08), `check_htf.js` / `fmm_htf_long.js` (the HTF version on the H12 export: data check, calibration, unseen 2020–2022), `fmm_extra.js` and `fmm_htf_long.js <folder> extra` (the SGD pairs and gold against the 28, H1 and HTF, 1.12), `out_*.txt` |
 
 Each `.mq5` names all three includes directly. `deploy.ps1` only recompiles a source whose own text names a changed include.
 

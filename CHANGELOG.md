@@ -519,6 +519,11 @@ Versions match `#property version` in each `.mq5`.
   - each new pair falls within the 28's pair-by-pair range, except EURSGD's found (84%, the 28: 86–98%).
   - **The same null result:** shuffled, trendless prices score as well for the new pairs (SGD 78.1%, gold 74.8% label right) as for the 28 (76.9%). The labels describe moves that have happened. They don't separate trends from noise for any of the pairs.
 - **HTF version:** not tested on the new pairs. Their H12 history in the terminal is too short (SGD: 2026 only, about 6 legs a pair a year at that scale).
+- **Retested on FxHistoryExport 1.20's export (docs only, same day):** the full test periods, both versions, settings unchanged. The new pairs still score as the 28 do:
+  - **H1, November 2022 – October 2026:** found 96% for each group, label right 74.9% (SGD, 2,048 legs) and 74.6% (gold, 942) against 74.9% (the 28, 8,758). Wrong-way 4.1% / 5.3% / 4.7%. SGD stays quieter (29% of readings labelled against 32%), gold busier (35%). Year by year within about 2–4 points of the 28.
+  - **HTF (H12 alone), February 2020 – October 2026:** found 92% / 92% / 93%, label right 75.8% (SGD, 253 legs), 80.1% (gold, 126) and 76.9% (the 28, 1,107). Gold: 73.0% in 2020–2022, 84.2% in 2023–2026 (its long rise).
+  - **Pair by pair** every new pair falls within the 28's range on both versions, except EURSGD on H1 (found 90% against 93–98%).
+  - **Null result again:** shuffled prices score as well or higher for every group on both versions.
 
 ### 1.11 (2026-10-26)
 - **Recalcs every second in the first 5 seconds of each minute** (server time, `CloseSeconds`), as candles close, besides every `InpRefreshSec` (5) seconds.
