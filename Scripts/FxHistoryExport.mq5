@@ -24,18 +24,23 @@
 //|   1.12's 10 extra pairs on M15, H12 and D1 in one go, with its    |
 //|   own manifests (manifest_sgd_gold_<TF>.csv), so the 28's files   |
 //|   are left as they are.                                           |
+//|   1.30: pair set "ZAR and MXN pairs" (USDZAR, EURZAR, USDMXN,     |
+//|   EURMXN, FxMomentumMatrix 1.13), the same way, manifests         |
+//|   manifest_zar_mxn_<TF>.csv.                                      |
 //+------------------------------------------------------------------+
 #property copyright "Galib"
-#property version   "1.20"
+#property version   "1.30"
 #property script_show_inputs
 
 enum ENUM_PAIR_SET
   {
    PS_LIST     = 0,          // Pairs and timeframes below
-   PS_SGD_GOLD = 1           // SGD pairs and gold on M15, H12, D1 (ignores the two below)
+   PS_SGD_GOLD = 1,          // SGD pairs and gold on M15, H12, D1 (ignores the two below)
+   PS_ZAR_MXN  = 2           // ZAR and MXN pairs on M15, H12, D1 (ignores the two below)
   };
 #define SGD_GOLD_PAIRS "AUDSGD,CHFSGD,EURSGD,GBPSGD,NZDSGD,SGDJPY,USDSGD,XAUUSD,XAUEUR,XAUAUD"
-#define SGD_GOLD_TFS   "M15,H12,D1"
+#define ZAR_MXN_PAIRS  "USDZAR,EURZAR,USDMXN,EURMXN"
+#define SET_TFS        "M15,H12,D1"
 
 input ENUM_PAIR_SET InpPairSet = PS_LIST;      // Pair set
 input string   InpSymbols    = "EURUSD,GBPUSD,AUDUSD,NZDUSD,USDJPY,USDCAD,USDCHF,EURGBP,EURJPY,EURCHF,EURAUD,EURNZD,EURCAD,GBPJPY,GBPCHF,GBPAUD,GBPNZD,GBPCAD,AUDJPY,AUDNZD,AUDCAD,AUDCHF,NZDJPY,NZDCAD,NZDCHF,CADJPY,CADCHF,CHFJPY"; // Pairs (NAME=BROKERSYMBOL forces one)
@@ -52,12 +57,13 @@ string g_bkUpper[];
 //+------------------------------------------------------------------+
 void OnStart()
   {
-   bool   extra   = (InpPairSet == PS_SGD_GOLD);
-   string symbols = extra ? SGD_GOLD_PAIRS : InpSymbols;
-   string tfText  = extra ? SGD_GOLD_TFS   : InpTimeframes;
-   string mtag    = extra ? "sgd_gold_"    : "";      // the 28's manifests stay as they are
-   if(extra)
-      PrintFormat("FxHistoryExport: pair set SGD pairs and gold: %s on %s", symbols, tfText);
+   bool   sgd     = (InpPairSet == PS_SGD_GOLD);
+   bool   zar     = (InpPairSet == PS_ZAR_MXN);
+   string symbols = sgd ? SGD_GOLD_PAIRS : zar ? ZAR_MXN_PAIRS : InpSymbols;
+   string tfText  = (sgd || zar) ? SET_TFS : InpTimeframes;
+   string mtag    = sgd ? "sgd_gold_" : zar ? "zar_mxn_" : "";   // the 28's manifests stay as they are
+   if(sgd || zar)
+      PrintFormat("FxHistoryExport: pair set %s: %s on %s", sgd ? "SGD pairs and gold" : "ZAR and MXN pairs", symbols, tfText);
 
    ENUM_TIMEFRAMES tfs[];
    int ntf = ParseTimeframes(tfText, tfs);

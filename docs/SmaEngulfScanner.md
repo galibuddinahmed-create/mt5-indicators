@@ -2,7 +2,7 @@
 
 Everything needed to change this indicator safely: what it does, how each part works, why it works that way, and what to test. User-facing basics are in the [README](../README.md#smaengulfscanner). Version history is in [CHANGELOG.md](../CHANGELOG.md).
 
-Current version: **1.40** (`#property version` in `SmaEngulfScanner.mq5`). Object prefix `SES_`.
+Current version: **1.41** (`#property version` in `SmaEngulfScanner.mq5`). Object prefix `SES_`.
 ## Purpose
 
 Galib trades pullbacks in the direction of the bigger picture. On the BUY side (price above today's pivot point and the 20 SMA higher than 5 candles ago, since 1.26), price pulls back to the 20 SMA (or within a hair of it) and StochDivergence's blue line reaches 20 or below. Then a bullish engulfing closes at or beyond the 78.6% fib level of its own range, with the blue line still below 50 on that candle (1.33). The SELL side is the mirror case, with the blue line at 80 or above, and above 50 on the engulfing candle. The trigger also closes on the trade side of the M30 EMA 200: above it for a BUY, below for a SELL. Once the day has reached DailyPivots' R3 or S3, nothing more on that pair until the next day. The scanner watches for that on the 28 FX pairs, and since 1.40 the SGD pairs and gold:
@@ -89,6 +89,7 @@ Since 1.14 the timer fires every second, and `OnTimer` decides whether to scan:
 
 - `InpSymbols` is the same 28-pair default as FxMomentumMatrix_H1. `NAME=BROKERSYMBOL` forces a broker name.
 - **SGD pairs and gold (1.40, `InpExtraPairs`, on; Galib's request):** after `InpSymbols` come AUDSGD, CHFSGD, EURSGD, GBPSGD, NZDSGD, SGDJPY, USDSGD, XAUUSD, XAUEUR and XAUAUD (`SES_EXTRA`, a copy of FxMomentumMatrix 1.12's `FMM_EXTRA`), the ones the broker has. Any it lacks are left out with one Experts-log line, not shown as `n/a`, as in FMM. Fusion has all 10 (38 rows); FTMO has USDSGD and the 3 gold pairs (32).
+- **ZAR and MXN pairs (1.41, the same input; Galib's request):** USDZAR, EURZAR, USDMXN and EURMXN follow them in `SES_EXTRA` (= FxMomentumMatrix 1.13's `FMM_EXTRA`). Fusion has all 4 (42 rows); FTMO has USDZAR and USDMXN (34). The row limit is 48 (`MAX_PAIRS`; 40 until 1.40). Their lists come from CSM 3.10 (ZAR and MXN in `CurrencyStrengthExtra.mqh`) and FMM's momentum math. Nothing is tuned for exotic pairs.
   - **Same rules:** pattern, direction, stochastic, EMA, R3 / S3 and lists work as on the 28; nothing was tuned for them.
   - **Pip-based tolerances** (`EB_TolerancePips`, `HM_TolerancePips`) use CandleSetups' pip: 10 points on a 3- or 5-digit quote, else 1 point, as CandleSetups does on those charts.
 - **Order (1.30, `InpSortPairs`, on; Galib's request):** the rows are in alphabetical order, AUDCAD to USDJPY, whatever order `InpSymbols` lists them in (`ParseSymbols` sorts the names after dropping duplicates and the ones past `MAX_PAIRS`). Sorting in code rather than changing the default string also reorders charts that saved the old list. Off = the order listed, as in 1.00–1.29. Nothing else depends on the row order: alert IDs, global variables and the log use the pair's name.
@@ -352,10 +353,10 @@ A port of `Detect()` in CandleSetups 3.10 (separate repo, `CandleSetups.mq5`): i
   - CSM's list is built only once `CalculateStrength` has stopped loading: every pair on H1 and H4, or 60 s. SGD and XAU get a value once each of their comparisons has data, or 60 s (`CSX_Calculate`, 1.40); until then their pairs aren't listed, as in CSM.
   - FMM's once every pair found (since 1.40 the SGD / gold rows too, as in FMM 1.12) has momentum on H1 and H2, or 60 s (`FMM_LOAD_TIMEOUT`, FxMomentumMatrix.mqh's `LOAD_TIMEOUT`).
   - Until then the list isn't live.
-- **Pairs:** CSM's part resolves its 28 pairs its own way (`CS_Init`: the bare name, or with its suffix), as the indicator does. FMM's part uses the scanner's rows, whose lookup (`ResolveRow`) is FMM's own. Since 1.40 also the 10 SGD / gold pairs: CSM's part resolves those itself (`CSX_Init`), and one unified index (`CSX_PairName`: 0–27 the 28, 28–37 the 10) maps a row to both lists. Other rows can't be listed.
+- **Pairs:** CSM's part resolves its 28 pairs its own way (`CS_Init`: the bare name, or with its suffix), as the indicator does. FMM's part uses the scanner's rows, whose lookup (`ResolveRow`) is FMM's own. Since 1.40 also the SGD / gold pairs (1.41: and ZAR / MXN): CSM's part resolves those itself (`CSX_Init`), and one unified index (`CSX_PairName`: 0–27 the 28, 28–41 the 14 extra pairs) maps a row to both lists. Other rows can't be listed.
 - **When:** at the start of every scan (`UpdateLists`): every second in a minute's first 15 seconds, otherwise every `InpRescanSeconds`.
   - **Heartbeat:** a live list gets the scan's time as its heartbeat. So `ListsUpdatedSince` still waits for the first build after a candle was seen closed, a second later, as it waited for CSM's / FMM's first update.
-  - **Cost:** 112 ATR handles (H1, H4, H2) for the 28, up to 40 more for the SGD / gold pairs (1.40), and about 220 small copies a scan, more with the SGD / gold pairs and their filled crosses.
+  - **Cost:** 112 ATR handles (H1, H4, H2) for the 28, up to 56 more for the 14 extra pairs (SGD / gold 1.40, ZAR / MXN 1.41), and about 220 small copies a scan, more with the extra pairs and their filled crosses.
 - **Check against the indicators (`InpListCheck`, on; `CheckLists`):** while CSM or FMM still run in the same terminal, the scanner compares every pair each time one of them published in the same second as its own build.
   - **Experts log:** a difference goes there with the numbers behind it (the two currencies' strengths and gap, or the VALUE), once a pair per 10 minutes. A count goes there every hour.
   - **Tooltip:** the lists tooltip gives the totals since start-up.
@@ -648,7 +649,7 @@ CSM and FMM open charts with different templates, and the scanner follows the li
 | Group | Input | Default | Notes |
 |---|---|---|---|
 | Pairs | Pairs | the 28 majors | `NAME=BROKERSYMBOL` forces a name |
-| | Add the SGD pairs and gold (1.40) | on | `InpExtraPairs`: the 10 the broker has, after `InpSymbols` |
+| | Add the SGD, gold, ZAR and MXN pairs (1.40; ZAR / MXN 1.41) | on | `InpExtraPairs`: the 14 the broker has, after `InpSymbols` |
 | | Pairs in alphabetical order (1.30) | on | `InpSortPairs`; off = the order listed |
 | | Broker suffix | "" | tried first; common suffixes are found anyway |
 | | Alert only for pairs listed by | Both lists (1.12; Either before) | All pairs / CSM / FMM / Either / Both |
@@ -733,7 +734,7 @@ These don't collide with any other indicator in this repo, so all can run on one
 |---|---|
 | Lifecycle | `OnInit`, `OnDeinit`, `OnCalculate` (does nothing), `OnTimer` |
 | Interaction | `OnChartEvent` (mouse move / wheel, chart change, scroll buttons, track, cell click), `TemplateFor`, `ClickText`, `OpenChart`, `TemplatePath` |
-| Pairs | `LoadBrokerSymbols`, `TrySymbol`, `ScanSymbol`, `ResolveRow`, `InitRow`, `ParseSymbols` (from `Include/FxMomentumMatrix.mqh`, with its SGD / gold rows since 1.40, `SES_EXTRA`); `Trim`, `Upper`, `SuffixOk` from `Include/IndexSessions.mqh` |
+| Pairs | `LoadBrokerSymbols`, `TrySymbol`, `ScanSymbol`, `ResolveRow`, `InitRow`, `ParseSymbols` (from `Include/FxMomentumMatrix.mqh`, with its SGD / gold rows since 1.40 and ZAR / MXN since 1.41, `SES_EXTRA`); `Trim`, `Upper`, `SuffixOk` from `Include/IndexSessions.mqh` |
 | Lists | `InitLists`, `UpdateLists` (1.36; `ReadLists` until 1.35; also FXVolIndex's Today, 1.28), `SesCsm::BuildList` (10 currencies since 1.40), `SesCsm::PairWhy` (1.40), `SesFmm::ListOf`, `CheckLists`, `CheckText` (1.36), `VolBusy` (1.28), `GvOr`, `QuietHourSince`, `VolCaughtUp`, `VolTip` (1.29), `ListBeat`, `ListsUpdatedSince` (1.14), `EligibleCount`, `EligibleText`, `RuleShort` (1.39), `ListValue`, `ListState`, `CsmState`, `FmmState`, `StateText` (1.10; ready / loading since 1.37), `UsesCsm`, `UsesFmm`, `Allowed`, `ListsPaused` (1.10, was `ListsUsable`), `ModeText`, `MissingText`, `CheckPause` |
 | Scanning | `Scan` (daily bars, today's bias and R3 / S3), `BarsNeeded`, `DayPP`, `DayR3S3` (1.09), `PivotExtremeHit` (1.09), `UpdateEma`, `EmaAt`, `EmaSideOk`, `EmaName` (1.11), `EvalCell` (PP, SMA, stochastic and ATR per bar), `SignalAt`, `DirAt`, `StochReached`, `TrendAt`, `Touched` (with the tolerance), `ClosePct` |
 | Triggers (CandleSetups port) | `BodyPct`, `InBody`, `CloseTop`, `CloseBot`, `PatternsAt`, `EngulfOf`, `IndecisionAt` (1.07), `PatternText`, `TriggerText` (1.07), `DirText`, `TolText` |
@@ -970,7 +971,7 @@ There is no way to run MT5 from a script, so test on a chart after deploying.
    - **Experts log:** it says the scanner is checking against them.
    - **Lists tooltip:** it counts the comparisons, with `none differed`.
    - **A difference:** a `list check:` line names the pair, with its numbers (expected only for a value right at the line).
-   - **SGD / gold (1.40):** on Fusion the grid has 38 rows (FTMO 32: USDSGD and the gold pairs), and the Experts log names any SGD / gold pair the broker lacks. With CSM 3.00+ and FMM 1.12+ open, those rows' `C` / `F` match their lists, and the hourly check counts them.
+   - **SGD / gold (1.40), ZAR / MXN (1.41):** on Fusion the grid has 42 rows (FTMO 34: USDSGD, the gold pairs, USDZAR and USDMXN), and the Experts log names any extra pair the broker lacks. With CSM 3.00+ and FMM 1.12+ open, those rows' `C` / `F` match their lists, and the hourly check counts them.
 4. Hover a cell: the tooltip names the template. Click a cell whose `C` mark agrees with its direction: the chart opens with CSM's template (PairStrengthSpread top-right). Click one where only `F` agrees: FMM's template (FxMomentumPanel). Either way it opens on that timeframe with Bollinger Bands (20) and DailyPivots. The `D` column matches DailyPivots' "Daily bias" label, and its tooltip's PP matches the PP line. Candles marked `touch` / `BUY n` reached the middle line as described, on the BUY side of the PP (SELL: below). Add CandleSetups (default inputs): each BUY / SELL candle carries its yellow EB or white OB arrow.
 5. On the same chart, with StochDivergence (5,3,3) on it: for each BUY, the blue line was at or below 20 on the trigger candle or one of the 2 before it; for each SELL, at or above 80. On the trigger candle itself it was below 50 for a BUY, above 50 for a SELL (1.33; the tooltip's second figure). The cell tooltip's `stoch` value is the Data Window's Sto Main on one of those 3 candles (the lowest for a BUY, the highest for a SELL), rounded. Turn the stochastic filter off: more BUY / SELL appear, and the header loses `+ STO 20/80`.
    - **Close rule:** draw a Fibonacci on a BUY candle from its low to its high (SELL: high to low). The close is at or beyond the 78.6% line, and the tooltip's "closed at n% of its range" matches. Set the close level to 0: more BUY / SELL appear.

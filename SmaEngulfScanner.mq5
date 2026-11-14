@@ -40,6 +40,8 @@
 //|  1.40: the SGD pairs and gold (InpExtraPairs, those the broker   |
 //|  has), as in CurrencyStrengthMatrix 3.00 / FxMomentumMatrix 1.12,|
 //|  with their lists: CurrencyStrengthExtra.mqh included unchanged. |
+//|  1.41: also USDZAR, EURZAR, USDMXN and EURMXN, as CSM 3.10 / FMM  |
+//|  1.13; ZAR and MXN never change the other currencies' values.    |
 //|  Pivot stop (1.09): no signal once the day's high reached its    |
 //|  Fibonacci R3 or its low its S3 (DailyPivots' levels).           |
 //|  EMA filter (1.11): a BUY's trigger closes above the M30 EMA 200 |
@@ -85,9 +87,9 @@
 //|  Design notes: docs/SmaEngulfScanner.md.                         |
 //+------------------------------------------------------------------+
 #property copyright   "Galib"
-#property version     "1.40"
-#define   SES_VERSION   "1.40"   // keep equal to #property version: the heartbeat tells Ledger which copy runs
-#property description "The 28 FX pairs, the SGD pairs and gold on the timeframes you pick: pullbacks to the SMA 20, then an engulfing or outside bar"
+#property version     "1.41"
+#define   SES_VERSION   "1.41"   // keep equal to #property version: the heartbeat tells Ledger which copy runs
+#property description "The 28 FX pairs, the SGD, gold, ZAR and MXN pairs on the timeframes you pick: pullbacks to the SMA 20, then an engulfing or outside bar"
 #property description "in the daily bias' direction (CandleSetups' rules), with StochDivergence's blue line at or below 20 (BUY) /"
 #property description "at or above 80 (SELL), and below / above 50 on the signal candle. Alerts on a new one, optionally"
 #property description "only for pairs on CurrencyStrengthMatrix's or FxMomentumMatrix_H1's list, built in. Click a cell to open it."
@@ -129,7 +131,7 @@ enum EEngulfRule
 //--- inputs
 input group "Pairs"
 input string InpSymbols      = "EURUSD,GBPUSD,AUDUSD,NZDUSD,USDJPY,USDCAD,USDCHF,EURGBP,EURJPY,EURCHF,EURAUD,EURNZD,EURCAD,GBPJPY,GBPCHF,GBPAUD,GBPNZD,GBPCAD,AUDJPY,AUDNZD,AUDCAD,AUDCHF,NZDJPY,NZDCAD,NZDCHF,CADJPY,CADCHF,CHFJPY"; // Pairs, comma-separated (NAME=BROKERSYMBOL forces a name)
-input bool   InpExtraPairs   = true;          // Add the SGD pairs and gold (those the broker has)
+input bool   InpExtraPairs   = true;          // Add the SGD, gold, ZAR and MXN pairs (those the broker has)
 input bool   InpSortPairs    = true;          // Pairs in alphabetical order (off = in the order listed)
 input string InpSymbolSuffix = "";            // Broker suffix, e.g. .a (common ones are found anyway)
 input ENUM_PAIR_SOURCE InpPairSource = SRC_BOTH;   // Alert only for pairs listed by
@@ -291,9 +293,11 @@ input string InpTemplate    = "regular currency pair ltf fx (clean)"; // Click: 
 //| 1.40: also CurrencyStrengthExtra.mqh (SGD and XAU, CSM 3.00's     |
 //| InpExtraCcy, on by default), unchanged, and CSM 3.00's list over  |
 //| the 10 currencies. SGD / XAU never change the 8's strengths, so   |
-//| the 28 pairs' lists are the same as before.                       |
+//| the 28 pairs' lists are the same as before. 1.41: ZAR and MXN     |
+//| too (CSM 3.10, 12 currencies); each extra is measured against the |
+//| 8 alone, so the 28's and the SGD / gold pairs' lists don't change.|
 //+------------------------------------------------------------------+
-#define SES_EXTRA "AUDSGD,CHFSGD,EURSGD,GBPSGD,NZDSGD,SGDJPY,USDSGD,XAUUSD,XAUEUR,XAUAUD"   // FxMomentumMatrix.mqh's FMM_EXTRA (= CSX's g_pairsX)
+#define SES_EXTRA "AUDSGD,CHFSGD,EURSGD,GBPSGD,NZDSGD,SGDJPY,USDSGD,XAUUSD,XAUEUR,XAUAUD,USDZAR,EURZAR,USDMXN,EURMXN"   // FxMomentumMatrix.mqh's FMM_EXTRA (= CSX's g_pairsX)
 
 namespace SesCsm
   {
@@ -312,7 +316,7 @@ namespace SesCsm
 #include <CurrencyStrengthCore.mqh>
 #include <CurrencyStrengthExtra.mqh>
 
-   int g_list[CSX_PAIR_TOTAL];   // POTENTIAL TRADES per unified pair index (0-27 g_pairs, 28-37 g_pairsX): +1 BUY, -1 SELL, 0 not listed
+   int g_list[CSX_PAIR_TOTAL];   // POTENTIAL TRADES per unified pair index (0-27 g_pairs, 28-41 g_pairsX): +1 BUY, -1 SELL, 0 not listed
 
    //+---------------------------------------------------------------+
    //| CurrencyStrengthMatrix 3.00's ComputeScanner + PublishList:     |
@@ -417,7 +421,7 @@ namespace SesFmm
 #define LIST_GRACE    60           // s a list may be gone (PC waking up, indicator reloading) before it counts as off
 #define CLOSE_SECONDS 15           // scan every second in the first N seconds of each minute (1.14; 15 since 1.16, as InpAlertWithin)
 #define FONT_NAME     "Consolas"
-#define MAX_PAIRS     40
+#define MAX_PAIRS     48            // 40 until 1.40; the 28 + 14 extra pairs are 42 (1.41)
 #define MAX_RETRIES   12
 #define MAX_SHOW      10
 #define D1_BARS       10           // daily bars copied for the pivot points
@@ -1078,9 +1082,9 @@ void InitRow(PairRow &r)
 
 //+------------------------------------------------------------------+
 //| InpSymbols -> rows, in alphabetical order since 1.30. Since 1.40, |
-//| with InpExtraPairs, also the SGD pairs and gold this broker has   |
-//| (SES_EXTRA, as FxMomentumMatrix 1.12: any it lacks are left out,  |
-//| not shown as not found).                                          |
+//| with InpExtraPairs, also the SGD pairs and gold (1.41: and the    |
+//| ZAR and MXN pairs) this broker has (SES_EXTRA, as FxMomentumMatrix|
+//| 1.12 / 1.13: any it lacks are left out, not shown as not found).  |
 //+------------------------------------------------------------------+
 void ParseSymbols()
   {
@@ -1163,7 +1167,7 @@ void ParseSymbols()
      }
    ArrayResize(g_rows, g_nRows);
    if(lacks != "")
-      PrintFormat("SmaEngulfScanner: SGD / gold pairs not at this broker, left out:%s", lacks);
+      PrintFormat("SmaEngulfScanner: extra pairs not at this broker, left out:%s", lacks);
   }
 
 //+------------------------------------------------------------------+
@@ -1173,8 +1177,9 @@ void ParseSymbols()
 //| IMC_CreateHandles' calls without the ADX / EMA its move state     |
 //| uses; the list doesn't need them). FxMomentumMatrix_H1's pair     |
 //| list is the same 28 pairs as CurrencyStrengthCore's g_pairs, plus |
-//| (1.40) the same 10 SGD / gold pairs as CurrencyStrengthExtra's    |
-//| g_pairsX, so one unified index (CSX_PairName) serves both.        |
+//| (1.40) the same SGD / gold pairs (1.41: and ZAR / MXN) as         |
+//| CurrencyStrengthExtra's g_pairsX, so one unified index            |
+//| (CSX_PairName) serves both.                                       |
 //| CSX_Init as in CSM 3.00's OnInit (InpExtraCcy, InpShowScanner).   |
 //+------------------------------------------------------------------+
 void InitLists()

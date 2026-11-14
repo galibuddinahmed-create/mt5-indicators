@@ -1,22 +1,24 @@
 //+------------------------------------------------------------------+
 //|                                      CurrencyStrengthExtra.mqh    |
-//|   SGD and XAU (gold) for CurrencyStrengthMatrix and               |
-//|   PairStrengthSpread, kept outside the 8 currencies of            |
+//|   SGD and XAU (gold), and since CSM 3.10 ZAR and MXN, for         |
+//|   CurrencyStrengthMatrix, PairStrengthSpread and (since its 1.40) |
+//|   SmaEngulfScanner, kept outside the 8 currencies of              |
 //|   CurrencyStrengthCore.mqh: the 8's values, and the lists         |
 //|   SmaEngulfScanner and BandReversalScanner build from that core,  |
-//|   don't change. Include it after CurrencyStrengthCore.mqh, call   |
-//|   CSX_Init after CS_Init and CSX_Calculate after                  |
-//|   CalculateStrength.                                              |
+//|   don't change. Each extra is measured against the 8 alone, so    |
+//|   adding one changes no other currency's value. Include it after  |
+//|   CurrencyStrengthCore.mqh, call CSX_Init after CS_Init and       |
+//|   CSX_Calculate after CalculateStrength.                          |
 //|                                                                   |
 //|   Each extra currency is measured against the same 8 currencies   |
 //|   the core's are, one normalized InpROCPeriod-bar return each:    |
 //|    - a real pair when the broker has one (EURSGD, XAUUSD...): the |
-//|      core's PairReturnSeries, sign flipped when SGD / XAU is the  |
+//|      core's PairReturnSeries, sign flipped when the extra is the  |
 //|      quote currency;                                              |
 //|    - else a filled pair from two real legs through a hub          |
 //|      currency (USD first, then EUR, then the rest):               |
 //|      ln(XAU/GBP) = ln XAUUSD - ln GBPUSD. The other leg's closes  |
-//|      are lined up to the SGD / XAU leg's bar times (gold's daily  |
+//|      are lined up to the extra's leg's bar times (gold's daily    |
 //|      break). A filled pair has no highs and lows, so its ATR% is  |
 //|      its mean absolute close-to-close move times its two legs'    |
 //|      average ratio of ATR% to that same measure.                  |
@@ -36,17 +38,19 @@
 //|   doesn't expose its per-bar rows). If StrengthOnTF changes,      |
 //|   change it too.                                                  |
 //+------------------------------------------------------------------+
-#define CSX_COUNT       2    // extra currencies
-#define CSX_PAIRS       10   // real pairs with an extra currency
-#define CSX_LINKS       16   // CSX_COUNT x CCY_COUNT comparisons
-#define CCY_ALL         10   // CCY_COUNT + CSX_COUNT
-#define CSX_PAIR_TOTAL  38   // PAIR_COUNT + CSX_PAIRS (unified pair index)
+#define CSX_COUNT       4    // extra currencies (SGD, XAU; ZAR, MXN since CSM 3.10)
+#define CSX_PAIRS       14   // real pairs with an extra currency
+#define CSX_LINKS       32   // CSX_COUNT x CCY_COUNT comparisons
+#define CCY_ALL         12   // CCY_COUNT + CSX_COUNT
+#define CSX_PAIR_TOTAL  42   // PAIR_COUNT + CSX_PAIRS (unified pair index)
 #define CSX_MIN_LINKS   4    // comparisons with data needed to show a value
 
-string  g_ccyX[CSX_COUNT]   = {"SGD","XAU"};
+string  g_ccyX[CSX_COUNT]   = {"SGD","XAU","ZAR","MXN"};
+// new pairs go at the end, so the unified index of the earlier ones stays put
 string  g_pairsX[CSX_PAIRS] = {
    "AUDSGD","CHFSGD","EURSGD","GBPSGD","NZDSGD","SGDJPY","USDSGD",
-   "XAUUSD","XAUEUR","XAUAUD"
+   "XAUUSD","XAUEUR","XAUAUD",
+   "USDZAR","EURZAR","USDMXN","EURMXN"
 };
 
 //--- cached per-pair state of the extra pairs
@@ -67,7 +71,7 @@ struct CsxLink
   };
 CsxLink g_xLink[CSX_LINKS];      // [s * CCY_COUNT + j]
 
-//--- unified view: 0..7 the core's currencies, 8..9 SGD / XAU
+//--- unified view: 0..7 the core's currencies, 8.. the extras (SGD, XAU, ZAR, MXN)
 string  g_ccyAll[CCY_ALL];
 double  g_strAll[CCY_ALL];
 bool    g_validAll[CCY_ALL];
@@ -102,7 +106,7 @@ int CSX_PairAtr(const int u, const bool conf)
    return(conf ? g_atrConfX[u - PAIR_COUNT] : g_atrPrimX[u - PAIR_COUNT]);
   }
 //+------------------------------------------------------------------+
-//| Index in g_ccyAll: 0..7 the core's, 8..9 SGD / XAU (withExtra).   |
+//| Index in g_ccyAll: 0..7 the core's, 8.. the extras (withExtra).   |
 //+------------------------------------------------------------------+
 int CSX_CcyIndex(const string c, const bool withExtra)
   {
@@ -393,7 +397,7 @@ bool CSX_LinkSeries(const CsxLink &L, const ENUM_TIMEFRAMES tf, const bool conf,
    return(true);
   }
 //+------------------------------------------------------------------+
-//| SGD / XAU on one timeframe, on the core's scale: per bar the mean |
+//| The extras on one timeframe, on the core's scale: per bar the mean|
 //| of the comparisons x 8/7, z-scored as a 9th member (the core      |
 //| rows plus its own), then EMA-smoothed across bars like            |
 //| StrengthOnTF. Returns the core pairs that contributed.            |
@@ -449,7 +453,7 @@ int CSX_OnTF(const ENUM_TIMEFRAMES tf, const bool conf,
   }
 //+------------------------------------------------------------------+
 //| Fill g_strAll / g_validAll: the core's 8 as CalculateStrength     |
-//| left them, then SGD / XAU. Call right after CalculateStrength.    |
+//| left them, then the extras. Call right after CalculateStrength.   |
 //| An extra currency waits until every comparison has data, or       |
 //| CS_LOAD_TIMEOUT, as the core does.                                |
 //+------------------------------------------------------------------+
@@ -508,11 +512,11 @@ void CSX_Calculate()
 //+------------------------------------------------------------------+
 string CSX_PairLabel(const string a, const string b)
   {
-   string order = "XAU EUR GBP AUD NZD USD CAD CHF SGD JPY";
+   string order = "XAU EUR GBP AUD NZD USD CAD CHF SGD MXN ZAR JPY";
    return((StringFind(order, a) <= StringFind(order, b)) ? a + b : b + a);
   }
 //+------------------------------------------------------------------+
-//| How extra currency s (0 = SGD, 1 = XAU) is measured, for tooltips.|
+//| How extra currency s (g_ccyX index) is measured, for tooltips.    |
 //+------------------------------------------------------------------+
 string CSX_Tip(const int s)
   {

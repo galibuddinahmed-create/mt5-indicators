@@ -10,9 +10,10 @@
 //|   v1.40  SGD and XAU (gold) pairs too, CurrencyStrengthMatrix     |
 //|          3.00's numbers (Include\CurrencyStrengthExtra.mqh),      |
 //|          worked out only on charts with SGD or XAU.               |
+//|   v1.41  ZAR and MXN pairs too (CurrencyStrengthMatrix 3.10).     |
 //+------------------------------------------------------------------+
 #property copyright "Galib"
-#property version   "1.40"
+#property version   "1.41"
 #property indicator_chart_window
 #property indicator_plots 0
 
@@ -35,7 +36,7 @@ input int               InpATRPeriod      = 14;          // ATR period for norma
 input bool              InpZScoreScale    = true;        // Scale output to bounded z-score
 input double            InpScaleCap       = 10.0;        // Output clamp (+/-)
 input int               InpSmoothPeriod   = 3;           // EMA smoothing on strength (bars)
-input bool              InpExtraCcy       = true;        // Add SGD and XAU (gold), missing pairs filled from crosses
+input bool              InpExtraCcy       = true;        // Add SGD, gold, ZAR and MXN (missing pairs filled from crosses)
 input double            InpMinSpread      = 1.0;         // Potential trade: min strength gap
 //--- display inputs
 input int               InpRefreshSeconds = 5;           // Strength recalc throttle (seconds)
@@ -60,7 +61,7 @@ input color             InpAccentColor    = C'86,156,255'; // Accent (title bar)
 #define CONTENT_CHARS 21.0
 
 string g_prefix = "PSS_";
-int    g_base   = -1;      // g_ccyAll index of the chart's base ccy (8, 9 = SGD, XAU)
+int    g_base   = -1;      // g_ccyAll index of the chart's base ccy (8.. = SGD, XAU, ZAR, MXN)
 int    g_quote  = -1;      // g_ccyAll index of the chart's quote ccy
 int    g_tick   = 0;       // 1-second timer ticks since last strength calc
 
@@ -89,7 +90,7 @@ int OnInit()
    ChartSetInteger(0, CHART_EVENT_OBJECT_DELETE, true);
 
    CS_Init(false, InpTFMode == CS_TF_CHART);
-   // SGD / XAU only on charts that show one, so other charts do no extra work
+   // the extras only on charts that show one, so other charts do no extra work
    CSX_Init(g_base >= CCY_COUNT || g_quote >= CCY_COUNT, false);
    IndicatorSetString(INDICATOR_SHORTNAME, "Pair Strength Spread");
    EventSetTimer(1);
@@ -117,7 +118,7 @@ int OnCalculate(const int rates_total,const int prev_calculated,
 //+------------------------------------------------------------------+
 void OnTimer()
   {
-   // poll every second while loading (SGD / XAU included), then on the
+   // poll every second while loading (the extras included), then on the
    // InpRefreshSeconds throttle
    bool xWait = g_xOn && ((g_base  >= CCY_COUNT && !g_validAll[g_base]) ||
                           (g_quote >= CCY_COUNT && !g_validAll[g_quote]));
@@ -260,7 +261,7 @@ void DrawPanel()
    if(!fx)
      {
       MakeLabel(P+"msg", cx, y, "not a major FX pair", CLR_MUTED, InpFontSize, FONT_MONO,
-                ANCHOR_LEFT_UPPER, InpExtraCcy ? "Strength covers USD EUR GBP JPY AUD NZD CAD CHF, SGD and XAU only"
+                ANCHOR_LEFT_UPPER, InpExtraCcy ? "Strength covers USD EUR GBP JPY AUD NZD CAD CHF, SGD, XAU, ZAR and MXN only"
                                                : "Strength covers USD EUR GBP JPY AUD NZD CAD CHF only");
       ObjectsDeleteAll(0, P+"st_");
       y += g_lh;

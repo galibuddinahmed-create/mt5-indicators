@@ -18,11 +18,13 @@
 //|            and their list rows don't change.                     |
 //|   v3.01  POTENTIAL TRADES scrolls (mouse wheel over it, or the   |
 //|            page arrows) when longer than the strength column.    |
+//|   v3.10  ZAR and MXN too (USDZAR, EURZAR, USDMXN, EURMXN; the    |
+//|            rest filled through USD), the same way as SGD / XAU.  |
 //|   Strength engine: Include\CurrencyStrengthCore.mqh (shared with |
 //|   PairStrengthSpread so both show the same numbers).             |
 //+------------------------------------------------------------------+
 #property copyright "Galib"
-#property version   "3.01"
+#property version   "3.10"
 #property indicator_chart_window
 #property indicator_plots 0
 
@@ -45,7 +47,7 @@ input int               InpATRPeriod      = 14;          // ATR period for norma
 input bool              InpZScoreScale    = true;        // Scale output to bounded z-score
 input double            InpScaleCap       = 10.0;        // Output clamp (+/-)
 input int               InpSmoothPeriod   = 3;           // EMA smoothing on strength (bars)
-input bool              InpExtraCcy       = true;        // Add SGD and XAU (gold), missing pairs filled from crosses
+input bool              InpExtraCcy       = true;        // Add SGD, gold, ZAR and MXN (missing pairs filled from crosses)
 //--- move scanner inputs
 input bool              InpShowScanner    = true;        // Show POTENTIAL TRADES list
 input double            InpMinSpread      = 1.0;         // Potential trade: min strength gap (strong - weak)
@@ -82,7 +84,7 @@ input color             InpAccentColor    = C'86,156,255'; // Accent (title bar)
 #include <CurrencyStrengthExtra.mqh>
 
 //--- scanner indicator handles (primary TF), by unified pair index:
-//    0..27 the core's pairs, 28..37 the SGD / gold pairs (3.00)
+//    0..27 the core's pairs, 28.. the SGD / gold (3.00) and ZAR / MXN (3.10) pairs
 int     g_adxP[CSX_PAIR_TOTAL];
 int     g_emaP[CSX_PAIR_TOTAL];
 
@@ -226,7 +228,7 @@ void Recalc()
 //| temporary global variable per pair, CSM_L_<PAIR> = +1 listed as   |
 //| BUY, -1 as SELL, 0 not listed, then CSM_L_TIME = local time. Not  |
 //| updated while the strengths load, so the heartbeat goes stale.    |
-//| Since 3.00 also the SGD / gold pairs the broker has.              |
+//| Since 3.00 also the extra currencies' pairs the broker has.       |
 //+------------------------------------------------------------------+
 void PublishList()
   {
@@ -435,7 +437,7 @@ bool PairPivotHit(const int p, const int dir,
 //| Build the potential-trades list: every pair whose strong ccy is   |
 //| positive, weak ccy is negative, and gap >= InpMinSpread.          |
 //| Classified, sorted by gap, capped at InpScanCount (0 = all).      |
-//| Since 3.00 over the 10 currencies, real pairs only: SGD / gold    |
+//| Since 3.00 over all the currencies, real pairs only: extra        |
 //| rows appear only for pairs the broker has (never XAUGBP).         |
 //+------------------------------------------------------------------+
 void ComputeScanner()
@@ -792,7 +794,7 @@ void DrawPanel()
              allReady ? Mix(CLR_POS, CLR_MUTED, 0.35) : CLR_WARN, g_fsS,
              FONT_MONO, ANCHOR_RIGHT_UPPER,
              g_xOn ? StringFormat("Pairs with data / pairs found on this broker: %d/%d of the 28, "
-                                  "%d/%d with SGD or gold", g_readyPairs, g_resolvedPairs,
+                                  "%d/%d with SGD, gold, ZAR or MXN", g_readyPairs, g_resolvedPairs,
                                   g_xReadyPairs, g_xResolvedPairs)
                    : "Pairs with data / pairs found on this broker");
 
@@ -1160,7 +1162,7 @@ string ScanTip(const ScanRes &s)
                        act, CSX_PairName(s.pidx), piv, s.state, why, s.adx, s.stretch, s.spread));
   }
 //+------------------------------------------------------------------+
-//| Rows on the panel: the core's 8, plus SGD / XAU when on and the   |
+//| Rows on the panel: the core's 8, plus each extra when on and the  |
 //| broker has a pair with them (3.00).                               |
 //+------------------------------------------------------------------+
 bool ShownCcy(const int i)

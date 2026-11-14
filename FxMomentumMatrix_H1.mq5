@@ -1,7 +1,7 @@
 //+------------------------------------------------------------------+
 //|                                        FxMomentumMatrix_H1.mq5    |
 //|   FX Momentum Matrix, H1 version: IndexMomentumMatrix for the 28  |
-//|   major FX pairs (and since 1.12 the SGD pairs and gold), for     |
+//|   major FX pairs (since 1.12 also SGD / gold, 1.13 ZAR / MXN) for |
 //|   picking pairs before M15-M5 entries. Pairs                      |
 //|   moving up are listed under UPTRENDS, pairs moving down under    |
 //|   DOWNTRENDS, each with its momentum value, move state (EARLY /   |
@@ -16,8 +16,8 @@
 //|   .md.                                                            |
 //+------------------------------------------------------------------+
 #property copyright   "Galib"
-#property version     "1.12"
-#property description "FX Momentum Matrix, H1 version: the 28 major pairs (plus the SGD pairs and gold since 1.12) split into uptrends and downtrends, with momentum value and move state (EARLY / RUN / PULL / EXT / RANGE). IndexMomentumMatrix's math. Insight only."
+#property version     "1.13"
+#property description "FX Momentum Matrix, H1 version: the 28 major pairs (plus the SGD pairs and gold since 1.12, the ZAR and MXN pairs since 1.13) split into uptrends and downtrends, with momentum value and move state (EARLY / RUN / PULL / EXT / RANGE). IndexMomentumMatrix's math. Insight only."
 #property indicator_chart_window
 #property indicator_plots 0
 
@@ -39,7 +39,7 @@ enum ENUM_FMM_SCHEME
 
 input group "Pairs"
 input string InpSymbols      = "EURUSD,GBPUSD,AUDUSD,NZDUSD,USDJPY,USDCAD,USDCHF,EURGBP,EURJPY,EURCHF,EURAUD,EURNZD,EURCAD,GBPJPY,GBPCHF,GBPAUD,GBPNZD,GBPCAD,AUDJPY,AUDNZD,AUDCAD,AUDCHF,NZDJPY,NZDCAD,NZDCHF,CADJPY,CADCHF,CHFJPY"; // Pairs, comma-separated (NAME=BROKERSYMBOL forces a name)
-input bool   InpExtraPairs   = true;        // Add the SGD pairs and gold (those the broker has)
+input bool   InpExtraPairs   = true;        // Add the SGD, gold, ZAR and MXN pairs (those the broker has)
 input string InpSymbolSuffix = "";          // Broker suffix, e.g. .a (common ones are found anyway)
 
 input group "Momentum (IndexMomentumMatrix's math)"

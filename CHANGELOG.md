@@ -147,6 +147,11 @@ Versions match `#property version` in each `.mq5`.
 
 ## SmaEngulfScanner
 
+### 1.41 (2026-11-14)
+- **The ZAR and MXN pairs** (Galib's request, with CurrencyStrengthMatrix 3.10 and FxMomentumMatrix 1.13): USDZAR, EURZAR, USDMXN and EURMXN join the SGD / gold rows under "Add the SGD, gold, ZAR and MXN pairs" (`InpExtraPairs`, `SES_EXTRA`), the ones the broker has. Fusion: 42 rows; FTMO: 34 (adds USDZAR and USDMXN). The row limit goes from 40 to 48 (`MAX_PAIRS`).
+- **Their lists:** CSM's from `CurrencyStrengthExtra.mqh` (now 4 extra currencies), FMM's from the same momentum math. Each extra currency is measured against the 8 alone, so the 28's and the SGD / gold rows' lists are as in 1.40.
+- **Signal rules unchanged,** now also on the 4 new rows; nothing is tuned for exotic pairs (wide spreads, see SessionSpreads).
+
 ### 1.40 (2026-11-14)
 - **The SGD pairs and gold** (Galib's request, after CurrencyStrengthMatrix 3.00 and FxMomentumMatrix 1.12 added them): AUDSGD, CHFSGD, EURSGD, GBPSGD, NZDSGD, SGDJPY, USDSGD, XAUUSD, XAUEUR and XAUAUD, the ones the broker has. "Add the SGD pairs and gold" (`InpExtraPairs`, on) appends them after the pair list, as FMM does; any the broker lacks are left out with one Experts-log line. Fusion: 38 rows; FTMO: 32 (USDSGD and the 3 gold pairs).
 - **Their lists, from the indicators' own code:**
@@ -517,6 +522,12 @@ Versions match `#property version` in each `.mq5`.
 
 `FxMomentumMatrix_H1.mq5` and, since 1.08, `FxMomentumMatrix_HTF.mq5`, with their code in `Include/FxMomentumMatrix.mqh` and one version number. 1.00–1.05 also had `FxMomentumMatrix_M30.mq5`, which shared that include and the version number.
 
+### 1.13 (2026-11-14)
+- **The ZAR and MXN pairs** (Galib's request): USDZAR, EURZAR, USDMXN and EURMXN join `FMM_EXTRA`, in both versions. The input is now "Add the SGD, gold, ZAR and MXN pairs (those the broker has)" (`InpExtraPairs`, on), so charts that already have FMM get them. Fusion has all four; FTMO USDZAR and USDMXN. A pair the broker lacks is left out, as before.
+- **Row limit 40 → 48** (`MAX_ROWS`; `MAX_DISP` 52): the 28 + 14 extra pairs are 42.
+- **Nothing else changes:** each pair is its own measure, so every other row and `FMMH1_L_<PAIR>` value is as before.
+- **Not tested yet:** FxHistoryExport 1.30's "ZAR and MXN pairs" export is for that; the terminal holds only 2026 for three of the four.
+
 ### 1.12 (2026-11-14)
 - **The SGD pairs and gold** (Galib's request): AUDSGD, CHFSGD, EURSGD, GBPSGD, NZDSGD, SGDJPY, USDSGD, XAUUSD, XAUEUR and XAUAUD are added after the pair list, in both versions. New input "Add the SGD pairs and gold (those the broker has)" (on). Being a new input, it reaches charts that already have FMM; the saved pair list is left alone.
 - **Only pairs the broker has:** an SGD or gold pair the broker lacks is left out (one Experts line names them), not counted under "without data". FTMO, for one, has only USDSGD and the three gold pairs.
@@ -795,6 +806,11 @@ Versions match `#property version` in each `.mq5`.
 
 ## CurrencyStrengthMatrix
 
+### 3.10 (2026-11-14)
+- **ZAR and MXN as two more rows** (Galib's request), from USDZAR, EURZAR, USDMXN and EURMXN. Their pairs against GBP, JPY, AUD, NZD, CAD and CHF are filled through USD, the same way as SGD's and gold's (see CurrencyStrengthExtra below). Up to 12 strength rows.
+- **Nothing else moves:** each extra currency is measured against the 8 alone and scored as a 9th member, so the 8's values, SGD's and XAU's, and the list rows of all earlier pairs are as in 3.01.
+- **POTENTIAL TRADES** can list the four new pairs (real pairs only), and `PublishList` writes `CSM_L_USDZAR` and the rest. The input is now "Add SGD, gold, ZAR and MXN (missing pairs filled from crosses)".
+
 ### 3.01 (2026-11-14)
 - **POTENTIAL TRADES scrolls** (Galib's request; with SGD and gold the list can run far below the strength rows). It shows as many rows as fit beside the strength column, and the last line reads `11-21 of 27` with page arrows ▲ ▼. A thin bar in the right margin shows where you are.
 - **Mouse wheel** over the list scrolls it a row at a time. While the mouse is over a scrolling list the chart's own mouse scrolling is off, so the chart doesn't move with it; it comes back on when the mouse leaves the list or CSM is removed (only if CSM turned it off).
@@ -848,6 +864,9 @@ Versions match `#property version` in each `.mq5`.
 
 ## PairStrengthSpread
 
+### 1.41 (2026-11-14)
+- **ZAR and MXN pairs too** (USDZAR, EURZAR, USDMXN, EURMXN, and any other pair of the 12 currencies a broker has): CurrencyStrengthMatrix 3.10's values. Input text as CSM's.
+
 ### 1.40 (2026-11-14)
 - **SGD and gold pairs** (Galib's choice, so CurrencyStrengthMatrix's OPEN button lands on a panel with numbers): on AUDSGD … USDSGD and XAUUSD / XAUEUR / XAUAUD charts it shows CurrencyStrengthMatrix 3.00's SGD / XAU values (`CurrencyStrengthExtra.mqh`). Any pair of the 10 works, e.g. XAUJPY if a broker has it.
 - Worked out only on charts with SGD or XAU; every other chart does exactly what 1.30 did.
@@ -869,6 +888,15 @@ Versions match `#property version` in each `.mq5`.
 - Added to the repo (2026-10-16). Strength engine shared by CurrencyStrengthMatrix and PairStrengthSpread: resolves the 28 pairs, ATR-normalized log-returns, z-score per bar, EMA across bars, H1 + H4 blend or chart timeframe. Values stay hidden until every pair has loaded (60 s timeout).
 
 ## CurrencyStrengthExtra (include)
+
+### 2026-11-14 (CSM 3.10)
+- **ZAR and MXN** join SGD and XAU (`CSX_COUNT` 4, `CCY_ALL` 12). Real pairs: USDZAR, EURZAR, USDMXN, EURMXN, appended to `g_pairsX` so the first 10 keep their unified index (`CSX_PAIRS` 14, `CSX_PAIR_TOTAL` 42). Their comparisons with GBP, JPY, AUD, NZD, CAD and CHF are filled through USD. No logic changed.
+- **Shared by** CurrencyStrengthMatrix, PairStrengthSpread and SmaEngulfScanner (since 1.40). Each extra currency is measured against the 8 alone, so adding two changes no other currency's value.
+- **Fill check on the terminal's cache** (`research/csx_test/csx_check.js`, `out_csx_check_zar_mxn.txt`; ZAR / MXN history only in 2026, USDMXN H1 from July 2023, no EURMXN H1). Rebuilt through USD against the real pair:
+  - EURZAR: correlation 0.98 (H1) / 0.99 (H4), typical gap 0.04 expected moves; USDZAR through EUR 0.99.
+  - EURMXN (H4): 0.98, gap 0.05, a little wider than the real pair (spread 0.63 against 0.56).
+  - Strength from the USD pair alone matches both pairs (correlation 1.00).
+  - Both currencies come out as active as gold or USD: spread 0.97–1.02, beyond ±1 35–39% of the time (the 8 together: 0.94, 32%).
 
 ### 2026-11-14
 - **New:** SGD and XAU for CurrencyStrengthMatrix 3.00 and PairStrengthSpread 1.40, outside the core's 8 so the 8's values don't change.
@@ -968,6 +996,9 @@ On no template since 2026-11-01 (Galib's choice). From 2026-10-31 it was on Fusi
 - New: writes every broker symbol's usual spread to `MQL5\Files\SpreadAudit-<server>.csv`: median, mean and 90th percentile of the last 28 days' M1 bar spreads, in points, as a % of the median daily range and in basis points. Read-only; symbols it adds to Market Watch are removed again.
 
 ## FxHistoryExport (script)
+
+### 1.30 (2026-11-14)
+- **Pair set "ZAR and MXN pairs"** (for testing FxMomentumMatrix 1.13 and CurrencyStrengthMatrix 3.10 on them): USDZAR, EURZAR, USDMXN and EURMXN on M15, H12 and D1 in one run, manifests `manifest_zar_mxn_<TF>.csv`, the same way as 1.20's SGD / gold set.
 
 ### 1.20 (2026-11-14)
 - **New input "Pair set"** (Galib's request, for a longer FxMomentumMatrix test of the SGD pairs and gold). "SGD pairs and gold" exports AUDSGD, CHFSGD, EURSGD, GBPSGD, NZDSGD, SGDJPY, USDSGD, XAUUSD, XAUEUR and XAUAUD on M15, H12 and D1 in one run, ignoring the pair and timeframe inputs. The default, "Pairs and timeframes below", works as 1.10 did.
