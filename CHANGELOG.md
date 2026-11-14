@@ -526,7 +526,10 @@ Versions match `#property version` in each `.mq5`.
 - **The ZAR and MXN pairs** (Galib's request): USDZAR, EURZAR, USDMXN and EURMXN join `FMM_EXTRA`, in both versions. The input is now "Add the SGD, gold, ZAR and MXN pairs (those the broker has)" (`InpExtraPairs`, on), so charts that already have FMM get them. Fusion has all four; FTMO USDZAR and USDMXN. A pair the broker lacks is left out, as before.
 - **Row limit 40 → 48** (`MAX_ROWS`; `MAX_DISP` 52): the 28 + 14 extra pairs are 42.
 - **Nothing else changes:** each pair is its own measure, so every other row and `FMMH1_L_<PAIR>` value is as before.
-- **Not tested yet:** FxHistoryExport 1.30's "ZAR and MXN pairs" export is for that; the terminal holds only 2026 for three of the four.
+- **Tested on FxHistoryExport 1.30's export (docs only, same day):** settings unchanged, `fmm_extra.js` and `fmm_htf_long.js extra`. The ZAR and MXN pairs score as the 28 do:
+  - **H1, November 2022 – October 2026:** label right ZAR pairs 76.5% (623 legs), MXN pairs 75.1% (663), the 28 75.0%; found 96% / 95% / 96%; wrong-way 4.1% / 4.8% / 4.7%. Every pair falls within the 28's range.
+  - **HTF (H12 alone), February 2020 – October 2026:** ZAR 76.2%, MXN 72.5%, the 28 76.9%, on 71 and 75 legs.
+  - **Null result as for the 28:** shuffled prices score about as well (H1: ZAR 76.0%, MXN 77.0%).
 
 ### 1.12 (2026-11-14)
 - **The SGD pairs and gold** (Galib's request): AUDSGD, CHFSGD, EURSGD, GBPSGD, NZDSGD, SGDJPY, USDSGD, XAUUSD, XAUEUR and XAUAUD are added after the pair list, in both versions. New input "Add the SGD pairs and gold (those the broker has)" (on). Being a new input, it reaches charts that already have FMM; the saved pair list is left alone.
@@ -897,6 +900,11 @@ Versions match `#property version` in each `.mq5`.
   - EURMXN (H4): 0.98, gap 0.05, a little wider than the real pair (spread 0.63 against 0.56).
   - Strength from the USD pair alone matches both pairs (correlation 1.00).
   - Both currencies come out as active as gold or USD: spread 0.97–1.02, beyond ±1 35–39% of the time (the 8 together: 0.94, 32%).
+- **Tested in CSM on FxHistoryExport 1.30's export (docs only, same day):** `csm_extra_test.js` with all 42 pairs and 12 currencies, November 2022 – October 2026, settings unchanged:
+  - **Both behave like ordinary currencies** (blended H1 / H4 values). ZAR: spread 0.87, beyond ±1 28% of the time, strongest of the 12 7% and weakest 7%, about 8 hours on one side, close to AUD / NZD. MXN: 0.89, 30%, 10% / 7%, 8.2 hours, close to USD. The 8 range 0.67–0.92.
+  - **POTENTIAL TRADES rows, label right:** ZAR pairs 70.3%, MXN pairs 70.1%, the 28 71.2%, with wrong-way 6.3% / 5.6% / 6.4%. ZAR pairs are listed 35% of the time, MXN pairs 30% (the 28: 37%). Each pair falls within the 28's range (68–79%): USDZAR 70.3%, EURZAR 70.4%, USDMXN 71.3%, EURMXN 68.8%. They do a little better than gold (67.5%), a little worse than SGD (73.0%).
+  - **Null result as for the others:** jointly shuffled prices score higher (ZAR 73.9%, MXN 73.3%, the 28 74.4%).
+  - SGD's and gold's figures don't change with ZAR / MXN added, within 0.2 points (the scoring window starts a week later); only the shares of time strongest / weakest spread over 12 currencies instead of 10.
 
 ### 2026-11-14
 - **New:** SGD and XAU for CurrencyStrengthMatrix 3.00 and PairStrengthSpread 1.40, outside the core's 8 so the 8's values don't change.

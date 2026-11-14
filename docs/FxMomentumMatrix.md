@@ -12,7 +12,7 @@ These notes cover what the indicator shows, its settings, the panel, every input
 
 ## Purpose
 
-[IndexMomentumMatrix](IndexMomentumMatrix.md) (IMM) for the 28 major FX pairs, since 1.12 the SGD pairs and gold ([tested](#tested-the-sgd-pairs-and-gold-112)), and since 1.13 USDZAR, EURZAR, USDMXN and EURMXN (not tested yet). Galib picks pairs on H1 momentum and takes entries on M15 to M5. The HTF version (1.08, Galib's request) shows the same view on H12 candles (D1 blend optional), for the higher-timeframe picture. The panel:
+[IndexMomentumMatrix](IndexMomentumMatrix.md) (IMM) for the 28 major FX pairs, since 1.12 the SGD pairs and gold ([tested](#tested-the-sgd-pairs-and-gold-112)), and since 1.13 USDZAR, EURZAR, USDMXN and EURMXN ([tested](#tested-the-zar-and-mxn-pairs-113)). Galib picks pairs on H1 momentum and takes entries on M15 to M5. The HTF version (1.08, Galib's request) shows the same view on H12 candles (D1 blend optional), for the higher-timeframe picture. The panel:
 - splits the pairs into the ones moving up and the ones moving down;
 - shows whether each move is fresh, running, pulling back or stretched;
 - shows how far it has gone today in daily Fib pivots, as CurrencyStrengthMatrix's PIVOT column does (H1 version only since 1.10).
@@ -507,6 +507,38 @@ One reading per H12 close, on FxHistoryExport 1.20's H12 export, from 21 October
 ### First look on the terminal's cache (before the export)
 
 The same H1 test on Fusion's M15 cache files, which hold only 2026 for these pairs, came out the same: January – October, SGD found 94% (the 28: 95%) with label right 72.9% (72.9%). July – October, gold found 100% (93%) with label right 70.0% (68.6%), on 57 legs. `fmm_extra.js` still falls back on the cache when the export files are missing (output `out_extra.txt`).
+
+## Tested: the ZAR and MXN pairs (1.13)
+
+Run on 14 Nov 2026, the same way as the SGD / gold test, on FxHistoryExport 1.30's "ZAR and MXN pairs" export from Fusion. USDZAR, EURZAR, USDMXN and EURMXN have 100,000 M15 bars each from early November 2022, the same span as the 28's. Their H12 goes back to 2010–2017, with real H12 bars only from mid-October 2019, as for the other pairs. Output: `out_extra_export_zar_mxn.txt` (H1), `out_htf_extra_zar_mxn.txt` (HTF). Settings unchanged, nothing tuned.
+
+### H1 version, November 2022 – October 2026
+
+| | Found | Wait | Left | Wrong-way | Label right (random arrow) | Rows labelled | Legs |
+|---|---|---|---|---|---|---|---|
+| the 28 | 96% | 17.8 h | 49% | 4.7% | 75.0% (39%) | 32% | 8,699 |
+| the 28, shuffled | 98% | 16.3 h | 51% | 4.9% | 77.4% (41%) | 36% | 8,855 |
+| ZAR pairs (2) | 96% | 20.3 h | 48% | 4.1% | 76.5% (40%) | 28% | 623 |
+| ZAR pairs, shuffled | 98% | 16.5 h | 51% | 4.9% | 76.0% (40%) | 35% | 663 |
+| MXN pairs (2) | 95% | 19.8 h | 49% | 4.8% | 75.1% (40%) | 30% | 663 |
+| MXN pairs, shuffled | 98% | 16.5 h | 54% | 4.8% | 77.0% (40%) | 37% | 642 |
+
+- **Both score as the 28 do,** within about 1.5 points on every measure, and a little quieter (28–30% of readings labelled against 32%).
+- **Year by year** (the 4 pairs together, label right): 2023 76.6% (the 28: 75.6%), 2024 77.3% (75.7%), 2025 74.9% (74.9%), 2026 74.4% (73.4%).
+- **Pair by pair** every one falls inside the 28's range (found 93–98%, label right 70–78%, wrong-way 3.4–5.5%): USDZAR 98% / 76.5%, EURZAR 94% / 76.3%, USDMXN 93% / 74.8%, EURMXN 96% / 75.6%. EURZAR labels 26% of its readings, just under the 28's lowest (27%).
+- **The null result:** shuffled prices score about as well (ZAR 76.0%, MXN 77.0%). ZAR's real data scored half a point above its shuffled copy, the only group to do so; that is within the noise.
+
+### HTF version (H12 alone), February 2020 – October 2026
+
+| | Found | Wait | Left | Wrong-way | Label right (random arrow) | Rows labelled | Legs |
+|---|---|---|---|---|---|---|---|
+| the 28 | 93% | 12.5 d | 45% | 2.0% | 76.9% (39%) | 17% | 1,107 |
+| ZAR pairs (2) | 93% | 11.0 d | 45% | 1.3% | 76.2% (38%) | 14% | 71 |
+| MXN pairs (2) | 95% | 11.0 d | 43% | 1.8% | 72.5% (38%) | 17% | 75 |
+| ZAR + MXN, shuffled | 96% | 10.5 d | 51% | 2.0% | 78.4% (40%) | 20% | 143 |
+
+- **About the same as the 28,** on very few legs (35 or so per pair). MXN's label right is 4 points lower, inside the 28's pair-by-pair range (62–90%), and every pair is inside that range.
+- **Shuffled prices score as well or higher,** as for every group.
 
 ## FxMomentumPanel (companion panel)
 
