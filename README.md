@@ -27,6 +27,7 @@ MetaTrader 5 indicators. Each `.mq5` is the source; the `.ex5` next to it is the
 | `Scripts/IndexHistoryExport.mq5` | Script: loads the IndexMomentumMatrix indices' history from the broker (M15 from 2022 by default) and writes it to CSV for testing IMM outside MT5. See [IndexHistoryExport](#indexhistoryexport). |
 | `Scripts/FxHistoryExport.mq5` | Script: the same for the 28 major FX pairs, any list of timeframes in one run (H12 and D1 from 2000 by default), for testing FxMomentumMatrix outside MT5. See [FxHistoryExport](#fxhistoryexport). |
 | `Scripts/SpreadAudit.mq5` | Script: measures the usual spread of every broker symbol (median of the last 28 days' M1 bars) and writes it to `MQL5\Files\SpreadAudit-<server>.csv`, in points, as a % of the daily range and in basis points, so spreads compare across pairs, indices and metals. See [SpreadAudit](#spreadaudit). |
+| `Scripts/SessionSpreads.mq5` | Script: measures a list of symbols' real spreads from every quote of the last 10 weekdays, by session (Asia, London, London + New York, New York afternoon, rollover hour) and by London hour, in pips, $ per lot and as a % of the daily ATR. Defaults to the SGD, MXN, ZAR and NOK pairs and gold. See [SessionSpreads](#sessionspreads). |
 | `Experts/RolloverClose.mq5` | EA: closes every open trade on the account 10 minutes before the 17:00 New York rollover, Monday to Friday, and keeps retrying until the rollover if a close fails. See [RolloverClose](#rolloverclose). |
 | `Include/RoundNumberStep.mqh` | Shared round-number spacing rule used by DailyPivots and RoundNumberAudit. |
 | `Include/CurrencyStrengthCore.mqh` | Shared currency-strength engine used by CurrencyStrengthMatrix and PairStrengthSpread, so both always show the same values. |
@@ -587,6 +588,29 @@ Measures what each symbol at a broker usually costs to trade in spread, so you c
   - `spread_bps`: the median spread in basis points of price.
 - MT5 keeps one spread per bar, not every quote, so variable spreads (FX) read low: at FTMO, EURUSD's median is 0 points with a mean of 1.5. Fixed spreads (most CFDs) read true. Compare on the mean as well (`spread_mean_pts` × `point` ÷ `range_med`). Commission isn't included.
 - Read-only: no orders and no chart changes. Symbols it adds to Market Watch are removed again; the Experts tab lists any that wouldn't go.
+
+## SessionSpreads
+
+Measures what a list of symbols really costs in spread, from every quote (not one spread per M1 bar, as SpreadAudit does), split by session. The default list is the SGD, MXN, ZAR and NOK pairs and gold, with EURUSD and GBPJPY for comparison.
+
+1. Drag **SessionSpreads** (Navigator > Scripts) onto any chart of the broker you want to measure and press **OK**.
+2. Wait for the table in the Experts tab (a few seconds per symbol; longer if the ticks have to be downloaded first).
+
+| Input | Default | |
+|---|---|---|
+| Symbols to measure | the 23 SGD / XAU / MXN / ZAR / NOK symbols | comma-separated, exact broker names |
+| Reference symbols | EURUSD, GBPJPY | marked `*` in the table |
+| Weekdays of ticks | 10 | completed server days |
+| Commission per lot, round trip | 0 | in the account currency; added to the % of ATR |
+| Max seconds to wait for one day's ticks | 60 | |
+
+- **How it counts:** each quote's spread counts for as long as it stood (at most 10 minutes), so a figure is the spread you'd see at a random moment in that session, not an average over quotes (which leans to the busy, tight moments).
+- **Sessions,** each by its own city's clock: Asia 18:00 New York to 07:00 London; London 07:00-13:00; London + New York 13:00 London to 12:00 New York; New York afternoon 12:00-17:00; rollover 17:00-18:00 New York. **Usual** is every hour but the rollover.
+- **Table** (Experts tab), cheapest first: median spread in pips for Usual and each session, the Usual 90th percentile (1 moment in 10 is wider), the Usual median's cost per lot in the account currency, the cost as a % of the 20-day daily ATR (the fair way to compare symbols), and quotes per day.
+- **Pips:** 10 points for 3- and 5-digit quotes, so 0.0001 / 0.01; gold's pip is 0.10.
+- **Files** in `Common\Files\SessionSpreads\`: `<server>_summary.csv` (median, mean and 90th percentile per session, cost, ATR) and `<server>_hourly.csv` (the same per London hour, with quotes per day).
+- Commission isn't known to MT5 per symbol, so it's only counted if you enter it. Demo spreads may differ from a live account's.
+- Read-only: no orders and no chart changes. Symbols it adds to Market Watch are removed again.
 
 ## RolloverClose
 

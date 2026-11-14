@@ -2,6 +2,14 @@
 
 Versions match `#property version` in each `.mq5`.
 
+## SessionSpreads (script)
+
+### 1.00 (2026-11-14)
+- **New** (Galib's request): measures the spreads Fusion quotes on the SGD pairs (AUDSGD, CHFSGD, EURSGD, GBPSGD, NZDSGD, SGDJPY, USDSGD), gold (XAUUSD, XAUEUR, XAUAUD) and the MXN, ZAR and NOK pairs, with EURUSD and GBPJPY as references. Any list works (`InpSymbols`, `InpCompare`).
+- **From every quote**, not SpreadAudit's one spread per M1 bar (which reads low for variable spreads), over the last 10 completed weekdays. Each quote counts for as long as it stood, at most 10 minutes.
+- **By session** (Asia, London, London + New York, New York afternoon, rollover hour, each by its own city's clock with DST; IndexSessions.mqh's time-zone code, copied) **and by London hour.**
+- **Output:** a table in the Experts tab, cheapest first by spread (+ commission if entered) as a % of the 20-day daily ATR; `Common\Files\SessionSpreads\<server>_summary.csv` and `_hourly.csv`. Read-only; symbols it adds to Market Watch are removed again.
+
 ## RolloverClose (EA)
 
 ### 1.00 (2026-11-12)
