@@ -37,6 +37,9 @@
 //|  now (the bright names); in the header in 1.38, at the start of  |
 //|  the lists line since 1.39 ("Eligible: 6/28 pairs, on both       |
 //|  lists"), as in BandReversalScanner 1.01. Its tooltip names them.|
+//|  1.40: the SGD pairs and gold (InpExtraPairs, those the broker   |
+//|  has), as in CurrencyStrengthMatrix 3.00 / FxMomentumMatrix 1.12,|
+//|  with their lists: CurrencyStrengthExtra.mqh included unchanged. |
 //|  Pivot stop (1.09): no signal once the day's high reached its    |
 //|  Fibonacci R3 or its low its S3 (DailyPivots' levels).           |
 //|  EMA filter (1.11): a BUY's trigger closes above the M30 EMA 200 |
@@ -82,9 +85,9 @@
 //|  Design notes: docs/SmaEngulfScanner.md.                         |
 //+------------------------------------------------------------------+
 #property copyright   "Galib"
-#property version     "1.39"
-#define   SES_VERSION   "1.39"   // keep equal to #property version: the heartbeat tells Ledger which copy runs
-#property description "The 28 FX pairs on the timeframes you pick: pullbacks to the SMA 20, then an engulfing or outside bar"
+#property version     "1.40"
+#define   SES_VERSION   "1.40"   // keep equal to #property version: the heartbeat tells Ledger which copy runs
+#property description "The 28 FX pairs, the SGD pairs and gold on the timeframes you pick: pullbacks to the SMA 20, then an engulfing or outside bar"
 #property description "in the daily bias' direction (CandleSetups' rules), with StochDivergence's blue line at or below 20 (BUY) /"
 #property description "at or above 80 (SELL), and below / above 50 on the signal candle. Alerts on a new one, optionally"
 #property description "only for pairs on CurrencyStrengthMatrix's or FxMomentumMatrix_H1's list, built in. Click a cell to open it."
@@ -126,6 +129,7 @@ enum EEngulfRule
 //--- inputs
 input group "Pairs"
 input string InpSymbols      = "EURUSD,GBPUSD,AUDUSD,NZDUSD,USDJPY,USDCAD,USDCHF,EURGBP,EURJPY,EURCHF,EURAUD,EURNZD,EURCAD,GBPJPY,GBPCHF,GBPAUD,GBPNZD,GBPCAD,AUDJPY,AUDNZD,AUDCAD,AUDCHF,NZDJPY,NZDCAD,NZDCHF,CADJPY,CADCHF,CHFJPY"; // Pairs, comma-separated (NAME=BROKERSYMBOL forces a name)
+input bool   InpExtraPairs   = true;          // Add the SGD pairs and gold (those the broker has)
 input bool   InpSortPairs    = true;          // Pairs in alphabetical order (off = in the order listed)
 input string InpSymbolSuffix = "";            // Broker suffix, e.g. .a (common ones are found anyway)
 input ENUM_PAIR_SOURCE InpPairSource = SRC_BOTH;   // Alert only for pairs listed by
@@ -284,7 +288,13 @@ input string InpTemplate    = "regular currency pair ltf fx (clean)"; // Click: 
 //| the indicators'. The list rules on top are copied from            |
 //| CurrencyStrengthMatrix.mq5 (ComputeScanner) and                   |
 //| FxMomentumMatrix.mqh (SectionOf, Recalc's loading rule).          |
+//| 1.40: also CurrencyStrengthExtra.mqh (SGD and XAU, CSM 3.00's     |
+//| InpExtraCcy, on by default), unchanged, and CSM 3.00's list over  |
+//| the 10 currencies. SGD / XAU never change the 8's strengths, so   |
+//| the 28 pairs' lists are the same as before.                       |
 //+------------------------------------------------------------------+
+#define SES_EXTRA "AUDSGD,CHFSGD,EURSGD,GBPSGD,NZDSGD,SGDJPY,USDSGD,XAUUSD,XAUEUR,XAUAUD"   // FxMomentumMatrix.mqh's FMM_EXTRA (= CSX's g_pairsX)
+
 namespace SesCsm
   {
    const int             InpROCPeriod     = 14;         // Return lookback (bars)
@@ -300,36 +310,52 @@ namespace SesCsm
    const string          InpSuffix        = "";         // Broker symbol suffix
    const double          InpMinSpread     = 1.0;        // Potential trade: min strength gap (strong - weak)
 #include <CurrencyStrengthCore.mqh>
+#include <CurrencyStrengthExtra.mqh>
 
-   int g_list[PAIR_COUNT];   // POTENTIAL TRADES per g_pairs index: +1 BUY, -1 SELL, 0 not listed
+   int g_list[CSX_PAIR_TOTAL];   // POTENTIAL TRADES per unified pair index (0-27 g_pairs, 28-37 g_pairsX): +1 BUY, -1 SELL, 0 not listed
 
    //+---------------------------------------------------------------+
-   //| CurrencyStrengthMatrix 2.93's ComputeScanner + PublishList:     |
-   //| every strong (> 0) vs weak (< 0) currency with a gap >=         |
-   //| InpMinSpread, as the pair FindTradablePair finds. Its move      |
-   //| state, pivots and order are display only; InpScanCount is 0     |
-   //| (every pair), so no cap.                                        |
+   //| CurrencyStrengthMatrix 3.00's ComputeScanner + PublishList:     |
+   //| every strong (> 0) vs weak (< 0) currency of the 10 with a gap  |
+   //| >= InpMinSpread, as the real pair CSX_FindPair finds (2.93-     |
+   //| 1.39: the 8 and FindTradablePair, the same pairs for the 28).   |
+   //| Its move state, pivots and order are display only; InpScanCount |
+   //| is 0 (every pair), so no cap.                                   |
    //+---------------------------------------------------------------+
    void BuildList()
      {
       ArrayInitialize(g_list, 0);
-      for(int sCi = 0; sCi < CCY_COUNT; sCi++)
+      for(int sCi = 0; sCi < CCY_ALL; sCi++)
         {
-         if(!g_valid[sCi] || g_strength[sCi] <= 0.0)
+         if(!g_validAll[sCi] || g_strAll[sCi] <= 0.0)
             continue;
-         for(int wCi = 0; wCi < CCY_COUNT; wCi++)
+         for(int wCi = 0; wCi < CCY_ALL; wCi++)
            {
-            if(!g_valid[wCi] || g_strength[wCi] >= 0.0)
+            if(!g_validAll[wCi] || g_strAll[wCi] >= 0.0)
                continue;
-            double gap = g_strength[sCi] - g_strength[wCi];
+            double gap = g_strAll[sCi] - g_strAll[wCi];
             if(gap < InpMinSpread)
                continue;
             int pIdx, dir;
-            if(!FindTradablePair(g_ccy[sCi], g_ccy[wCi], pIdx, dir))
+            if(!CSX_FindPair(g_ccyAll[sCi], g_ccyAll[wCi], pIdx, dir))
                continue;
             g_list[pIdx] = dir;
            }
         }
+     }
+
+   //+---------------------------------------------------------------+
+   //| A pair's two currencies and their strengths, for the list       |
+   //| check's log line (1.40: also SGD / XAU).                        |
+   //+---------------------------------------------------------------+
+   string PairWhy(const string pair)
+     {
+      int b = CSX_CcyIndex(StringSubstr(pair, 0, 3), true);
+      int q = CSX_CcyIndex(StringSubstr(pair, 3, 3), true);
+      if(b < 0 || q < 0)
+         return("no strengths");
+      return(StringFormat("%s %+.3f, %s %+.3f, gap %.3f, min %.1f", g_ccyAll[b], g_strAll[b],
+                          g_ccyAll[q], g_strAll[q], MathAbs(g_strAll[b] - g_strAll[q]), InpMinSpread));
      }
   }
 
@@ -716,6 +742,7 @@ void OnDeinit(const int reason)
    if(g_listsInit)
      {
       SesCsm::CS_Release();
+      SesCsm::CSX_Release();
       for(int p = 0; p < ArraySize(g_fmmM); p++)
          SesFmm::IMC_Release(g_fmmM[p]);
      }
@@ -1050,14 +1077,22 @@ void InitRow(PairRow &r)
   }
 
 //+------------------------------------------------------------------+
-//| InpSymbols -> rows, in alphabetical order since 1.30.             |
+//| InpSymbols -> rows, in alphabetical order since 1.30. Since 1.40, |
+//| with InpExtraPairs, also the SGD pairs and gold this broker has   |
+//| (SES_EXTRA, as FxMomentumMatrix 1.12: any it lacks are left out,  |
+//| not shown as not found).                                          |
 //+------------------------------------------------------------------+
 void ParseSymbols()
   {
    string names[], forced[];
+   bool   extra[];
    int n = 0;
+   string list = InpSymbols, own[];
+   int nUser = StringSplit(list, ',', own);      // entries from InpSymbols come first
+   if(InpExtraPairs)
+      list += "," + SES_EXTRA;
    string parts[];
-   int np = StringSplit(InpSymbols, ',', parts);
+   int np = StringSplit(list, ',', parts);
    for(int k = 0; k < np; k++)
      {
       string t = Trim(parts[k]);
@@ -1077,8 +1112,10 @@ void ParseSymbols()
          continue;                               // empty or listed twice
       ArrayResize(names, n + 1);
       ArrayResize(forced, n + 1);
+      ArrayResize(extra, n + 1);
       names[n]  = Upper(nm);
       forced[n] = fz;
+      extra[n]  = (k >= nUser);                  // from SES_EXTRA
       n++;
      }
    if(n > MAX_PAIRS)
@@ -1093,27 +1130,40 @@ void ParseSymbols()
       for(int i = 1; i < n; i++)
         {
          string nm = names[i], fz = forced[i];
+         bool   ex = extra[i];
          int    j  = i - 1;
          for(; j >= 0 && StringCompare(names[j], nm) > 0; j--)
            {
             names[j + 1]  = names[j];
             forced[j + 1] = forced[j];
+            extra[j + 1]  = extra[j];
            }
          names[j + 1]  = nm;
          forced[j + 1] = fz;
+         extra[j + 1]  = ex;
         }
 
-   g_nRows = n;
+   string lacks = "";
+   g_nRows = 0;
    ArrayResize(g_rows, n);
    for(int i = 0; i < n; i++)
      {
-      InitRow(g_rows[i]);
-      g_rows[i].name   = names[i];
-      g_rows[i].forced = forced[i];
-      g_rows[i].ok     = ResolveRow(g_rows[i]);
-      if(!g_rows[i].ok)
-         PrintFormat("SmaEngulfScanner: %s not found at this broker (tried %s)", g_rows[i].name, g_rows[i].tried);
+      InitRow(g_rows[g_nRows]);
+      g_rows[g_nRows].name   = names[i];
+      g_rows[g_nRows].forced = forced[i];
+      g_rows[g_nRows].ok     = ResolveRow(g_rows[g_nRows]);
+      if(!g_rows[g_nRows].ok && extra[i])
+        {
+         lacks += " " + names[i];
+         continue;
+        }
+      if(!g_rows[g_nRows].ok)
+         PrintFormat("SmaEngulfScanner: %s not found at this broker (tried %s)", g_rows[g_nRows].name, g_rows[g_nRows].tried);
+      g_nRows++;
      }
+   ArrayResize(g_rows, g_nRows);
+   if(lacks != "")
+      PrintFormat("SmaEngulfScanner: SGD / gold pairs not at this broker, left out:%s", lacks);
   }
 
 //+------------------------------------------------------------------+
@@ -1122,11 +1172,15 @@ void ParseSymbols()
 //| OnInit), and for FMM each row's ATR on H1 and H2 (IMC_Setup, then |
 //| IMC_CreateHandles' calls without the ADX / EMA its move state     |
 //| uses; the list doesn't need them). FxMomentumMatrix_H1's pair     |
-//| list is the same 28 pairs as CurrencyStrengthCore's g_pairs.      |
+//| list is the same 28 pairs as CurrencyStrengthCore's g_pairs, plus |
+//| (1.40) the same 10 SGD / gold pairs as CurrencyStrengthExtra's    |
+//| g_pairsX, so one unified index (CSX_PairName) serves both.        |
+//| CSX_Init as in CSM 3.00's OnInit (InpExtraCcy, InpShowScanner).   |
 //+------------------------------------------------------------------+
 void InitLists()
   {
    SesCsm::CS_Init(true, false);
+   SesCsm::CSX_Init(true, true);
    SesFmm::IMC_Setup();
    g_fmmInit = TimeLocal();
    ArrayResize(g_fmmM, g_nRows);
@@ -1143,8 +1197,8 @@ void InitLists()
      {
       SesFmm::IMC_Reset(g_fmmM[p]);
       g_csmIdx[p] = -1;
-      for(int i = 0; i < PAIR_COUNT; i++)
-         if(SesCsm::g_pairs[i] == g_rows[p].name)
+      for(int i = 0; i < CSX_PAIR_TOTAL; i++)
+         if(SesCsm::CSX_PairName(i) == g_rows[p].name)
             g_csmIdx[p] = i;
       g_fmmPair[p] = (g_rows[p].ok && g_csmIdx[p] >= 0);
       if(!g_fmmPair[p])
@@ -1180,6 +1234,7 @@ void UpdateLists()
    datetime now = TimeLocal();
 
    SesCsm::CalculateStrength();
+   SesCsm::CSX_Calculate();                      // SGD / XAU (1.40), as CSM 3.00's Recalc
    g_csmLive = !SesCsm::g_csLoading;
    if(g_csmLive)
      {
@@ -1263,8 +1318,8 @@ void CheckLists(const datetime now)
       bool differs = false;
       for(int p = 0; p < g_nRows; p++)
         {
-         if(g_csmIdx[p] < 0)
-            continue;
+         if(g_csmIdx[p] < 0 || !GlobalVariableCheck(prefix + g_rows[p].name))
+            continue;                            // 1.40: an older CSM / FMM publishes no SGD / gold pairs
          int theirs = ListValue(prefix, g_rows[p].name);
          int ours   = (src == 0) ? g_rows[p].csm : g_rows[p].fmm;
          if(theirs == ours)
@@ -1276,12 +1331,7 @@ void CheckLists(const datetime now)
          g_chkWarned[w] = now;
          string why;
          if(src == 0)
-           {
-            int i = g_csmIdx[p], b = SesCsm::g_bi[i], q = SesCsm::g_qi[i];
-            why = StringFormat("%s %+.3f, %s %+.3f, gap %.3f, min %.1f", SesCsm::g_ccy[b], SesCsm::g_strength[b],
-                               SesCsm::g_ccy[q], SesCsm::g_strength[q],
-                               MathAbs(SesCsm::g_strength[b] - SesCsm::g_strength[q]), SesCsm::InpMinSpread);
-           }
+            why = SesCsm::PairWhy(SesCsm::CSX_PairName(g_csmIdx[p]));
          else
             why = g_fmmM[p].primOk ? StringFormat("VALUE %+.3f, line %.1f", g_fmmM[p].value, SesFmm::InpMinValue)
                                    : "no momentum yet";

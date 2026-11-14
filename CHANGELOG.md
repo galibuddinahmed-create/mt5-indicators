@@ -147,6 +147,14 @@ Versions match `#property version` in each `.mq5`.
 
 ## SmaEngulfScanner
 
+### 1.40 (2026-11-14)
+- **The SGD pairs and gold** (Galib's request, after CurrencyStrengthMatrix 3.00 and FxMomentumMatrix 1.12 added them): AUDSGD, CHFSGD, EURSGD, GBPSGD, NZDSGD, SGDJPY, USDSGD, XAUUSD, XAUEUR and XAUAUD, the ones the broker has. "Add the SGD pairs and gold" (`InpExtraPairs`, on) appends them after the pair list, as FMM does; any the broker lacks are left out with one Experts-log line. Fusion: 38 rows; FTMO: 32 (USDSGD and the 3 gold pairs).
+- **Their lists, from the indicators' own code:**
+  - **CSM:** `Include/CurrencyStrengthExtra.mqh` (SGD and XAU as a 9th member against the 8) is included unchanged in `SesCsm`, with CSM 3.00's list loop over the 10 currencies (`CSX_FindPair`). SGD and XAU never change the 8's strengths, so the 28 pairs' lists are the same as in 1.39.
+  - **FMM:** the same momentum math as the 28; the extra rows count in its loading rule, as in FMM 1.12.
+- **List check:** skips a pair the running indicator doesn't publish (the SGD / gold pairs from a CSM before 3.00 or an FMM before 1.12), and its log line now gives SGD / XAU strengths too.
+- **Signal rules unchanged:** the same pattern, direction, stochastic, EMA, R3 / S3 and alert rules, now also on the new rows. The 28 pairs' signals and alerts are as in 1.39.
+
 ### 1.39 (2026-11-11)
 - **The eligible count moves to the lists line, as in BandReversalScanner 1.01** (Galib's choice: make them match): `Eligible: 6/28 pairs, on both lists  |  CSM ready  |  FMM ready`. The header is back to `28 pairs x 7 TF`.
   - **The words after the count** name the mode: on both lists, on either list, on the CSM list or on the FMM list. With All pairs the line still says the lists are ignored.
