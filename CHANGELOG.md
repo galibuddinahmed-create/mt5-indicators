@@ -874,6 +874,12 @@ Versions match `#property version` in each `.mq5`.
   - SGD from USDSGD alone vs from all 7 SGD pairs: correlation 0.98 (H1) / 0.99 (H4); XAU from XAUUSD alone vs all 3: 1.00.
 - **Waits** for the core to finish loading and for every comparison to have data (or 60 s, then at least 4 of 8). Hidden when the broker has no pair with that currency.
 - `CSX_MajorStats` is a copy of `StrengthOnTF`'s averaging, since the core doesn't expose its per-bar rows. Keep them in step.
+- **Tested in CSM on the full export (docs only, same day):** `research/csx_test/csm_extra_test.js` (not in git) replays CSM 3.01's math at every M15 close, November 2022 – October 2026. It runs all 38 pairs on one time grid from the FxHistoryExport M15 files, settings unchanged. POTENTIAL TRADES rows are scored as in the FMM test. The export's holes (GBPUSD and GBPCHF, as in the FMM test) are flat bars here.
+  - **XAU behaves like the busiest of the 8:** strength spread 0.97 (the 8: 0.67–0.92). It is beyond ±1 35% of the time (USD 30%, JPY 32%), strongest of the 10 16% of the time and weakest 9%, and stays about 8 hours on one side (the 8: 7.6–8.9).
+  - **SGD is the quiet one:** spread 0.51, beyond ±1 only 5% of the time, strongest or weakest 1% each, and it changes side more often (6.7 hours). So the SGD pairs are listed less often: 26% of readings, against 37% for the 28 (USDSGD 11%). CSM catches fewer of their trend legs (86% against 93%; USDSGD 66%).
+  - **POTENTIAL TRADES rows, label right:** SGD pairs 72.8%, the 28 71.2%, gold pairs 67.7% (each gold pair 67.6–67.7%, just under the 28's 68–79%). Wrong-way: 4.1% / 6.5% / 7.0%. Gold trailed the 28 in 4 of the 5 years, by 0.5–8 points. When CSM lists an SGD pair it is as often right as for the 28; gold rows are a little less often right.
+  - **The null result, as for the 28:** prices shuffled jointly (the same shuffled order of bars for every pair, so the crosses stay consistent) score higher for every group (75.7% / 74.8% / 71.6%).
+  - **The 9th-member scoring holds up:** scored against the 8's spread alone (the first draft, `ZMODE=8`), XAU is strongest 24% of the time and beyond ±2 16%, and the gold rows come out a little worse (66.9%, wrong-way 7.7%).
 
 ## ZScoreReversion
 
