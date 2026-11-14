@@ -90,6 +90,19 @@ Since 1.14 the timer fires every second, and `OnTimer` decides whether to scan:
 - `InpSymbols` is the same 28-pair default as FxMomentumMatrix_H1. `NAME=BROKERSYMBOL` forces a broker name.
 - **SGD pairs and gold (1.40, `InpExtraPairs`, on; Galib's request):** after `InpSymbols` come AUDSGD, CHFSGD, EURSGD, GBPSGD, NZDSGD, SGDJPY, USDSGD, XAUUSD, XAUEUR and XAUAUD (`SES_EXTRA`, a copy of FxMomentumMatrix 1.12's `FMM_EXTRA`), the ones the broker has. Any it lacks are left out with one Experts-log line, not shown as `n/a`, as in FMM. Fusion has all 10 (38 rows); FTMO has USDSGD and the 3 gold pairs (32).
 - **ZAR and MXN pairs (1.41, the same input; Galib's request):** USDZAR, EURZAR, USDMXN and EURMXN follow them in `SES_EXTRA` (= FxMomentumMatrix 1.13's `FMM_EXTRA`). Fusion has all 4 (42 rows); FTMO has USDZAR and USDMXN (34). The row limit is 48 (`MAX_PAIRS`; 40 until 1.40). Their lists come from CSM 3.10 (ZAR and MXN in `CurrencyStrengthExtra.mqh`) and FMM's momentum math. Nothing is tuned for exotic pairs.
+- **Alerts a day with the extra pairs** (replay, 1.33 rules, both lists, 07:00–15:00 London, Monday to Friday, 14 September – 23 October, n=30 days; `research/ses_test/ses_extra_daily.js` and `ses_extra_daily_zm.js`, not in git):
+
+  | Pairs | Mean | Median | Middle half | Lowest–highest |
+  |---|---|---|---|---|
+  | the 28 | 10.6 | 10 | 5–15 | 1–29 |
+  | + SGD pairs (7) | 2.2 | 2 | 0–3 | 0–9 |
+  | + gold (3) | 0.3 | 0 | 0 | 0–2 |
+  | + ZAR / MXN pairs (4) | 0.7 | 0 | 0–1 | 0–5 |
+  | all 42 (Fusion) | 13.8 | 12 | 8–18 | 2–38 |
+
+  - **By pair** over the 30 days: NZDSGD 18, CHFSGD 14, GBPSGD 14, USDZAR 12, AUDSGD 8, SGDJPY 8, USDMXN 6, XAUUSD 6, EURMXN 3, the rest 1–2 each.
+  - **On FTMO** (USDSGD, the gold pairs, USDZAR and USDMXN) the extras add about 1 a day.
+  - **Data:** the SGD / gold counts come from the 1.40 run. MT5 has since rewritten those pairs' minute caches, so the 28 were replayed again; they matched on all 30 days (317 alerts).
   - **Same rules:** pattern, direction, stochastic, EMA, R3 / S3 and lists work as on the 28; nothing was tuned for them.
   - **Pip-based tolerances** (`EB_TolerancePips`, `HM_TolerancePips`) use CandleSetups' pip: 10 points on a 3- or 5-digit quote, else 1 point, as CandleSetups does on those charts.
 - **Order (1.30, `InpSortPairs`, on; Galib's request):** the rows are in alphabetical order, AUDCAD to USDJPY, whatever order `InpSymbols` lists them in (`ParseSymbols` sorts the names after dropping duplicates and the ones past `MAX_PAIRS`). Sorting in code rather than changing the default string also reorders charts that saved the old list. Off = the order listed, as in 1.00–1.29. Nothing else depends on the row order: alert IDs, global variables and the log use the pair's name.
