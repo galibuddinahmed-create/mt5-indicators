@@ -676,6 +676,13 @@ Versions match `#property version` in each `.mq5`.
 
 ## IndexMomentumMatrix
 
+### 2.09 (2026-11-15)
+- **TODAY replaces NOISE** (Galib's choice: quick trend detection in cash hours, so he can look for his pattern on that side). In cash hours, `↑ UP` (bold green) when price is above the high of the session's first 30 minutes and above the session VWAP; `↓ DOWN` (bold red) when below both; `—` when mixed; `wait` for the first 30 minutes; `·` while the cash session is closed. The tooltip gives since when, the range and the VWAP.
+  - The range from M1 bars; the VWAP from M1 typical prices weighted by tick volume (index CFDs have no real volume). Input `InpRangeMinutes` (30).
+- **Why** (two-step test, Fusion's export 2022 – 16 Oct 2026, cash hours, 8,065 trend legs; `research/imm_test/imm_twostep.js`): of about 30 index versions of SES's two-list filter, it caught the most trends soonest: 57% in the same session, about 1.5 h after they began, with 55% of the move still ahead, right 73% of the time it was on (42% by chance). IMM's EARLY / RUN alone: 41%, 3.25 h, 41% left, 79% right. None of them predicted the next hour (49–51% the right way).
+- **NOISE is gone:** the column, its inputs (`InpNoiseDays`, `InpNoiseMult`) and `Include/IndexNoiseArea.mqh`. With MOVE it made labels a little more accurate (83% right against 79%) but caught fewer trends, later, and predicted nothing.
+- VALUE, MOVE, ADX, STR, PIVOT and CASH are unchanged; rows stay 70 characters.
+
 ### 2.08 (2026-11-15)
 - **NOISE column** (Galib's request: insight into solid trends during cash hours, not a signal): how far price has moved from the cash open, in usual moves for this time of day. It is the Noise Area of Zarattini, Aziz & Barbon, "Beat the Market" (Swiss Finance Institute 24-97, 2024).
   - **Usual move:** the average |move from the open| at each 5-minute step of the session over the last 14 sessions (`InpNoiseDays`).
@@ -780,6 +787,10 @@ Versions match `#property version` in each `.mq5`.
 
 ## IndexMomentumPanel
 
+### 1.40 (2026-11-15)
+- **Today row replaces the noise row:** IndexMomentumMatrix 2.09's TODAY for this index (`today ↑ UP`), and on the right how long it has held (`for 1h05`, `just now`, `mixed`); `wait` with `till 17:00` while the 30-minute range forms, `cash closed` outside cash hours.
+- Same `Include/IndexCashTrend.mqh` and the same input as IMM (`InpRangeMinutes` 30). The noise inputs are gone.
+
 ### 1.30 (2026-11-15)
 - **Noise row** in cash hours, under the status chip: IndexMomentumMatrix 2.08's NOISE for this index (`noise ↑1.8×`), and on the right how long it has stayed outside the noise area at every 5-minute close (`held 1h20`, `just out`, `inside`). `cash closed` outside cash hours.
 - Same `Include/IndexNoiseArea.mqh` and the same inputs as IMM (`InpNoiseDays` 14, `InpNoiseMult` 1.0). Only for a symbol with a known cash session.
@@ -804,7 +815,15 @@ Versions match `#property version` in each `.mq5`.
   - **Engine:** the same as IndexMomentumMatrix (`Include/IndexMomentumCore.mqh`), with the same inputs and defaults.
   - **Housekeeping:** template-safe like PairStrengthSpread. Object prefix `IMP_`.
 
+## IndexCashTrend (include)
+
+### 1.00 (2026-11-15)
+- **New:** the cash-hours trend side behind IndexMomentumMatrix 2.09's TODAY and IndexMomentumPanel 1.40's today row. `ICT_Update` reads the M1 bars since the cash open: the opening range (first `InpRangeMinutes`), the tick-volume VWAP, the reading (UP / DOWN / mixed) and since when it has held, judging each closed bar after the range at its close.
+- Reads `InpRangeMinutes` from the including program. Needs `IndexSessions.mqh` included first.
+
 ## IndexNoiseArea (include)
+
+Removed in IndexMomentumMatrix 2.09 / IndexMomentumPanel 1.40 (Galib dropped NOISE for TODAY).
 
 ### 1.00 (2026-11-15)
 - **New:** the cash-hours Noise Area of Zarattini, Aziz & Barbon (2024) on M5 bars, for IndexMomentumMatrix 2.08's NOISE and IndexMomentumPanel 1.30's noise row. `INA_BuildProfile` builds the usual move per 5-minute step from the last `InpNoiseDays` sessions (holidays skipped, early closes only for the steps they traded), once per session; `INA_Update` gives the reading and the time held outside on every refresh.

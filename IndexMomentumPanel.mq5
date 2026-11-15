@@ -8,18 +8,18 @@
 //|      direction (IMM's PIVOT) and the blended momentum value       |
 //|    - in the title strip, the time left to the index's cash close  |
 //|      (amber in the last minutes), or to the next open when shut   |
-//|    - a noise row in cash hours (1.30): IMM's NOISE, how far price |
-//|      has moved from the cash open in usual moves for this time of |
-//|      day, and how long it has stayed outside the noise area       |
+//|    - a today row in cash hours (1.40): IMM's TODAY, UP / DOWN when|
+//|      price is beyond the first 30 minutes' range and on the same  |
+//|      side of the session VWAP, and how long that has held         |
 //|   Same engine and numbers as IndexMomentumMatrix                  |
 //|   (Include/IndexMomentumCore.mqh), same index names and sessions  |
 //|   (Include/IndexSessions.mqh), same pivots                        |
-//|   (Include/DailyPivotHit.mqh), same noise area                    |
-//|   (Include/IndexNoiseArea.mqh). Keep the inputs equal to IMM's to |
+//|   (Include/DailyPivotHit.mqh), same TODAY reading                 |
+//|   (Include/IndexCashTrend.mqh). Keep the inputs equal to IMM's to |
 //|   see identical values. Insight only: it never trades.            |
 //+------------------------------------------------------------------+
 #property copyright "Galib"
-#property version   "1.30"
+#property version   "1.40"
 #property indicator_chart_window
 #property indicator_plots 0
 
@@ -50,9 +50,8 @@ input double           InpStretchMax    = 6.0;          // > ATR-stretch = exten
 //--- cash session (countdown in the title strip)
 input string           InpSession       = "";           // Cash session override, e.g. NY 09:30-16:00 ("" = built-in)
 input int              InpCloseWindowMin = 30;          // Highlight the last N minutes before the cash close
-//--- noise area, cash hours (same defaults as IndexMomentumMatrix)
-input int              InpNoiseDays     = 14;           // Sessions averaged for the usual move (paper: 14)
-input double           InpNoiseMult     = 1.0;          // Band at this many usual moves (paper: 1.0)
+//--- today, cash hours (same default as IndexMomentumMatrix)
+input int              InpRangeMinutes  = 30;           // Opening range: first N minutes of the cash session
 //--- display inputs
 input int              InpRefreshSeconds = 5;           // Recalc throttle (seconds)
 input int              InpMarginX       = 10;           // Gap from chart's right edge (px)
@@ -63,7 +62,7 @@ input color            InpAccentColor   = C'86,156,255'; // Accent (title bar)
 
 #include <IndexMomentumCore.mqh>
 #include <IndexSessions.mqh>
-#include <IndexNoiseArea.mqh>      // cash-hours noise area, shared with IndexMomentumMatrix's NOISE
+#include <IndexCashTrend.mqh>      // cash-hours trend side, shared with IndexMomentumMatrix's TODAY
 #include <DailyPivotHit.mqh>       // today's pivot level, shared with IndexMomentumMatrix and FxMomentumMatrix
 
 #define FONT_MONO     "Consolas"
@@ -89,7 +88,7 @@ input color            InpAccentColor   = C'86,156,255'; // Accent (title bar)
 string    g_prefix   = "IMP_";
 IMC_State   g_s;                // momentum and move state of the chart's symbol
 IXS_Session g_ss;               // its cash session (hasSess false = unknown)
-INA_State   g_na;               // its noise area in cash hours (IndexNoiseArea.mqh)
+ICT_State   g_ct;               // its cash-hours trend side, TODAY (IndexCashTrend.mqh)
 int         g_index    = -1;    // built-in index the chart's symbol is, -1 = none
 int         g_pivDir   = 1;     // pivots taken in VALUE's direction: +1 R levels, -1 S levels
 int         g_pivLevel = -1;    // furthest level hit today: 1..3, 0 = none, -1 = D1 data loading
@@ -114,7 +113,7 @@ int OnInit()
 
    IMC_Setup();
    IMC_Reset(g_s);
-   INA_Reset(g_na);
+   ICT_Reset(g_ct);
    if(!IMC_CreateHandles(g_s, _Symbol))
       PrintFormat("IMP: indicator handles for %s could not all be created (error %d)", _Symbol, GetLastError());
    double tmp[];
@@ -184,7 +183,7 @@ void Calc()
    UpdateServerOffset();
    if(g_ss.hasSess)
       UpdateSession(g_ss, _Symbol);
-   INA_Update(g_na, _Symbol, g_ss);
+   ICT_Update(g_ct, _Symbol, g_ss);
   }
 //+------------------------------------------------------------------+
 //| Title-strip countdown: time left to the cash close while open     |
@@ -375,7 +374,7 @@ void MakeRect(const string name,const int x,const int y,
 //|   timeframes  : PRIM @0 value right@9     CONF @12 value right@21 |
 //|                 (ADX instead of CONF without a confirmation TF)   |
 //|   status chip : arrow + state bold @0.6  VALUE bold right@20.6    |
-//|   noise row   : "noise" small @0  reading @6  held small right@21 |
+//|   today row   : "today" small @0  reading @6  held small right@21 |
 //|                 (only for a symbol with a known cash session)     |
 //+------------------------------------------------------------------+
 void DrawPanel()
@@ -510,36 +509,36 @@ void DrawPanel()
       y += chipH;
      }
 
-   //--- noise row (cash hours): IMM's NOISE reading and the time spent
-   //    outside the noise area; only for a symbol with a known session
+   //--- today row (cash hours): IMM's TODAY reading and how long it has
+   //    held; only for a symbol with a known cash session
    if(g_ss.hasSess)
      {
       y += gap;
-      string nTip = INA_Tip(g_na, (g_index >= 0) ? g_kName[g_index] : _Symbol, _Symbol) + " " + INA_Legend();
-      string nTxt = "\x00B7", rTxt = "cash closed";
-      color  nCol = CLR_DIM;
-      bool   nBold = false;
-      if(g_na.state == INA_OK)
+      string tTip = ICT_Tip(g_ct, (g_index >= 0) ? g_kName[g_index] : _Symbol, _Symbol) + " " + ICT_Legend();
+      string tTxt = "\x00B7", rTxt = "cash closed";
+      color  tCol = CLR_DIM;
+      bool   tBold = false;
+      if(g_ct.state == ICT_OK)
         {
-         nTxt  = INA_Text(g_na);
-         nBold = g_na.beyond;
-         nCol  = !nBold ? CLR_MUTED : (g_na.dir > 0) ? CLR_POS : CLR_NEG;
-         rTxt  = INA_HeldText(g_na);
+         tTxt  = ICT_Text(g_ct);
+         tBold = (g_ct.dir != 0);
+         tCol  = (g_ct.dir > 0) ? CLR_POS : (g_ct.dir < 0) ? CLR_NEG : CLR_MUTED;
+         rTxt  = ICT_ForText(g_ct);
         }
-      else if(g_na.state == INA_WAIT)
+      else if(g_ct.state == ICT_WAIT)
         {
-         nTxt = "--";
-         rTxt = "loading";
+         tTxt = "wait";
+         rTxt = (g_ct.rangeEnd > g_now) ? "till " + TimeToString(g_ct.rangeEnd, TIME_MINUTES) : "loading";
         }
-      MakeLabel(P+"nz_l", cx, y + (g_lh - g_lhs) * 3 / 4, "noise", CLR_MUTED, g_fsS, FONT_MONO, ANCHOR_LEFT_UPPER, nTip);
-      MakeLabel(P+"nz_v", cx + CX(6.0), y, nTxt, nCol, InpFontSize, nBold ? FONT_BOLD : FONT_MONO,
-                ANCHOR_LEFT_UPPER, nTip);
-      MakeLabel(P+"nz_r", right, y + (g_lh - g_lhs) * 3 / 4, rTxt, nBold ? CLR_TEXT : CLR_MUTED, g_fsS,
-                FONT_MONO, ANCHOR_RIGHT_UPPER, nTip);
+      MakeLabel(P+"td_l", cx, y + (g_lh - g_lhs) * 3 / 4, "today", CLR_MUTED, g_fsS, FONT_MONO, ANCHOR_LEFT_UPPER, tTip);
+      MakeLabel(P+"td_v", cx + CX(6.0), y, tTxt, tCol, InpFontSize, tBold ? FONT_BOLD : FONT_MONO,
+                ANCHOR_LEFT_UPPER, tTip);
+      MakeLabel(P+"td_r", right, y + (g_lh - g_lhs) * 3 / 4, rTxt, tBold ? CLR_TEXT : CLR_MUTED, g_fsS,
+                FONT_MONO, ANCHOR_RIGHT_UPPER, tTip);
       y += g_lh;
      }
    else
-      ObjectsDeleteAll(0, P+"nz_");
+      ObjectsDeleteAll(0, P+"td_");
 
    ObjectSetInteger(0, P+"bg", OBJPROP_YSIZE, y + pad - y0);
    ChartRedraw();

@@ -1,8 +1,8 @@
 # IndexMomentumMatrix: design and maintenance notes
 
-Current version: **2.08** (`#property version` in `IndexMomentumMatrix.mq5`). Object prefix `IMM_`.
+Current version: **2.09** (`#property version` in `IndexMomentumMatrix.mq5`). Object prefix `IMM_`.
 
-The VALUE and MOVE math lives in `Include/IndexMomentumCore.mqh` (since 2.04). The index names, aliases, cash sessions and DST rules live in `Include/IndexSessions.mqh` (since 2.05). The cash-hours noise area (NOISE) lives in `Include/IndexNoiseArea.mqh` (since 2.08). All three are shared with the one-index chart panel [IndexMomentumPanel](#indexmomentumpanel-companion-panel), so both always show the same numbers. The FX version, FxMomentumMatrix (M30 and H1), uses the same core with its own defaults ([docs/FxMomentumMatrix.md](FxMomentumMatrix.md)), so a change to the core changes it too.
+The VALUE and MOVE math lives in `Include/IndexMomentumCore.mqh` (since 2.04). The index names, aliases, cash sessions and DST rules live in `Include/IndexSessions.mqh` (since 2.05). The cash-hours trend side (TODAY) lives in `Include/IndexCashTrend.mqh` (since 2.09). All three are shared with the one-index chart panel [IndexMomentumPanel](#indexmomentumpanel-companion-panel), so both always show the same numbers. The FX version, FxMomentumMatrix (M30 and H1), uses the same core with its own defaults ([docs/FxMomentumMatrix.md](FxMomentumMatrix.md)), so a change to the core changes it too.
 
 These notes cover what the indicator shows, how each number is calculated, every input, the code map, known behaviour and how to test a change. Read them before changing it.
 
@@ -13,7 +13,7 @@ CurrencyStrengthMatrix (CSM) for equity indices. Galib trades lower-timeframe tr
 - which indices are moving;
 - which way;
 - whether each move is fresh, running, pulling back or stretched;
-- in cash hours, whether today's move from the open is unusual for the time of day (NOISE, since 2.08: Galib wants insight into solid trends during cash hours, 15 Nov 2026).
+- in cash hours, which way the session is trending: beyond the first 30 minutes' range and on the same side of the session VWAP (TODAY, since 2.09: Galib wants quick trend detection in cash hours so he can find his pattern, 15 Nov 2026).
 
 It gives insight, not prediction. It has no signals, no alerts, and it never trades.
 
@@ -136,39 +136,42 @@ The furthest daily Fibonacci pivot that today's price has reached in the row's d
 - **Tooltip:** today's high or low, PP and the three levels.
 - **Use:** how far today's move has already travelled. R3 / S3 is the stretched end of a day; SmaEngulfScanner stops signalling there (1.09).
 
-### NOISE (`Include/IndexNoiseArea.mqh`, since 2.08)
+### TODAY (`Include/IndexCashTrend.mqh`, since 2.09)
 
-In cash hours only: how far price has moved from the cash open, in usual moves for this time of day. It is the Noise Area of Zarattini, Aziz & Barbon, "Beat the Market: An Effective Intraday Momentum Strategy for S&P500 ETF (SPY)" (Swiss Finance Institute 24-97, 2024; Concretum Bands on TradingView), shown as a reading, not a signal. Galib asked for it as insight into solid cash-hours trends, not to trade on alone.
+In cash hours only: which way the session is trending, from two checks. Galib's pick (15 Nov 2026) from the two-step test below, for quick trend detection in cash hours so he can look for his pattern on that side.
 
-- **Usual move (sigma):** for every 5-minute step of the cash session, the average of |close at the end of that step ÷ the session's open − 1| over the last `InpNoiseDays` (14) sessions. The open is the open of the session's first M5 bar. Sigma grows through the day: a move that is unusual at 10:00 is ordinary by 15:30.
-- **Bands:** upper = max(open, last cash close) × (1 + `InpNoiseMult` × sigma), lower = min(open, last cash close) × (1 − `InpNoiseMult` × sigma). The last cash close widens the side a gap moved away from, so a gap alone doesn't count (the paper's gap rule).
-- **Reading:** the distance beyond max / min(open, last cash close), in sigmas. `↑1.8×` = 1.8 usual moves above.
-  - bold green / red at `InpNoiseMult` (1.0) or more: outside the noise area, an unusual move for this hour;
-  - muted below it (inside), with the arrow showing which way it leans;
-  - `0.0×` between the open and the last cash close;
-  - `·` while the cash session is closed, `wait` while M5 history loads, `--` for an index without a known session.
-- **Tooltip:** the bands' prices, where price is, since when it has closed outside at every 5-minute close (each close against its own step's band), the open, the last cash close and the gap, and the usual move by the close.
-- **Sessions used:** the previous sessions on the exchange calendar with an M5 bar within 15 minutes of the open; a day without one is a holiday and is skipped. An early close counts only the steps it traded; a step that most of the 14 sessions lack keeps the sigma of the step before. The profile is built once per session (`INA_BuildProfile`), the reading on every refresh (`INA_Update`).
-- **M5 steps,** not the paper's 1-minute bars. The paper only acts at :00 and :30, so 5 minutes is finer than its checks.
-- **Not ported:** the paper's VWAP stop (index CFDs only have tick volume), its entries, sizing and exits.
-- **The paper's numbers** (their in-sample backtest on SPY, May 2007 – early 2024, for context only): lookbacks of 5–90 days gave a Sharpe of 1.23–1.50, and a band at 1.5 gave the best risk-adjusted result. Only 37% of its trades won; its returns came from a few strong trend days. On 12 index futures (their FAQ) the Sharpe ranged 0.16–1.32: S&P 500 1.32, Nasdaq 1.23, S&P 400 0.80, Russell 0.45.
+1. **Opening range:** price above the high of the session's first `InpRangeMinutes` (30) minutes, or below its low.
+2. **Session VWAP:** the tick-volume-weighted typical price of the M1 bars since the cash open; price above it, or below.
 
-**How often** (Fusion's M15 export, 2022 – 16 Oct 2026, 755–1,211 sessions per index, 13,070 in all; `research/imm_test/noise_freq.js`, frequency only, never outcomes):
+- **Reading:** `↑ UP` (bold green) above both; `↓ DOWN` (bold red) below both; `—` mixed (inside the range, or the two disagree); `wait` during the first 30 minutes; `·` while the cash session is closed; `--` for an index without a known session.
+- **Tooltip:** since when the reading has held, the price, the range, the VWAP and the open. Each M1 bar after the range is judged at its close against the range and the VWAP up to that bar, so "since" is when the current reading last started.
+- **Live:** the newest M1 bar uses the latest price, so a price sitting on the range edge or the VWAP can flick between readings.
+- **VWAP** uses tick volume: index CFDs have no real volume. Tick volume counts the broker's price updates, not trades. On Fusion's export (`research/imm_test/tickvol_check.js`) it has no empty bars and is 1.3–2.2× the session's usual level in the first 30 minutes, like real index volume, but it shows no closing rush, and its level jumps between years when the feed changes (US500 1,306 a bar in 2022, 623 in 2023). None of that matters much here: price is on a different side of the tick VWAP than of an equal-weight average only 3.4% of the time, and with equal weights the two-step test gives the same result (on 53%, right 74%, caught 57%, after 1.5 h; `TS_TWAP=1`).
+- **Insight only:** it shows where a trend is running, not where price goes next.
 
-| Band at | Cash time outside | Sessions with a break | Outside for 1 h+ | Outside for 2 h+ | Closing outside | First break (median) | Spell outside (median) |
-|---|---|---|---|---|---|---|---|
-| **1.0 (default)** | 29% (26–31% by index) | 70% (62–75%) | 46% (39–51%) | 32% (25–37%) | 30% | 30–45 min after the open | 30–45 min |
-| 1.5 | 16% (15–18%) | 49% (41–53%) | 28% (23–31%) | 18% (15–21%) | 17% | 45–75 min | 30–45 min |
+**The two-step test** (`research/imm_test/imm_twostep.js`: IMM 2.03 replayed as in `imm_robust.js`, M15 bars, cash hours only, 8,065 hindsight trend legs that started in cash hours, Fusion's export 2022 – 16 Oct 2026). It looked for an index version of SES's filter (daily bias, CSM's slow relative view, FMM's own momentum). "Caught" = trends caught the right way in the same session; "delay" = hours from the trend's start; "left" = share of the trend still ahead.
 
-- At 1.0, an index is outside its noise area on 7 sessions in 10, but most spells outside last under an hour. A spell of 2 hours or more comes on about a third of sessions. That is why the tooltip and the panel give the time held outside, not just the break.
-- The European indices break a little more often than the Asian ones (GER40 74% of sessions, AUS200 64%).
-- Measured on M15 steps (the export's), where IMM uses M5, so IMM sees slightly more, shorter spells. HK50's export lacks most of 2024 and early 2025 (795 sessions).
+| Step 1 + step 2 | On | Right way | Caught | Delay | Left |
+|---|---|---|---|---|---|
+| IMM EARLY / RUN alone | 33% | 79% | 41% | 3.25 h | 41% |
+| **VWAP side + 30-min break (TODAY)** | 55% | 73% | **57%** | **1.5 h** | **55%** |
+| Daily bias + 30-min break | 47% | 74% | 47% | 2.0 h | 50% |
+| 30-min break + IMM EARLY / RUN | 25% | 83% | 36% | 3.5 h | 38% |
+| VWAP side + IMM EARLY / RUN | 30% | 82% | 41% | 3.25 h | 41% |
+| Slow IMM (H1 + H4) + IMM EARLY / RUN | 18% | 80% | 14% | 3.0 h | 38% |
+| Region breadth + noise area | 15% | 83% | 16% | 3.25 h | 34% |
+
+A label put down at random is right 42% of the time. The US, Europe and Asia gave the same picture (TODAY caught 61% / 56% / 52%, after 1.5 / 2.0 / 1.25 h).
+
+- **TODAY is the fastest:** it catches most cash-session trends, about 1.5 hours in, with more than half the move still ahead. It is broad (on 55% of cash time), so it says which side to look for a setup on, not that a trend is strong.
+- **No combination predicts the next hour:** after any of them turned on, price went its way 49–51% of the time.
+- **The test judged 15-minute closes;** TODAY reads M1 bars and the live price, so it reacts a little sooner.
 
 ### CASH (`UpdateSession`, sessions and DST)
 
-CASH is a dot (●) while the index's cash session is open, otherwise a dim `·`. The tooltip gives the session in server time and the time to the close, or to the next open. **It is information only**: VALUE and MOVE are calculated the same way at every hour. NOISE (2.08) runs only while it is open.
+CASH is a dot (●) while the index's cash session is open, otherwise a dim `·`. The tooltip gives the session in server time and the time to the close, or to the next open. **It is information only**: VALUE and MOVE are calculated the same way at every hour. TODAY (2.09) runs only while it is open.
 
-Each index has a cash session in **exchange local time**: built in (`g_kSess`), overridden by `InpSessions` entries of the form `NAME=ZONE HH:MM-HH:MM`. The tables, the DST rules and the session functions are in `Include/IndexSessions.mqh`, shared with IndexMomentumPanel's close countdown and NOISE.
+Each index has a cash session in **exchange local time**: built in (`g_kSess`), overridden by `InpSessions` entries of the form `NAME=ZONE HH:MM-HH:MM`. The tables, the DST rules and the session functions are in `Include/IndexSessions.mqh`, shared with IndexMomentumPanel's close countdown and TODAY.
 
 | Zone | Rule |
 |---|---|
@@ -202,10 +205,10 @@ On a New York close server (Fusion, 2026):
 ```
 INDEX MOMENTUM
 M15+H1 · LR14 · ATR14 · GMT+2 17:40                                 12/12
- # INDEX     VALUE DOWN               UP MOVE    ADX   STR PIVOT NOISE CASH
- 1 NAS100    +2.31        |████████    ↑ RUN     27  +2.1 R2    ↑1.8×   ●
- 2 GER40     +1.48        |█████       ↑ PULL    25  +0.9 R1    ↑0.7×   ●
- 3 EU50      +0.35        |█             —       18    -- --    0.0×    ●
+ # INDEX     VALUE DOWN               UP MOVE    ADX   STR PIVOT TODAY CASH
+ 1 NAS100    +2.31        |████████    ↑ RUN     27  +2.1 R2    ↑ UP    ●
+ 2 GER40     +1.48        |█████       ↑ PULL    25  +0.9 R1      —     ●
+ 3 EU50      +0.35        |█             —       18    -- --    ↓ DOWN  ●
  ...
 11 JP225     -1.40   █████|            ↓ RUN     24  +1.8 —       ·      ·
 12 HK50      -2.05 ███████|            ↓ EXT     31  +6.4 S3      ·      ·
@@ -222,7 +225,7 @@ M15+H1 · LR14 · ATR14 · GMT+2 17:40                                 12/12
   - **The clean template:** Galib's `regular index template` (Bollinger Bands, moving average, CandleCountdown, DailyPivots, StochDivergence, IndexMomentumPanel, and since 2026-10-31 CandleFib) with its saved drawings removed. The original carried 449 objects from the FRA40 chart it was saved on, which would be pasted onto every chart opened.
   - **Remaking it:** after changing the original template, remake the clean copy (remove every `<object>` block from the `.tpl`; it is UTF-16) and put it in `Templates/` and the terminal's `MQL5\Profiles\Templates`.
   - **Other terminals:** only Fusion has the template. Elsewhere the chart opens with MT5's default template and the Experts tab logs the error.
-- **Width:** a row is 70 characters (`W_CHARS`; 64 until 2.07), the most that fits at 150% display scaling, as TrendPatternScanner. NOISE added 6 in 2.08; the bar track was narrowed by 6 characters in 2.07 to make room for PIVOT. Another column needs something else made narrower. Font metrics are measured on each draw (`MeasureFont`, from CSM).
+- **Width:** a row is 70 characters (`W_CHARS`; 64 until 2.07), the most that fits at 150% display scaling, as TrendPatternScanner. the cash-hours column added 6 in 2.08 (NOISE, TODAY since 2.09); the bar track was narrowed by 6 characters in 2.07 to make room for PIVOT. Another column needs something else made narrower. Font metrics are measured on each draw (`MeasureFont`, from CSM).
 - **Template safety** uses the CSM 2.41 pattern:
   - `OnInit` deletes leftover `IMM_` objects (templates save chart objects).
   - `CHART_EVENT_OBJECT_DELETE` is on, and deleting `IMM_bg` (an outgoing instance's `OnDeinit`) triggers a redraw.
@@ -247,9 +250,8 @@ M15+H1 · LR14 · ATR14 · GMT+2 17:40                                 12/12
 | | ADX period / trending at / slope bars | 14 / 23 / 3 | |
 | | EMA period (`InpExtEMA`) | 50 | |
 | | EARLY up to / EXT above (`InpStretchEarly` / `InpStretchMax`) | 3.0 / 6.0 | ATRs from the EMA; CSM and 2.00–2.02: 1.5 / 3.0 |
-| Cash sessions | `InpSessions` | the 12 defaults, in exchange time | `NAME=ZONE HH:MM-HH:MM;...`; unlisted indices use the built-in table, unknown ones the whole server day (and no NOISE) |
-| Noise area | Sessions averaged (`InpNoiseDays`) | 14 | the paper's; 2–60 |
-| | Band at (`InpNoiseMult`) | 1.0 | usual moves; the paper's 1.0 (1.5 was its best risk-adjusted) |
+| Cash sessions | `InpSessions` | the 12 defaults, in exchange time | `NAME=ZONE HH:MM-HH:MM;...`; unlisted indices use the built-in table, unknown ones the whole server day (and no TODAY) |
+| Today | Opening range (`InpRangeMinutes`) | 30 | minutes after the cash open; 5–120 |
 | Display | Corner, X, Y | top-left, 10, 22 | |
 | | Font size / Row height | 9 / 0 (from font) | |
 | | Colours | Dark | Dark / Light |
@@ -368,13 +370,13 @@ But a lit row doesn't make the next hours more likely to continue the move. The 
 
 ## IndexMomentumPanel (companion panel)
 
-`IndexMomentumPanel.mq5` (1.30) is a compact top-right panel for the chart's own index, built on PairStrengthSpread's design. IMM shows every index at once; the panel shows the one you're looking at.
+`IndexMomentumPanel.mq5` (1.40) is a compact top-right panel for the chart's own index, built on PairStrengthSpread's design. IMM shows every index at once; the panel shows the one you're looking at.
 
 ```
 NAS100        closes in 2h10
 M15   +1.40   H1    +0.85
 ↑ RUN    pivot R2   +1.21
-noise ↑1.8×      held 1h20
+today ↑ UP       for 1h05
 ```
 
 - **Title strip:** the chart's symbol, and on the right the time to the index's cash close (since 1.10):
@@ -391,8 +393,8 @@ noise ↑1.8×      held 1h20
   - middle (since 1.20): `pivot R2`, today's pivot level in the move's direction, IMM's PIVOT with the same colours and tooltip. Not shown for NO CLEAR MOVE. FxMomentumPanel has it in the title strip, where this panel shows the close countdown;
   - right: the blended VALUE;
   - its tooltip gives the reason, ADX, +DI / −DI, the stretch and the blend.
-- **Noise row** (since 1.30): IMM's NOISE for this index, the same reading and colours (`Include/IndexNoiseArea.mqh`), and on the right how long it has stayed outside the noise area at every 5-minute close (`held 1h20`, `just out`, `inside`). `cash closed` outside cash hours, `loading` while M5 history loads. Only for a symbol with a known cash session. The tooltip gives the bands and the legend.
-- **Same math as IMM:** it uses `Include/IndexMomentumCore.mqh` and `Include/IndexNoiseArea.mqh`, and its inputs have IMM's names and defaults. Keep them equal to IMM's to see the same numbers. Like IMM, "open" means inside the cash window and quoting in the last 15 minutes.
+- **Today row** (since 1.40; a noise row in 1.30): IMM's TODAY for this index, the same reading and colours (`Include/IndexCashTrend.mqh`), and on the right how long it has held (`for 1h05`, `just now`, `mixed`). `wait` with `till 17:00` while the opening range forms, `cash closed` outside cash hours. Only for a symbol with a known cash session. The tooltip gives the range, the VWAP and the legend.
+- **Same math as IMM:** it uses `Include/IndexMomentumCore.mqh` and `Include/IndexCashTrend.mqh`, and its inputs have IMM's names and defaults. Keep them equal to IMM's to see the same numbers. Like IMM, "open" means inside the cash window and quoting in the last 15 minutes.
 - **Works on any symbol:** the thresholds were tested on equity indices only.
 - **Loading:** it waits for both timeframes, or 60 s, as IMM does.
 - **Refresh:** every "Recalc throttle" seconds (5).
@@ -418,7 +420,7 @@ noise ↑1.8×      held 1h20
 | Momentum (port of CSM), in `Include/IndexMomentumCore.mqh` | `IMC_Setup`, `IMC_SeriesReady`, `IMC_SmoothBars`, `IMC_ReturnSeries`, `IMC_SmoothSeries`, `IMC_CalcMomentum`; per-symbol state `IMC_State` with `IMC_Reset`, `IMC_CreateHandles`, `IMC_Release` |
 | Move state (port of CSM + IMM-only rules), in the include | `IMC_CalcMove`, `IMC_MoveName`, `IMC_StateLegend`, `IMC_MoveTip` |
 | Pivots | `PivotHit` (in `Include/DailyPivotHit.mqh`), called in `Recalc`; `PivotText`, `PivotColor`, `PivotTip` |
-| Noise area, in `Include/IndexNoiseArea.mqh` | `INA_State`, `INA_Reset`, `INA_Days`, `INA_Mult`, `INA_FirstAtOrAfter`, `INA_BuildProfile` (sigma per step, previous close), `INA_Update` (reading and time held outside), `INA_Text`, `INA_HeldText`, `INA_Legend`, `INA_Tip`; in IMM `NoiseCell`, `NoiseTip` |
+| Today, in `Include/IndexCashTrend.mqh` | `ICT_State`, `ICT_Reset`, `ICT_RangeMin`, `ICT_Update` (range, VWAP, reading and since when), `ICT_Text`, `ICT_ForText`, `ICT_Legend`, `ICT_Tip`; in IMM `TodayCell`, `TodayTip` |
 | Output | `DebugLine`, `UpdateChartValue`, `SortsBefore`, `BuildOrder`, `OpenChart` |
 | Panel | `SetTheme`, `BuildTips`, `MeasureFont`, `CX`, `Mix`, `ScaleColor`, `MoveColor`, `MakeLabel`, `MakeRect`, `ValueTip`, `MoveTip`, `CashTip`, `SymTip`, `DrawPanel`, `DrawRow` |
 
@@ -427,8 +429,7 @@ noise ↑1.8×      held 1h20
 - **Forming bar.** Like CSM, VALUE and MOVE include the forming bar, so they move with price inside the hour. That is the "where is it moving now" view CSM gives.
 - **Overnight hours.** Index CFDs keep quoting outside the cash session, usually on thinner volume. The panel calculates the same way at all hours; the CASH dot says which regime a row is in.
 - **Weekends and gaps.** The 14-bar window spans the weekend gap on Monday morning, and ATR includes gap bars.
-- **Holidays.** With no holiday calendar, a cash holiday whose CFD still quotes shows the CASH dot, and NOISE reads that day as a session. It also enters the next 14 sessions' usual move, slightly lowering it, because holiday trading is thin.
-- **NOISE at the open.** In the first steps the usual move is small, so a quick opening move can read high and fall back. The time held outside separates a spike from a held move.
+- **Holidays.** With no holiday calendar, a cash holiday whose CFD still quotes shows the CASH dot, and TODAY reads it like any session.
 - **Lunch breaks** (Tokyo 11:30–12:30, Hong Kong 12:00–13:00) aren't modelled.
 - **Moving rows.** Rows move as values change. Use list order to keep them fixed.
 - **First load.** Rows show `loading…` until every index has M15 and H1 data (up to 60 s).
@@ -445,8 +446,8 @@ noise ↑1.8×      held 1h20
 | A MOVE gate; EARLY / RUN need the DI lines on their side (2.01, IMM only) | Restores CSM's strength-gap filter, which the 2.00 port had lost, and removes trend labels that the DI lines contradict. CSM itself is unchanged. |
 | Gate 0.5, EARLY ≤ 3 ATR, EXT > 6 ATR (2.03, IMM only; 2.01–2.02: 1.0, 1.5, 3.0) | Tested on Fusion's real data. The 1.0 gate together with CSM's 3-ATR EXT made almost every label EXT (`—` 93%, EXT 6%), and it found only 44% of real trends. With 2.03, 88% of trends are found, after a median 4.5 h, with 43% of the move still ahead and 76% of label time inside a real same-direction trend. The same holds in every year and on data the thresholds were never tuned on. See [Tested on real data](#tested-on-real-data-fusion-m15-2022-2026). |
 | Values and states around the clock; sessions only for the CASH dot (2.00) | Most of Galib's index trades are outside cash hours, where 1.02 showed nothing. |
-| NOISE as a reading in cash hours only, beside the around-the-clock columns (2.08) | Galib wants insight into solid cash-hours trends and won't trade on it alone. A reading of how unusual today's move is fits the insight-only rule; the paper's entries, stops and sizing don't, so they aren't ported. The other columns don't change. |
-| NOISE with the paper's 14 sessions and 1.0, its gap rule, on M5 (2.08) | No tuning: the paper's own defaults. M5 is finer than its :00 / :30 checks and cheap to load for 12 indices. VWAP is left out because index CFDs have only tick volume. |
+| TODAY: the 30-minute range and VWAP, cash hours only (2.09; 2.08 had NOISE) | Galib wants quick trend detection in cash hours so he can find his pattern. Of the two-step filters tested it caught the most trends soonest (57%, after 1.5 h, 55% of the move left). NOISE (the noise area of Zarattini, Aziz & Barbon), alone or with MOVE, made labels a little more accurate but caught fewer trends, later, and predicted nothing, so Galib dropped it. A reading, not a signal: no filter tested predicted the next hour. |
+| M1 bars and tick volume for TODAY (2.09) | The range comes exactly from M1 bars, and M1 is always in MT5's history. Index CFDs have only tick volume, so the VWAP is weighted by it. |
 | No alerts, CSV or prediction states (2.00; 1.00–1.02 had them) | Galib wants insight, not prediction, and CSM has neither. |
 | Built-in aliases and a suffix scan | Fusion is `EUSTX50` / `JPN225`; FTMO uses `.cash` names. The symbol list stays the only thing to edit, and usually nothing needs editing. |
 | Existence check before `SymbolSelect` | Trying aliases must not fill Market Watch. |
@@ -468,8 +469,8 @@ MT5 can't run from the repo. Compile with `deploy.ps1` (`0 errors, 0 warnings` i
 - [ ] A missing index shows `N/A` (the tooltip lists the names tried) and the other rows still work.
 - [ ] PIVOT matches the DailyPivots lines on the index's chart: an up row shows the highest R level today's high has touched (S and the low for a down row), `—` before R1 / S1, and `--` on `—` rows.
 - [ ] The CASH dot is on for indices whose cash session is open, and its tooltip gives the close time.
-- [ ] NOISE shows a reading only for indices with the CASH dot, and `·` for the others. On a clear trend day the row turns bold soon after the open and its tooltip's "since" time matches the M5 chart. Check one reading by hand: (price ÷ max(open, last cash close) − 1) ÷ the tooltip's usual move.
-- [ ] IndexMomentumPanel's noise row shows the same reading as IMM's NOISE for that index.
-- [ ] After a change to `IndexNoiseArea.mqh`, update and rerun `research/imm_test/noise_freq.js` and compare with [NOISE](#noise-includeindexnoiseareamqh-since-208)'s table.
+- [ ] TODAY shows `wait` for the first 30 minutes after an index's cash open, then `↑ UP` / `↓ DOWN` / `—`, and `·` for indices without the CASH dot. Check one row against its M5 chart: the first 30 minutes' high and low, and a VWAP drawn from the cash open.
+- [ ] IndexMomentumPanel's today row shows the same reading as IMM's TODAY for that index.
+- [ ] After a change to `IndexCashTrend.mqh`, update the rule in `research/imm_test/imm_twostep.js` (`barInfo`), rerun it and compare with [TODAY](#today-includeindexcashtrendmqh-since-209)'s table.
 - [ ] A timeframe change, a template load, a recompile and a terminal restart each leave one panel (the Ctrl+B count of `IMM_` objects stays the same).
 - [ ] Click an index: its M5 chart opens with `regular index template (clean)` and no saved drawings, or comes to the front if it's already open.

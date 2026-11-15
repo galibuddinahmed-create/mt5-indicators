@@ -30,12 +30,11 @@
 //|           direction (R1-R3 up, S1-S3 down): PivotHit in          |
 //|           Include/DailyPivotHit.mqh, as CurrencyStrengthMatrix   |
 //|           and FxMomentumMatrix ("--" on rows with no clear move).|
-//|     NOISE cash hours only: how far price has moved from the cash |
-//|           open, in usual moves for this time of day (the Noise   |
-//|           Area of Zarattini, Aziz & Barbon 2024, on M5): bold at |
-//|           1.0x or more = outside the noise area. Measured from   |
-//|           max / min(open, last cash close). Include/             |
-//|           IndexNoiseArea.mqh, shared with IndexMomentumPanel.    |
+//|     TODAY cash hours only: UP when price is above the high of the|
+//|           session's first 30 minutes and above the session VWAP |
+//|           (tick volume, M1), DOWN when below both, a dash when  |
+//|           mixed. Include/IndexCashTrend.mqh, shared with        |
+//|           IndexMomentumPanel.                                    |
 //|     CASH  dot while the cash session is open (exchange hours     |
 //|           with DST). Information only: VALUE and MOVE run around |
 //|           the clock.                                             |
@@ -49,7 +48,7 @@
 //|   Design notes: docs/IndexMomentumMatrix.md.                     |
 //+------------------------------------------------------------------+
 #property copyright   "Galib"
-#property version     "2.08"
+#property version     "2.09"
 #property description "CurrencyStrengthMatrix for equity indices: momentum value and move state (EARLY / RUN / PULL / EXT / RANGE) per index, around the clock. Insight only."
 #property indicator_chart_window
 #property indicator_buffers 1
@@ -100,16 +99,15 @@ input int    InpExtEMA       = 50;          // EMA period (extension anchor)
 input double InpStretchEarly = 3.0;         // <= ATR-stretch = early/room (CSM: 1.5)
 input double InpStretchMax   = 6.0;         // > ATR-stretch = extended (CSM: 3.0)
 
-input group "Cash sessions (CASH dot and NOISE)"
+input group "Cash sessions (CASH dot and TODAY)"
 // Exchange local time, converted to server time with each zone's DST.
 // Zones: NY, LON, EU, TKY, HKG, SYD. "SRV" or no zone = server time as
 // typed (no DST handling). Indices without an entry use the built-in
 // session (table below), or the whole server day if unknown.
 input string InpSessions = "US500=NY 09:30-16:00;NAS100=NY 09:30-16:00;US30=NY 09:30-16:00;US2000=NY 09:30-16:00;GER40=EU 09:00-17:30;UK100=LON 08:00-16:30;EU50=EU 09:00-17:30;FRA40=EU 09:00-17:30;E35=EU 09:00-17:30;JP225=TKY 09:00-15:30;HK50=HKG 09:30-16:00;AUS200=SYD 10:00-16:00"; // Cash sessions: NAME=ZONE HH:MM-HH:MM; ...
 
-input group "Noise area (cash hours, Zarattini, Aziz & Barbon 2024)"
-input int    InpNoiseDays    = 14;          // Sessions averaged for the usual move (paper: 14)
-input double InpNoiseMult    = 1.0;         // Band at this many usual moves (paper: 1.0)
+input group "Today (cash hours): opening range + VWAP"
+input int    InpRangeMinutes = 30;          // Opening range: first N minutes of the cash session
 
 input group "Display"
 input ENUM_BASE_CORNER InpCorner = CORNER_LEFT_UPPER; // Panel corner
@@ -129,7 +127,7 @@ input bool   InpDebugLog     = false;       // Experts log: one line per index p
 
 #include <IndexMomentumCore.mqh>   // momentum and move state, shared with IndexMomentumPanel
 #include <IndexSessions.mqh>       // index names, aliases, cash sessions and DST, shared too
-#include <IndexNoiseArea.mqh>      // cash-hours noise area (NOISE), shared with IndexMomentumPanel
+#include <IndexCashTrend.mqh>      // cash-hours trend side (TODAY), shared with IndexMomentumPanel
 #include <DailyPivotHit.mqh>       // today's pivot level, shared with CSM's rule and FxMomentumMatrix
 
 
@@ -145,7 +143,7 @@ struct IdxRow
    bool     ok;            // found at this broker
    IXS_Session ss;        // cash session (IndexSessions.mqh)
    IMC_State m;           // momentum and move state (IndexMomentumCore.mqh)
-   INA_State na;          // cash-hours noise area (IndexNoiseArea.mqh)
+   ICT_State ct;          // cash-hours trend side, TODAY (IndexCashTrend.mqh)
    int      pivDir;        // direction the pivots were taken in: +1 R levels, -1 S levels
    int      pivLevel;      // furthest R (up) / S (down) level hit today: 1..3, 0 = none, -1 = D1 data loading
    double   pivPP;         // today's pivot point
@@ -172,7 +170,7 @@ datetime g_initTime  = 0;
 ImmTheme g_th;
 string   g_bkName[];            // broker symbols, for the name scan at start-up
 string   g_bkUpper[];
-string   g_tipValue, g_tipMove, g_tipAdx, g_tipStr, g_tipPiv, g_tipNoise, g_tipCash;
+string   g_tipValue, g_tipMove, g_tipAdx, g_tipStr, g_tipPiv, g_tipToday, g_tipCash;
 
 //+------------------------------------------------------------------+
 int OnInit()
@@ -297,7 +295,7 @@ void Recalc()
          continue;
       g_found++;
       UpdateSession(g_rows[i].ss, g_rows[i].sym);
-      INA_Update(g_rows[i].na, g_rows[i].sym, g_rows[i].ss);
+      ICT_Update(g_rows[i].ct, g_rows[i].sym, g_rows[i].ss);
       IMC_CalcMomentum(g_rows[i].m, g_rows[i].sym);
       IMC_CalcMove(g_rows[i].m, g_rows[i].sym);
       if(g_rows[i].m.primOk && (!g_useMTF || g_rows[i].m.confOk))
@@ -463,7 +461,7 @@ void InitRow(IdxRow &r)
    r.ok = false;
    IXS_ResetSession(r.ss);
    IMC_Reset(r.m);
-   INA_Reset(r.na);
+   ICT_Reset(r.ct);
    r.pivDir = 1; r.pivLevel = -1; r.pivPP = 0.0; r.pivExt = 0.0;
    ArrayInitialize(r.pivLv, 0.0);
    r.dbgBar = 0;
@@ -551,7 +549,7 @@ void CreateHandles()
   }
 
 //+------------------------------------------------------------------+
-//| Sessions (CASH dot and NOISE)                                     |
+//| Sessions (CASH dot and TODAY)                                     |
 //+------------------------------------------------------------------+
 //| Built-in session first, then InpSessions entries override it.     |
 //+------------------------------------------------------------------+
@@ -597,8 +595,8 @@ void LogSetup()
   {
    PrintFormat("IMM: momentum on %s%s, %d-bar log return / ATR(%d), EMA(%d) over bars; move state on %s",
                IMC_TFLabel(), g_chartTF ? " (chart timeframe)" : "", g_roc, g_atrN, g_smooth, IMC_TFName(g_tfPrim));
-   PrintFormat("IMM: noise area in cash hours from the last %d sessions on M5, band at %.2f usual moves",
-               INA_Days(), INA_Mult());
+   PrintFormat("IMM: TODAY in cash hours from the first %d minutes' range and the session VWAP (M1, tick volume)",
+               ICT_RangeMin());
    PrintFormat("IMM: server time %s%s", GmtText(),
                g_srvNyRule ? " (New York close: GMT+2 in U.S. winter, GMT+3 in U.S. summer)"
                            : " (assumed fixed for past dates)");
@@ -744,7 +742,7 @@ string OpenTFName()
 
 //--- columns, in characters of the main font from the left text edge
 //    (labels anchored left or right as noted); a row is 70 characters
-//    (64 before NOISE, 2.08)
+//    (64 until 2.07; NOISE in 2.08, TODAY since 2.09)
 #define C_RANK    2.0      // right edge
 #define C_NAME    3.0      // left
 #define C_VALUE  16.0      // right
@@ -755,7 +753,7 @@ string OpenTFName()
 #define C_ADX    45.0      // right
 #define C_STR    51.5      // right
 #define C_PIV    53.5      // left
-#define C_NOISE  59.5      // left
+#define C_TODAY  59.5      // left
 #define C_CASH   65.5      // left
 #define W_CHARS  70.0
 
@@ -817,9 +815,9 @@ void BuildTips()
                              "Same levels as DailyPivots, CurrencyStrengthMatrix and FxMomentumMatrix: "
                              "yesterday's PP +/- 0.382 / 0.618 / 1.000 x yesterday's range. Hover a row for the prices.",
                              InpMinValue);
-   g_tipNoise = INA_Legend() + " \x00B7 = cash session closed. Hover a row for its bands.";
+   g_tipToday = ICT_Legend() + " \x00B7 = cash session closed. Hover a row for its range and VWAP.";
    g_tipCash  = "\x25CF = the cash session is open now (exchange hours, DST handled). "
-                "Information only: VALUE and MOVE run around the clock; NOISE runs in cash hours.";
+                "Information only: VALUE and MOVE run around the clock; TODAY runs in cash hours.";
   }
 //+------------------------------------------------------------------+
 //--- font metrics, measured each draw so the layout fits any font
@@ -1025,26 +1023,27 @@ string PivotTip(const int i)
                        side, DoubleToString(g_rows[i].pivLv[2], dg)));
   }
 //+------------------------------------------------------------------+
-//| NOISE cell: today's move from the cash open in usual moves for    |
-//| this time of day; bold green / red outside the noise area, muted  |
-//| inside, a dim dot while the cash session is closed.               |
+//| TODAY cell: UP / DOWN in bold green / red when the opening range  |
+//| and VWAP agree, a muted dash when mixed, "wait" during the range, |
+//| a dim dot while the cash session is closed.                       |
 //+------------------------------------------------------------------+
-void NoiseCell(const int i, string &txt, color &clr, bool &bold, double &dx)
+void TodayCell(const int i, string &txt, color &clr, bool &bold, double &dx)
   {
    bold = false;
    dx   = 0.0;
-   switch(g_rows[i].na.state)
+   switch(g_rows[i].ct.state)
      {
-      case INA_OK:
-         txt  = INA_Text(g_rows[i].na);
-         bold = g_rows[i].na.beyond;
-         clr  = !bold ? g_th.muted : (g_rows[i].na.dir > 0) ? g_th.pos : g_th.neg;
+      case ICT_OK:
+         txt  = ICT_Text(g_rows[i].ct);
+         bold = (g_rows[i].ct.dir != 0);
+         clr  = (g_rows[i].ct.dir > 0) ? g_th.pos : (g_rows[i].ct.dir < 0) ? g_th.neg : g_th.muted;
+         dx   = bold ? 0.0 : 2.0;
          return;
-      case INA_WAIT:
+      case ICT_WAIT:
          txt = "wait";
          clr = g_th.dim;
          return;
-      case INA_SHUT:
+      case ICT_SHUT:
          txt = "\x00B7";
          clr = g_th.dim;
          dx  = 2.0;                             // under the middle of the header
@@ -1055,9 +1054,9 @@ void NoiseCell(const int i, string &txt, color &clr, bool &bold, double &dx)
    dx  = 1.5;
   }
 //+------------------------------------------------------------------+
-string NoiseTip(const int i)
+string TodayTip(const int i)
   {
-   return(INA_Tip(g_rows[i].na, g_rows[i].name, g_rows[i].sym));
+   return(ICT_Tip(g_rows[i].ct, g_rows[i].name, g_rows[i].sym));
   }
 //+------------------------------------------------------------------+
 void DrawPanel()
@@ -1143,7 +1142,7 @@ void DrawPanel()
    MakeLabel(PREFIX + "c_x", cx + CX(C_ADX),   y, "ADX",   ch, g_fsS, FONT_MONO, ANCHOR_RIGHT_UPPER, g_tipAdx);
    MakeLabel(PREFIX + "c_r", cx + CX(C_STR),   y, "STR",   ch, g_fsS, FONT_MONO, ANCHOR_RIGHT_UPPER, g_tipStr);
    MakeLabel(PREFIX + "c_p", cx + CX(C_PIV),   y, "PIVOT", ch, g_fsS, FONT_MONO, ANCHOR_LEFT_UPPER,  g_tipPiv);
-   MakeLabel(PREFIX + "c_o", cx + CX(C_NOISE), y, "NOISE", ch, g_fsS, FONT_MONO, ANCHOR_LEFT_UPPER,  g_tipNoise);
+   MakeLabel(PREFIX + "c_o", cx + CX(C_TODAY), y, "TODAY", ch, g_fsS, FONT_MONO, ANCHOR_LEFT_UPPER,  g_tipToday);
    MakeLabel(PREFIX + "c_c", cx + CX(C_CASH),  y, "CASH",  ch, g_fsS, FONT_MONO, ANCHOR_LEFT_UPPER,  g_tipCash);
 
    //--- rows --------------------------------------------------------
@@ -1172,7 +1171,7 @@ void Cell(const string name, const int x, const int y, const string text,
 //+------------------------------------------------------------------+
 //| Cells: z background (click target), n rank, s name, v value,      |
 //| t track, b bar, a arrow, m move, x ADX, r stretch, p pivot,       |
-//| o noise, c cash.                                                  |
+//| o today, c cash.                                                  |
 //+------------------------------------------------------------------+
 void DrawRow(const int k, const int i, const int cx, const int ry, const int rowH,
              const int x0, const int pw, const color rowBg, const color cTrack)
@@ -1206,13 +1205,13 @@ void DrawRow(const int k, const int i, const int cx, const int ry, const int row
    Cell(p + "c", cx + CX(C_CASH) + CX(1.0), ty, g_rows[i].ss.isOpen ? "\x25CF" : "\x00B7",
         g_rows[i].ss.isOpen ? g_th.accent : g_th.dim, CashTip(i), ANCHOR_LEFT_UPPER);
 
-   //--- noise area: cash hours only, independent of the momentum data
-   string nt;
-   color  nc;
-   bool   nb;
-   double ndx;
-   NoiseCell(i, nt, nc, nb, ndx);
-   Cell(p + "o", cx + CX(C_NOISE + ndx), ty, nt, nc, NoiseTip(i), ANCHOR_LEFT_UPPER, nb ? FONT_BOLD : FONT_MONO);
+   //--- TODAY: cash hours only, independent of the momentum data
+   string tt;
+   color  tc;
+   bool   tb;
+   double tdx;
+   TodayCell(i, tt, tc, tb, tdx);
+   Cell(p + "o", cx + CX(C_TODAY + tdx), ty, tt, tc, TodayTip(i), ANCHOR_LEFT_UPPER, tb ? FONT_BOLD : FONT_MONO);
 
    if(!g_rows[i].m.primOk)
      {
