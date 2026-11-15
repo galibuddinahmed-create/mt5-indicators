@@ -45,6 +45,8 @@
 //|  1.42: IndexMomentumMatrix's indices (InpIndices, those the      |
 //|  broker has) after the pairs. IMM's momentum (M15 + H1, built in)|
 //|  is their list, and each alerts in its own cash session.         |
+//|  1.43: an index needs IMM's TODAY to agree too: UP for a BUY,    |
+//|  DOWN for a SELL (IndexCashTrend.mqh, cash hours only).          |
 //|  Pivot stop (1.09): no signal once the day's high reached its    |
 //|  Fibonacci R3 or its low its S3 (DailyPivots' levels).           |
 //|  EMA filter (1.11): a BUY's trigger closes above the M30 EMA 200 |
@@ -90,8 +92,8 @@
 //|  Design notes: docs/SmaEngulfScanner.md.                         |
 //+------------------------------------------------------------------+
 #property copyright   "Galib"
-#property version     "1.42"
-#define   SES_VERSION   "1.42"   // keep equal to #property version: the heartbeat tells Ledger which copy runs
+#property version     "1.43"
+#define   SES_VERSION   "1.43"   // keep equal to #property version: the heartbeat tells Ledger which copy runs
 #property description "The 28 FX pairs, the SGD, gold, ZAR and MXN pairs and IMM's indices on the timeframes you pick: pullbacks to the SMA 20, then an engulfing or outside bar"
 #property description "in the daily bias' direction (CandleSetups' rules), with StochDivergence's blue line at or below 20 (BUY) /"
 #property description "at or above 80 (SELL), and below / above 50 on the signal candle. Alerts on a new one, optionally"
@@ -135,8 +137,8 @@ enum EEngulfRule
 input group "Pairs"
 input string InpSymbols      = "EURUSD,GBPUSD,AUDUSD,NZDUSD,USDJPY,USDCAD,USDCHF,EURGBP,EURJPY,EURCHF,EURAUD,EURNZD,EURCAD,GBPJPY,GBPCHF,GBPAUD,GBPNZD,GBPCAD,AUDJPY,AUDNZD,AUDCAD,AUDCHF,NZDJPY,NZDCAD,NZDCHF,CADJPY,CADCHF,CHFJPY"; // Pairs, comma-separated (NAME=BROKERSYMBOL forces a name)
 input bool   InpExtraPairs   = true;          // Add the SGD, gold, ZAR and MXN pairs (those the broker has)
-input bool   InpIndices      = true;          // Add IMM's indices (those the broker has), IMM's momentum as their list
-input bool   InpIndexCashOnly = true;         // Indices alert only in their cash session (off = the pairs' alert hours)
+input bool   InpIndices      = true;          // Add IMM's indices (those the broker has), IMM's momentum and TODAY as their list
+input bool   InpIndexCashOnly = true;         // Indices alert only in their cash session (off = the pairs' alert hours; TODAY still needs cash hours)
 input bool   InpSortPairs    = true;          // Pairs in alphabetical order (off = in the order listed)
 input string InpSymbolSuffix = "";            // Broker suffix, e.g. .a (common ones are found anyway)
 input ENUM_PAIR_SOURCE InpPairSource = SRC_BOTH;   // Alert only for pairs listed by
@@ -422,6 +424,16 @@ namespace SesFmm
      }
   }
 
+//+------------------------------------------------------------------+
+//| IMM's TODAY for the index rows (1.43): IndexCashTrend.mqh,       |
+//| included unchanged, as IndexMomentumMatrix's TODAY column. UP =  |
+//| price above the high of the cash session's first InpRangeMinutes |
+//| and above the session VWAP, DOWN = below both. It reads          |
+//| InpRangeMinutes from here: keep it equal to IMM's input.         |
+//+------------------------------------------------------------------+
+const int InpRangeMinutes = 30;       // IndexMomentumMatrix's InpRangeMinutes (TODAY's opening range)
+#include <IndexCashTrend.mqh>
+
 //--- constants
 #define PREFIX        "SES_"
 #define GV_PREFIX     "SES_A_"
@@ -502,6 +514,8 @@ struct PairRow
    bool              isIndex;   // 1.42: one of IMM's indices (after the pairs)
    int               known;     // ...its IndexSessions.mqh index (KnownIndex), -1 = not a known one
    int               imm;       // ...IMM's momentum: +1 VALUE >= +0.5, -1 <= -0.5, 0 between or not live
+   int               today;     // ...1.43: IMM's TODAY: +1 UP, -1 DOWN, 0 mixed, waiting, closed
+   ICT_State         ct;        // ...its TODAY reading (IndexCashTrend.mqh)
    IXS_Session       ss;        // ...its cash session (IndexSessions.mqh)
    int               bias;      // daily bias now: +1 above today's PP, -1 below, 0 at it or unknown
    double            pp;        // today's PP, 0 while daily bars load
@@ -1162,6 +1176,8 @@ void InitRow(PairRow &r)
    r.isIndex = false;
    r.known = -1;
    r.imm = 0;
+   r.today = 0;
+   ICT_Reset(r.ct);
    IXS_ResetSession(r.ss);
    r.bias = 0;
    r.pp = 0.0;
@@ -1413,11 +1429,27 @@ void UpdateLists()
    if(g_immLive)
       g_immBeat = now;
 
+   // 1.43: IMM's TODAY for the index rows, as IndexMomentumMatrix's Recalc:
+   // the session (open and quoting), then IndexCashTrend's reading
+   if(g_hasIndex)
+     {
+      g_now = TimeTradeServer();
+      UpdateServerOffset();
+      for(int p = 0; p < g_nRows; p++)
+        {
+         if(!g_rows[p].isIndex || !g_rows[p].ok)
+            continue;
+         UpdateSession(g_rows[p].ss, g_rows[p].sym);
+         ICT_Update(g_rows[p].ct, g_rows[p].sym, g_rows[p].ss);
+        }
+     }
+
    for(int p = 0; p < g_nRows; p++)
      {
       g_rows[p].csm = (g_csmLive && g_csmIdx[p] >= 0) ? SesCsm::g_list[g_csmIdx[p]] : 0;
       g_rows[p].fmm = g_fmmLive ? SesFmm::ListOf(g_fmmPair[p], g_fmmM[p]) : 0;
       g_rows[p].imm = (g_immLive && g_rows[p].isIndex) ? SesFmm::ListOf(g_rows[p].ok, g_fmmM[p]) : 0;
+      g_rows[p].today = (g_rows[p].isIndex && g_rows[p].ct.state == ICT_OK) ? g_rows[p].ct.dir : 0;
      }
 
    // when each list was first seen not built; a gap in our own scanning (PC
@@ -1707,11 +1739,12 @@ bool UsesFmm()
 
 //+------------------------------------------------------------------+
 // a BUY (dir +1) / SELL (dir -1) on this pair may alert; an index (1.42)
-// when IMM's momentum points that way, whatever the CSM / FMM mode
+// when IMM's momentum points that way, whatever the CSM / FMM mode, and
+// (1.43) IMM's TODAY too: UP for a BUY, DOWN for a SELL
 bool Allowed(const int p, const int dir)
   {
    if(g_rows[p].isIndex)
-      return(InpPairSource == SRC_ALL || (g_immLive && g_rows[p].imm == dir));
+      return(InpPairSource == SRC_ALL || (g_immLive && g_rows[p].imm == dir && g_rows[p].today == dir));
    bool c = g_csmLive && g_rows[p].csm == dir;
    bool f = g_fmmLive && g_rows[p].fmm == dir;
    switch(InpPairSource)
@@ -2958,7 +2991,7 @@ void LogAlert(const int p, const int t)
    int      dg   = g_rows[p].digits;
    int      dir  = g_cells[k].sigDir;
    datetime sent = TimeGMT();
-   bool     ix   = g_rows[p].isIndex;              // 1.42: csm 0, fmm = IMM's, list_mode "IMM list"
+   bool     ix   = g_rows[p].isIndex;              // 1.42: csm 0, fmm = IMM's; list_mode "IMM + TODAY" (1.43; "IMM list" in 1.42)
    FileWriteString(h, StringFormat("%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%.0f,%s,%s,%.1f,%s,%s,%s,%s\r\n",
                                    id, IsoTime(sent), IsoTime(TimeLocal()), IsoTime(btUtc),
                                    g_rows[p].name, g_rows[p].sym, TfName(g_tfs[t]), dir > 0 ? "BUY" : "SELL",
@@ -2968,7 +3001,7 @@ void LogAlert(const int p, const int t)
                                    InpEmaFilter ? DoubleToString(g_cells[k].sigEma, dg) : "", g_cells[k].sigSto,
                                    DoubleToString(g_cells[k].sigPP, dg), ix ? "0" : LogList(g_csmLive, g_rows[p].csm),
                                    ix ? LogList(g_immLive, g_rows[p].imm) : LogList(g_fmmLive, g_rows[p].fmm),
-                                   ix ? "IMM list" : ModeText()));
+                                   ix ? "IMM + TODAY" : ModeText()));
    FileClose(h);
 
    // tell Ledger at once (1.21), so the panel can show whether it got this one
@@ -3195,8 +3228,8 @@ string ListsShort(const int p, const int dir)
   {
    if(InpPairSource == SRC_ALL)
       return("");
-   if(g_rows[p].isIndex)                       // 1.42
-      return(g_immLive && g_rows[p].imm == dir ? ", IMM" : "");
+   if(g_rows[p].isIndex)                       // 1.42; 1.43 with TODAY
+      return(Allowed(p, dir) ? ", IMM+TODAY" : "");
    bool c = g_csmLive && g_rows[p].csm == dir;
    bool f = g_fmmLive && g_rows[p].fmm == dir;
    if(c && f)
@@ -3228,9 +3261,9 @@ string ListsAgree(const int p, const int dir)
   {
    if(InpPairSource == SRC_ALL)
       return("");
-   if(g_rows[p].isIndex)                       // 1.42: " | IMM up +0.62"
-      return(g_immLive && g_rows[p].imm == dir
-             ? StringFormat(" | IMM %s %+.2f", dir > 0 ? "up" : "down", g_fmmM[p].value) : "");
+   if(g_rows[p].isIndex)                       // 1.42: " | IMM up +0.62"; 1.43: ", TODAY UP"
+      return(Allowed(p, dir)
+             ? StringFormat(" | IMM %s %+.2f, TODAY %s", dir > 0 ? "up" : "down", g_fmmM[p].value, dir > 0 ? "UP" : "DOWN") : "");
    string s = "";
    if(g_csmLive && g_rows[p].csm == dir)
       s = (dir > 0) ? "CSM buy" : "CSM sell";
@@ -3500,7 +3533,8 @@ void DrawPanel()
    CreateLabel(PREFIX + "h_pair", x, y, "PAIR", InpInfoColor, "Click a timeframe cell to open that chart");
    CreateLabel(PREFIX + "h_d", x + CX(COL_BIAS), y, "D", InpInfoColor,
                "Daily bias now, DailyPivots' rule: price above (\x25B2) / below (\x25BC) today's PP");
-   CreateLabel(PREFIX + "h_c", x + CX(COL_CSM), y, "C", InpInfoColor, "CurrencyStrengthMatrix's POTENTIAL TRADES, built in");
+   CreateLabel(PREFIX + "h_c", x + CX(COL_CSM), y, "C", InpInfoColor, "CurrencyStrengthMatrix's POTENTIAL TRADES, built in"
+               + string(g_hasIndex ? "; on an index, IndexMomentumMatrix's TODAY" : ""));
    CreateLabel(PREFIX + "h_f", x + CX(COL_FMM), y, "F", InpInfoColor, "FxMomentumMatrix_H1's UPTRENDS / DOWNTRENDS, built in"
                + string(g_hasIndex ? "; on an index, IndexMomentumMatrix's momentum" : ""));
    for(int t = 0; t < g_nTf; t++)
@@ -3521,10 +3555,9 @@ void DrawPanel()
       color nameClr = (g_rows[p].ok && anyAllowed) ? InpPairColor : InpDimColor;
       CreateLabel(slot + "n", x, y, StringFormat("%-7s", g_rows[p].name), nameClr, PairTip(p));
       CreateLabel(slot + "d", x + CX(COL_BIAS), y, BiasMark(g_rows[p]), BiasColor(g_rows[p]), BiasTip(g_rows[p]));
-      if(g_rows[p].isIndex)                     // 1.42: no CSM list; F = IMM's momentum
+      if(g_rows[p].isIndex)                     // 1.42: no CSM list; F = IMM's momentum; C = IMM's TODAY (1.43)
         {
-         CreateLabel(slot + "c", x + CX(COL_CSM), y, "-", InpDimColor,
-                     "CurrencyStrengthMatrix has no indices: IndexMomentumMatrix's momentum (F) decides");
+         CreateLabel(slot + "c", x + CX(COL_CSM), y, TodayMark(p), TodayColor(p), TodayTip(p));
          CreateLabel(slot + "f", x + CX(COL_FMM), y, ListMark(immSt, g_rows[p].imm),
                      ListColor(immSt, g_rows[p].imm), ImmTip(p));
         }
@@ -3557,7 +3590,7 @@ void DrawPanel()
    else
       legendTip += "\x25B2 / \x25BC / \x2500: direction up / down / none. ";
    legendTip += "D: daily bias. C / F: CurrencyStrengthMatrix's / FxMomentumMatrix_H1's list, built in"
-                + string(g_hasIndex ? "; on an index (after the pairs) F is IndexMomentumMatrix's momentum" : "")
+                + string(g_hasIndex ? "; on an index (after the pairs) C is IndexMomentumMatrix's TODAY and F its momentum" : "")
                 + ". Grey: not on the lists (no alert).";
    CreateLabel(PREFIX + "legend", x, y, legend, InpInfoColor, legendTip);
    y += g_lineH;
@@ -3916,10 +3949,61 @@ string IndexListText()
   {
    if(!g_hasIndex)
       return("");
-   return(StringFormat(" Indices (after the pairs): IndexMomentumMatrix's momentum instead, built in with its own code and defaults "
-                       "(M15 + H1): a BUY alerts at VALUE %+.1f or more, a SELL at %+.1f or less", SesFmm::InpMinValue, -SesFmm::InpMinValue)
-          + (InpIndexCashOnly ? ", in the index's own cash session." : ".")
+   return(StringFormat(" Indices (after the pairs): IndexMomentumMatrix's momentum and TODAY instead, both built in with its own code "
+                       "and defaults. A BUY alerts at VALUE %+.1f or more (M15 + H1) with TODAY UP (price above the high of the cash "
+                       "session's first %d minutes and above the session VWAP), a SELL at %+.1f or less with TODAY DOWN (below both). "
+                       "So an index alerts only in its cash session, and not in its first %d minutes",
+                       SesFmm::InpMinValue, ICT_RangeMin(), -SesFmm::InpMinValue, ICT_RangeMin())
+          + (InpIndexCashOnly ? "." : " (TODAY runs in cash hours only).")
           + " IMM " + StateText(ImmState()) + ".");
+  }
+
+//+------------------------------------------------------------------+
+// the C column on an index row (1.43): IMM's TODAY, as its TODAY column
+// says it: up / down arrow, a dot when mixed, ? while its opening range
+// forms or M1 bars load, - while the cash session is closed
+string TodayMark(const int p)
+  {
+   switch(g_rows[p].ct.state)
+     {
+      case ICT_OK:   return(g_rows[p].ct.dir > 0 ? "\x25B2" : (g_rows[p].ct.dir < 0 ? "\x25BC" : "\x00B7"));
+      case ICT_WAIT: return("?");
+     }
+   return("-");
+  }
+
+//+------------------------------------------------------------------+
+color TodayColor(const int p)
+  {
+   if(g_rows[p].today > 0)
+      return(InpBuyOldColor);
+   if(g_rows[p].today < 0)
+      return(InpSellOldColor);
+   return(InpDimColor);
+  }
+
+//+------------------------------------------------------------------+
+// the C column's tooltip on an index row (1.43): IndexCashTrend's own
+string TodayTip(const int p)
+  {
+   return("IndexMomentumMatrix's TODAY (built in). " + ICT_Tip(g_rows[p].ct, g_rows[p].name, g_rows[p].sym)
+          + " A BUY needs UP, a SELL DOWN, with IMM's momentum (F) the same way.");
+  }
+
+//+------------------------------------------------------------------+
+// "momentum up, TODAY mixed": an index's two readings now (1.43)
+string ImmTodayNow(const int p)
+  {
+   string m = !g_immLive ? "loading" : (g_rows[p].imm > 0 ? "up" : (g_rows[p].imm < 0 ? "down" : "flat"));
+   string t;
+   switch(g_rows[p].ct.state)
+     {
+      case ICT_OK:   t = g_rows[p].ct.dir > 0 ? "UP" : (g_rows[p].ct.dir < 0 ? "DOWN" : "mixed"); break;
+      case ICT_WAIT: t = "waiting"; break;
+      case ICT_SHUT: t = "closed"; break;
+      default:       t = "none";
+     }
+   return("momentum " + m + ", TODAY " + t);
   }
 
 //+------------------------------------------------------------------+
@@ -4071,7 +4155,8 @@ string CellTip(const int p, const int t)
       if(g_rows[p].isIndex)                     // 1.42
         {
          if(InpPairSource != SRC_ALL)
-            s += Allowed(p, dir) ? " IMM's momentum points this way." : " IMM's momentum doesn't point this way: no alert.";
+            s += Allowed(p, dir) ? " IMM's momentum and TODAY point this way."
+                 : " IMM's momentum and TODAY don't both point this way (" + ImmTodayNow(p) + "): no alert.";   // 1.43
          if(InpIndexCashOnly && g_rows[p].ss.hasSess)
             s += " Alerts in its " + CashText(p) + ".";
         }

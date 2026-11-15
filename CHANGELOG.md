@@ -163,6 +163,14 @@ Versions match `#property version` in each `.mq5`.
 
 ## SmaEngulfScanner
 
+### 1.43 (2026-11-15)
+- **An index needs IMM's TODAY to agree too** (Galib's choice: both must agree). A BUY alerts only when IMM's momentum is up (VALUE +0.5 or more) and TODAY reads UP: price above the high of the cash session's first 30 minutes and above the session VWAP. A SELL needs down and DOWN.
+  - **The rule:** `Include/IndexCashTrend.mqh`, included unchanged, the same reading as IMM 2.09's TODAY column.
+  - **Hours:** TODAY says `wait` for the first 30 minutes and reads nothing outside cash hours. So an index alerts only in its cash session after its first 30 minutes, even with "Indices alert only in their cash session" off.
+- **Panel:** an index's `C` column is now TODAY (▲ UP, ▼ DOWN, · mixed, `?` waiting, `-` closed) with IMM's tooltip; `F` stays IMM's momentum. A signal cell's tooltip says which of the two disagrees.
+- **Alerts:** popups end `IMM up +0.62, TODAY UP`, pushes `IMM+TODAY`; the alert log's list_mode is `IMM + TODAY`.
+- **Not replayed:** IMM's two-step test had TODAY alone, not with VALUE. The pairs are unchanged.
+
 ### 1.42 (2026-11-15)
 - **IndexMomentumMatrix's indices** (Galib's request): US500, NAS100, US30, US2000, GER40, UK100, EU50, FRA40, E35, JP225, HK50 and AUS200, the ones the broker has, as rows after the pairs ("Add IMM's indices", `InpIndices`, on). Fusion has 11 (no EU50). Found with IMM's lookup and aliases (FTMO's `.cash` names too).
 - **IMM's momentum is their list** (his choice): a BUY alerts at VALUE +0.5 or more, a SELL at −0.5 or less, whatever the CSM / FMM mode; CSM and FMM don't cover indices.
