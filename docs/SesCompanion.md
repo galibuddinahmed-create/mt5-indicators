@@ -1,6 +1,6 @@
 # SesCompanion: design and maintenance notes
 
-Current version: **1.00**, object prefix `SCP_`. One file, `SesCompanion.mq5`. It includes `Include/IndexSessions.mqh` for index names, aliases, cash sessions, daylight saving and its string and date helpers.
+Current version: **1.10**, object prefix `SCP_`. One file, `SesCompanion.mq5`. It includes `Include/IndexSessions.mqh` for index names, aliases, cash sessions, daylight saving and its string and date helpers.
 
 ## Purpose
 
@@ -10,6 +10,8 @@ Galib asked (15 November 2026) for a companion dashboard on the right side of th
 - **Today's economic news** for SES's currencies (USD, EUR, GBP, JPY, AUD, NZD, CAD, CHF, SGD, ZAR, MXN) from MT5's built-in calendar. High and medium impact by default. Released events show the actual against the forecast; coming ones a countdown.
 
 His choices: high and medium impact, today both released and coming, and no alerts (display only). It's a separate indicator, so SmaEngulfScanner (the forward test) doesn't change.
+
+Since 1.10 it also **saves the calendar for the Market Hours phone app** (Galib's request, 15 November 2026), so the app can show forecast / previous / actual for the currencies ForexFactory's free feed lacks. See [Phone sync](#phone-sync-110).
 
 ## The panel
 
@@ -83,6 +85,23 @@ They make a session spec `LON 07:00-15:00` (`ParseSessSpec`). `LastSession` / `N
   - and at local midnight, when the day turns over and the scroll resets.
 - **Calendar not ready:** the news heading says `calendar loading` (amber), and one line goes to the Experts log until it can be read.
 
+## Phone sync (1.10)
+
+`ExportCalendar` runs at start and every 2 minutes (`EXPORT_EVERY`) when `InpPhoneExport` is on. It is separate from the panel's news read.
+
+- **What:** `CalendarValueHistory` for each of `InpPhoneCurrencies` (default `NOK,SEK,SGD,MXN,ZAR`), from yesterday to 10 days ahead in server dates (`EXPORT_BACK` / `EXPORT_AHEAD`), every importance but none.
+- **File:** `Terminal\Common\Files\SesCompanion\calendar.json`, written to `calendar.tmp` first and then moved over it, so a reader never sees half a file. Rewritten only when the events change, or hourly (`EXPORT_BEAT`) so `generated` stays fresh.
+- **Format** (version `v` 1):
+  ```
+  {"v":1,"source":"MT5 calendar via SesCompanion 1.10","server":"FusionMarkets-Demo","generated":<Unix UTC>,
+   "from":<Unix UTC>,"to":<Unix UTC>,"events":[
+   {"id":<value id>,"ccy":"MXN","country":"MX","name":"CPI y/y","imp":3,"t":<Unix UTC>,"mode":0,
+    "actual":"3.4%","forecast":"3.2%","previous":"3.1%","revised":""}, ...]}
+  ```
+  `imp` 1 low / 2 medium / 3 high; `mode` is `ENUM_CALENDAR_EVENT_TIMEMODE` (0 exact time, 1 all day, 2 no time, 3 tentative); figures are `ValText`'s text, "" when none. Times are server time minus `ServerOffsetAt` on that date (IndexSessions.mqh), so they are right across daylight-saving changes on a New York close server.
+- **Upload:** MT5 indicators can't use `WebRequest`, so a Windows scheduled task in the market-hours repo (`pc-sync/upload-calendar.ps1`) copies the file to a secret GitHub gist every 15 minutes when it changed. The app reads the gist.
+- Several terminals with SesCompanion on a chart all write the same file; the last one wins, which is harmless.
+
 ## Inputs
 
 | Group | Input | Default | Notes |
@@ -95,6 +114,8 @@ They make a session spec `LON 07:00-15:00` (`ParseSessSpec`). `LastSession` / `N
 | | `InpMinImportance` | high and medium | or high only, or all |
 | | `InpNewsRows` | 14 | rows shown; the rest scroll |
 | | `InpNewsPast` | 3 | released events kept above the coming ones |
+| Phone sync | `InpPhoneExport` | on | save the calendar for the Market Hours app |
+| | `InpPhoneCurrencies` | NOK,SEK,SGD,MXN,ZAR | comma-separated |
 | Display | `InpCorner`, `InpX`, `InpY`, `InpFontSize`, `InpBgColor`, `InpAccentColor` | top right, 10, 20, 9, dark, blue | FXVolIndex's look |
 
 ## Names it uses in the terminal
@@ -104,7 +125,7 @@ They make a session spec `LON 07:00-15:00` (`ParseSessSpec`). `LastSession` / `N
 | `SCP_*` | chart objects (panel `SCP_bg`, title `SCP_hd_*`, hours rows `SCP_h<i>_*`, news rows `SCP_n<i>_*`, scroll `SCP_up` / `SCP_dn`, box `SCP_d_*`); deleted when it is removed |
 | Market Watch | the resolved indices are selected (SES selects them too) |
 
-No global variables, files, alerts or pushes.
+`Common\Files\SesCompanion\calendar.json` (and `calendar.tmp` while writing) for the phone sync. No global variables, alerts or pushes.
 
 ## Code map
 
@@ -115,6 +136,7 @@ No global variables, files, alerts or pushes.
 | Sessions | `MondayOff`, `LastRowSession`, `NextRowSession`, `RowOpen`, `NoQuotes`; `IndexSessions.mqh`'s `ParseSessSpec`, `LastSession`, `NextSession`, `UpdateServerOffset`, `SessText` |
 | Time text | `LocalOff`, `ToLocal`, `Left`, `DateText`, `LocalWhen`, `Pad`, `Cut` |
 | News | `MinImportance`, `ImpOf`, `FetchNews`, `NeedFetch`, `ValText`, `NewsTime`, `NewsFig`, `NewsFirst`, `NewsById` |
+| Phone sync | `JsonStr`, `ServerToUtc`, `ExportCalendar` |
 | Clicks | `OnPanelClick` |
 | Drawing | `MeasureFont`, `CX`, `Mix`, `MakeLabel`, `MakeRect`, `Fig`, `Mark`, `DrawPanel`, `DrawHourRow`, `DrawNewsRow` |
 | Detail box | `DL`, `KV`, `DLWrap`, `DetAbout`, `DetHours`, `DetNews`, `DrawDetail` |

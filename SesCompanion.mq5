@@ -17,8 +17,8 @@
 //|  Design notes: docs/SesCompanion.md.                             |
 //+------------------------------------------------------------------+
 #property copyright   "Galib"
-#property version     "1.00"
-#define   SCP_VERSION "1.00"   // keep equal to #property version
+#property version     "1.10"
+#define   SCP_VERSION "1.10"   // keep equal to #property version
 #property description "SmaEngulfScanner's alert hours (the pairs' window and each index's cash session) and today's"
 #property description "economic news for its currencies (MT5's calendar, high and medium impact). Click a row for details."
 #property indicator_chart_window
@@ -47,6 +47,9 @@ input bool          InpNews          = true;            // Today's economic news
 input ENUM_SCP_NEWS InpMinImportance = SCP_NEWS_MEDIUM; // News to show
 input int           InpNewsRows      = 14;              // News rows shown (the rest scroll)
 input int           InpNewsPast      = 3;               // Released events kept above the coming ones
+input group "Phone sync (Market Hours app)"
+input bool   InpPhoneExport     = true;                    // Save the calendar for the Market Hours phone app
+input string InpPhoneCurrencies = "NOK,SEK,SGD,MXN,ZAR";   // Currencies to save (the ones ForexFactory lacks)
 input group "Display"
 input ENUM_BASE_CORNER InpCorner     = CORNER_RIGHT_UPPER; // Panel corner
 input int              InpX          = 10;            // Gap from the chart's side (px)
@@ -81,6 +84,13 @@ input color            InpAccentColor = C'86,156,255'; // Accent (title bar)
 #define FETCH_EVERY   60         // s between calendar reads
 #define FETCH_FAST    10         // s between reads after an event, until its actual is in
 #define FAST_FOR      600        // s after an event's time that reads stay fast
+#define EXPORT_DIR    "SesCompanion"
+#define EXPORT_FILE   "SesCompanion\\calendar.json"   // in Terminal\Common\Files
+#define EXPORT_TMP    "SesCompanion\\calendar.tmp"
+#define EXPORT_EVERY  120        // s between calendar exports
+#define EXPORT_BEAT   3600       // rewrite at least this often, so the app can tell the data is fresh
+#define EXPORT_BACK   1          // days before today (server date)
+#define EXPORT_AHEAD  10         // days after today
 
 string g_ccy[CCY_N] = {"USD", "EUR", "GBP", "JPY", "AUD", "NZD", "CAD", "CHF", "SGD", "ZAR", "MXN"};   // SES's currencies (gold has no calendar)
 
@@ -135,6 +145,10 @@ double   g_cw = 7.0;
 int      g_lh = 16, g_lhs = 12, g_fsS = 7;
 string   g_bkName[];
 string   g_bkUpper[];
+datetime g_lastExport  = 0;      // local time of the last export attempt
+datetime g_lastWritten = 0;      // local time the file was last written
+string   g_lastEvents  = "";     // the events part of the last file written
+bool     g_expLogged   = false;
 
 //+------------------------------------------------------------------+
 int OnInit()
@@ -151,6 +165,8 @@ int OnInit()
    if(!BuildRows())
       return(INIT_PARAMETERS_INCORRECT);
    FetchNews();
+   if(InpPhoneExport)
+      ExportCalendar();
    EventSetTimer(1);
    DrawPanel();
    return(INIT_SUCCEEDED);
@@ -175,6 +191,8 @@ void OnTimer()
   {
    if(NeedFetch())
       FetchNews();
+   if(InpPhoneExport && (long)TimeLocal() - (long)g_lastExport >= EXPORT_EVERY)
+      ExportCalendar();
    DrawPanel();
   }
 
@@ -601,6 +619,115 @@ void FetchNews()
      }
    if(anyOk)
       g_calLogged = false;
+  }
+
+//+------------------------------------------------------------------+
+//| Phone sync: the calendar for the Market Hours app                 |
+//+------------------------------------------------------------------+
+string JsonStr(const string text)
+  {
+   string r = text;
+   StringReplace(r, "\\", "\\\\");
+   StringReplace(r, "\"", "\\\"");
+   StringReplace(r, "\r", " ");
+   StringReplace(r, "\n", " ");
+   StringReplace(r, "\t", " ");
+   return("\"" + r + "\"");
+  }
+
+//+------------------------------------------------------------------+
+// a trade-server time as Unix time (UTC), with the server's offset on that date
+long ServerToUtc(const datetime srv)
+  {
+   return((long)srv - ServerOffsetAt(DayStart(srv)));
+  }
+
+//+------------------------------------------------------------------+
+//| Writes InpPhoneCurrencies' events from yesterday to 10 days ahead |
+//| (server dates), every importance but "none", with actual /        |
+//| forecast / previous as the calendar shows them, to                |
+//| Common\Files\SesCompanion\calendar.json. A PC task uploads it for |
+//| the Market Hours app. The file is only rewritten when the events  |
+//| change, or hourly so the app can see the data is fresh.          |
+//+------------------------------------------------------------------+
+void ExportCalendar()
+  {
+   g_lastExport = TimeLocal();
+   string codes[];
+   int nc = StringSplit(InpPhoneCurrencies, ',', codes);
+   datetime today = DayStart(TimeTradeServer());
+   datetime from  = (datetime)((long)today - EXPORT_BACK * 86400);
+   datetime to    = (datetime)((long)today + (EXPORT_AHEAD + 1) * 86400);
+   string items = "";
+   int    n     = 0;
+   bool   anyOk = false;
+   for(int c = 0; c < nc; c++)
+     {
+      string code = Upper(Trim(codes[c]));
+      if(code == "")
+         continue;
+      MqlCalendarValue v[];
+      ResetLastError();
+      CalendarValueHistory(v, from, to, NULL, code);
+      int err = GetLastError();
+      int k   = ArraySize(v);
+      if(err != 0 && k == 0)
+         continue;
+      anyOk = true;
+      for(int i = 0; i < k; i++)
+        {
+         MqlCalendarEvent ev;
+         if(!CalendarEventById(v[i].event_id, ev))
+            continue;
+         int imp = ImpOf(ev.importance);
+         if(imp < 1)
+            continue;
+         NewsItem e;
+         e.unit   = (int)ev.unit;
+         e.mult   = (int)ev.multiplier;
+         e.digits = (int)ev.digits;
+         MqlCalendarCountry co;
+         string country = CalendarCountryById(ev.country_id, co) ? co.code : "";
+         if(n > 0)
+            items += ",\n";
+         items += StringFormat("{\"id\":%I64u,\"ccy\":%s,\"country\":%s,\"name\":%s,\"imp\":%d,\"t\":%I64d,\"mode\":%d,",
+                               v[i].id, JsonStr(code), JsonStr(country), JsonStr(ev.name), imp,
+                               ServerToUtc(v[i].time), (int)ev.time_mode);
+         items += StringFormat("\"actual\":%s,\"forecast\":%s,\"previous\":%s,\"revised\":%s}",
+                               JsonStr(ValText(e, v[i].actual_value)), JsonStr(ValText(e, v[i].forecast_value)),
+                               JsonStr(ValText(e, v[i].prev_value)), JsonStr(ValText(e, v[i].revised_prev_value)));
+         n++;
+        }
+     }
+   if(!anyOk)
+      return;                                 // the calendar isn't ready: keep the last file
+   string events = StringFormat("\"from\":%I64d,\"to\":%I64d,\"events\":[\n%s]", ServerToUtc(from), ServerToUtc(to), items);
+   if(events == g_lastEvents && (long)TimeLocal() - (long)g_lastWritten < EXPORT_BEAT)
+      return;
+   string body = StringFormat("{\"v\":1,\"source\":%s,\"server\":%s,\"generated\":%I64d,%s}\n",
+                              JsonStr("MT5 calendar via SesCompanion " + SCP_VERSION),
+                              JsonStr(AccountInfoString(ACCOUNT_SERVER)), (long)TimeGMT(), events);
+   FolderCreate(EXPORT_DIR, FILE_COMMON);
+   int h = FileOpen(EXPORT_TMP, FILE_WRITE | FILE_TXT | FILE_ANSI | FILE_COMMON, 0, CP_UTF8);
+   if(h == INVALID_HANDLE)
+     {
+      if(!g_expLogged)
+         PrintFormat("SesCompanion: can't write the phone calendar file (error %d)", GetLastError());
+      g_expLogged = true;
+      return;
+     }
+   FileWriteString(h, body);
+   FileClose(h);
+   if(!FileMove(EXPORT_TMP, FILE_COMMON, EXPORT_FILE, FILE_COMMON | FILE_REWRITE))
+     {
+      if(!g_expLogged)
+         PrintFormat("SesCompanion: can't replace the phone calendar file (error %d)", GetLastError());
+      g_expLogged = true;
+      return;
+     }
+   g_expLogged   = false;
+   g_lastEvents  = events;
+   g_lastWritten = TimeLocal();
   }
 
 //+------------------------------------------------------------------+

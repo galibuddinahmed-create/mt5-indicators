@@ -23,6 +23,11 @@ Versions match `#property version` in each `.mq5`.
 
 ## SesCompanion
 
+### 1.10 (2026-11-15)
+- **Phone sync** (Galib's request): saves MT5's calendar for the Market Hours phone app to `Common\Files\SesCompanion\calendar.json` – NOK, SEK, SGD, MXN and ZAR (`InpPhoneCurrencies`, the ones ForexFactory lacks), yesterday to 10 days ahead, every importance but none, with actual / forecast / previous / revised as the calendar shows them and times in UTC.
+- Every 2 minutes; the file is only rewritten when the events change, or hourly so the app can tell the figures are fresh. A Windows task in the market-hours repo (`pc-sync/`) uploads it. Switch off with `InpPhoneExport`.
+- The panel is unchanged.
+
 ### 1.00 (2026-11-15)
 - **New, Galib's request:** a companion panel for SmaEngulfScanner, top right by default.
 - **When SES alerts:** the pairs' alert window (SES's inputs copied: 07:00–15:00 London, Monday to Friday) and each SES index's cash session (SES 1.42's list, found with its lookup), `OPEN` / `closed` with the time left to close or until it opens. Sessions and daylight saving come from `IndexSessions.mqh`.
