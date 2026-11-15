@@ -2,7 +2,7 @@
 
 Everything needed to change this indicator safely: what it does, how each part works, why it works that way, and what to test. User-facing basics are in the [README](../README.md#smaengulfscanner). Version history is in [CHANGELOG.md](../CHANGELOG.md).
 
-Current version: **1.41** (`#property version` in `SmaEngulfScanner.mq5`). Object prefix `SES_`.
+Current version: **1.42** (`#property version` in `SmaEngulfScanner.mq5`). Object prefix `SES_`.
 ## Purpose
 
 Galib trades pullbacks in the direction of the bigger picture. On the BUY side (price above today's pivot point and the 20 SMA higher than 5 candles ago, since 1.26), price pulls back to the 20 SMA (or within a hair of it) and StochDivergence's blue line reaches 20 or below. Then a bullish engulfing closes at or beyond the 78.6% fib level of its own range, with the blue line still below 50 on that candle (1.33). The SELL side is the mirror case, with the blue line at 80 or above, and above 50 on the engulfing candle. The trigger also closes on the trade side of the M30 EMA 200: above it for a BUY, below for a SELL. Once the day has reached DailyPivots' R3 or S3, nothing more on that pair until the next day. The scanner watches for that on the 28 FX pairs, and since 1.40 the SGD pairs and gold:
@@ -105,6 +105,10 @@ Since 1.14 the timer fires every second, and `OnTimer` decides whether to scan:
   - **Data:** the SGD / gold counts come from the 1.40 run. MT5 has since rewritten those pairs' minute caches, so the 28 were replayed again; they matched on all 30 days (317 alerts).
   - **Same rules:** pattern, direction, stochastic, EMA, R3 / S3 and lists work as on the 28; nothing was tuned for them.
   - **Pip-based tolerances** (`EB_TolerancePips`, `HM_TolerancePips`) use CandleSetups' pip: 10 points on a 3- or 5-digit quote, else 1 point, as CandleSetups does on those charts.
+- **IndexMomentumMatrix's indices (1.42, `InpIndices`, on; Galib's request):** after the pairs come US500, NAS100, US30, US2000, GER40, UK100, EU50, FRA40, E35, JP225, HK50 and AUS200 (`SES_INDICES`, IMM 2.09's `InpSymbols` default), the ones the broker has, in that order and not sorted in among the pairs. Any it lacks are left out with one Experts-log line. Fusion has 11 (no EU50; JP225 is JPN225 there), FTMO its `.cash` ones. The row limit is 60 (`MAX_PAIRS`).
+  - **Lookup** (`ResolveIndexRow`, a copy of IMM's `ResolveRow`): the name, then `Include/IndexSessions.mqh`'s canonical name and aliases (`KnownIndex`, `g_kName`, `g_kAlias`), each with `InpSymbolSuffix` and bare, then with any suffix the broker uses (`ScanSymbol`). `UseSymbol` (shared with `ResolveRow`) selects it and sets digits and pip.
+  - **List:** IMM's momentum, not CSM / FMM (List mode, below). **Hours:** the index's own cash session (Alert window, below).
+  - **Same setup rules** as the pairs (pattern, direction, stochastic, M30 EMA 200, R3 / S3, Bollinger rule, trendline); nothing was tuned for indices. The pip-based tolerances are 1 point on their 1- or 2-digit quotes.
 - **Order (1.30, `InpSortPairs`, on; Galib's request):** the rows are in alphabetical order, AUDCAD to USDJPY, whatever order `InpSymbols` lists them in (`ParseSymbols` sorts the names after dropping duplicates and the ones past `MAX_PAIRS`). Sorting in code rather than changing the default string also reorders charts that saved the old list. Off = the order listed, as in 1.00–1.29. Nothing else depends on the row order: alert IDs, global variables and the log use the pair's name.
 - Names are resolved as in FxMomentumMatrix (`LoadBrokerSymbols`, `TrySymbol`, `ScanSymbol`, `ResolveRow`, copied): the forced name, the name with `InpSymbolSuffix`, the bare name, then any broker suffix by IMM's `SuffixOk` rule.
 - Only resolved names are selected in Market Watch.
@@ -367,6 +371,11 @@ A port of `Detect()` in CandleSetups 3.10 (separate repo, `CandleSetups.mq5`): i
   - FMM's once every pair found (since 1.40 the SGD / gold rows too, as in FMM 1.12) has momentum on H1 and H2, or 60 s (`FMM_LOAD_TIMEOUT`, FxMomentumMatrix.mqh's `LOAD_TIMEOUT`).
   - Until then the list isn't live.
 - **Pairs:** CSM's part resolves its 28 pairs its own way (`CS_Init`: the bare name, or with its suffix), as the indicator does. FMM's part uses the scanner's rows, whose lookup (`ResolveRow`) is FMM's own. Since 1.40 also the SGD / gold pairs (1.41: and ZAR / MXN): CSM's part resolves those itself (`CSX_Init`), and one unified index (`CSX_PairName`: 0–27 the 28, 28–41 the 14 extra pairs) maps a row to both lists. Other rows can't be listed.
+- **Index rows (1.42, Galib's request):** no CSM or FMM list covers an index, so an index row goes by IndexMomentumMatrix's momentum instead, whatever `InpPairSource` says (All pairs still lets everything through): a BUY needs VALUE ≥ +0.5, a SELL ≤ −0.5 (`SesFmm::ListOf`, IMM's arrow / MOVE gate). `Allowed` decides it.
+  - **The math:** IMM 2.09's defaults are `IndexMomentumCore.mqh` on M15 + H1, with the other settings equal to `SesFmm`'s constants (ROC 14, ATR 14, EMA 3, 65%, line 0.5). MQL5 includes a file only once, so a second namespace can't hold IMM's copy (a test compile on 15 November refused it). `ImmCalc` runs `SesFmm::IMC_CalcMomentum` with `g_tfPrim` / `g_tfConf` switched to `IMM_TF_PRIM` / `IMM_TF_CONF` (M15 / H1) and back. Each index row's ATR handles are on M15 / H1 (`InitLists`), so the VALUE is IMM's exactly.
+  - **Loading:** IMM's rule: every index found has M15 and H1 momentum, or 60 s (`IMM_LOAD_TIMEOUT`). Until then `g_immLive` is false and the index rows are grey. It gets the same heartbeat (`g_immBeat`, checked in `ListsUpdatedSince`).
+  - **FX-only states:** CSM's / FMM's states, `ListsPaused`, `MissingText` and the paused popup are unchanged. An IMM that's off greys the index rows and pauses nothing.
+  - **No check:** IMM publishes no list, so `InpListCheck` doesn't cover indices.
 - **When:** at the start of every scan (`UpdateLists`): every second in a minute's first 15 seconds, otherwise every `InpRescanSeconds`.
   - **Heartbeat:** a live list gets the scan's time as its heartbeat. So `ListsUpdatedSince` still waits for the first build after a candle was seen closed, a second later, as it waited for CSM's / FMM's first update.
   - **Cost:** 112 ATR handles (H1, H4, H2) for the 28, up to 56 more for the 14 extra pairs (SGD / gold 1.40, ZAR / MXN 1.41), and about 220 small copies a scan, more with the extra pairs and their filled crosses.
@@ -439,6 +448,14 @@ Output:
 ### Alert window (`InAlertWindow`, 1.08)
 
 Popups and pushes go out only from **an hour before the London open** (`InpLondonOpen` 08:00 − `InpStartMinutes` 60 = 07:00 London time, since 1.27; 120, so 06:00, in 1.23–1.26) to **an hour before the London close** (`InpLondonClose` 16:00 − `InpStopBefore` 60 = 15:00 London time, since 1.17). `InpAlertWindow` turns the window off.
+
+**Index rows: their cash session (1.42, `InpIndexCashOnly`, on; Galib's choice):** an index alerts only while its own cash session is open, Monday to Friday, and not on a Monday that is off. The sessions are IMM's, from `Include/IndexSessions.mqh` (`g_kSess`):
+- US500, NAS100, US30 and US2000: 09:30–16:00 New York;
+- GER40, EU50, FRA40 and E35: 09:00–17:30 Frankfurt;
+- UK100: 08:00–16:30 London;
+- JP225: 09:00–15:30 Tokyo; HK50: 09:30–16:00 Hong Kong; AUS200: 10:00–16:00 Sydney.
+
+They are in exchange time with each zone's daylight saving (`ParseSessSpec`, `LastSession`, `UpdateServerOffset`). `RowAlertWindow` decides per row: a pair uses `InAlertWindow`, an index `CashOpen`. A signal outside gets the fate "quiet hours", as a pair's outside the window. Off = the pairs' window. The info line still shows the pairs' window; an index's name tooltip shows its session and when it next opens or closes (`CashText`).
 
 **Before the London open (1.22 an hour, 1.23–1.26 two hours, 1.27 an hour again; Galib's requests):** 1.08–1.21 opened the window at the Tokyo open (09:00 Tokyo, 04:00 UAE), because Galib then looked for trades from the Asian open on. 1.22 opened it an hour before the London open (07:00 London), 1.23 two hours before, and 1.27 an hour before again.
 - **In UAE time:** 11:00–19:00 while the UK is on winter time (26 October 2026 – 28 March 2027), 10:00–18:00 while it's on summer time (1.23–1.26: 10:00 / 09:00).
@@ -628,6 +645,7 @@ AUDJPY  ▲ · ·  ·       ·       ·       ·       ·       ·       ·
 | Header | SMA period, `+ STO 20/80` while the stochastic filter is on, pairs × timeframes (the eligible pairs in 1.38 only), the BUY / SELL count the lists allow. Tooltip: the direction rule, the trigger and its close rule, the touch tolerance and the stochastic settings. |
 | Lists line | `Eligible: 6/28 pairs, on both lists` (1.39, BandReversalScanner 1.01's layout; `Alerts: CSM and FMM lists (built in)` in 1.37–1.38), then each list's state, `ready` / `loading` / `off` (1.37; `live` / `wait` / `off` 1.10–1.36; amber when a list the mode needs is off). Eligible (`EligibleCount`): a pair found at the broker that the list mode lets alert now, at least one way (`Allowed`), the bright names; with Both, `C` and `F` show the same arrow. `?` while a list the mode uses is loading. The words after it name the mode (`RuleShort`: on both lists / on either list / on the CSM list / on the FMM list). With All pairs the line says the lists are ignored. Tooltip: the eligible pairs (`EligibleText`: `AUDCAD (BUY only)`, ...), the rule, what each word means and the list check's totals |
 | Info | last scan (local time), history still loading, `push on` / `PUSH NOT SET UP` (amber; tooltip: the fix), "click a cell to open" |
+| Index rows (1.42) | after the pairs. `C` is a dim `-` (no CSM list), `F` is IMM's ▲ / ▼ / · / `?` with its VALUE in the tooltip (`ImmTip`). The header and the lists line say symbols instead of pairs; the lists line adds `IMM loading` / `IMM off` only while IMM isn't ready, so it stays short. The name tooltip shows the cash session. |
 | Columns | PAIR (8), D (2), C (2), F (3), one 8-character column per timeframe: 70 characters with 7 timeframes |
 | Colours | BUY lime on the last closed candle, sea green after; SELL tomato, then salmon; touch amber; D / C / F green ▲, red ▼; grey = not allowed by the lists, no trendline break with `InpTlOnly` on, no setup, loading, and the D mark once today reached R3 / S3 (1.09) or while the bid is on the other side of the M30 EMA 200 from the bias (1.11). C / F `?`: grey while that list waits, amber when it's off. With Both or the SMA slope rule, the arrows in the cells are dim green / red. |
 | Tooltips | pair: broker symbol (or the names tried); D: BULLISH / BEARISH, today's PP and R3 / S3, and whether they were hit, the M30 EMA 200 and which side the price is on; C / F: what the list says; cell: the state, the trigger, its day's PP, the SMA and its slope, the stochastic (and since 1.33 its value on the signal candle), the M30 EMA 200 at its close, the signal candle's time, the trendline break (`TlTip`), whether it's on the lists |
@@ -642,6 +660,7 @@ CSM and FMM open charts with different templates, and the scanner follows the li
 |---|---|---|
 | CSM's list (whether or not FMM's is too) | `InpTemplateCsm` | `regular currency pair ltf (clean)`: CSM's OPEN-button template, with PairStrengthSpread |
 | only FMM's list | `InpTemplateFmm` | `regular currency pair ltf fx (clean)`: FMM's template, with FxMomentumPanel |
+| an index (1.42) | `InpTemplateIndex` | `regular index template (clean)`: IndexMomentumMatrix's template |
 | neither list, or "All pairs" mode | `InpTemplate` | `regular currency pair ltf fx (clean)` ("" = MT5's default chart) |
 
 - **The cell's direction** is the signal's for a BUY / SELL; otherwise the cell's direction (the trigger candle's bias or the SMA slope, as `InpDirFrom` says); otherwise today's bias.
@@ -663,6 +682,8 @@ CSM and FMM open charts with different templates, and the scanner follows the li
 |---|---|---|---|
 | Pairs | Pairs | the 28 majors | `NAME=BROKERSYMBOL` forces a name |
 | | Add the SGD, gold, ZAR and MXN pairs (1.40; ZAR / MXN 1.41) | on | `InpExtraPairs`: the 14 the broker has, after `InpSymbols` |
+| | Add IMM's indices (1.42) | on | `InpIndices`: the 12 the broker has, after the pairs, IMM's momentum as their list |
+| | Indices alert only in their cash session (1.42) | on | `InpIndexCashOnly`; off = the pairs' alert hours |
 | | Pairs in alphabetical order (1.30) | on | `InpSortPairs`; off = the order listed |
 | | Broker suffix | "" | tried first; common suffixes are found anyway |
 | | Alert only for pairs listed by | Both lists (1.12; Either before) | All pairs / CSM / FMM / Either / Both |
@@ -720,6 +741,7 @@ CSM and FMM open charts with different templates, and the scanner follows the li
 | | Colours | | background, border, header, info, pair, BUY / older BUY, SELL / older SELL, touch, up / down arrows, dim, scrollbar |
 | | Click: template when CSM lists the pair that way (also when FMM does) (1.05) | `regular currency pair ltf (clean)` | CSM's template |
 | | Click: template when only FMM lists it (1.05) | `regular currency pair ltf fx (clean)` | FMM's template |
+| | Click: template for an index (1.42) | `regular index template (clean)` | `InpTemplateIndex`, IMM's template |
 | | Click: template when no list has it (`InpTemplate`) | `regular currency pair ltf fx (clean)` | "" = none. Before 1.05 the only template input. A terminal without the template opens with MT5's default |
 
 1.02 renamed the "SMA setup" group to "Setup" and reworded some labels; the input variables kept their names.
@@ -737,7 +759,7 @@ CSM and FMM open charts with different templates, and the scanner follows the li
 | `CSM_L_*`, `FMMH1_L_*` | read only, while CSM / FMM run: the list check (1.36; the lists themselves until 1.35) | theirs |
 | `FXV_TODAY`, `FXV_TIME` | read only: FXVolIndex's Today and its heartbeat (1.28) | FXVolIndex's |
 | `FXV_UPTO`, `FXV_HN`, `FXV_H<i>`, `FXV_HT<i>` | read only: how far FXVolIndex has read, and its finished hours (1.29) | FXVolIndex's |
-| Market Watch | the resolved pairs are selected; nothing else is added | |
+| Market Watch | the resolved pairs and indices are selected; nothing else is added | |
 
 These don't collide with any other indicator in this repo, so all can run on one terminal.
 
@@ -747,8 +769,8 @@ These don't collide with any other indicator in this repo, so all can run on one
 |---|---|
 | Lifecycle | `OnInit`, `OnDeinit`, `OnCalculate` (does nothing), `OnTimer` |
 | Interaction | `OnChartEvent` (mouse move / wheel, chart change, scroll buttons, track, cell click), `TemplateFor`, `ClickText`, `OpenChart`, `TemplatePath` |
-| Pairs | `LoadBrokerSymbols`, `TrySymbol`, `ScanSymbol`, `ResolveRow`, `InitRow`, `ParseSymbols` (from `Include/FxMomentumMatrix.mqh`, with its SGD / gold rows since 1.40 and ZAR / MXN since 1.41, `SES_EXTRA`); `Trim`, `Upper`, `SuffixOk` from `Include/IndexSessions.mqh` |
-| Lists | `InitLists`, `UpdateLists` (1.36; `ReadLists` until 1.35; also FXVolIndex's Today, 1.28), `SesCsm::BuildList` (10 currencies since 1.40), `SesCsm::PairWhy` (1.40), `SesFmm::ListOf`, `CheckLists`, `CheckText` (1.36), `VolBusy` (1.28), `GvOr`, `QuietHourSince`, `VolCaughtUp`, `VolTip` (1.29), `ListBeat`, `ListsUpdatedSince` (1.14), `EligibleCount`, `EligibleText`, `RuleShort` (1.39), `ListValue`, `ListState`, `CsmState`, `FmmState`, `StateText` (1.10; ready / loading since 1.37), `UsesCsm`, `UsesFmm`, `Allowed`, `ListsPaused` (1.10, was `ListsUsable`), `ModeText`, `MissingText`, `CheckPause` |
+| Pairs | `LoadBrokerSymbols`, `TrySymbol`, `ScanSymbol`, `ResolveRow`, `InitRow`, `UseSymbol`, `AddCand`, `ResolveIndexRow` (1.42), `ParseSymbols` (from `Include/FxMomentumMatrix.mqh`, with its SGD / gold rows since 1.40 and ZAR / MXN since 1.41, `SES_EXTRA`); `Trim`, `Upper`, `SuffixOk` from `Include/IndexSessions.mqh` |
+| Lists | `ImmCalc`, `ImmState`, `ImmTip`, `IndexListText` (1.42), `InitLists`, `UpdateLists` (1.36; `ReadLists` until 1.35; also FXVolIndex's Today, 1.28), `SesCsm::BuildList` (10 currencies since 1.40), `SesCsm::PairWhy` (1.40), `SesFmm::ListOf`, `CheckLists`, `CheckText` (1.36), `VolBusy` (1.28), `GvOr`, `QuietHourSince`, `VolCaughtUp`, `VolTip` (1.29), `ListBeat`, `ListsUpdatedSince` (1.14), `EligibleCount`, `EligibleText`, `RuleShort` (1.39), `ListValue`, `ListState`, `CsmState`, `FmmState`, `StateText` (1.10; ready / loading since 1.37), `UsesCsm`, `UsesFmm`, `Allowed`, `ListsPaused` (1.10, was `ListsUsable`), `ModeText`, `MissingText`, `CheckPause` |
 | Scanning | `Scan` (daily bars, today's bias and R3 / S3), `BarsNeeded`, `DayPP`, `DayR3S3` (1.09), `PivotExtremeHit` (1.09), `UpdateEma`, `EmaAt`, `EmaSideOk`, `EmaName` (1.11), `EvalCell` (PP, SMA, stochastic and ATR per bar), `SignalAt`, `DirAt`, `StochReached`, `TrendAt`, `Touched` (with the tolerance), `ClosePct` |
 | Triggers (CandleSetups port) | `BodyPct`, `InBody`, `CloseTop`, `CloseBot`, `PatternsAt`, `EngulfOf`, `IndecisionAt` (1.07), `PatternText`, `TriggerText` (1.07), `DirText`, `TolText` |
 | Trigger and Bollinger rules (1.07) | `TriggerAt`, `BandInvalid` |
@@ -757,7 +779,7 @@ These don't collide with any other indicator in this repo, so all can run on one
 | Alert log (1.13; alerts only since 1.20) | `LogAlert` (was `LogSignal`), `IsoTime`, `LogServer`, `LogList` |
 | Ledger link (1.21) | `LinkTick`, `CountToday`, `WriteStatus`, `TerminalId`, `ReadLedger`, `LedgerState`, `VersionNewer`, `LedgerText`, `LedgerTip` |
 | Phone (1.04) | `QueuePush`, `PushState`, `PushProblem`, `PushHowTo`, `SendPushes` |
-| Alert window (1.08) | `WindowOn`, `WindowDay` (1.10), `MondayOff` (1.25), `NextWindow` (1.10), `InAlertWindow`, `PcTime`, `WindowText`, `QuietTill` (1.28), `WindowState`; `CandleTime` for the day; `ZoneOffsetSec`, `DayStart`, `ParseHHMM` from `Include/IndexSessions.mqh` |
+| Alert window (1.08) | `RowAlertWindow`, `CashOpen`, `CashText` (1.42), `WindowOn`, `WindowDay` (1.10), `MondayOff` (1.25), `NextWindow` (1.10), `InAlertWindow`, `PcTime`, `WindowText`, `QuietTill` (1.28), `WindowState`; `CandleTime` for the day; `ZoneOffsetSec`, `DayStart`, `ParseHHMM` from `Include/IndexSessions.mqh` |
 | Panel | `DrawPanel`, `MeasureFont`, `CX`, `EnsureObject`, `IsUsed`, `CreateRect`, `CreateButton`, `CreateLabel` |
 | Helpers | `AddTf`, `ScrollBy`, `InPanel`, `ScrollGv`, `SetTimer`, `CloseSeconds` (1.14), `DirRuleText`, `BiasMark`, `BiasColor`, `BiasTip`, `ListsLine`, `ListsTip`, `ListMark`, `ListColor`, `ListTip`, `PairTip`, `CellText`, `CellColor`, `CellTip`, `CandleTime`, `TfName` |
 
@@ -778,6 +800,7 @@ Data:
 - **FXVolIndex:** busy days read the `FXV_TODAY` / `FXV_TIME` its `Publish` writes (1.01+), and since 1.29 `FXV_UPTO`, `FXV_HN`, `FXV_H<i>`, `FXV_HT<i>` (1.02+). Keep the names, the values (its Today ratio and strip bars, 1.0 = normal, −1 = none; times in GMT) and the heartbeat. After a change to its Today rule, update `research/fxvol_test/fxv_rules.js` and rerun `ses_vol_window.js`.
 - **TrendPatternScanner:** the alert rules (`CheckNew`, `IsFresh`, start-up silence), `OpenChart` / `TemplatePath` and the scrollbar come from there. A fix to one usually belongs in both.
 - **FxMomentumMatrix:** the pair lookup is a copy of its `Include/FxMomentumMatrix.mqh` functions.
+- **IndexMomentumMatrix (1.42):** the index rows use IMM 2.09's defaults: `SES_INDICES` is its `InpSymbols` default, `IMM_TF_PRIM` / `IMM_TF_CONF` its timeframes, and the rest `SesFmm`'s constants (equal to IMM's). If IMM's defaults change, change these. `ResolveIndexRow` copies IMM's `ResolveRow`. The aliases, sessions and daylight saving come from `Include/IndexSessions.mqh`, shared, so a change there reaches the scanner.
 - **The replay test** (`research/ses_test/`, not in git) repeats the rules in JavaScript. After a rule change, change it there too and rerun it ([below](#tested-on-galibs-trades-102111)).
 - **The trendline replay** (`research/tlb_test/`, not in git): `tl_rules.js` is a copy of `TlBreakAt`. After changing one, change the other and rerun `tl_replay.js` and `tl_alerts.js`.
 
@@ -960,6 +983,7 @@ These are 1.11's rules on 12–23 October (9.5 trading days).
 | `EB_PrevOppColor` off again (1.19, Galib's choice) | 1.18 turned it on (row below), but that dropped his EURCAD M6 winner of 23 Oct with nothing else alerting it. Off by default; on is one input away. |
 | `EB_PrevOppColor` on (1.18 only, Galib's strict requirement then) | A bearish engulfing means a bearish candle engulfing a bullish one; CandleSetups' default also counted a big candle swallowing a smaller one of the same colour. On the replay it cut about a third of signals and alerts. It dropped two of his trades: EURCAD M6 on 23 Oct (+2.65 R), and EURNZD M3, which isn't scanned. |
 | `EB_SkipIfOutside` off (Galib's choice) | An engulfing that also takes out the previous high and low is still a pullback entry; CandleSetups only hides it to avoid two arrows on one candle. |
+| IMM's indices as rows, IMM's momentum as their list, each in its cash session (1.42, Galib's choices) | He asked to add IMM. CSM and FMM don't cover indices, so IMM's momentum stands in for them, by FMM's rule (IMM's arrow at 0.5). Indices move in their cash hours, which mostly fall outside the pairs' 07:00–15:00 London (US 14:30–21:00 London, Asia before 07:00). Rows after the pairs keep the FX block as it was. The timeframe switch in `ImmCalc` is the only way to reuse the core with IMM's timeframes, since MQL5 includes a file once. |
 | SGD pairs and gold as rows, with their lists (1.40, Galib's request) | CSM 3.00 and FMM 1.12 added them, and he wanted the scanner to follow. Including `CurrencyStrengthExtra.mqh` unchanged keeps the SGD / XAU values the indicator's. SGD and XAU never move the 8's strengths, so the 28 pairs' lists and signals are as before; only rows are added. The rules aren't tuned for them. |
 | Eligible pairs on the lists line (1.38 in the header, Galib's request; on the lists line since 1.39, also his choice) | He wanted to see how many pairs can alert. BandReversalScanner 1.01 shows it at the start of its lists line, so 1.39 does the same, with the same words and tooltip, and the header has pairs × timeframes again. The line stays under 70 characters (70 when paused). Eligible goes by the lists alone, the same rule as the bright names; the daily bias, EMA and R3 / S3 can still stop a signal on an eligible pair, and the `D` column shows those. |
 | `ready` / `loading` and `(built in)` on the lists line (1.37) | With the lists built in, 1.36's `CSM live | FMM live` read as if the two indicators were running; Galib asked why it still said live. The words now describe the built-in lists. |
@@ -984,6 +1008,7 @@ There is no way to run MT5 from a script, so test on a chart after deploying.
    - **Experts log:** it says the scanner is checking against them.
    - **Lists tooltip:** it counts the comparisons, with `none differed`.
    - **A difference:** a `list check:` line names the pair, with its numbers (expected only for a value right at the line).
+   - **Indices (1.42):** Fusion shows 11 index rows after the pairs (no EU50), FTMO its `.cash` ones. With IndexMomentumMatrix open, each index's `F` arrow and tooltip VALUE match it. US500's name tooltip says closed before 09:30 New York and open after. An index signal in its session alerts with `IMM up/down`; outside it, it only shows. Clicking an index cell opens the index template.
    - **SGD / gold (1.40), ZAR / MXN (1.41):** on Fusion the grid has 42 rows (FTMO 34: USDSGD, the gold pairs, USDZAR and USDMXN), and the Experts log names any extra pair the broker lacks. With CSM 3.00+ and FMM 1.12+ open, those rows' `C` / `F` match their lists, and the hourly check counts them.
 4. Hover a cell: the tooltip names the template. Click a cell whose `C` mark agrees with its direction: the chart opens with CSM's template (PairStrengthSpread top-right). Click one where only `F` agrees: FMM's template (FxMomentumPanel). Either way it opens on that timeframe with Bollinger Bands (20) and DailyPivots. The `D` column matches DailyPivots' "Daily bias" label, and its tooltip's PP matches the PP line. Candles marked `touch` / `BUY n` reached the middle line as described, on the BUY side of the PP (SELL: below). Add CandleSetups (default inputs): each BUY / SELL candle carries its yellow EB or white OB arrow.
 5. On the same chart, with StochDivergence (5,3,3) on it: for each BUY, the blue line was at or below 20 on the trigger candle or one of the 2 before it; for each SELL, at or above 80. On the trigger candle itself it was below 50 for a BUY, above 50 for a SELL (1.33; the tooltip's second figure). The cell tooltip's `stoch` value is the Data Window's Sto Main on one of those 3 candles (the lowest for a BUY, the highest for a SELL), rounded. Turn the stochastic filter off: more BUY / SELL appear, and the header loses `+ STO 20/80`.

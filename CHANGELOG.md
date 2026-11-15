@@ -147,6 +147,16 @@ Versions match `#property version` in each `.mq5`.
 
 ## SmaEngulfScanner
 
+### 1.42 (2026-11-15)
+- **IndexMomentumMatrix's indices** (Galib's request): US500, NAS100, US30, US2000, GER40, UK100, EU50, FRA40, E35, JP225, HK50 and AUS200, the ones the broker has, as rows after the pairs ("Add IMM's indices", `InpIndices`, on). Fusion has 11 (no EU50). Found with IMM's lookup and aliases (FTMO's `.cash` names too).
+- **IMM's momentum is their list** (his choice): a BUY alerts at VALUE +0.5 or more, a SELL at −0.5 or less, whatever the CSM / FMM mode; CSM and FMM don't cover indices.
+  - **The math:** IMM 2.09's, `IndexMomentumCore.mqh` on M15 + H1. MQL5 includes a file only once, so `ImmCalc` runs `SesFmm`'s copy with its timeframes switched to M15 / H1; every other setting already equals IMM's.
+  - **Loading:** IMM's rule (all indices on M15 and H1, or 60 s); the lists line adds `IMM loading` / `IMM off` only while it isn't ready.
+- **Each index alerts in its own cash session** (his choice; `InpIndexCashOnly`, on): IMM's sessions from `IndexSessions.mqh`, in exchange time with daylight saving. Outside it, a signal shows on the grid only ("quiet hours"). The pairs keep 07:00–15:00 London.
+- **Panel:** `C` is a dim `-` on an index and `F` is IMM's arrow with its VALUE in the tooltip; the name tooltip gives the cash session; the header and lists line say symbols. Clicking an index opens `regular index template (clean)` (`InpTemplateIndex`).
+- **Alerts:** popups end `IMM up +0.62`, pushes `IMM`; the alert log writes csm 0, fmm = IMM's direction and list_mode `IMM list`.
+- **The pairs are unchanged:** their signals, lists and alerts are as in 1.41. Index alerts reach Ledger from 1.42.
+
 ### 1.41 (2026-11-14)
 - **The ZAR and MXN pairs** (Galib's request, with CurrencyStrengthMatrix 3.10 and FxMomentumMatrix 1.13): USDZAR, EURZAR, USDMXN and EURMXN join the SGD / gold rows under "Add the SGD, gold, ZAR and MXN pairs" (`InpExtraPairs`, `SES_EXTRA`), the ones the broker has. Fusion: 42 rows; FTMO: 34 (adds USDZAR and USDMXN). The row limit goes from 40 to 48 (`MAX_PAIRS`).
 - **Their lists:** CSM's from `CurrencyStrengthExtra.mqh` (now 4 extra currencies), FMM's from the same momentum math. Each extra currency is measured against the 8 alone, so the 28's and the SGD / gold rows' lists are as in 1.40.

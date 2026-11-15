@@ -42,6 +42,9 @@
 //|  with their lists: CurrencyStrengthExtra.mqh included unchanged. |
 //|  1.41: also USDZAR, EURZAR, USDMXN and EURMXN, as CSM 3.10 / FMM  |
 //|  1.13; ZAR and MXN never change the other currencies' values.    |
+//|  1.42: IndexMomentumMatrix's indices (InpIndices, those the      |
+//|  broker has) after the pairs. IMM's momentum (M15 + H1, built in)|
+//|  is their list, and each alerts in its own cash session.         |
 //|  Pivot stop (1.09): no signal once the day's high reached its    |
 //|  Fibonacci R3 or its low its S3 (DailyPivots' levels).           |
 //|  EMA filter (1.11): a BUY's trigger closes above the M30 EMA 200 |
@@ -87,9 +90,9 @@
 //|  Design notes: docs/SmaEngulfScanner.md.                         |
 //+------------------------------------------------------------------+
 #property copyright   "Galib"
-#property version     "1.41"
-#define   SES_VERSION   "1.41"   // keep equal to #property version: the heartbeat tells Ledger which copy runs
-#property description "The 28 FX pairs, the SGD, gold, ZAR and MXN pairs on the timeframes you pick: pullbacks to the SMA 20, then an engulfing or outside bar"
+#property version     "1.42"
+#define   SES_VERSION   "1.42"   // keep equal to #property version: the heartbeat tells Ledger which copy runs
+#property description "The 28 FX pairs, the SGD, gold, ZAR and MXN pairs and IMM's indices on the timeframes you pick: pullbacks to the SMA 20, then an engulfing or outside bar"
 #property description "in the daily bias' direction (CandleSetups' rules), with StochDivergence's blue line at or below 20 (BUY) /"
 #property description "at or above 80 (SELL), and below / above 50 on the signal candle. Alerts on a new one, optionally"
 #property description "only for pairs on CurrencyStrengthMatrix's or FxMomentumMatrix_H1's list, built in. Click a cell to open it."
@@ -132,6 +135,8 @@ enum EEngulfRule
 input group "Pairs"
 input string InpSymbols      = "EURUSD,GBPUSD,AUDUSD,NZDUSD,USDJPY,USDCAD,USDCHF,EURGBP,EURJPY,EURCHF,EURAUD,EURNZD,EURCAD,GBPJPY,GBPCHF,GBPAUD,GBPNZD,GBPCAD,AUDJPY,AUDNZD,AUDCAD,AUDCHF,NZDJPY,NZDCAD,NZDCHF,CADJPY,CADCHF,CHFJPY"; // Pairs, comma-separated (NAME=BROKERSYMBOL forces a name)
 input bool   InpExtraPairs   = true;          // Add the SGD, gold, ZAR and MXN pairs (those the broker has)
+input bool   InpIndices      = true;          // Add IMM's indices (those the broker has), IMM's momentum as their list
+input bool   InpIndexCashOnly = true;         // Indices alert only in their cash session (off = the pairs' alert hours)
 input bool   InpSortPairs    = true;          // Pairs in alphabetical order (off = in the order listed)
 input string InpSymbolSuffix = "";            // Broker suffix, e.g. .a (common ones are found anyway)
 input ENUM_PAIR_SOURCE InpPairSource = SRC_BOTH;   // Alert only for pairs listed by
@@ -276,6 +281,7 @@ input color InpThumbColor   = C'110,110,140'; // Scrollbar thumb
 input string InpTemplateCsm = "regular currency pair ltf (clean)";    // Click: template when CSM lists the pair that way (also when FMM does)
 input string InpTemplateFmm = "regular currency pair ltf fx (clean)"; // Click: template when only FMM lists it
 input string InpTemplate    = "regular currency pair ltf fx (clean)"; // Click: template when no list has it ("" = none)
+input string InpTemplateIndex = "regular index template (clean)";     // Click: template for an index (IMM's)
 
 #include <IndexSessions.mqh>       // Trim, Upper, SuffixOk (broker names, as FxMomentumMatrix)
 
@@ -389,6 +395,19 @@ namespace SesFmm
 
 #define FMM_LOAD_TIMEOUT 60   // s, FxMomentumMatrix.mqh's LOAD_TIMEOUT
 
+//+------------------------------------------------------------------+
+//| Index rows (1.42): IndexMomentumMatrix 2.09's indices and its     |
+//| momentum, the same IndexMomentumCore.mqh math with IMM's defaults.|
+//| They equal SesFmm's constants but for the timeframes (IMM M15 +   |
+//| H1, FMM H1 + H2), and MQL5 includes a file only once, so an index |
+//| row is worked out by SesFmm with g_tfPrim / g_tfConf switched to  |
+//| these (ImmCalc). If IMM's defaults change, change these too.      |
+//+------------------------------------------------------------------+
+#define SES_INDICES "US500,NAS100,US30,US2000,GER40,UK100,EU50,FRA40,E35,JP225,HK50,AUS200"   // IndexMomentumMatrix's InpSymbols default
+#define IMM_TF_PRIM      PERIOD_M15   // IMM's InpTimeframe
+#define IMM_TF_CONF      PERIOD_H1    // IMM's InpConfirmTF
+#define IMM_LOAD_TIMEOUT 60           // s, IndexMomentumMatrix.mq5's LOAD_TIMEOUT
+
    //+---------------------------------------------------------------+
    //| FxMomentumMatrix.mqh's SectionOf, as PublishList writes it: +1  |
    //| UPTRENDS (VALUE >= +InpMinValue), -1 DOWNTRENDS, 0 otherwise.   |
@@ -421,7 +440,7 @@ namespace SesFmm
 #define LIST_GRACE    60           // s a list may be gone (PC waking up, indicator reloading) before it counts as off
 #define CLOSE_SECONDS 15           // scan every second in the first N seconds of each minute (1.14; 15 since 1.16, as InpAlertWithin)
 #define FONT_NAME     "Consolas"
-#define MAX_PAIRS     48            // 40 until 1.40; the 28 + 14 extra pairs are 42 (1.41)
+#define MAX_PAIRS     60            // rows; 40 until 1.40; the 28 + 14 extra pairs are 42 (1.41), + 12 indices (1.42)
 #define MAX_RETRIES   12
 #define MAX_SHOW      10
 #define D1_BARS       10           // daily bars copied for the pivot points
@@ -480,6 +499,10 @@ struct PairRow
    double            pip;       // CandleSetups' pip: 10 points on 3 / 5 digit symbols
    int               csm;       // CSM's list: +1 buy, -1 sell, 0 not listed
    int               fmm;       // FMM's list: +1 UPTRENDS, -1 DOWNTRENDS, 0 not listed
+   bool              isIndex;   // 1.42: one of IMM's indices (after the pairs)
+   int               known;     // ...its IndexSessions.mqh index (KnownIndex), -1 = not a known one
+   int               imm;       // ...IMM's momentum: +1 VALUE >= +0.5, -1 <= -0.5, 0 between or not live
+   IXS_Session       ss;        // ...its cash session (IndexSessions.mqh)
    int               bias;      // daily bias now: +1 above today's PP, -1 below, 0 at it or unknown
    double            pp;        // today's PP, 0 while daily bars load
    double            r3, s3;    // today's Fibonacci R3 / S3 (DailyPivots), rounded to the digits
@@ -544,6 +567,11 @@ SesFmm::IMC_State g_fmmM[];              // FMM's momentum per row (1.36: the li
 bool            g_fmmPair[];             // ...the row is found and one of FMM_H1's 28 pairs
 int             g_csmIdx[];              // row -> CurrencyStrengthCore's g_pairs index, -1 = not one of its 28
 datetime        g_fmmInit      = 0;      // local time FMM's part started loading (its 60 s timeout)
+bool            g_hasIndex     = false;  // 1.42: index rows exist
+bool            g_immLive      = false;  // ...IMM's momentum has loaded (IndexMomentumMatrix's rule)
+datetime        g_immBeat      = 0;      // ...its heartbeat, as CSM's / FMM's
+datetime        g_immLost      = 0;      // ...first seen not live, 0 while live
+datetime        g_immInit      = 0;      // ...when it started loading (its 60 s timeout)
 bool            g_listsInit    = false;  // InitLists ran: handles to release
 bool            g_chkOn[2];              // list check (1.36): CSM's / FMM's indicator seen running
 int             g_chkN[2];               // ...comparisons since g_chkSince
@@ -886,6 +914,11 @@ void OnChartEvent(const int id, const long &lparam, const double &dparam, const 
 string TemplateFor(const int p, const int t, string &source)
   {
    source = "";
+   if(g_rows[p].isIndex)                       // 1.42: IMM's index template
+     {
+      source = "IMM";
+      return(InpTemplateIndex);
+     }
    if(InpPairSource == SRC_ALL)
       return(InpTemplate);
    int k   = p * g_nTf + t;
@@ -1044,6 +1077,14 @@ bool ResolveRow(PairRow &r)
          if(!TrySymbol(r.name, sym))
             ScanSymbol(r.name, sym);
      }
+   return(UseSymbol(r, sym));
+  }
+
+//+------------------------------------------------------------------+
+// the row takes broker symbol sym ("" = not found): selected in Market
+// Watch, its digits and CandleSetups' pip
+bool UseSymbol(PairRow &r, const string sym)
+  {
    if(sym == "")
       return(false);
    if(!SymbolSelect(sym, true))
@@ -1060,6 +1101,56 @@ bool ResolveRow(PairRow &r)
   }
 
 //+------------------------------------------------------------------+
+void AddCand(string &arr[], int &n, const string c)
+  {
+   string t = Trim(c);
+   if(t == "")
+      return;
+   for(int k = 0; k < n; k++)
+      if(Upper(arr[k]) == Upper(t))
+         return;
+   ArrayResize(arr, n + 1);
+   arr[n] = t;
+   n++;
+  }
+
+//+------------------------------------------------------------------+
+//| An index's broker name (1.42), as IndexMomentumMatrix's           |
+//| ResolveRow: the name, then IndexSessions.mqh's canonical name and |
+//| aliases,                                                          |
+//| each with the suffix input and bare, then with any suffix the     |
+//| broker uses (FTMO's .cash).                                       |
+//+------------------------------------------------------------------+
+bool ResolveIndexRow(PairRow &r)
+  {
+   string cands[];
+   int nc = 0;
+   AddCand(cands, nc, r.name);
+   if(r.known >= 0)
+     {
+      AddCand(cands, nc, g_kName[r.known]);
+      string a[];
+      int na = StringSplit(g_kAlias[r.known], ',', a);
+      for(int j = 0; j < na; j++)
+         AddCand(cands, nc, a[j]);
+     }
+   string sfx = Trim(InpSymbolSuffix);
+   string sym = "";
+   for(int k = 0; k < nc && sym == ""; k++)
+     {
+      if(sfx != "" && TrySymbol(cands[k] + sfx, sym))
+         break;
+      TrySymbol(cands[k], sym);
+     }
+   for(int k = 0; k < nc && sym == ""; k++)
+      ScanSymbol(cands[k], sym);
+   r.tried = "";
+   for(int k = 0; k < nc; k++)
+      r.tried += (k > 0 ? ", " : "") + cands[k];
+   return(UseSymbol(r, sym));
+  }
+
+//+------------------------------------------------------------------+
 void InitRow(PairRow &r)
   {
    r.name = ""; r.forced = ""; r.sym = ""; r.tried = "";
@@ -1068,6 +1159,10 @@ void InitRow(PairRow &r)
    r.pip = 0.0;
    r.csm = 0;
    r.fmm = 0;
+   r.isIndex = false;
+   r.known = -1;
+   r.imm = 0;
+   IXS_ResetSession(r.ss);
    r.bias = 0;
    r.pp = 0.0;
    r.r3 = 0.0;
@@ -1168,6 +1263,35 @@ void ParseSymbols()
    ArrayResize(g_rows, g_nRows);
    if(lacks != "")
       PrintFormat("SmaEngulfScanner: extra pairs not at this broker, left out:%s", lacks);
+
+   // 1.42: IMM's indices this broker has, after the pairs, in IMM's order
+   g_hasIndex = false;
+   if(!InpIndices)
+      return;
+   string ix[];
+   int    ni = StringSplit(SES_INDICES, ',', ix);
+   lacks = "";
+   for(int i = 0; i < ni && g_nRows < MAX_PAIRS; i++)
+     {
+      ArrayResize(g_rows, g_nRows + 1);
+      InitRow(g_rows[g_nRows]);
+      g_rows[g_nRows].name    = ix[i];
+      g_rows[g_nRows].isIndex = true;
+      g_rows[g_nRows].known   = KnownIndex(ix[i]);
+      g_rows[g_nRows].ok      = ResolveIndexRow(g_rows[g_nRows]);
+      if(!g_rows[g_nRows].ok)
+        {
+         lacks += " " + ix[i];
+         continue;
+        }
+      if(g_rows[g_nRows].known >= 0)
+         ParseSessSpec(g_kSess[g_rows[g_nRows].known], g_rows[g_nRows].ss);
+      g_hasIndex = true;
+      g_nRows++;
+     }
+   ArrayResize(g_rows, g_nRows);
+   if(lacks != "")
+      PrintFormat("SmaEngulfScanner: indices not at this broker, left out:%s", lacks);
   }
 
 //+------------------------------------------------------------------+
@@ -1188,6 +1312,7 @@ void InitLists()
    SesCsm::CSX_Init(true, true);
    SesFmm::IMC_Setup();
    g_fmmInit = TimeLocal();
+   g_immInit = g_fmmInit;
    ArrayResize(g_fmmM, g_nRows);
    ArrayResize(g_fmmPair, g_nRows);
    ArrayResize(g_csmIdx, g_nRows);
@@ -1206,6 +1331,14 @@ void InitLists()
          if(SesCsm::CSX_PairName(i) == g_rows[p].name)
             g_csmIdx[p] = i;
       g_fmmPair[p] = (g_rows[p].ok && g_csmIdx[p] >= 0);
+      if(g_rows[p].isIndex && g_rows[p].ok)     // 1.42: IMM's ATR on M15 and H1
+        {
+         double tmp[];
+         CopyClose(g_rows[p].sym, IMM_TF_PRIM, 0, SesFmm::g_roc + 2, tmp);
+         CopyClose(g_rows[p].sym, IMM_TF_CONF, 0, SesFmm::g_roc + 2, tmp);
+         g_fmmM[p].hAtrP = iATR(g_rows[p].sym, IMM_TF_PRIM, SesFmm::g_atrN);
+         g_fmmM[p].hAtrC = iATR(g_rows[p].sym, IMM_TF_CONF, SesFmm::g_atrN);
+        }
       if(!g_fmmPair[p])
          continue;
       string sym = g_rows[p].sym;
@@ -1263,10 +1396,28 @@ void UpdateLists()
    if(g_fmmLive)
       g_fmmBeat = now;
 
+   // 1.42: IMM's momentum for the index rows, with IndexMomentumMatrix's
+   // loading rule (every index found has M15 and H1 momentum, or 60 s)
+   int iFound = 0, iReady = 0;
+   for(int p = 0; p < g_nRows; p++)
+     {
+      if(!g_rows[p].isIndex || !g_rows[p].ok)
+         continue;
+      iFound++;
+      ImmCalc(p);
+      if(g_fmmM[p].primOk && g_fmmM[p].confOk)
+         iReady++;
+     }
+   bool iTimedOut = (now - g_immInit >= IMM_LOAD_TIMEOUT);
+   g_immLive = !(iFound > 0 && (iReady == 0 || (iReady < iFound && !iTimedOut)));
+   if(g_immLive)
+      g_immBeat = now;
+
    for(int p = 0; p < g_nRows; p++)
      {
       g_rows[p].csm = (g_csmLive && g_csmIdx[p] >= 0) ? SesCsm::g_list[g_csmIdx[p]] : 0;
       g_rows[p].fmm = g_fmmLive ? SesFmm::ListOf(g_fmmPair[p], g_fmmM[p]) : 0;
+      g_rows[p].imm = (g_immLive && g_rows[p].isIndex) ? SesFmm::ListOf(g_rows[p].ok, g_fmmM[p]) : 0;
      }
 
    // when each list was first seen not built; a gap in our own scanning (PC
@@ -1275,6 +1426,7 @@ void UpdateLists()
    bool gap    = (g_lastRead > 0 && now - g_lastRead > maxGap);
    g_csmLost = g_csmLive ? 0 : ((g_csmLost > 0 && !gap) ? g_csmLost : now);
    g_fmmLost = g_fmmLive ? 0 : ((g_fmmLost > 0 && !gap) ? g_fmmLost : now);
+   g_immLost = g_immLive ? 0 : ((g_immLost > 0 && !gap) ? g_immLost : now);
    g_lastRead = now;
 
    CheckLists(now);
@@ -1291,6 +1443,22 @@ void UpdateLists()
       g_fxvHour[i]   = GvOr(GV_FXV + "H" + IntegerToString(i), -1.0);
       g_fxvHourAt[i] = (datetime)GvOr(GV_FXV + "HT" + IntegerToString(i), 0.0);
      }
+  }
+
+//+------------------------------------------------------------------+
+//| IMM's momentum for index row p (1.42): IndexMomentumCore's        |
+//| IMC_CalcMomentum through SesFmm, whose settings equal IMM 2.09's  |
+//| defaults but for the timeframes, switched to IMM's M15 + H1 for   |
+//| the call. The row's ATR handles are on M15 / H1 (InitLists).      |
+//+------------------------------------------------------------------+
+void ImmCalc(const int p)
+  {
+   ENUM_TIMEFRAMES prim = SesFmm::g_tfPrim, conf = SesFmm::g_tfConf;
+   SesFmm::g_tfPrim = IMM_TF_PRIM;
+   SesFmm::g_tfConf = IMM_TF_CONF;
+   SesFmm::IMC_CalcMomentum(g_fmmM[p], g_rows[p].sym);
+   SesFmm::g_tfPrim = prim;
+   SesFmm::g_tfConf = conf;
   }
 
 //+------------------------------------------------------------------+
@@ -1475,6 +1643,12 @@ int FmmState()
   }
 
 //+------------------------------------------------------------------+
+int ImmState()
+  {
+   return(ListState(g_immLive, g_immLost));
+  }
+
+//+------------------------------------------------------------------+
 // the lists line's word for a built-in list (1.37; live / wait / off
 // until 1.36, from when the lists came from the indicators)
 string StateText(const int st)
@@ -1504,6 +1678,8 @@ bool ListsUpdatedSince(const datetime t)
       return(false);
    if(UsesFmm() && g_fmmLive && g_fmmBeat <= t)
       return(false);
+   if(g_hasIndex && g_immLive && g_immBeat <= t)     // 1.42: IMM's, for the index rows
+      return(false);
    return(true);
   }
 
@@ -1530,9 +1706,12 @@ bool UsesFmm()
   }
 
 //+------------------------------------------------------------------+
-// a BUY (dir +1) / SELL (dir -1) on this pair may alert
+// a BUY (dir +1) / SELL (dir -1) on this pair may alert; an index (1.42)
+// when IMM's momentum points that way, whatever the CSM / FMM mode
 bool Allowed(const int p, const int dir)
   {
+   if(g_rows[p].isIndex)
+      return(InpPairSource == SRC_ALL || (g_immLive && g_rows[p].imm == dir));
    bool c = g_csmLive && g_rows[p].csm == dir;
    bool f = g_fmmLive && g_rows[p].fmm == dir;
    switch(InpPairSource)
@@ -1668,6 +1847,47 @@ bool InAlertWindow()
    if(!NextWindow(now, o, c, e) || now < o)
       return(false);
    return(now < c || VolBusy(c));
+  }
+
+//+------------------------------------------------------------------+
+// row p may alert now (1.42): a pair in the alert window (InAlertWindow);
+// an index, with InpIndexCashOnly, in its cash session, not on a Monday
+// that is off
+bool RowAlertWindow(const int p)
+  {
+   if(!g_rows[p].isIndex || !InpIndexCashOnly || !g_rows[p].ss.hasSess)
+      return(InAlertWindow());
+   return(!MondayOff() && CashOpen(p));
+  }
+
+//+------------------------------------------------------------------+
+// index row p's cash session is open now (1.42): IndexSessions.mqh's
+// LastSession, in exchange time with its daylight saving, weekdays only
+bool CashOpen(const int p)
+  {
+   UpdateServerOffset();
+   g_now = TimeTradeServer();
+   datetime o, c;
+   if(!LastSession(g_rows[p].ss, g_now, o, c))
+      return(false);
+   return(g_now >= o && g_now < c);
+  }
+
+//+------------------------------------------------------------------+
+// "cash session NY 09:30-16:00, open till 23:00 local" (1.42)
+string CashText(const int p)
+  {
+   if(!g_rows[p].ss.hasSess)
+      return("no cash session known, so the pairs' alert hours");
+   UpdateServerOffset();
+   g_now = TimeTradeServer();
+   datetime o, c;
+   string s = "cash session " + SessText(g_rows[p].ss);
+   if(LastSession(g_rows[p].ss, g_now, o, c) && g_now >= o && g_now < c)
+      return(s + ", open till " + TimeToString(PcTime((datetime)((long)c - g_srvOff)), TIME_MINUTES) + " local");
+   if(NextSession(g_rows[p].ss, g_now, o, c))
+      return(s + ", closed; opens " + CandleTime(PcTime((datetime)((long)o - g_srvOff))) + " local");
+   return(s + ", closed");
   }
 
 //+------------------------------------------------------------------+
@@ -2678,8 +2898,9 @@ string CheckNew(const int p, const int t)
    if(g_firstScan && !exists)
       return("start-up");
 
-   // outside the alert window: recorded above, so it doesn't fire when the window opens
-   if(!InAlertWindow())
+   // outside the alert window (an index: its cash session, 1.42): recorded
+   // above, so it doesn't fire when the window opens
+   if(!RowAlertWindow(p))
       return("quiet hours");
 
    // too long after the close to be taken at the next candle's open (1.15): a pair
@@ -2737,6 +2958,7 @@ void LogAlert(const int p, const int t)
    int      dg   = g_rows[p].digits;
    int      dir  = g_cells[k].sigDir;
    datetime sent = TimeGMT();
+   bool     ix   = g_rows[p].isIndex;              // 1.42: csm 0, fmm = IMM's, list_mode "IMM list"
    FileWriteString(h, StringFormat("%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%.0f,%s,%s,%.1f,%s,%s,%s,%s\r\n",
                                    id, IsoTime(sent), IsoTime(TimeLocal()), IsoTime(btUtc),
                                    g_rows[p].name, g_rows[p].sym, TfName(g_tfs[t]), dir > 0 ? "BUY" : "SELL",
@@ -2744,8 +2966,9 @@ void LogAlert(const int p, const int t)
                                    DoubleToString(g_cells[k].sigPx, dg), DoubleToString(g_cells[k].sigHi, dg),
                                    DoubleToString(g_cells[k].sigLo, dg), g_cells[k].sigClose, DoubleToString(g_cells[k].sma, dg),
                                    InpEmaFilter ? DoubleToString(g_cells[k].sigEma, dg) : "", g_cells[k].sigSto,
-                                   DoubleToString(g_cells[k].sigPP, dg), LogList(g_csmLive, g_rows[p].csm),
-                                   LogList(g_fmmLive, g_rows[p].fmm), ModeText()));
+                                   DoubleToString(g_cells[k].sigPP, dg), ix ? "0" : LogList(g_csmLive, g_rows[p].csm),
+                                   ix ? LogList(g_immLive, g_rows[p].imm) : LogList(g_fmmLive, g_rows[p].fmm),
+                                   ix ? "IMM list" : ModeText()));
    FileClose(h);
 
    // tell Ledger at once (1.21), so the panel can show whether it got this one
@@ -2972,6 +3195,8 @@ string ListsShort(const int p, const int dir)
   {
    if(InpPairSource == SRC_ALL)
       return("");
+   if(g_rows[p].isIndex)                       // 1.42
+      return(g_immLive && g_rows[p].imm == dir ? ", IMM" : "");
    bool c = g_csmLive && g_rows[p].csm == dir;
    bool f = g_fmmLive && g_rows[p].fmm == dir;
    if(c && f)
@@ -3003,6 +3228,9 @@ string ListsAgree(const int p, const int dir)
   {
    if(InpPairSource == SRC_ALL)
       return("");
+   if(g_rows[p].isIndex)                       // 1.42: " | IMM up +0.62"
+      return(g_immLive && g_rows[p].imm == dir
+             ? StringFormat(" | IMM %s %+.2f", dir > 0 ? "up" : "down", g_fmmM[p].value) : "");
    string s = "";
    if(g_csmLive && g_rows[p].csm == dir)
       s = (dir > 0) ? "CSM buy" : "CSM sell";
@@ -3184,8 +3412,8 @@ void DrawPanel()
         }
 
    string sto   = InpStochFilter ? StringFormat(" + STO %.0f/%.0f", InpStochLow, InpStochHigh) : "";
-   string title = StringFormat("SMA%d ENGULF%s  |  %d pairs x %d TF  |  %d buy  %d sell",
-                               InpMAPeriod, sto, g_nRows, g_nTf, buys, sells);
+   string title = StringFormat("SMA%d ENGULF%s  |  %d %s x %d TF  |  %d buy  %d sell",
+                               InpMAPeriod, sto, g_nRows, g_hasIndex ? "symbols" : "pairs", g_nTf, buys, sells);
    string lists = ListsLine();
    string info;
    if(g_lastScan == 0)
@@ -3221,6 +3449,7 @@ void DrawPanel()
    string foot   = scroll ? StringFormat("Rows %d-%d of %d  |  mouse wheel or arrows to scroll", first + 1, first + visible, total) : "";
    int    csmSt     = CsmState();
    int    fmmSt     = FmmState();
+   int    immSt     = ImmState();
    bool   listsWarn = (UsesCsm() && csmSt == LIST_OFF) || (UsesFmm() && fmmSt == LIST_OFF);
 
    // width: the grid, or a wider text line
@@ -3272,7 +3501,8 @@ void DrawPanel()
    CreateLabel(PREFIX + "h_d", x + CX(COL_BIAS), y, "D", InpInfoColor,
                "Daily bias now, DailyPivots' rule: price above (\x25B2) / below (\x25BC) today's PP");
    CreateLabel(PREFIX + "h_c", x + CX(COL_CSM), y, "C", InpInfoColor, "CurrencyStrengthMatrix's POTENTIAL TRADES, built in");
-   CreateLabel(PREFIX + "h_f", x + CX(COL_FMM), y, "F", InpInfoColor, "FxMomentumMatrix_H1's UPTRENDS / DOWNTRENDS, built in");
+   CreateLabel(PREFIX + "h_f", x + CX(COL_FMM), y, "F", InpInfoColor, "FxMomentumMatrix_H1's UPTRENDS / DOWNTRENDS, built in"
+               + string(g_hasIndex ? "; on an index, IndexMomentumMatrix's momentum" : ""));
    for(int t = 0; t < g_nTf; t++)
       CreateLabel(PREFIX + "h_t" + IntegerToString(t), x + CX(COL_TF0 + t * TF_PITCH), y, TfName(g_tfs[t]), InpInfoColor,
                   "Click a cell to open that pair on " + TfName(g_tfs[t]));
@@ -3291,10 +3521,20 @@ void DrawPanel()
       color nameClr = (g_rows[p].ok && anyAllowed) ? InpPairColor : InpDimColor;
       CreateLabel(slot + "n", x, y, StringFormat("%-7s", g_rows[p].name), nameClr, PairTip(p));
       CreateLabel(slot + "d", x + CX(COL_BIAS), y, BiasMark(g_rows[p]), BiasColor(g_rows[p]), BiasTip(g_rows[p]));
-      CreateLabel(slot + "c", x + CX(COL_CSM), y, ListMark(csmSt, g_rows[p].csm),
-                  ListColor(csmSt, g_rows[p].csm), ListTip("CurrencyStrengthMatrix's POTENTIAL TRADES", csmSt, g_rows[p].csm, "buy", "sell"));
-      CreateLabel(slot + "f", x + CX(COL_FMM), y, ListMark(fmmSt, g_rows[p].fmm),
-                  ListColor(fmmSt, g_rows[p].fmm), ListTip("FxMomentumMatrix_H1", fmmSt, g_rows[p].fmm, "UPTRENDS", "DOWNTRENDS"));
+      if(g_rows[p].isIndex)                     // 1.42: no CSM list; F = IMM's momentum
+        {
+         CreateLabel(slot + "c", x + CX(COL_CSM), y, "-", InpDimColor,
+                     "CurrencyStrengthMatrix has no indices: IndexMomentumMatrix's momentum (F) decides");
+         CreateLabel(slot + "f", x + CX(COL_FMM), y, ListMark(immSt, g_rows[p].imm),
+                     ListColor(immSt, g_rows[p].imm), ImmTip(p));
+        }
+      else
+        {
+         CreateLabel(slot + "c", x + CX(COL_CSM), y, ListMark(csmSt, g_rows[p].csm),
+                     ListColor(csmSt, g_rows[p].csm), ListTip("CurrencyStrengthMatrix's POTENTIAL TRADES", csmSt, g_rows[p].csm, "buy", "sell"));
+         CreateLabel(slot + "f", x + CX(COL_FMM), y, ListMark(fmmSt, g_rows[p].fmm),
+                     ListColor(fmmSt, g_rows[p].fmm), ListTip("FxMomentumMatrix_H1", fmmSt, g_rows[p].fmm, "UPTRENDS", "DOWNTRENDS"));
+        }
       for(int t = 0; t < g_nTf; t++)
         {
          int k = p * g_nTf + t;
@@ -3316,7 +3556,9 @@ void DrawPanel()
       legendTip += "\x00B7: no setup. ";
    else
       legendTip += "\x25B2 / \x25BC / \x2500: direction up / down / none. ";
-   legendTip += "D: daily bias. C / F: CurrencyStrengthMatrix's / FxMomentumMatrix_H1's list, built in. Grey: not on the lists (no alert).";
+   legendTip += "D: daily bias. C / F: CurrencyStrengthMatrix's / FxMomentumMatrix_H1's list, built in"
+                + string(g_hasIndex ? "; on an index (after the pairs) F is IndexMomentumMatrix's momentum" : "")
+                + ". Grey: not on the lists (no alert).";
    CreateLabel(PREFIX + "legend", x, y, legend, InpInfoColor, legendTip);
    y += g_lineH;
    if(scroll)
@@ -3589,10 +3831,13 @@ string ListsLine()
    if(InpPairSource == SRC_ALL)
       return("Alerts: all pairs" + (InpTlOnly ? " + TL" : "") + " (CSM / FMM lists ignored)");
    int    e = EligibleCount();
-   string s = "Eligible: " + (e < 0 ? "?" : IntegerToString(e)) + "/" + IntegerToString(g_nRows) + " pairs, "
+   string s = "Eligible: " + (e < 0 ? "?" : IntegerToString(e)) + "/" + IntegerToString(g_nRows)
+              + (g_hasIndex ? " symbols, " : " pairs, ")      // 1.42: with index rows
               + RuleShort() + (InpTlOnly ? " + TL" : "")
               + "  |  CSM " + StateText(CsmState())
               + "  |  FMM " + StateText(FmmState());
+   if(g_hasIndex && ImmState() != LIST_LIVE)                  // 1.42: only while it isn't ready
+      s += "  |  IMM " + StateText(ImmState());
    if(ListsPaused())
       s += "  |  PAUSED";
    return(s);
@@ -3662,7 +3907,37 @@ string ListsTip()
           "ready = its H1 / H4 (CSM) or H1 / H2 (FMM) bars have loaded and the list is rebuilt every scan. "
           "loading = those bars are still loading: its alerts wait. "
           "off = still loading after a minute. "
-          "PAUSED = no list to go by, so no alerts." + CheckText());
+          "PAUSED = no list to go by, so no alerts." + IndexListText() + CheckText());
+  }
+
+//+------------------------------------------------------------------+
+// the index rows' rule, for the lists tooltip (1.42)
+string IndexListText()
+  {
+   if(!g_hasIndex)
+      return("");
+   return(StringFormat(" Indices (after the pairs): IndexMomentumMatrix's momentum instead, built in with its own code and defaults "
+                       "(M15 + H1): a BUY alerts at VALUE %+.1f or more, a SELL at %+.1f or less", SesFmm::InpMinValue, -SesFmm::InpMinValue)
+          + (InpIndexCashOnly ? ", in the index's own cash session." : ".")
+          + " IMM " + StateText(ImmState()) + ".");
+  }
+
+//+------------------------------------------------------------------+
+// the F column's tooltip on an index row (1.42)
+string ImmTip(const int p)
+  {
+   string src = "IndexMomentumMatrix (M15 + H1, built in)";
+   int    st  = ImmState();
+   if(st == LIST_WAIT)
+      return(src + ": its data is loading (off after a minute)");
+   if(st == LIST_OFF || !g_fmmM[p].primOk)
+      return(src + ": not available, its data hasn't loaded");
+   string v = StringFormat("VALUE %+.2f", g_fmmM[p].value);
+   if(g_rows[p].imm > 0)
+      return(src + ": up, " + v);
+   if(g_rows[p].imm < 0)
+      return(src + ": down, " + v);
+   return(src + ": flat, " + v + StringFormat(" (needs %.1f either way)", SesFmm::InpMinValue));
   }
 
 //+------------------------------------------------------------------+
@@ -3710,6 +3985,7 @@ string PairTip(const int p)
       return(g_rows[p].name + ": not found at this broker. Tried " + g_rows[p].tried
              + ". Add NAME=BROKERSYMBOL to the pair list.");
    return(g_rows[p].name + (g_rows[p].sym != g_rows[p].name ? " (" + g_rows[p].sym + ")" : "")
+          + (g_rows[p].isIndex ? ", one of IndexMomentumMatrix's indices: " + CashText(p) : "")   // 1.42
           + ". Click a timeframe cell to open that chart.");
   }
 
@@ -3792,7 +4068,14 @@ string CellTip(const int p, const int t)
                            DoubleToString(g_cells[k].sigEma, g_rows[p].digits));
       s += ", " + (age == 0 ? "the last closed candle" : IntegerToString(age) + " candle" + (age == 1 ? "" : "s") + " ago")
            + ". " + TlTip(g_cells[k], g_rows[p].digits) + " Now " + now + ".";
-      if(InpPairSource != SRC_ALL)
+      if(g_rows[p].isIndex)                     // 1.42
+        {
+         if(InpPairSource != SRC_ALL)
+            s += Allowed(p, dir) ? " IMM's momentum points this way." : " IMM's momentum doesn't point this way: no alert.";
+         if(InpIndexCashOnly && g_rows[p].ss.hasSess)
+            s += " Alerts in its " + CashText(p) + ".";
+        }
+      else if(InpPairSource != SRC_ALL)
          s += Allowed(p, dir) ? " On the " + ModeText() + "." : " Not on the " + ModeText() + ": no alert.";
       if(InpTlOnly && g_cells[k].tlState == TL_NONE)
          s += " Alerts are set to trendline breaks only: no alert.";
