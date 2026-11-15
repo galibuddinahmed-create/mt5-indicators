@@ -676,6 +676,15 @@ Versions match `#property version` in each `.mq5`.
 
 ## IndexMomentumMatrix
 
+### 2.08 (2026-11-15)
+- **NOISE column** (Galib's request: insight into solid trends during cash hours, not a signal): how far price has moved from the cash open, in usual moves for this time of day. It is the Noise Area of Zarattini, Aziz & Barbon, "Beat the Market" (Swiss Finance Institute 24-97, 2024).
+  - **Usual move:** the average |move from the open| at each 5-minute step of the session over the last 14 sessions (`InpNoiseDays`).
+  - **Bands:** max(open, last cash close) × (1 + sigma) and min(open, last cash close) × (1 − sigma), so a gap alone doesn't count; `InpNoiseMult` (1.0) scales the band. These are the paper's defaults, untuned.
+  - **Display:** `↑1.8×` bold green / red when outside the noise area, muted inside, `·` while the cash session is closed. The tooltip gives the bands, the time held outside at every 5-minute close, the open, the last close and the gap.
+  - Cash hours only, on M5. VALUE, MOVE, PIVOT and CASH are unchanged.
+- **How often** (Fusion's M15 export, 2022 – 16 Oct 2026, 13,070 sessions; `research/imm_test/noise_freq.js`, frequency only): outside 29% of cash time; a break on 70% of sessions; outside for 2 hours or more on 32%; closing outside on 30%. At 1.5: 16%, 49%, 18%, 17%.
+- Rows are 70 characters (64 before). The math is in the new `Include/IndexNoiseArea.mqh`, shared with IndexMomentumPanel 1.30.
+
 ### 2.07 (2026-10-25)
 - **PIVOT column** (CurrencyStrengthMatrix's and FxMomentumMatrix's pivot feature): the furthest daily Fibonacci pivot today's price has reached in the row's direction.
   - R1–R3 when VALUE is up (today's high), S1–S3 when down (today's low); `—` = not even R1 / S1 yet.
@@ -771,6 +780,10 @@ Versions match `#property version` in each `.mq5`.
 
 ## IndexMomentumPanel
 
+### 1.30 (2026-11-15)
+- **Noise row** in cash hours, under the status chip: IndexMomentumMatrix 2.08's NOISE for this index (`noise ↑1.8×`), and on the right how long it has stayed outside the noise area at every 5-minute close (`held 1h20`, `just out`, `inside`). `cash closed` outside cash hours.
+- Same `Include/IndexNoiseArea.mqh` and the same inputs as IMM (`InpNoiseDays` 14, `InpNoiseMult` 1.0). Only for a symbol with a known cash session.
+
 ### 1.20 (2026-10-25)
 - **Today's pivot level** in the status chip, between the move state and the value: `↑ RUN  pivot R2  +1.21`.
   - It is IMM's PIVOT (and FxMomentumPanel's title-strip pivot): `PivotHit` from `Include/DailyPivotHit.mqh`, same colours and tooltip.
@@ -790,6 +803,12 @@ Versions match `#property version` in each `.mq5`.
   - **Tooltips:** the reason, ADX, +DI / −DI, the stretch and the blend.
   - **Engine:** the same as IndexMomentumMatrix (`Include/IndexMomentumCore.mqh`), with the same inputs and defaults.
   - **Housekeeping:** template-safe like PairStrengthSpread. Object prefix `IMP_`.
+
+## IndexNoiseArea (include)
+
+### 1.00 (2026-11-15)
+- **New:** the cash-hours Noise Area of Zarattini, Aziz & Barbon (2024) on M5 bars, for IndexMomentumMatrix 2.08's NOISE and IndexMomentumPanel 1.30's noise row. `INA_BuildProfile` builds the usual move per 5-minute step from the last `InpNoiseDays` sessions (holidays skipped, early closes only for the steps they traded), once per session; `INA_Update` gives the reading and the time held outside on every refresh.
+- Reads `InpNoiseDays` / `InpNoiseMult` from the including program, like `IndexMomentumCore.mqh`. Needs `IndexSessions.mqh` included first.
 
 ## IndexSessions (include)
 
