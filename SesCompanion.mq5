@@ -17,8 +17,8 @@
 //|  Design notes: docs/SesCompanion.md.                             |
 //+------------------------------------------------------------------+
 #property copyright   "Galib"
-#property version     "1.10"
-#define   SCP_VERSION "1.10"   // keep equal to #property version
+#property version     "1.11"
+#define   SCP_VERSION "1.11"   // keep equal to #property version
 #property description "SmaEngulfScanner's alert hours (the pairs' window and each index's cash session) and today's"
 #property description "economic news for its currencies (MT5's calendar, high and medium impact). Click a row for details."
 #property indicator_chart_window
@@ -653,6 +653,11 @@ long ServerToUtc(const datetime srv)
 void ExportCalendar()
   {
    g_lastExport = TimeLocal();
+   // Right after MT5 starts the server's clock isn't known yet, and the times would come out
+   // as server time instead of UTC: wait for the connection, and take the offset fresh.
+   if(!TerminalInfoInteger(TERMINAL_CONNECTED))
+      return;
+   UpdateServerOffset();
    string codes[];
    int nc = StringSplit(InpPhoneCurrencies, ',', codes);
    datetime today = DayStart(TimeTradeServer());

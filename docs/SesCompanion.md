@@ -1,6 +1,6 @@
 # SesCompanion: design and maintenance notes
 
-Current version: **1.10**, object prefix `SCP_`. One file, `SesCompanion.mq5`. It includes `Include/IndexSessions.mqh` for index names, aliases, cash sessions, daylight saving and its string and date helpers.
+Current version: **1.11**, object prefix `SCP_`. One file, `SesCompanion.mq5`. It includes `Include/IndexSessions.mqh` for index names, aliases, cash sessions, daylight saving and its string and date helpers.
 
 ## Purpose
 
@@ -87,7 +87,7 @@ They make a session spec `LON 07:00-15:00` (`ParseSessSpec`). `LastSession` / `N
 
 ## Phone sync (1.10)
 
-`ExportCalendar` runs at start and every 2 minutes (`EXPORT_EVERY`) when `InpPhoneExport` is on. It is separate from the panel's news read.
+`ExportCalendar` runs at start and every 2 minutes (`EXPORT_EVERY`) when `InpPhoneExport` is on. It is separate from the panel's news read. It skips while MT5 isn't connected and calls `UpdateServerOffset` first (1.11): just after MT5 starts, `TimeTradeServer()` equals `TimeGMT()`, which made the first file's times server time.
 
 - **What:** `CalendarValueHistory` for each of `InpPhoneCurrencies` (default `NOK,SEK,SGD,MXN,ZAR`), from yesterday to 10 days ahead in server dates (`EXPORT_BACK` / `EXPORT_AHEAD`), every importance but none.
 - **File:** `Terminal\Common\Files\SesCompanion\calendar.json`, written to `calendar.tmp` first and then moved over it, so a reader never sees half a file. Rewritten only when the events change, or hourly (`EXPORT_BEAT`) so `generated` stays fresh.

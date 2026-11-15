@@ -23,6 +23,9 @@ Versions match `#property version` in each `.mq5`.
 
 ## SesCompanion
 
+### 1.11 (2026-11-15)
+- **Phone sync fix:** the first save after MT5 started could carry server time instead of UTC (the server's clock offset wasn't known yet), putting the phone's times 2–3 hours late until the next save. It now waits for MT5's connection and takes the offset fresh before each save.
+
 ### 1.10 (2026-11-15)
 - **Phone sync** (Galib's request): saves MT5's calendar for the Market Hours phone app to `Common\Files\SesCompanion\calendar.json` – NOK, SEK, SGD, MXN and ZAR (`InpPhoneCurrencies`, the ones ForexFactory lacks), yesterday to 10 days ahead, every importance but none, with actual / forecast / previous / revised as the calendar shows them and times in UTC.
 - Every 2 minutes; the file is only rewritten when the events change, or hourly so the app can tell the figures are fresh. A Windows task in the market-hours repo (`pc-sync/`) uploads it. Switch off with `InpPhoneExport`.
