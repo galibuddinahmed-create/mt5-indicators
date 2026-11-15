@@ -227,7 +227,7 @@ AUDCHF  ▼ · ▼  ▼       SELL~ 2 ─       ▼       ▼ touch ▼       �
   - **CSM's template** `regular currency pair ltf (clean)` when CSM lists the pair that way (also when FMM does);
   - **FMM's template** `regular currency pair ltf fx (clean)` when only FMM does, and when neither does;
   - one input for each (Fusion only).
-- **Timeframes:** every MT5 timeframe from M1 to W1 has an on/off input; M5 to M30 are on. Each extra timeframe makes the panel 8 characters wider.
+- **Timeframes:** every MT5 timeframe from M1 to W1 has an on/off input; M5 to M30 are on. Since 1.44 the indices also get M3 ("Scan M3 on the indices only", on); the pairs' M3 cells stay empty. Each extra timeframe makes the panel 8 characters wider.
 
 Every rule, input, the list mode's global variables, and a test checklist: [docs/SmaEngulfScanner.md](docs/SmaEngulfScanner.md).
 

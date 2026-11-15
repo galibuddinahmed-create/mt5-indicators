@@ -47,6 +47,8 @@
 //|  is their list, and each alerts in its own cash session.         |
 //|  1.43: an index needs IMM's TODAY to agree too: UP for a BUY,    |
 //|  DOWN for a SELL (IndexCashTrend.mqh, cash hours only).          |
+//|  1.44: M3 for the indices only (InpIndexM3, on): the pairs' M3   |
+//|  cells stay empty and are never scanned.                         |
 //|  Pivot stop (1.09): no signal once the day's high reached its    |
 //|  Fibonacci R3 or its low its S3 (DailyPivots' levels).           |
 //|  EMA filter (1.11): a BUY's trigger closes above the M30 EMA 200 |
@@ -92,8 +94,8 @@
 //|  Design notes: docs/SmaEngulfScanner.md.                         |
 //+------------------------------------------------------------------+
 #property copyright   "Galib"
-#property version     "1.43"
-#define   SES_VERSION   "1.43"   // keep equal to #property version: the heartbeat tells Ledger which copy runs
+#property version     "1.44"
+#define   SES_VERSION   "1.44"   // keep equal to #property version: the heartbeat tells Ledger which copy runs
 #property description "The 28 FX pairs, the SGD, gold, ZAR and MXN pairs and IMM's indices on the timeframes you pick: pullbacks to the SMA 20, then an engulfing or outside bar"
 #property description "in the daily bias' direction (CandleSetups' rules), with StochDivergence's blue line at or below 20 (BUY) /"
 #property description "at or above 80 (SELL), and below / above 50 on the signal candle. Alerts on a new one, optionally"
@@ -148,6 +150,7 @@ input group "Timeframes"
 input bool  InpM1  = false;                // Scan M1
 input bool  InpM2  = false;                // Scan M2
 input bool  InpM3  = false;                // Scan M3
+input bool  InpIndexM3 = true;             // Scan M3 on the indices only (1.44; "Scan M3" does the pairs too)
 input bool  InpM4  = false;                // Scan M4
 input bool  InpM5  = true;                 // Scan M5
 input bool  InpM6  = true;                 // Scan M6
@@ -486,6 +489,7 @@ const int InpRangeMinutes = 30;       // IndexMomentumMatrix's InpRangeMinutes (
 #define CELL_TREND    2            // no setup: the direction only
 #define CELL_TOUCH    3            // direction on, price at the SMA, no trigger yet
 #define CELL_SIGNAL   4            // trigger after a touch, in the direction
+#define CELL_OFF      5            // 1.44: not scanned: M3 on a pair with InpIndexM3 alone
 
 // trendline break in a signal's pattern (1.24)
 #define TL_NONE       0
@@ -565,6 +569,7 @@ PairRow         g_rows[];
 Cell            g_cells[];               // row * g_nTf + timeframe
 int             g_nRows        = 0;
 int             g_nTf          = 0;
+bool            g_m3Index      = false;  // 1.44: M3 is in the grid for the index rows only (InpIndexM3)
 int             g_pending      = 0;
 int             g_retries      = 0;
 int             g_timerSeconds = 0;
@@ -640,28 +645,8 @@ long            g_origMouseScroll, g_origKeyboard, g_origMouseMove, g_origWheel;
 //+------------------------------------------------------------------+
 int OnInit()
   {
-   ArrayResize(g_tfs, 0);
-   AddTf(InpM1,  PERIOD_M1);
-   AddTf(InpM2,  PERIOD_M2);
-   AddTf(InpM3,  PERIOD_M3);
-   AddTf(InpM4,  PERIOD_M4);
-   AddTf(InpM5,  PERIOD_M5);
-   AddTf(InpM6,  PERIOD_M6);
-   AddTf(InpM10, PERIOD_M10);
-   AddTf(InpM12, PERIOD_M12);
-   AddTf(InpM15, PERIOD_M15);
-   AddTf(InpM20, PERIOD_M20);
-   AddTf(InpM30, PERIOD_M30);
-   AddTf(InpH1,  PERIOD_H1);
-   AddTf(InpH2,  PERIOD_H2);
-   AddTf(InpH3,  PERIOD_H3);
-   AddTf(InpH4,  PERIOD_H4);
-   AddTf(InpH6,  PERIOD_H6);
-   AddTf(InpH8,  PERIOD_H8);
-   AddTf(InpH12, PERIOD_H12);
-   AddTf(InpD1,  PERIOD_D1);
-   AddTf(InpW1,  PERIOD_W1);
-   g_nTf = ArraySize(g_tfs);
+   g_m3Index = (!InpM3 && InpIndexM3 && InpIndices);   // 1.44: dropped again below if the broker has no index
+   BuildTfs(InpM3 || g_m3Index);
 
    if(g_nTf == 0)
      {
@@ -725,6 +710,16 @@ int OnInit()
    ParseSymbols();
    ArrayFree(g_bkName);
    ArrayFree(g_bkUpper);
+   if(g_m3Index && !g_hasIndex)                // 1.44: no index rows, so no M3 column
+     {
+      g_m3Index = false;
+      BuildTfs(InpM3);
+      if(g_nTf == 0)
+        {
+         Print("SmaEngulfScanner: turn on at least one timeframe (M3 on the indices only, and this broker has none of them).");
+         return(INIT_PARAMETERS_INCORRECT);
+        }
+     }
    InitLists();
 
    ArrayResize(g_cells, g_nRows * g_nTf);
@@ -732,7 +727,7 @@ int OnInit()
       for(int t = 0; t < g_nTf; t++)
         {
          int k = p * g_nTf + t;
-         g_cells[k].state      = g_rows[p].ok ? CELL_LOADING : CELL_NA;
+         g_cells[k].state      = CellOff(p, t) ? CELL_OFF : (g_rows[p].ok ? CELL_LOADING : CELL_NA);
          g_cells[k].trend      = 0;
          g_cells[k].slope      = 0;
          g_cells[k].sma        = 0.0;
@@ -912,6 +907,8 @@ void OnChartEvent(const int id, const long &lparam, const double &dparam, const 
       t = (int)StringToInteger(StringSubstr(part, 1));
    if(t < 0 || t >= g_nTf)
       t = 0;
+   if(CellOff(p, t))                          // 1.44: a pair's empty M3 cell opens the next timeframe
+      t = (t + 1 < g_nTf) ? t + 1 : 0;
    string source = "";
    OpenChart(g_rows[p].sym, g_tfs[t], TemplateFor(p, t, source));
   }
@@ -2065,6 +2062,8 @@ void Scan()
 
       for(int t = 0; t < g_nTf; t++)
         {
+         if(CellOff(p, t))                     // 1.44: M3 on a pair with "M3 on the indices only"
+            continue;
          // shift 0 (forming) back to the oldest bar the SMA needs; r[need-1] is the forming candle
          if(CopyRates(g_rows[p].sym, g_tfs[t], 0, need, r) != need)
            {
@@ -3539,7 +3538,9 @@ void DrawPanel()
                + string(g_hasIndex ? "; on an index, IndexMomentumMatrix's momentum" : ""));
    for(int t = 0; t < g_nTf; t++)
       CreateLabel(PREFIX + "h_t" + IntegerToString(t), x + CX(COL_TF0 + t * TF_PITCH), y, TfName(g_tfs[t]), InpInfoColor,
-                  "Click a cell to open that pair on " + TfName(g_tfs[t]));
+                  (g_m3Index && g_tfs[t] == PERIOD_M3)       // 1.44
+                  ? "M3, scanned on the indices only (\"Scan M3 on the indices only\"). Click an index's cell to open it on M3"
+                  : "Click a cell to open that pair on " + TfName(g_tfs[t]));
    y += g_lineH;
 
    // rows are named by screen slot, so scrolling only changes their text and colour
@@ -3739,6 +3740,43 @@ void AddTf(const bool on, const ENUM_TIMEFRAMES tf)
    int n = ArraySize(g_tfs);
    ArrayResize(g_tfs, n + 1);
    g_tfs[n] = tf;
+  }
+
+//+------------------------------------------------------------------+
+// the grid's timeframes, in order; m3 = an M3 column (InpM3, or since
+// 1.44 InpIndexM3 for the index rows alone)
+void BuildTfs(const bool m3)
+  {
+   ArrayResize(g_tfs, 0);
+   AddTf(InpM1,  PERIOD_M1);
+   AddTf(InpM2,  PERIOD_M2);
+   AddTf(m3,     PERIOD_M3);
+   AddTf(InpM4,  PERIOD_M4);
+   AddTf(InpM5,  PERIOD_M5);
+   AddTf(InpM6,  PERIOD_M6);
+   AddTf(InpM10, PERIOD_M10);
+   AddTf(InpM12, PERIOD_M12);
+   AddTf(InpM15, PERIOD_M15);
+   AddTf(InpM20, PERIOD_M20);
+   AddTf(InpM30, PERIOD_M30);
+   AddTf(InpH1,  PERIOD_H1);
+   AddTf(InpH2,  PERIOD_H2);
+   AddTf(InpH3,  PERIOD_H3);
+   AddTf(InpH4,  PERIOD_H4);
+   AddTf(InpH6,  PERIOD_H6);
+   AddTf(InpH8,  PERIOD_H8);
+   AddTf(InpH12, PERIOD_H12);
+   AddTf(InpD1,  PERIOD_D1);
+   AddTf(InpW1,  PERIOD_W1);
+   g_nTf = ArraySize(g_tfs);
+  }
+
+//+------------------------------------------------------------------+
+// pair row p's cell on timeframe t isn't scanned (1.44): the M3 column
+// is there for the index rows alone (InpIndexM3 without InpM3)
+bool CellOff(const int p, const int t)
+  {
+   return(g_m3Index && !g_rows[p].isIndex && g_tfs[t] == PERIOD_M3);
   }
 
 //+------------------------------------------------------------------+
@@ -4080,6 +4118,7 @@ string CellText(const Cell &c)
      {
       case CELL_LOADING: return("\x00B7\x00B7");
       case CELL_NA:      return("n/a");
+      case CELL_OFF:     return("");         // 1.44
       case CELL_SIGNAL:  return((c.sigDir > 0 ? "BUY" : "SELL") + TlMark(c) + (c.sigAge > 0 ? " " + IntegerToString(c.sigAge) : ""));
       case CELL_TOUCH:   return(c.trend > 0 ? "\x25B2 touch" : "\x25BC touch");
      }
@@ -4101,6 +4140,7 @@ color CellColor(const int p, const Cell &c)
      {
       case CELL_LOADING:
       case CELL_NA:
+      case CELL_OFF:
          return(InpDimColor);
       case CELL_SIGNAL:
          if(!Notifies(p, c))
@@ -4124,6 +4164,9 @@ string CellTip(const int p, const int t)
    string sma = StringFormat("SMA%d ", InpMAPeriod);
    if(g_cells[k].state == CELL_NA)
       return(pre + "not found at this broker");
+   if(g_cells[k].state == CELL_OFF)            // 1.44
+      return(pre + "not scanned: M3 is on for the indices only (\"Scan M3 on the indices only\"). "
+             "\"Scan M3\" scans the pairs on M3 too. Click to open " + g_rows[p].name + " on the next timeframe.");
    if(g_cells[k].state == CELL_LOADING)
       return(pre + "history loading");
 

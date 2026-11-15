@@ -163,6 +163,12 @@ Versions match `#property version` in each `.mq5`.
 
 ## SmaEngulfScanner
 
+### 1.44 (2026-11-15)
+- **M3 for the indices only** (Galib's request; "Scan M3 on the indices only", `InpIndexM3`, on). An M3 column sits before M5. The index rows are scanned and alert on it with the same rules; the pairs' M3 cells stay empty and are never scanned, so their signals and alerts don't change.
+  - **"Scan M3"** (`InpM3`) still scans every row on M3. Without index rows there's no M3 column.
+  - **Panel:** 8 timeframes by default, so rows are 78 characters (70 before).
+- **Not replayed on M3.** A check on Fusion's M1 bars found an index candle covers the same share of its day as an FX candle on the same timeframe (M3 7.5% against 7.2%), and index spreads take a bigger part of an M3 candle; Galib chose to add it.
+
 ### 1.43 (2026-11-15)
 - **An index needs IMM's TODAY to agree too** (Galib's choice: both must agree). A BUY alerts only when IMM's momentum is up (VALUE +0.5 or more) and TODAY reads UP: price above the high of the cash session's first 30 minutes and above the session VWAP. A SELL needs down and DOWN.
   - **The rule:** `Include/IndexCashTrend.mqh`, included unchanged, the same reading as IMM 2.09's TODAY column.
