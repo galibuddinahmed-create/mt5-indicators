@@ -21,6 +21,14 @@ Versions match `#property version` in each `.mq5`.
 - **Inputs:** minutes before (10), rollover time (17:00 New York), also delete pending orders (off), max slippage (30 points), pop-up (on), push (on).
 - **`deploy.ps1`** now deploys `Experts\*.mq5` to `MQL5\Experts` as well.
 
+## SesCompanion
+
+### 1.00 (2026-11-15)
+- **New, Galib's request:** a companion panel for SmaEngulfScanner, top right by default.
+- **When SES alerts:** the pairs' alert window (SES's inputs copied: 07:00–15:00 London, Monday to Friday) and each SES index's cash session (SES 1.42's list, found with its lookup), `OPEN` / `closed` with the time left to close or until it opens. Sessions and daylight saving come from `IndexSessions.mqh`.
+- **News:** today's high and medium-impact events from MT5's economic calendar for SES's 11 currencies, actual against forecast once out, a countdown before. Read every 60 s, every 10 s just after an event until its actual is in.
+- **Click a row** for a detail box (FXVolIndex 1.03's style). Display only: no alerts, files or global variables. Prefix `SCP_`.
+
 ## BandReversalScanner
 
 ### 1.06 (2026-11-12)

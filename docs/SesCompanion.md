@@ -1,0 +1,157 @@
+# SesCompanion: design and maintenance notes
+
+Current version: **1.00**, object prefix `SCP_`. One file, `SesCompanion.mq5`. It includes `Include/IndexSessions.mqh` for index names, aliases, cash sessions, daylight saving and its string and date helpers.
+
+## Purpose
+
+Galib asked (15 November 2026) for a companion dashboard on the right side of the chart, beside SmaEngulfScanner's panel (top left). It shows two things:
+
+- **When SES alerts.** The pairs' alert window, and each index's cash session (SES 1.42's index hours). Each row is open or closed, with the time left to close or until it opens. For the pairs he wanted "just the SES session when the setups will be alerted", not the four FX sessions.
+- **Today's economic news** for SES's currencies (USD, EUR, GBP, JPY, AUD, NZD, CAD, CHF, SGD, ZAR, MXN) from MT5's built-in calendar. High and medium impact by default. Released events show the actual against the forecast; coming ones a countdown.
+
+His choices: high and medium impact, today both released and coming, and no alerts (display only). It's a separate indicator, so SmaEngulfScanner (the forward test) doesn't change.
+
+## The panel
+
+```
+▌SES HOURS + NEWS                              Mon 17 Nov 14:42 ›
+ WHEN SES ALERTS
+ PAIRS   OPEN  LON 07:00-15:00                    closes 4h18 ›
+ US500   closed  NY 09:30-16:00                    opens 2h48 ›
+ GER40   OPEN  EU 09:00-17:30                      closes 4h48 ›
+ ...
+ NEWS today, high + medium                                   12
+ 11:00 ● GBP  CPI y/y                           3.4% f 3.2% ›
+ 17:30 · USD  Retail Sales m/m                      in 2h48 ›
+```
+
+- **Place and size:** top right (`InpCorner` `CORNER_RIGHT_UPPER`, `InpX` / `InpY`). It is 48 characters wide (`CONTENT_CHARS`), so it fits beside SES's 70 at 150% scaling. The figures are right-aligned at character 46 (`FIG_RIGHT`) in the small font; the click mark is at 47.
+- **Style:** Galib's "dashboards in words" rule from FXVolIndex 1.03. Rows are led by words with each row's figure at its right, and a click opens a detail box under the panel (or above it when it doesn't fit). There are no hover-only details.
+- **Click mark:** a dim `›`, or an accent `‹` while that row's box is open. Clicking the same row or the box's `×` closes it.
+- **Timer:** 1 s, for the countdowns and the clock.
+
+### Hours rows (`DrawHourRow`, `RowOpen`)
+
+| Part | Meaning |
+|---|---|
+| Name | `PAIRS` (the alert window), then each SES index the broker has, in `SES_INDICES` order |
+| Word | `OPEN` (green, bold), `OPEN, no quotes` (amber: an open session without a quote for 15 min, `IXS_QUOTE_STALE`, likely a holiday), `closed` (grey), `ANY TIME` (the window or cash-only is off) |
+| Session | exchange-time spec, e.g. `LON 07:00-15:00`, `NY 09:30-16:00` (`SessText`) |
+| Figure | `closes 4h18` while open (amber in the last 30 min); `opens 2h48` within 12 hours, else `opens Mon 11:00` on the local clock |
+| Box | the session in exchange time and on the local clock, now / next, the broker symbol, and what SES does then |
+
+### News rows (`DrawNewsRow`, `NewsFig`)
+
+| Part | Meaning |
+|---|---|
+| Time | local clock; `day` (all-day event), `tent` (tentative), `-` (no time) |
+| Mark | red `●` high impact, `·` medium |
+| Currency | bold while a high-impact event is still to come |
+| Name | cut with `…` to fit beside the figure |
+| Figure | released: the actual and `f` forecast, green / red by the calendar's impact on the currency (`impact_type`); coming: `in 2h48` (amber in the last 15 min); `due` while an expected actual hasn't come in; `out` for events with no numbers (speeches) |
+| Box | name, country, impact, time (local and MT5), countdown, actual (good / bad for the currency), forecast, previous (and revised), the source page |
+
+- **Order:** by time, then the more important first.
+- **Which rows:** at most `InpNewsRows` (14). The list starts `InpNewsPast` (3) released events above the first one still to come. When there are more, ▲ / ▼ in the news heading scroll 3 rows, and the heading shows `n (first-last)`.
+
+## Where the data comes from
+
+### The pairs' alert window (copy of SES)
+
+SES's inputs with the same names and defaults:
+- `InpAlertWindow` (on), `InpMondays` (on);
+- `InpLondonOpen` 08:00, `InpStartMinutes` 60;
+- `InpLondonClose` 16:00, `InpStopBefore` 60.
+
+They make a session spec `LON 07:00-15:00` (`ParseSessSpec`). `LastSession` / `NextSession` from `IndexSessions.mqh` then give London's daylight saving and weekdays. With `InpMondays` off, a window that opens on a Monday in London is skipped (`MondayOff`, `LastRowSession`, `NextRowSession`). One indicator can't read another's inputs, so a change on SES's chart must be made here too; the About box says so.
+
+### Index sessions (copy of SES)
+
+- **Which indices:** `SES_INDICES` is SES 1.42's list (IndexMomentumMatrix's default indices).
+- **Lookup:** `ResolveIndex` copies SES's `ResolveIndexRow`, with `TrySymbol`, `ScanSymbol`, `AddCand` and `LoadBrokerSymbols`. It tries the name, then IndexSessions' canonical name and aliases, each with `InpSymbolSuffix` and bare, then any broker suffix. Indices the broker lacks are left out with one Experts-log line.
+- **Sessions:** `g_kSess[known]`, with SES's `CashOpen` rule: open while server time is inside the session on an exchange weekday. "OPEN" here means SES can alert that index now. `InpIndexCashOnly` off shows `ANY TIME` (SES then uses the pairs' hours).
+
+### News (MT5's economic calendar)
+
+- **Fetch** (`FetchNews`): `CalendarValueHistory(values, from, to, NULL, ccy)` for each of the 11 currencies. The window is from today's local midnight to the next, converted to server time, because the calendar's times are trade-server time. Gold has no calendar; EUR covers every euro-area country.
+- **Details:** `CalendarEventById` (name, importance, unit, multiplier, digits, time mode, source URL) and `CalendarCountryById` (code). Values are `long` × 10^6, with `LONG_MIN` meaning none (`ValText` formats them with K / M / B / T and %).
+- **Importance:** `InpMinImportance`, high + medium by default (`CALENDAR_IMPORTANCE_MODERATE` and up).
+- **Refresh** (`NeedFetch`):
+  - every 60 s (`FETCH_EVERY`);
+  - every 10 s (`FETCH_FAST`) while the calendar can't be read;
+  - every 10 s for 10 minutes after an event whose actual is still due (`FAST_FOR`);
+  - and at local midnight, when the day turns over and the scroll resets.
+- **Calendar not ready:** the news heading says `calendar loading` (amber), and one line goes to the Experts log until it can be read.
+
+## Inputs
+
+| Group | Input | Default | Notes |
+|---|---|---|---|
+| SmaEngulfScanner's alert hours | `InpAlertWindow`, `InpMondays`, `InpLondonOpen`, `InpLondonClose`, `InpStartMinutes`, `InpStopBefore` | on, on, 08:00, 16:00, 60, 60 | copies of SES's; keep them equal |
+| | `InpIndices` | on | SES's indices the broker has |
+| | `InpIndexCashOnly` | on | as SES's: off = indices in the pairs' hours |
+| | `InpSymbolSuffix` | "" | for the index lookup |
+| News | `InpNews` | on | |
+| | `InpMinImportance` | high and medium | or high only, or all |
+| | `InpNewsRows` | 14 | rows shown; the rest scroll |
+| | `InpNewsPast` | 3 | released events kept above the coming ones |
+| Display | `InpCorner`, `InpX`, `InpY`, `InpFontSize`, `InpBgColor`, `InpAccentColor` | top right, 10, 20, 9, dark, blue | FXVolIndex's look |
+
+## Names it uses in the terminal
+
+| Name | What |
+|---|---|
+| `SCP_*` | chart objects (panel `SCP_bg`, title `SCP_hd_*`, hours rows `SCP_h<i>_*`, news rows `SCP_n<i>_*`, scroll `SCP_up` / `SCP_dn`, box `SCP_d_*`); deleted when it is removed |
+| Market Watch | the resolved indices are selected (SES selects them too) |
+
+No global variables, files, alerts or pushes.
+
+## Code map
+
+| Section | Functions |
+|---|---|
+| Lifecycle | `OnInit`, `OnDeinit`, `OnCalculate` (does nothing), `OnTimer`, `OnChartEvent` |
+| Rows | `BuildRows`; index lookup `LoadBrokerSymbols`, `TrySymbol`, `ScanSymbol`, `AddCand`, `ResolveIndex` (copies of SES) |
+| Sessions | `MondayOff`, `LastRowSession`, `NextRowSession`, `RowOpen`, `NoQuotes`; `IndexSessions.mqh`'s `ParseSessSpec`, `LastSession`, `NextSession`, `UpdateServerOffset`, `SessText` |
+| Time text | `LocalOff`, `ToLocal`, `Left`, `DateText`, `LocalWhen`, `Pad`, `Cut` |
+| News | `MinImportance`, `ImpOf`, `FetchNews`, `NeedFetch`, `ValText`, `NewsTime`, `NewsFig`, `NewsFirst`, `NewsById` |
+| Clicks | `OnPanelClick` |
+| Drawing | `MeasureFont`, `CX`, `Mix`, `MakeLabel`, `MakeRect`, `Fig`, `Mark`, `DrawPanel`, `DrawHourRow`, `DrawNewsRow` |
+| Detail box | `DL`, `KV`, `DLWrap`, `DetAbout`, `DetHours`, `DetNews`, `DrawDetail` |
+
+## Keeping it in sync
+
+- **SmaEngulfScanner:**
+  - its alert-window inputs and defaults;
+  - `SES_INDICES`, the index lookup (`ResolveIndexRow` and helpers);
+  - the cash-session rule (`CashOpen`, `InpIndexCashOnly`).
+
+  If SES's alert hours, index list or index rules change, change them here too.
+- **IndexSessions.mqh:** sessions, aliases and daylight saving come from there, shared with SES and IMM; a change there reaches this panel.
+- **FXVolIndex 1.03:** the panel's look and its click / detail-box code come from there.
+
+## Design decisions
+
+| Decision | Why |
+|---|---|
+| A separate indicator, not part of SES | SES's rules are frozen for the forward test, and its panel is already 70 characters wide. A companion on the other side adds the information without touching SES. |
+| The pairs' row is SES's alert window, not the four FX sessions | Galib's answer: "just the SES session when the setups will be alerted". |
+| Copies of SES's inputs | MT5 indicators can't read each other's inputs. Copying SES's names and defaults keeps them equal out of the box; the About box warns that changes must be made in both. |
+| MT5's built-in calendar | No web access or files needed. It is MetaQuotes' calendar, the same one as Toolbox > Calendar, and it carries actual / forecast / previous and the impact direction. |
+| High + medium, today, no alerts | Galib's choices. |
+| Times on the local clock | Galib reads times in UAE time; the detail boxes also give exchange / MT5 time. |
+
+## Testing a change
+
+No way to run MT5 from here: compile cleanly with `deploy.ps1`, then check on a chart.
+
+1. `deploy.ps1 -Name SesCompanion` ends with `0 errors, 0 warnings` in every terminal.
+2. **Placement:** add it to SES's chart. The panel sits top right, beside SES's, without overlapping on Galib's usual chart width.
+3. **Pairs row:** in UK winter time it reads `OPEN … closes …` between 11:00 and 19:00 UAE and `closed … opens …` outside, as SES's info line says. At the weekend it says `opens Mon 11:00`.
+4. **Index rows:** Fusion shows 11 (no EU50), FTMO its `.cash` ones. US500 opens 17:30 UAE (09:30 New York) and closes 00:00. Its box shows the session in both times and the symbol.
+5. **News:**
+   - Today's high / medium events for those currencies match Toolbox > Calendar at the same times on the local clock.
+   - A released one shows the actual with `f` forecast; a coming one counts down.
+   - After a release, the actual appears within about a minute.
+   - With more than 14 events the arrows scroll.
+6. **Remove it:** no `SCP_` objects are left.
