@@ -147,7 +147,7 @@ They make a session spec `LON 07:00-15:00` (`ParseSessSpec`). `LastSession` / `N
   - its alert-window inputs and defaults;
   - `SES_INDICES`, the index lookup (`ResolveIndexRow` and helpers);
   - the cash-session rule (`CashOpen`, `InpIndexCashOnly`);
-  - the news currencies (`g_ccy`, `CCY_N`): the currencies of SES's pairs, gold left out (it has no calendar).
+  - the news currencies (`g_ccy`, `CCY_N`): the currencies of SES's pairs, gold and silver left out (no calendar).
 
   If SES's alert hours, index list or index rules change, change them here too.
 - **IndexSessions.mqh:** sessions, aliases and daylight saving come from there, shared with SES and IMM; a change there reaches this panel.

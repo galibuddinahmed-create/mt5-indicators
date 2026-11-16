@@ -27,7 +27,8 @@
 //|   showed, for the title tooltip), FMM_PIVOT (true = PIVOT column),|
 //|   ENUM_FMM_SCHEME, InpTFMode (IMM_TF_FIXED) and these             |
 //|   inputs: InpSymbols, InpExtraPairs (1.12: the SGD pairs and gold |
-//|   after the list), InpSymbolSuffix, the momentum and move-        |
+//|   after the list; 1.15: XAGUSD too), InpSymbolSuffix, the         |
+//|   momentum and move-                                              |
 //|   state inputs IndexMomentumCore.mqh reads, InpCorner, InpX, InpY,|
 //|   InpFontSize, InpRowHeight, InpScheme, InpBarFull, InpOpenTF,    |
 //|   InpOpenTemplate, InpRefreshSec, InpDebugLog. It includes        |
@@ -37,7 +38,7 @@
 //|   them.                                                           |
 //|   Design notes: docs/FxMomentumMatrix.md.                         |
 //+------------------------------------------------------------------+
-#define MAX_ROWS      48        // 40 until 1.12; the 28 + 14 extra pairs were 42 in 1.13, + 10 are 38 since 1.14
+#define MAX_ROWS      48        // 40 until 1.12; the 28 + 14 extra pairs were 42 in 1.13, + 10 38 in 1.14, + 11 39 since 1.15
 #define MAX_DISP      52        // list items: every pair, two section titles, "none" for an empty section
 #define LOAD_TIMEOUT  60        // s; after this, show the rows that did load (IMM's)
 #define CLOSE_SECONDS 5         // recalc every second in the first N seconds of each minute (1.11)
@@ -440,12 +441,12 @@ void InitRow(FxRow &r)
   }
 //+------------------------------------------------------------------+
 //| InpSymbols -> rows; then, with InpExtraPairs (1.12), the SGD      |
-//| pairs and gold (1.13 also the ZAR and MXN pairs) this broker      |
-//| has (FMM_EXTRA; any it lacks are left out, not shown as "without  |
-//| data"). FMM_EXTRA = CurrencyStrengthExtra's g_pairsX, and         |
-//| SmaEngulfScanner's SES_EXTRA is a copy: change all three.         |
+//| pairs and gold (1.13 also the ZAR and MXN pairs; 1.15 XAGUSD) this|
+//| broker has (FMM_EXTRA; any it lacks are left out, not shown as    |
+//| "without data"). FMM_EXTRA = CurrencyStrengthExtra's g_pairsX,    |
+//| and SmaEngulfScanner's SES_EXTRA is a copy: change all three.     |
 //+------------------------------------------------------------------+
-#define FMM_EXTRA "AUDSGD,CHFSGD,EURSGD,GBPSGD,NZDSGD,SGDJPY,USDSGD,XAUUSD,XAUEUR,XAUAUD"
+#define FMM_EXTRA "AUDSGD,CHFSGD,EURSGD,GBPSGD,NZDSGD,SGDJPY,USDSGD,XAUUSD,XAUEUR,XAUAUD,XAGUSD"
 
 void ParseSymbols()
   {

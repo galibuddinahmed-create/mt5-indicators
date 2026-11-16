@@ -169,6 +169,10 @@ Versions match `#property version` in each `.mq5`.
 
 ## SmaEngulfScanner
 
+### 1.47 (2026-11-16)
+- **XAGUSD (silver)** (Galib's request), with CurrencyStrengthMatrix 3.20 and FxMomentumMatrix 1.15: a row after the gold pairs under "Add the SGD pairs, gold and XAGUSD", with both lists like the other pairs. 39 pair rows on Fusion, 33 on FTMO.
+- Silver is measured against the 8 alone, so no other pair's list changes; the rules are unchanged. Not replayed.
+
 ### 1.46 (2026-11-16)
 - **ZAR and MXN pairs removed** (Galib's request: USDZAR, EURZAR, USDMXN, EURMXN), with CurrencyStrengthMatrix 3.11 and FxMomentumMatrix 1.14. "Add the SGD pairs and gold" is back to its 1.40 list: 38 pair rows on Fusion, 32 on FTMO.
 - Each extra currency is measured against the 8 alone, so no other pair's list changes; the rules are unchanged. On the 1.41 replay the 4 pairs gave 0.7 alerts a day of 13.8.
@@ -576,6 +580,9 @@ Versions match `#property version` in each `.mq5`.
 
 `FxMomentumMatrix_H1.mq5` and, since 1.08, `FxMomentumMatrix_HTF.mq5`, with their code in `Include/FxMomentumMatrix.mqh` and one version number. 1.00–1.05 also had `FxMomentumMatrix_M30.mq5`, which shared that include and the version number.
 
+### 1.15 (2026-11-16)
+- **XAGUSD (silver)** (Galib's request) joins `FMM_EXTRA` after the gold pairs, in both versions; the input reads "Add the SGD pairs, gold and XAGUSD (those the broker has)". Every other row and `FMMH1_L_<PAIR>` value is as before. Not tested on exports as the SGD / gold pairs were.
+
 ### 1.14 (2026-11-16)
 - **The ZAR and MXN pairs removed** (Galib's request), in both versions: `FMM_EXTRA` is back to the SGD pairs and gold, and the input reads "Add the SGD pairs and gold (those the broker has)". Every other row and `FMMH1_L_<PAIR>` value is as before. `MAX_ROWS` stays 48.
 
@@ -910,6 +917,10 @@ Removed in IndexMomentumMatrix 2.09 / IndexMomentumPanel 1.40 (Galib dropped NOI
 
 ## CurrencyStrengthMatrix
 
+### 3.20 (2026-11-16)
+- **XAG (silver) as a row** (Galib's request), from XAGUSD; its other 7 comparisons are filled through USD, as gold's missing ones are. XAGUSD can appear in POTENTIAL TRADES. The input reads "Add SGD, gold and silver".
+- No other value changes: each extra currency is measured against the 8 alone. Not tested on exports as the SGD / gold pairs were.
+
 ### 3.11 (2026-11-16)
 - **ZAR and MXN removed** (Galib's request): the extra rows are SGD and XAU again, and POTENTIAL TRADES no longer lists USDZAR, EURZAR, USDMXN or EURMXN. The input reads "Add SGD and gold".
 - No other value changes: each extra currency is measured against the 8 alone, and the 8 never see the extras.
@@ -972,6 +983,9 @@ Removed in IndexMomentumMatrix 2.09 / IndexMomentumPanel 1.40 (Galib dropped NOI
 
 ## PairStrengthSpread
 
+### 1.43 (2026-11-16)
+- **XAGUSD too**, with CurrencyStrengthMatrix 3.20's numbers.
+
 ### 1.42 (2026-11-16)
 - **ZAR and MXN removed** with CurrencyStrengthMatrix 3.11: on a ZAR or MXN chart it says "not a major FX pair", as on any other exotic.
 
@@ -999,6 +1013,9 @@ Removed in IndexMomentumMatrix 2.09 / IndexMomentumPanel 1.40 (Galib dropped NOI
 - Added to the repo (2026-10-16). Strength engine shared by CurrencyStrengthMatrix and PairStrengthSpread: resolves the 28 pairs, ATR-normalized log-returns, z-score per bar, EMA across bars, H1 + H4 blend or chart timeframe. Values stay hidden until every pair has loaded (60 s timeout).
 
 ## CurrencyStrengthExtra (include)
+
+### 2026-11-16 (CSM 3.20)
+- **XAG (silver)** joins SGD and XAU (`CSX_COUNT` 3, `CCY_ALL` 11). Real pair XAGUSD, appended to `g_pairsX` so the first 10 keep their unified index (`CSX_PAIRS` 11, `CSX_LINKS` 24, `CSX_PAIR_TOTAL` 39); the other 7 comparisons are filled through USD. `CSX_PairLabel` names its filled pairs XAG first (XAGEUR).
 
 ### 2026-11-16 (CSM 3.11)
 - **ZAR and MXN removed** (Galib's request): `CSX_COUNT` 2, `CCY_ALL` 10, `CSX_PAIRS` 10, `CSX_LINKS` 16, `CSX_PAIR_TOTAL` 38, as in CSM 3.00. SGD and XAU are unchanged and keep their unified pair index.
