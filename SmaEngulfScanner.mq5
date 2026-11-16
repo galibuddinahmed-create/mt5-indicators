@@ -56,6 +56,8 @@
 //|  1.48: on the index rows a pip is 0.01% of the candle's close    |
 //|  (InpIndexPipPct), so the 2-pip engulfing tolerance is about     |
 //|  what it is on the pairs; it was 0.02 points on JPN225.          |
+//|  1.49: M3 on the indices off by default (InpM3Indices, which     |
+//|  replaces InpIndexM3 so a saved "on" doesn't keep it).           |
 //|  Pivot stop (1.09): no signal once the day's high reached its    |
 //|  Fibonacci R3 or its low its S3 (DailyPivots' levels).           |
 //|  EMA filter (1.11): a BUY's trigger closes above the M30 EMA 200 |
@@ -101,8 +103,8 @@
 //|  Design notes: docs/SmaEngulfScanner.md.                         |
 //+------------------------------------------------------------------+
 #property copyright   "Galib"
-#property version     "1.48"
-#define   SES_VERSION   "1.48"   // keep equal to #property version: the heartbeat tells Ledger which copy runs
+#property version     "1.49"
+#define   SES_VERSION   "1.49"   // keep equal to #property version: the heartbeat tells Ledger which copy runs
 #property description "The 28 FX pairs, the SGD pairs, gold, silver and IMM's indices on the timeframes you pick: pullbacks to the SMA 20, then an engulfing or outside bar"
 #property description "in the daily bias' direction (CandleSetups' rules), with StochDivergence's blue line at or below 20 (BUY) /"
 #property description "at or above 80 (SELL), and below / above 50 on the signal candle. Alerts on a new one, optionally"
@@ -158,7 +160,7 @@ input group "Timeframes"
 input bool  InpM1  = false;                // Scan M1
 input bool  InpM2  = false;                // Scan M2
 input bool  InpM3  = false;                // Scan M3
-input bool  InpIndexM3 = true;             // Scan M3 on the indices only (1.44; "Scan M3" does the pairs too)
+input bool  InpM3Indices = false;          // Scan M3 on the indices only (1.44; off since 1.49; "Scan M3" does the pairs too)
 input bool  InpM4  = false;                // Scan M4
 input bool  InpM5  = true;                 // Scan M5
 input bool  InpM6  = true;                 // Scan M6
@@ -498,7 +500,7 @@ const int InpRangeMinutes = 30;       // IndexMomentumMatrix's InpRangeMinutes (
 #define CELL_TREND    2            // no setup: the direction only
 #define CELL_TOUCH    3            // direction on, price at the SMA, no trigger yet
 #define CELL_SIGNAL   4            // trigger after a touch, in the direction
-#define CELL_OFF      5            // 1.44: not scanned: M3 on a pair with InpIndexM3 alone
+#define CELL_OFF      5            // 1.44: not scanned: M3 on a pair with InpM3Indices alone
 
 // trendline break in a signal's pattern (1.24)
 #define TL_NONE       0
@@ -578,7 +580,7 @@ PairRow         g_rows[];
 Cell            g_cells[];               // row * g_nTf + timeframe
 int             g_nRows        = 0;
 int             g_nTf          = 0;
-bool            g_m3Index      = false;  // 1.44: M3 is in the grid for the index rows only (InpIndexM3)
+bool            g_m3Index      = false;  // 1.44: M3 is in the grid for the index rows only (InpM3Indices)
 int             g_pending      = 0;
 int             g_retries      = 0;
 int             g_timerSeconds = 0;
@@ -654,7 +656,7 @@ long            g_origMouseScroll, g_origKeyboard, g_origMouseMove, g_origWheel;
 //+------------------------------------------------------------------+
 int OnInit()
   {
-   g_m3Index = (!InpM3 && InpIndexM3 && InpIndices);   // 1.44: dropped again below if the broker has no index
+   g_m3Index = (!InpM3 && InpM3Indices && InpIndices);   // 1.44: dropped again below if the broker has no index
    BuildTfs(InpM3 || g_m3Index);
 
    if(g_nTf == 0)
@@ -3770,7 +3772,7 @@ void AddTf(const bool on, const ENUM_TIMEFRAMES tf)
 
 //+------------------------------------------------------------------+
 // the grid's timeframes, in order; m3 = an M3 column (InpM3, or since
-// 1.44 InpIndexM3 for the index rows alone)
+// 1.44 InpM3Indices for the index rows alone)
 void BuildTfs(const bool m3)
   {
    ArrayResize(g_tfs, 0);
@@ -3799,7 +3801,7 @@ void BuildTfs(const bool m3)
 
 //+------------------------------------------------------------------+
 // pair row p's cell on timeframe t isn't scanned (1.44): the M3 column
-// is there for the index rows alone (InpIndexM3 without InpM3)
+// is there for the index rows alone (InpM3Indices without InpM3)
 bool CellOff(const int p, const int t)
   {
    return(g_m3Index && !g_rows[p].isIndex && g_tfs[t] == PERIOD_M3);
