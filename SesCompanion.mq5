@@ -2,7 +2,7 @@
 //|                                              SesCompanion.mq5    |
 //|  A companion panel for SmaEngulfScanner, top right by default:   |
 //|  - when SES alerts: the pairs' alert window (07:00-15:00 London, |
-//|    Monday to Friday) and each index's cash session (SES 1.42),   |
+//|    Monday to Friday) and each index's cash session (SES 1.45),   |
 //|    open or closed, with the time left to close or until it opens;|
 //|  - today's economic news (MT5's built-in calendar, high and      |
 //|    medium impact) for SES's currencies: released ones with the   |
@@ -17,8 +17,8 @@
 //|  Design notes: docs/SesCompanion.md.                             |
 //+------------------------------------------------------------------+
 #property copyright   "Galib"
-#property version     "1.11"
-#define   SCP_VERSION "1.11"   // keep equal to #property version
+#property version     "1.12"
+#define   SCP_VERSION "1.12"   // keep equal to #property version
 #property description "SmaEngulfScanner's alert hours (the pairs' window and each index's cash session) and today's"
 #property description "economic news for its currencies (MT5's calendar, high and medium impact). Click a row for details."
 #property indicator_chart_window
@@ -60,7 +60,7 @@ input color            InpAccentColor = C'86,156,255'; // Accent (title bar)
 
 #include <IndexSessions.mqh>       // index names, aliases, cash sessions and DST (shared with SES and IMM)
 
-#define SES_INDICES   "US500,NAS100,US30,US2000,GER40,UK100,EU50,FRA40,E35,JP225,HK50,AUS200"   // SmaEngulfScanner 1.42's
+#define SES_INDICES   "US500,NAS100,US30,US2000,GER40,UK100,JP225,AUS200"   // SmaEngulfScanner 1.45's
 #define CCY_N         11
 #define FONT_MONO     "Consolas"
 #define FONT_BOLD     "Consolas Bold"

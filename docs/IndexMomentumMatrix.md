@@ -1,6 +1,6 @@
 # IndexMomentumMatrix: design and maintenance notes
 
-Current version: **2.09** (`#property version` in `IndexMomentumMatrix.mq5`). Object prefix `IMM_`.
+Current version: **2.10** (`#property version` in `IndexMomentumMatrix.mq5`). Object prefix `IMM_`.
 
 The VALUE and MOVE math lives in `Include/IndexMomentumCore.mqh` (since 2.04). The index names, aliases, cash sessions and DST rules live in `Include/IndexSessions.mqh` (since 2.05). The cash-hours trend side (TODAY) lives in `Include/IndexCashTrend.mqh` (since 2.09). All three are shared with the one-index chart panel [IndexMomentumPanel](#indexmomentumpanel-companion-panel), so both always show the same numbers. The FX version, FxMomentumMatrix (M30 and H1), uses the same core with its own defaults ([docs/FxMomentumMatrix.md](FxMomentumMatrix.md)), so a change to the core changes it too.
 
@@ -186,17 +186,15 @@ Each index has a cash session in **exchange local time**: built in (`g_kSess`), 
 
 The server offset is `TimeTradeServer() − TimeGMT()`, rounded to 30 minutes. A session is open when server time is inside the window on an exchange weekday and the symbol has quoted in the last 15 minutes (`QUOTE_STALE`).
 
-On a New York close server (Fusion, 2026):
+On a New York close server (Fusion, 2026), for the default indices (the others in `IndexSessions.mqh` keep their own sessions):
 
 | Index | Server window | When |
 |---|---|---|
 | US500, NAS100, US30, US2000 | 16:30–23:00 | all year |
-| GER40, EU50, FRA40, E35, UK100 | 10:00–18:30 | most of the year |
+| GER40, UK100 | 10:00–18:30 | most of the year |
 | | 11:00–19:30 | 9–27 March and 26–30 October (U.S. and EU DST don't line up) |
 | JP225 | 02:00–08:30 | U.S. winter (2 Nov – 6 Mar) |
 | | 03:00–09:30 | U.S. summer |
-| HK50 | 03:30–10:00 | U.S. winter |
-| | 04:30–11:00 | U.S. summer |
 | AUS200 | 01:00–07:00 | 2 Nov – 6 Mar |
 | | 02:00–08:00 | 9 Mar – 3 Apr and 5–30 Oct |
 | | 03:00–09:00 | 6 Apr – 2 Oct |
@@ -205,14 +203,14 @@ On a New York close server (Fusion, 2026):
 
 ```
 INDEX MOMENTUM
-M15+H1 · LR14 · ATR14 · GMT+2 17:40                                 12/12
+M15+H1 · LR14 · ATR14 · GMT+2 17:40                                   8/8
  # INDEX     VALUE DOWN               UP MOVE    ADX   STR PIVOT TODAY CASH
  1 NAS100    +2.31        |████████    ↑ RUN     27  +2.1 R2    ↑ UP    ●
  2 GER40     +1.48        |█████       ↑ PULL    25  +0.9 R1      —     ●
- 3 EU50      +0.35        |█             —       18    -- --    ↓ DOWN  ●
+ 3 UK100     +0.35        |█             —       18    -- --    ↓ DOWN  ●
  ...
-11 JP225     -1.40   █████|            ↓ RUN     24  +1.8 —       ·      ·
-12 HK50      -2.05 ███████|            ↓ EXT     31  +6.4 S3      ·      ·
+ 7 JP225     -1.40   █████|            ↓ RUN     24  +1.8 —       ·      ·
+ 8 AUS200    -2.05 ███████|            ↓ EXT     31  +6.4 S3      ·      ·
 ```
 
 - **Row order:** strongest up first, strongest down last (`InpSortMode`), or the order of the symbol list. Rows without data go after the others, and `N/A` rows go last.
@@ -238,7 +236,7 @@ M15+H1 · LR14 · ATR14 · GMT+2 17:40                                 12/12
 
 | Group | Input | Default | |
 |---|---|---|---|
-| Indices | Indices (`InpSymbols`) | US500, NAS100, US30, US2000, GER40, UK100, EU50, FRA40, E35, JP225, HK50, AUS200 | comma-separated; canonical names or aliases; `NAME=BROKERSYMBOL` forces a name |
+| Indices | Indices (`InpSymbols`) | US500, NAS100, US30, US2000, GER40, UK100, JP225, AUS200 (2.10; before, also EU50, FRA40, E35, HK50) | comma-separated; canonical names or aliases; `NAME=BROKERSYMBOL` forces a name |
 | | Broker suffix (`InpSymbolSuffix`) | "" | tried first; common suffixes are found anyway |
 | Momentum | Momentum timeframe (`InpTFMode`) | Fixed | Fixed / Chart timeframe |
 | | Return lookback (`InpROCPeriod`) | 14 | minimum 2 |
@@ -454,6 +452,7 @@ today ↑ UP       for 1h05
 | Existence check before `SymbolSelect` | Trying aliases must not fill Market Watch. |
 | Sessions in exchange time with DST rules | Server-time defaults were wrong for JP225 about 8 months a year and AUS200 about 10. |
 | CSM template pattern | Already proven in this repo. It doesn't depend on the order in which MT5 runs the old `OnDeinit` and the new `OnInit`. |
+| 8 default indices (2.10; 12 before) | Galib's request: EU50, FRA40, E35 and HK50 left out of `InpSymbols` and `InpSessions`. They stay in `IndexSessions.mqh`'s known list, so typing one back into the input works, and IndexMomentumPanel still reads their charts. SmaEngulfScanner's `SES_INDICES` copies the list (1.45). The tests in this file ran on all 12. |
 
 ## Testing a change
 

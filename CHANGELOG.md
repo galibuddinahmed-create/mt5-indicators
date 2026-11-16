@@ -23,6 +23,9 @@ Versions match `#property version` in each `.mq5`.
 
 ## SesCompanion
 
+### 1.12 (2026-11-16)
+- **Index rows follow SmaEngulfScanner 1.45:** EU50, FRA40, E35 and HK50 are gone; US500, NAS100, US30, US2000, GER40, UK100, JP225 and AUS200 remain. The news and the phone file are unchanged.
+
 ### 1.11 (2026-11-15)
 - **Phone sync fix:** the first save after MT5 started could carry server time instead of UTC (the server's clock offset wasn't known yet), putting the phone's times 2–3 hours late until the next save. It now waits for MT5's connection and takes the offset fresh before each save.
 
@@ -162,6 +165,10 @@ Versions match `#property version` in each `.mq5`.
 - Object prefix `FXV_`. Needs `Include/IndexSessions.mqh`.
 
 ## SmaEngulfScanner
+
+### 1.45 (2026-11-16)
+- **EU50, FRA40, E35 and HK50 dropped from the index rows** (Galib's request), following IndexMomentumMatrix 2.10's default list. 8 indices are left: US500, NAS100, US30, US2000, GER40, UK100, JP225 and AUS200; Fusion has all 8. The pairs, the other indices and the rules are unchanged.
+- In the replays they gave 7 of the 26 index alerts on M5–M30 (1.43, 26 days) and 6 of the 14 on M3 (20 days).
 
 ### 1.44 (2026-11-15)
 - **M3 for the indices only** (Galib's request; "Scan M3 on the indices only", `InpIndexM3`, on). An M3 column sits before M5. The index rows are scanned and alert on it with the same rules; the pairs' M3 cells stay empty and are never scanned, so their signals and alerts don't change.
@@ -715,6 +722,12 @@ Versions match `#property version` in each `.mq5`.
 - `PivotHit` taken out of FxMomentumMatrix 1.03, unchanged (CSM's `PairPivotHit`, DailyPivots' levels). Shared by FxMomentumMatrix and FxMomentumPanel.
 
 ## IndexMomentumMatrix
+
+### 2.10 (2026-11-16)
+- **Default indices:** US500, NAS100, US30, US2000, GER40, UK100, JP225 and AUS200 (Galib's request). EU50, FRA40, E35 and HK50 are out of `InpSymbols` and `InpSessions`.
+  - They stay in `IndexSessions.mqh` (names, aliases, sessions), so typing one back into the input brings it back, and IndexMomentumPanel works on their charts as before.
+  - A chart that already runs IMM keeps its saved list until the input is reset or IMM is added again.
+- SmaEngulfScanner 1.45 copies the list.
 
 ### 2.09 (2026-11-15)
 - **TODAY replaces NOISE** (Galib's choice: quick trend detection in cash hours, so he can look for his pattern on that side). In cash hours, `↑ UP` (bold green) when price is above the high of the session's first 30 minutes and above the session VWAP; `↓ DOWN` (bold red) when below both; `—` when mixed; `wait` for the first 30 minutes; `·` while the cash session is closed. The tooltip gives since when, the range and the VWAP.

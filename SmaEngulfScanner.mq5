@@ -49,6 +49,8 @@
 //|  DOWN for a SELL (IndexCashTrend.mqh, cash hours only).          |
 //|  1.44: M3 for the indices only (InpIndexM3, on): the pairs' M3   |
 //|  cells stay empty and are never scanned.                         |
+//|  1.45: EU50, FRA40, E35 and HK50 dropped from the indices        |
+//|  (IMM 2.10's default list, 8 left).                              |
 //|  Pivot stop (1.09): no signal once the day's high reached its    |
 //|  Fibonacci R3 or its low its S3 (DailyPivots' levels).           |
 //|  EMA filter (1.11): a BUY's trigger closes above the M30 EMA 200 |
@@ -94,8 +96,8 @@
 //|  Design notes: docs/SmaEngulfScanner.md.                         |
 //+------------------------------------------------------------------+
 #property copyright   "Galib"
-#property version     "1.44"
-#define   SES_VERSION   "1.44"   // keep equal to #property version: the heartbeat tells Ledger which copy runs
+#property version     "1.45"
+#define   SES_VERSION   "1.45"   // keep equal to #property version: the heartbeat tells Ledger which copy runs
 #property description "The 28 FX pairs, the SGD, gold, ZAR and MXN pairs and IMM's indices on the timeframes you pick: pullbacks to the SMA 20, then an engulfing or outside bar"
 #property description "in the daily bias' direction (CandleSetups' rules), with StochDivergence's blue line at or below 20 (BUY) /"
 #property description "at or above 80 (SELL), and below / above 50 on the signal candle. Alerts on a new one, optionally"
@@ -401,14 +403,14 @@ namespace SesFmm
 #define FMM_LOAD_TIMEOUT 60   // s, FxMomentumMatrix.mqh's LOAD_TIMEOUT
 
 //+------------------------------------------------------------------+
-//| Index rows (1.42): IndexMomentumMatrix 2.09's indices and its     |
+//| Index rows (1.42): IndexMomentumMatrix 2.10's indices and its     |
 //| momentum, the same IndexMomentumCore.mqh math with IMM's defaults.|
 //| They equal SesFmm's constants but for the timeframes (IMM M15 +   |
 //| H1, FMM H1 + H2), and MQL5 includes a file only once, so an index |
 //| row is worked out by SesFmm with g_tfPrim / g_tfConf switched to  |
 //| these (ImmCalc). If IMM's defaults change, change these too.      |
 //+------------------------------------------------------------------+
-#define SES_INDICES "US500,NAS100,US30,US2000,GER40,UK100,EU50,FRA40,E35,JP225,HK50,AUS200"   // IndexMomentumMatrix's InpSymbols default
+#define SES_INDICES "US500,NAS100,US30,US2000,GER40,UK100,JP225,AUS200"   // IndexMomentumMatrix's InpSymbols default (12 in 1.42-1.44)
 #define IMM_TF_PRIM      PERIOD_M15   // IMM's InpTimeframe
 #define IMM_TF_CONF      PERIOD_H1    // IMM's InpConfirmTF
 #define IMM_LOAD_TIMEOUT 60           // s, IndexMomentumMatrix.mq5's LOAD_TIMEOUT
@@ -455,7 +457,7 @@ const int InpRangeMinutes = 30;       // IndexMomentumMatrix's InpRangeMinutes (
 #define LIST_GRACE    60           // s a list may be gone (PC waking up, indicator reloading) before it counts as off
 #define CLOSE_SECONDS 15           // scan every second in the first N seconds of each minute (1.14; 15 since 1.16, as InpAlertWithin)
 #define FONT_NAME     "Consolas"
-#define MAX_PAIRS     60            // rows; 40 until 1.40; the 28 + 14 extra pairs are 42 (1.41), + 12 indices (1.42)
+#define MAX_PAIRS     60            // rows; 40 until 1.40; the 28 + 14 extra pairs are 42 (1.41), + 12 indices (1.42), 8 since 1.45
 #define MAX_RETRIES   12
 #define MAX_SHOW      10
 #define D1_BARS       10           // daily bars copied for the pivot points
