@@ -169,6 +169,10 @@ Versions match `#property version` in each `.mq5`.
 
 ## SmaEngulfScanner
 
+### 1.48 (2026-11-16)
+- **Index rows: a pip is 0.01% of the candle's close** for the candle rules' tolerances (Galib's request; `InpIndexPipPct`, 0 = as before). Index quotes have 1 or 2 digits, so CandleSetups' pip was one quote point and the 2-pip engulfing tolerance was 0.02 points on JPN225 (60,000): a JPN225 M3 SELL on 16 November at 06:03 server time missed by 2.5 points after a small red doji. Now 12 points there, about the slack a pair gets.
+- On Fusion's cached bars (`research/ses_test/ses_index_daily.js` with `SES_INDEX_PIP=0` against the default; not in git) the index setups on M5–M30, 2–16 November, went from 121 to 206, and those in cash hours with IMM's momentum that way from 12 to 22; on M3, 6–16 November, from 4 to 10. TODAY wasn't applied (no 1-minute bars for most indices), so fewer reach an alert. The pairs don't change.
+
 ### 1.47 (2026-11-16)
 - **XAGUSD (silver)** (Galib's request), with CurrencyStrengthMatrix 3.20 and FxMomentumMatrix 1.15: a row after the gold pairs under "Add the SGD pairs, gold and XAGUSD", with both lists like the other pairs. 39 pair rows on Fusion, 33 on FTMO.
 - Silver is measured against the 8 alone, so no other pair's list changes; the rules are unchanged. Not replayed.

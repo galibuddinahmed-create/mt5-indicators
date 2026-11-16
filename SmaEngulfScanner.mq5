@@ -53,6 +53,9 @@
 //|  (IMM 2.10's default list, 8 left).                              |
 //|  1.46: ZAR and MXN removed again (CSM 3.11 / FMM 1.14).          |
 //|  1.47: XAGUSD (silver) too, as CSM 3.20 / FMM 1.15.              |
+//|  1.48: on the index rows a pip is 0.01% of the candle's close    |
+//|  (InpIndexPipPct), so the 2-pip engulfing tolerance is about     |
+//|  what it is on the pairs; it was 0.02 points on JPN225.          |
 //|  Pivot stop (1.09): no signal once the day's high reached its    |
 //|  Fibonacci R3 or its low its S3 (DailyPivots' levels).           |
 //|  EMA filter (1.11): a BUY's trigger closes above the M30 EMA 200 |
@@ -98,8 +101,8 @@
 //|  Design notes: docs/SmaEngulfScanner.md.                         |
 //+------------------------------------------------------------------+
 #property copyright   "Galib"
-#property version     "1.47"
-#define   SES_VERSION   "1.47"   // keep equal to #property version: the heartbeat tells Ledger which copy runs
+#property version     "1.48"
+#define   SES_VERSION   "1.48"   // keep equal to #property version: the heartbeat tells Ledger which copy runs
 #property description "The 28 FX pairs, the SGD pairs, gold, silver and IMM's indices on the timeframes you pick: pullbacks to the SMA 20, then an engulfing or outside bar"
 #property description "in the daily bias' direction (CandleSetups' rules), with StochDivergence's blue line at or below 20 (BUY) /"
 #property description "at or above 80 (SELL), and below / above 50 on the signal candle. Alerts on a new one, optionally"
@@ -145,6 +148,7 @@ input string InpSymbols      = "EURUSD,GBPUSD,AUDUSD,NZDUSD,USDJPY,USDCAD,USDCHF
 input bool   InpExtraPairs   = true;          // Add the SGD pairs, gold and XAGUSD (those the broker has)
 input bool   InpIndices      = true;          // Add IMM's indices (those the broker has), IMM's momentum and TODAY as their list
 input bool   InpIndexCashOnly = true;         // Indices alert only in their cash session (off = the pairs' alert hours; TODAY still needs cash hours)
+input double InpIndexPipPct  = 0.01;          // Indices: a pip for the candle rules' tolerances, % of the close (1.48; 0 = CandleSetups' pip)
 input bool   InpSortPairs    = true;          // Pairs in alphabetical order (off = in the order listed)
 input string InpSymbolSuffix = "";            // Broker suffix, e.g. .a (common ones are found anyway)
 input ENUM_PAIR_SOURCE InpPairSource = SRC_BOTH;   // Alert only for pairs listed by
@@ -517,7 +521,7 @@ struct PairRow
    string            tried;     // names tried when it wasn't found
    bool              ok;        // found at this broker
    int               digits;
-   double            pip;       // CandleSetups' pip: 10 points on 3 / 5 digit symbols
+   double            pip;       // CandleSetups' pip: 10 points on 3 / 5 digit symbols (index rows: PatternPip, 1.48)
    int               csm;       // CSM's list: +1 buy, -1 sell, 0 not listed
    int               fmm;       // FMM's list: +1 UPTRENDS, -1 DOWNTRENDS, 0 not listed
    bool              isIndex;   // 1.42: one of IMM's indices (after the pairs)
@@ -1094,6 +1098,22 @@ bool ResolveRow(PairRow &r)
             ScanSymbol(r.name, sym);
      }
    return(UseSymbol(r, sym));
+  }
+
+//+------------------------------------------------------------------+
+//| The pip the candle rules use for their tolerances (EB_ / HM_     |
+//| TolerancePips, PB_ClearPips). A pair: CandleSetups' pip. An      |
+//| index row (1.48): InpIndexPipPct (0.01) % of the signal candle's |
+//| close, about what a pip is on the pairs (EURUSD 0.0001 on 1.16 is|
+//| 0.009%, USDJPY 0.006%). Index quotes have 1 or 2 digits, so      |
+//| CandleSetups' pip was one point there: the 2-pip tolerance was   |
+//| 0.02 points on JPN225 at 60,000, now 12.                         |
+//+------------------------------------------------------------------+
+double PatternPip(const PairRow &row, const double close)
+  {
+   if(!row.isIndex || InpIndexPipPct <= 0.0)
+      return(row.pip);
+   return(MathMax(row.pip, close * InpIndexPipPct / 100.0));
   }
 
 //+------------------------------------------------------------------+
@@ -2371,7 +2391,7 @@ void EvalCell(const PairRow &pr, const ENUM_TIMEFRAMES tf, const MqlRates &r[], 
       int    i = n - 1 - s;
       int    kind = 0, mid = 0;
       double stoX = 0.0, emaX = 0.0;
-      int    dir = SignalAt(r, sma, sto, pp, atr, i, pr.pip, kind, mid, stoX);
+      int    dir = SignalAt(r, sma, sto, pp, atr, i, PatternPip(pr, r[i].close), kind, mid, stoX);
       if(dir != 0 && InpPivotStop && PivotExtremeHit(pr, tf, r[i].time, d1, nd))
          dir = 0;                            // the day had already reached R3 / S3 by this candle
       if(dir != 0 && !EmaSideOk(pr, r[i].time + PeriodSeconds(tf), r[i].close, dir, emaX))
