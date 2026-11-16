@@ -11,9 +11,10 @@
 //|          3.00's numbers (Include\CurrencyStrengthExtra.mqh),      |
 //|          worked out only on charts with SGD or XAU.               |
 //|   v1.41  ZAR and MXN pairs too (CurrencyStrengthMatrix 3.10).     |
+//|   v1.42  ZAR and MXN removed again (CurrencyStrengthMatrix 3.11). |
 //+------------------------------------------------------------------+
 #property copyright "Galib"
-#property version   "1.41"
+#property version   "1.42"
 #property indicator_chart_window
 #property indicator_plots 0
 
@@ -36,7 +37,7 @@ input int               InpATRPeriod      = 14;          // ATR period for norma
 input bool              InpZScoreScale    = true;        // Scale output to bounded z-score
 input double            InpScaleCap       = 10.0;        // Output clamp (+/-)
 input int               InpSmoothPeriod   = 3;           // EMA smoothing on strength (bars)
-input bool              InpExtraCcy       = true;        // Add SGD, gold, ZAR and MXN (missing pairs filled from crosses)
+input bool              InpExtraCcy       = true;        // Add SGD and gold (missing pairs filled from crosses)
 input double            InpMinSpread      = 1.0;         // Potential trade: min strength gap
 //--- display inputs
 input int               InpRefreshSeconds = 5;           // Strength recalc throttle (seconds)
@@ -61,7 +62,7 @@ input color             InpAccentColor    = C'86,156,255'; // Accent (title bar)
 #define CONTENT_CHARS 21.0
 
 string g_prefix = "PSS_";
-int    g_base   = -1;      // g_ccyAll index of the chart's base ccy (8.. = SGD, XAU, ZAR, MXN)
+int    g_base   = -1;      // g_ccyAll index of the chart's base ccy (8, 9 = SGD, XAU)
 int    g_quote  = -1;      // g_ccyAll index of the chart's quote ccy
 int    g_tick   = 0;       // 1-second timer ticks since last strength calc
 
@@ -261,7 +262,7 @@ void DrawPanel()
    if(!fx)
      {
       MakeLabel(P+"msg", cx, y, "not a major FX pair", CLR_MUTED, InpFontSize, FONT_MONO,
-                ANCHOR_LEFT_UPPER, InpExtraCcy ? "Strength covers USD EUR GBP JPY AUD NZD CAD CHF, SGD, XAU, ZAR and MXN only"
+                ANCHOR_LEFT_UPPER, InpExtraCcy ? "Strength covers USD EUR GBP JPY AUD NZD CAD CHF, SGD and XAU only"
                                                : "Strength covers USD EUR GBP JPY AUD NZD CAD CHF only");
       ObjectsDeleteAll(0, P+"st_");
       y += g_lh;

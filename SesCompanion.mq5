@@ -17,8 +17,8 @@
 //|  Design notes: docs/SesCompanion.md.                             |
 //+------------------------------------------------------------------+
 #property copyright   "Galib"
-#property version     "1.12"
-#define   SCP_VERSION "1.12"   // keep equal to #property version
+#property version     "1.13"
+#define   SCP_VERSION "1.13"   // keep equal to #property version
 #property description "SmaEngulfScanner's alert hours (the pairs' window and each index's cash session) and today's"
 #property description "economic news for its currencies (MT5's calendar, high and medium impact). Click a row for details."
 #property indicator_chart_window
@@ -61,7 +61,7 @@ input color            InpAccentColor = C'86,156,255'; // Accent (title bar)
 #include <IndexSessions.mqh>       // index names, aliases, cash sessions and DST (shared with SES and IMM)
 
 #define SES_INDICES   "US500,NAS100,US30,US2000,GER40,UK100,JP225,AUS200"   // SmaEngulfScanner 1.45's
-#define CCY_N         11
+#define CCY_N         9
 #define FONT_MONO     "Consolas"
 #define FONT_BOLD     "Consolas Bold"
 #define CLR_TEXT      C'226,229,237'
@@ -92,7 +92,7 @@ input color            InpAccentColor = C'86,156,255'; // Accent (title bar)
 #define EXPORT_BACK   1          // days before today (server date)
 #define EXPORT_AHEAD  10         // days after today
 
-string g_ccy[CCY_N] = {"USD", "EUR", "GBP", "JPY", "AUD", "NZD", "CAD", "CHF", "SGD", "ZAR", "MXN"};   // SES's currencies (gold has no calendar)
+string g_ccy[CCY_N] = {"USD", "EUR", "GBP", "JPY", "AUD", "NZD", "CAD", "CHF", "SGD"};   // SES's currencies (gold has no calendar)
 
 struct HourRow
   {
@@ -1065,7 +1065,7 @@ void DrawPanel()
       y += gap;
       string imp = (InpMinImportance == SCP_NEWS_HIGH) ? "high" : (InpMinImportance == SCP_NEWS_ALL ? "all" : "high + medium");
       MakeLabel(P + "s2", cx, y, "NEWS today, " + imp, CLR_MUTED, g_fsS, FONT_MONO, ANCHOR_LEFT_UPPER,
-                "MT5's economic calendar for SES's currencies (USD EUR GBP JPY AUD NZD CAD CHF SGD ZAR MXN), today on this PC's clock.");
+                "MT5's economic calendar for SES's currencies (USD EUR GBP JPY AUD NZD CAD CHF SGD), today on this PC's clock.");
       bool scroll = (g_nNews > InpNewsRows);
       int  first  = NewsFirst();
       string cnt  = !g_calOk ? "calendar loading" : (g_nNews == 0 ? "none" : StringFormat("%d", g_nNews)

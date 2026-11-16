@@ -23,6 +23,9 @@ Versions match `#property version` in each `.mq5`.
 
 ## SesCompanion
 
+### 1.13 (2026-11-16)
+- **News for 9 currencies:** ZAR and MXN are gone with SmaEngulfScanner 1.46 (USD, EUR, GBP, JPY, AUD, NZD, CAD, CHF, SGD). The phone file still saves NOK, SEK, SGD, MXN and ZAR (`InpPhoneCurrencies`) for the Market Hours app.
+
 ### 1.12 (2026-11-16)
 - **Index rows follow SmaEngulfScanner 1.45:** EU50, FRA40, E35 and HK50 are gone; US500, NAS100, US30, US2000, GER40, UK100, JP225 and AUS200 remain. The news and the phone file are unchanged.
 
@@ -165,6 +168,10 @@ Versions match `#property version` in each `.mq5`.
 - Object prefix `FXV_`. Needs `Include/IndexSessions.mqh`.
 
 ## SmaEngulfScanner
+
+### 1.46 (2026-11-16)
+- **ZAR and MXN pairs removed** (Galib's request: USDZAR, EURZAR, USDMXN, EURMXN), with CurrencyStrengthMatrix 3.11 and FxMomentumMatrix 1.14. "Add the SGD pairs and gold" is back to its 1.40 list: 38 pair rows on Fusion, 32 on FTMO.
+- Each extra currency is measured against the 8 alone, so no other pair's list changes; the rules are unchanged. On the 1.41 replay the 4 pairs gave 0.7 alerts a day of 13.8.
 
 ### 1.45 (2026-11-16)
 - **EU50, FRA40, E35 and HK50 dropped from the index rows** (Galib's request), following IndexMomentumMatrix 2.10's default list. 8 indices are left: US500, NAS100, US30, US2000, GER40, UK100, JP225 and AUS200; Fusion has all 8. The pairs, the other indices and the rules are unchanged.
@@ -569,6 +576,9 @@ Versions match `#property version` in each `.mq5`.
 
 `FxMomentumMatrix_H1.mq5` and, since 1.08, `FxMomentumMatrix_HTF.mq5`, with their code in `Include/FxMomentumMatrix.mqh` and one version number. 1.00–1.05 also had `FxMomentumMatrix_M30.mq5`, which shared that include and the version number.
 
+### 1.14 (2026-11-16)
+- **The ZAR and MXN pairs removed** (Galib's request), in both versions: `FMM_EXTRA` is back to the SGD pairs and gold, and the input reads "Add the SGD pairs and gold (those the broker has)". Every other row and `FMMH1_L_<PAIR>` value is as before. `MAX_ROWS` stays 48.
+
 ### 1.13 (2026-11-14)
 - **The ZAR and MXN pairs** (Galib's request): USDZAR, EURZAR, USDMXN and EURMXN join `FMM_EXTRA`, in both versions. The input is now "Add the SGD, gold, ZAR and MXN pairs (those the broker has)" (`InpExtraPairs`, on), so charts that already have FMM get them. Fusion has all four; FTMO USDZAR and USDMXN. A pair the broker lacks is left out, as before.
 - **Row limit 40 → 48** (`MAX_ROWS`; `MAX_DISP` 52): the 28 + 14 extra pairs are 42.
@@ -900,6 +910,10 @@ Removed in IndexMomentumMatrix 2.09 / IndexMomentumPanel 1.40 (Galib dropped NOI
 
 ## CurrencyStrengthMatrix
 
+### 3.11 (2026-11-16)
+- **ZAR and MXN removed** (Galib's request): the extra rows are SGD and XAU again, and POTENTIAL TRADES no longer lists USDZAR, EURZAR, USDMXN or EURMXN. The input reads "Add SGD and gold".
+- No other value changes: each extra currency is measured against the 8 alone, and the 8 never see the extras.
+
 ### 3.10 (2026-11-14)
 - **ZAR and MXN as two more rows** (Galib's request), from USDZAR, EURZAR, USDMXN and EURMXN. Their pairs against GBP, JPY, AUD, NZD, CAD and CHF are filled through USD, the same way as SGD's and gold's (see CurrencyStrengthExtra below). Up to 12 strength rows.
 - **Nothing else moves:** each extra currency is measured against the 8 alone and scored as a 9th member, so the 8's values, SGD's and XAU's, and the list rows of all earlier pairs are as in 3.01.
@@ -958,6 +972,9 @@ Removed in IndexMomentumMatrix 2.09 / IndexMomentumPanel 1.40 (Galib dropped NOI
 
 ## PairStrengthSpread
 
+### 1.42 (2026-11-16)
+- **ZAR and MXN removed** with CurrencyStrengthMatrix 3.11: on a ZAR or MXN chart it says "not a major FX pair", as on any other exotic.
+
 ### 1.41 (2026-11-14)
 - **ZAR and MXN pairs too** (USDZAR, EURZAR, USDMXN, EURMXN, and any other pair of the 12 currencies a broker has): CurrencyStrengthMatrix 3.10's values. Input text as CSM's.
 
@@ -982,6 +999,9 @@ Removed in IndexMomentumMatrix 2.09 / IndexMomentumPanel 1.40 (Galib dropped NOI
 - Added to the repo (2026-10-16). Strength engine shared by CurrencyStrengthMatrix and PairStrengthSpread: resolves the 28 pairs, ATR-normalized log-returns, z-score per bar, EMA across bars, H1 + H4 blend or chart timeframe. Values stay hidden until every pair has loaded (60 s timeout).
 
 ## CurrencyStrengthExtra (include)
+
+### 2026-11-16 (CSM 3.11)
+- **ZAR and MXN removed** (Galib's request): `CSX_COUNT` 2, `CCY_ALL` 10, `CSX_PAIRS` 10, `CSX_LINKS` 16, `CSX_PAIR_TOTAL` 38, as in CSM 3.00. SGD and XAU are unchanged and keep their unified pair index.
 
 ### 2026-11-14 (CSM 3.10)
 - **ZAR and MXN** join SGD and XAU (`CSX_COUNT` 4, `CCY_ALL` 12). Real pairs: USDZAR, EURZAR, USDMXN, EURMXN, appended to `g_pairsX` so the first 10 keep their unified index (`CSX_PAIRS` 14, `CSX_PAIR_TOTAL` 42). Their comparisons with GBP, JPY, AUD, NZD, CAD and CHF are filled through USD. No logic changed.

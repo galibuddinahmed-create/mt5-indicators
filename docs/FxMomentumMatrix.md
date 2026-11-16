@@ -1,6 +1,6 @@
 # FxMomentumMatrix: design and maintenance notes
 
-Current version: **1.13**, two versions with one body and one version number:
+Current version: **1.14**, two versions with one body and one version number:
 - `FxMomentumMatrix_H1.mq5`, object prefix `FMMH1_`;
 - `FxMomentumMatrix_HTF.mq5` (since 1.08), the same matrix on H12 candles, prefix `FMMHTF_`. 1.08 blended in D1; since 1.09 that's an option.
 
@@ -12,7 +12,7 @@ These notes cover what the indicator shows, its settings, the panel, every input
 
 ## Purpose
 
-[IndexMomentumMatrix](IndexMomentumMatrix.md) (IMM) for the 28 major FX pairs, since 1.12 the SGD pairs and gold ([tested](#tested-the-sgd-pairs-and-gold-112)), and since 1.13 USDZAR, EURZAR, USDMXN and EURMXN ([tested](#tested-the-zar-and-mxn-pairs-113)). Galib picks pairs on H1 momentum and takes entries on M15 to M5. The HTF version (1.08, Galib's request) shows the same view on H12 candles (D1 blend optional), for the higher-timeframe picture. The panel:
+[IndexMomentumMatrix](IndexMomentumMatrix.md) (IMM) for the 28 major FX pairs, since 1.12 the SGD pairs and gold ([tested](#tested-the-sgd-pairs-and-gold-112)). 1.13 also had USDZAR, EURZAR, USDMXN and EURMXN ([tested](#tested-the-zar-and-mxn-pairs-113)); 1.14 removed them (Galib's request). Galib picks pairs on H1 momentum and takes entries on M15 to M5. The HTF version (1.08, Galib's request) shows the same view on H12 candles (D1 blend optional), for the higher-timeframe picture. The panel:
 - splits the pairs into the ones moving up and the ones moving down;
 - shows whether each move is fresh, running, pulling back or stretched;
 - shows how far it has gone today in daily Fib pivots, as CurrencyStrengthMatrix's PIVOT column does (H1 version only since 1.10).
@@ -175,7 +175,7 @@ The input names are IMM's, because the core reads them. The defaults are FMM's o
 | Group | Input | Default | |
 |---|---|---|---|
 | Pairs | Pairs (`InpSymbols`) | the 28 majors | comma-separated; `NAME=BROKERSYMBOL` forces a broker name; up to 48 rows in all (`MAX_ROWS`; 40 until 1.12) |
-| | Add the SGD, gold, ZAR and MXN pairs (`InpExtraPairs`, 1.12; ZAR / MXN since 1.13) | on | AUDSGD, CHFSGD, EURSGD, GBPSGD, NZDSGD, SGDJPY, USDSGD, XAUUSD, XAUEUR, XAUAUD, USDZAR, EURZAR, USDMXN, EURMXN (`FMM_EXTRA`, = CurrencyStrengthExtra's `g_pairsX` and SmaEngulfScanner's `SES_EXTRA`) after the list, those the broker has; the others are left out, not shown as without data |
+| | Add the SGD pairs and gold (`InpExtraPairs`, 1.12; also ZAR / MXN in 1.13) | on | AUDSGD, CHFSGD, EURSGD, GBPSGD, NZDSGD, SGDJPY, USDSGD, XAUUSD, XAUEUR, XAUAUD (`FMM_EXTRA`, = CurrencyStrengthExtra's `g_pairsX` and SmaEngulfScanner's `SES_EXTRA`) after the list, those the broker has; the others are left out, not shown as without data |
 | | Broker suffix (`InpSymbolSuffix`) | "" | tried first; common suffixes are found anyway (IMM's `SuffixOk` rule) |
 | Momentum | Return lookback (`InpROCPeriod`) | 14 | |
 | | Primary timeframe (`InpTimeframe`) | H1 | also the move state's |
@@ -510,6 +510,8 @@ The same H1 test on Fusion's M15 cache files, which hold only 2026 for these pai
 
 ## Tested: the ZAR and MXN pairs (1.13)
 
+The pairs were removed again in 1.14 (Galib's request); this is the record of the 1.13 test.
+
 Run on 14 Nov 2026, the same way as the SGD / gold test, on FxHistoryExport 1.30's "ZAR and MXN pairs" export from Fusion. USDZAR, EURZAR, USDMXN and EURMXN have 100,000 M15 bars each from early November 2022, the same span as the 28's. Their H12 goes back to 2010–2017, with real H12 bars only from mid-October 2019, as for the other pairs. Output: `out_extra_export_zar_mxn.txt` (H1), `out_htf_extra_zar_mxn.txt` (HTF). Settings unchanged, nothing tuned.
 
 ### H1 version, November 2022 – October 2026
@@ -598,7 +600,7 @@ H1    +1.40   H2    +0.85
 |---|---|
 | Inputs, version name (`FMM_VERSION`), prefix (`PREFIX`), the title tooltip's test note (`FMM_TEST_NOTE`, 1.08), enums | `FxMomentumMatrix_H1.mq5`, `FxMomentumMatrix_HTF.mq5` |
 | Lifecycle | `OnInit`, `OnDeinit`, `OnCalculate` (nothing to draw), `OnTimer`, `CloseSeconds` (1.11), `OnChartEvent` (bg deleted, corner, row click via `g_disp`), `Recalc` |
-| Symbols | `LoadBrokerSymbols`, `TrySymbol`, `ScanSymbol`, `ResolveRow`, `InitRow`, `ParseSymbols` (with `FMM_EXTRA`, 1.12; 14 pairs since 1.13), `CreateHandles`, `LogSetup` |
+| Symbols | `LoadBrokerSymbols`, `TrySymbol`, `ScanSymbol`, `ResolveRow`, `InitRow`, `ParseSymbols` (with `FMM_EXTRA`, 1.12; 14 pairs in 1.13, 10 again since 1.14), `CreateHandles`, `LogSetup` |
 | Sections | `SectionOf`, `SortByValue`, `BuildSections`, `PublishList` (1.07) |
 | Pivots | `Include/DailyPivotHit.mqh`: `PivotHit` (CSM's `PairPivotHit`, shared with FxMomentumPanel since 1.04); in the body: `PivotText`, `PivotColor`, `PivotTip`; all of it only with `FMM_PIVOT` (1.10: true in H1, false in HTF) |
 | Output | `DebugLine`, `OpenChart`, `OpenTemplatePath`, `OpenTFName` |
@@ -645,12 +647,13 @@ Each `.mq5` names all three includes directly. `deploy.ps1` only recompiles a so
 | Test note per version (`FMM_TEST_NOTE`, 1.08) | The title tooltip quotes what each version's test showed, so it lives in the `.mq5`, not in the shared include. |
 | SGD pairs and gold through a new input, not added to the pair list (1.12) | A new input reaches charts that already have FMM, while a changed default for `InpSymbols` wouldn't (MT5 keeps the saved list). A pair the broker lacks is dropped instead of sitting under "without data" on every broker without SGD pairs. Each pair is its own measure, so the 28's values and SmaEngulfScanner's FMM list don't change. |
 | Keep the panel although the null test shows no trend structure | It still answers "which pairs have moved most, which way, and how stretched" at a glance, which is what Galib uses it for. The docs and the title tooltip say plainly that it doesn't predict. |
+| ZAR and MXN removed (1.14, Galib's request) | His choice, in CurrencyStrengthMatrix 3.11 and SmaEngulfScanner 1.46 too, so `FMM_EXTRA`, `g_pairsX` and `SES_EXTRA` stay one list. They had tested the same as the 28, so this isn't a test result. Each pair is its own measure: no other row changes. `MAX_ROWS` stays 48. |
 
 ## Testing a change
 
 MT5 can't run from the repo. Compile with `deploy.ps1` (`0 errors, 0 warnings` in every terminal), then check on a chart:
 
-- [ ] The Experts log at start has one settings line per version, any pair whose broker name differs, the extra pairs left out (none on Fusion) and "42 of 42 pairs found" on Fusion (FTMO 34: USDSGD, the 3 gold pairs, USDZAR and USDMXN).
+- [ ] The Experts log at start has one settings line per version, any pair whose broker name differs, the extra pairs left out (none on Fusion) and "38 of 38 pairs found" on Fusion (FTMO 32: USDSGD and the 3 gold pairs).
 - [ ] The UPTRENDS + DOWNTRENDS + NO CLEAR MOVE (+ without data) counts add up to the pairs found.
 - [ ] Typical share of pairs in the sections: about 1 in 3. If it is far off, the thresholds no longer match the test.
 - [ ] A pair with a clear move over its last 14 primary bars sits in its section; a choppy one is in the footer's list.
