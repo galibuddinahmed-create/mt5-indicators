@@ -1145,6 +1145,11 @@ On no template since 2026-11-01 (Galib's choice). From 2026-10-31 it was on Fusi
 
 ## FxHistoryExport (script)
 
+### 1.40 (2026-11-16)
+- **Pair set "Oil"** (Galib's request, data for adding XTIUSD / XBRUSD to SmaEngulfScanner): XTIUSD and XBRUSD on M1, M5, M15, H1 and D1 in one run, manifests `manifest_oil_<TF>.csv`. M1 carries the tick volume that a session VWAP (IMM's TODAY) needs; Fusion's terminal cache has no oil M1.
+  - M1 and M5 start in 2025 at the earliest (`OIL_FAST_FROM`), so the default "Export from" 2000 doesn't pull 20 years of minute bars; M15, H1 and D1 go back as far as "Export from" and the broker allow.
+  - Where XTIUSD / XBRUSD don't exist, other brokers' names are tried (`OIL_ALIASES`: USOIL, UKOIL, WTI, BRENT ..., with any suffix, so FTMO's USOIL.cash / UKOIL.cash). The files keep the names XTIUSD / XBRUSD.
+
 ### 1.30 (2026-11-14)
 - **Pair set "ZAR and MXN pairs"** (for testing FxMomentumMatrix 1.13 and CurrencyStrengthMatrix 3.10 on them): USDZAR, EURZAR, USDMXN and EURMXN on M15, H12 and D1 in one run, manifests `manifest_zar_mxn_<TF>.csv`, the same way as 1.20's SGD / gold set.
 

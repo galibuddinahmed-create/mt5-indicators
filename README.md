@@ -26,7 +26,7 @@ MetaTrader 5 indicators. Each `.mq5` is the source; the `.ex5` next to it is the
 | `Scripts/RoundNumberAudit.mq5` | Script: writes the round-number spacing DailyPivots would use for every broker symbol to `MQL5\Files\RoundNumberAudit.csv`. |
 | `Scripts/OpenAllCharts.mq5` | Script: opens one chart per Market Watch symbol on a chosen timeframe (H4 by default) with a template on each, optionally closing every other chart first. See [OpenAllCharts](#openallcharts). |
 | `Scripts/IndexHistoryExport.mq5` | Script: loads the IndexMomentumMatrix indices' history from the broker (M15 from 2022 by default) and writes it to CSV for testing IMM outside MT5. See [IndexHistoryExport](#indexhistoryexport). |
-| `Scripts/FxHistoryExport.mq5` | Script: the same for the 28 major FX pairs, any list of timeframes in one run (H12 and D1 from 2000 by default), for testing FxMomentumMatrix outside MT5. Since 1.20 the pair set "SGD pairs and gold" exports those 10 on M15, H12 and D1 in one go, and since 1.30 "ZAR and MXN pairs" the 4 exotic ones. See [FxHistoryExport](#fxhistoryexport). |
+| `Scripts/FxHistoryExport.mq5` | Script: the same for the 28 major FX pairs, any list of timeframes in one run (H12 and D1 from 2000 by default), for testing FxMomentumMatrix outside MT5. Since 1.20 the pair set "SGD pairs and gold" exports those 10 on M15, H12 and D1 in one go, since 1.30 "ZAR and MXN pairs" the 4 exotic ones, and since 1.40 "Oil" XTIUSD and XBRUSD on M1, M5, M15, H1 and D1. See [FxHistoryExport](#fxhistoryexport). |
 | `Scripts/SpreadAudit.mq5` | Script: measures the usual spread of every broker symbol (median of the last 28 days' M1 bars) and writes it to `MQL5\Files\SpreadAudit-<server>.csv`, in points, as a % of the daily range and in basis points, so spreads compare across pairs, indices and metals. See [SpreadAudit](#spreadaudit). |
 | `Scripts/SessionSpreads.mq5` | Script: measures a list of symbols' real spreads from every quote of the last 10 weekdays, by session (Asia, London, London + New York, New York afternoon, rollover hour) and by London hour, in pips, $ per lot and as a % of the daily ATR. Defaults to the SGD, MXN, ZAR and NOK pairs and gold. See [SessionSpreads](#sessionspreads). |
 | `Experts/RolloverClose.mq5` | EA: closes every open trade on the account 10 minutes before the 17:00 New York rollover, Monday to Friday, and keeps retrying until the rollover if a close fails. See [RolloverClose](#rolloverclose). |
@@ -576,9 +576,11 @@ IndexHistoryExport for the 28 major FX pairs: saves their price history as CSV s
 
 **The ZAR and MXN pairs (1.30, FxMomentumMatrix 1.13 / CSM 3.10's test):** the same, with **Pair set** "ZAR and MXN pairs": USDZAR, EURZAR, USDMXN and EURMXN, manifests `manifest_zar_mxn_<TF>.csv`.
 
+**Oil (1.40, for adding XTIUSD / XBRUSD to SmaEngulfScanner):** first set **Tools > Options > Charts > Max bars in chart: Unlimited** and restart MT5. Then set **Pair set** to "Oil" and press **OK**. It exports XTIUSD and XBRUSD on M1, M5, M15, H1 and D1, manifests `manifest_oil_<TF>.csv`. M1 and M5 start in 2025 at the earliest (about 130,000 M5 and 650,000 M1 bars each to now, so the first run takes a while); the rest from Export from. At 100,000 max bars, M1 reaches back only about 3 months. On a broker without XTIUSD / XBRUSD it looks for USOIL, UKOIL, WTI or BRENT (FTMO: USOIL.cash / UKOIL.cash) and still names the files XTIUSD / XBRUSD.
+
 | Input | Default | |
 |---|---|---|
-| Pair set | Pairs and timeframes below | "SGD pairs and gold" (1.20) and "ZAR and MXN pairs" (1.30) ignore the next two inputs |
+| Pair set | Pairs and timeframes below | "SGD pairs and gold" (1.20), "ZAR and MXN pairs" (1.30) and "Oil" (1.40) ignore the next two inputs |
 | Pairs | the 28 majors | `NAME=BROKERSYMBOL` forces a broker name |
 | Broker suffix | "" | tried first; common suffixes are found anyway |
 | Timeframes | H12,D1 | comma-separated MT5 names: M1 … M30, H1 … H12, D1, W1, MN1 (1.00: one timeframe, M15) |
