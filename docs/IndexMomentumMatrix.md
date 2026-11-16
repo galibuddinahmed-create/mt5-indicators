@@ -1,6 +1,6 @@
 # IndexMomentumMatrix: design and maintenance notes
 
-Current version: **2.10** (`#property version` in `IndexMomentumMatrix.mq5`). Object prefix `IMM_`.
+Current version: **2.11** (`#property version` in `IndexMomentumMatrix.mq5`). Object prefix `IMM_`.
 
 The VALUE and MOVE math lives in `Include/IndexMomentumCore.mqh` (since 2.04). The index names, aliases, cash sessions and DST rules live in `Include/IndexSessions.mqh` (since 2.05). The cash-hours trend side (TODAY) lives in `Include/IndexCashTrend.mqh` (since 2.09). All three are shared with the one-index chart panel [IndexMomentumPanel](#indexmomentumpanel-companion-panel), so both always show the same numbers. The FX version, FxMomentumMatrix (M30 and H1), uses the same core with its own defaults ([docs/FxMomentumMatrix.md](FxMomentumMatrix.md)), so a change to the core changes it too.
 
@@ -230,7 +230,7 @@ M15+H1 · LR14 · ATR14 · GMT+2 17:40                                   8/8
   - `CHART_EVENT_OBJECT_DELETE` is on, and deleting `IMM_bg` (an outgoing instance's `OnDeinit`) triggers a redraw.
   - `DrawPanel` rebuilds everything when `bg` is missing, because objects draw in creation order.
   - `MakeLabel` / `MakeRect` set every property on every call.
-- **Corners:** objects are always placed from the top-left. For other corners, the position comes from the chart's pixel size, redrawn on `CHARTEVENT_CHART_CHANGE`.
+- **Corners:** the panel sits top-right by default (2.11). Objects are always placed from the top-left. For other corners, the position comes from the chart's pixel size, redrawn on `CHARTEVENT_CHART_CHANGE`.
 
 ## Inputs
 
@@ -251,7 +251,7 @@ M15+H1 · LR14 · ATR14 · GMT+2 17:40                                   8/8
 | | EARLY up to / EXT above (`InpStretchEarly` / `InpStretchMax`) | 3.0 / 6.0 | ATRs from the EMA; CSM and 2.00–2.02: 1.5 / 3.0 |
 | Cash sessions | `InpSessions` | the 12 defaults, in exchange time | `NAME=ZONE HH:MM-HH:MM;...`; unlisted indices use the built-in table, unknown ones the whole server day (and no TODAY) |
 | Today | Opening range (`InpRangeMinutes`) | 30 | minutes after the cash open; 5–120 |
-| Display | Corner, X, Y | top-left, 10, 22 | |
+| Display | Corner (`InpPanelCorner`), X, Y | top-right (2.11; top-left before, as `InpCorner`), 10, 22 | in a right corner X counts from the right edge |
 | | Font size / Row height | 9 / 0 (from font) | |
 | | Colours | Dark | Dark / Light |
 | | Row order | strongest up first | / list order |
@@ -453,6 +453,7 @@ today ↑ UP       for 1h05
 | Sessions in exchange time with DST rules | Server-time defaults were wrong for JP225 about 8 months a year and AUS200 about 10. |
 | CSM template pattern | Already proven in this repo. It doesn't depend on the order in which MT5 runs the old `OnDeinit` and the new `OnInit`. |
 | 8 default indices (2.10; 12 before) | Galib's request: EU50, FRA40, E35 and HK50 left out of `InpSymbols` and `InpSessions`. They stay in `IndexSessions.mqh`'s known list, so typing one back into the input works, and IndexMomentumPanel still reads their charts. SmaEngulfScanner's `SES_INDICES` copies the list (1.45). The tests in this file ran on all 12. |
+| Top-right by default (2.11; top-left before) | Galib's request. The input was renamed from `InpCorner` to `InpPanelCorner`, so a chart that already runs IMM moves too instead of keeping its saved top-left. |
 
 ## Testing a change
 

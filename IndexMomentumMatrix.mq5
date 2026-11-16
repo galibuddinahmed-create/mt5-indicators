@@ -48,7 +48,7 @@
 //|   Design notes: docs/IndexMomentumMatrix.md.                     |
 //+------------------------------------------------------------------+
 #property copyright   "Galib"
-#property version     "2.10"
+#property version     "2.11"
 #property description "CurrencyStrengthMatrix for equity indices: momentum value and move state (EARLY / RUN / PULL / EXT / RANGE) per index, around the clock. Insight only."
 #property indicator_chart_window
 #property indicator_buffers 1
@@ -110,7 +110,7 @@ input group "Today (cash hours): opening range + VWAP"
 input int    InpRangeMinutes = 30;          // Opening range: first N minutes of the cash session
 
 input group "Display"
-input ENUM_BASE_CORNER InpCorner = CORNER_LEFT_UPPER; // Panel corner
+input ENUM_BASE_CORNER InpPanelCorner = CORNER_RIGHT_UPPER; // Panel corner (2.11: top-right)
 input int    InpX            = 10;          // Distance from the left / right edge (px)
 input int    InpY            = 22;          // Distance from the top / bottom edge (px)
 input int    InpFontSize     = 9;           // Font size
@@ -256,7 +256,7 @@ void OnChartEvent(const int id, const long &lparam, const double &dparam,
      }
    if(id == CHARTEVENT_CHART_CHANGE)
      {
-      if(InpCorner != CORNER_LEFT_UPPER)
+      if(InpPanelCorner != CORNER_LEFT_UPPER)
          DrawPanel();             // keep it pinned to its corner
       return;
      }
@@ -1074,9 +1074,9 @@ void DrawPanel()
                          : hdrH + gap + colH + g_n * rowH + pad / 2 + 2;
 
    int x0 = InpX, y0 = InpY;
-   if(InpCorner == CORNER_RIGHT_UPPER || InpCorner == CORNER_RIGHT_LOWER)
+   if(InpPanelCorner == CORNER_RIGHT_UPPER || InpPanelCorner == CORNER_RIGHT_LOWER)
       x0 = (int)ChartGetInteger(0, CHART_WIDTH_IN_PIXELS) - pw - InpX;
-   if(InpCorner == CORNER_LEFT_LOWER || InpCorner == CORNER_RIGHT_LOWER)
+   if(InpPanelCorner == CORNER_LEFT_LOWER || InpPanelCorner == CORNER_RIGHT_LOWER)
       y0 = (int)ChartGetInteger(0, CHART_HEIGHT_IN_PIXELS, 0) - ph - InpY;
    if(x0 < 0) x0 = 0;
    if(y0 < 0) y0 = 0;

@@ -748,6 +748,10 @@ Versions match `#property version` in each `.mq5`.
 
 ## IndexMomentumMatrix
 
+### 2.11 (2026-11-16)
+- **The panel opens top-right** (Galib's request; top-left before). "Panel corner" is renamed `InpPanelCorner` (was `InpCorner`), so a chart that already runs IMM moves too instead of keeping its saved top-left. X still counts from the nearest edge.
+- On a chart that also has IndexMomentumPanel or another top-right panel, set one of them to another corner.
+
 ### 2.10 (2026-11-16)
 - **Default indices:** US500, NAS100, US30, US2000, GER40, UK100, JP225 and AUS200 (Galib's request). EU50, FRA40, E35 and HK50 are out of `InpSymbols` and `InpSessions`.
   - They stay in `IndexSessions.mqh` (names, aliases, sessions), so typing one back into the input brings it back, and IndexMomentumPanel works on their charts as before.
