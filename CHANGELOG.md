@@ -23,6 +23,9 @@ Versions match `#property version` in each `.mq5`.
 
 ## SesCompanion
 
+### 1.14 (2026-11-16)
+- **Oil rows:** SmaEngulfScanner 1.50's XTIUSD and XBRUSD, each with its session, 03:00–14:30 New York (08:00 London to the NYMEX settlement), `OPEN` / `closed` as the indices. Input "SES's oil rows" (`InpOil`, on); `SES_OIL` copies SES's. Their detail box says "SESSION", not "CASH SESSION".
+
 ### 1.13 (2026-11-16)
 - **News for 9 currencies:** ZAR and MXN are gone with SmaEngulfScanner 1.46 (USD, EUR, GBP, JPY, AUD, NZD, CAD, CHF, SGD). The phone file still saves NOK, SEK, SGD, MXN and ZAR (`InpPhoneCurrencies`) for the Market Hours app.
 
@@ -168,6 +171,13 @@ Versions match `#property version` in each `.mq5`.
 - Object prefix `FXV_`. Needs `Include/IndexSessions.mqh`.
 
 ## SmaEngulfScanner
+
+### 1.50 (2026-11-16)
+- **Oil** (Galib's request): XTIUSD and XBRUSD, the ones the broker has, as two more index rows after the indices ("Add oil", `InpOil`, on). They use the index rules unchanged: IMM's momentum (VALUE ±0.5, M15 + H1) and TODAY as their list, and alerts only in their session, 08:00 London (03:00 New York) to the NYMEX settlement (14:30 New York). The pairs and indices don't change.
+- **Session:** oil moves from the London open to the settlement. On Fusion's hourly bars (November 2025 – October 2026) every London hour from 08:00 to 19:59 averaged above oil's average hour, with the peak at 14:00–16:00 London; before and after it was 0.5–0.9 of an average hour, and the 22:00 London bar holds the daily reopen gap. The minimum spread ($0.02) is 7–11% of an M5 bar's range in those hours and 13–29% outside (`research/ses_test/oil_hours.js`, `oil_spreads.js`). NYMEX's day session alone (09:00–14:30 New York) gave 4 alerts in 71 weekdays.
+- **IMM and TODAY on oil:** Run through the test that picked TODAY for the indices (`research/imm_test/oil_twostep.js`, `imm_twostep.js` on oil's M15 export, 2022–2026): in this session TODAY was on 69% of the time and right 67% of it, and caught 75% of oil's trend legs in the same session, 1.75 hours after they began, with 58% of the move still ahead; IMM's arrow was right 75% of the time it showed. On the indices (IMM 2.09's test): 73% right, 57% caught, 1.5 hours, 55% ahead. As on the indices, neither predicted the next hour (49–51% the right way).
+- **How many:** On FxHistoryExport 1.40's Fusion export (`research/ses_test/ses_oil_daily.js`, the JavaScript copy): 10 August – 16 November 2026 (71 weekdays, M1 bars for TODAY) gave 28 alerts, 0.39 a day (XTIUSD 0.23, XBRUSD 0.17), on 16 of the 71 days, most of them 04:00–08:00 New York (09:00–13:00 London); TODAY kept 28 of the 34 that IMM's momentum allowed. July 2025 – November 2026 (no M1 for TODAY, and no M6 / M12): 0.38 a day in the session with IMM agreeing, 0.09–0.86 by month. The two oils alerted the same way within 30 minutes 5 times out of 16.
+- Names and session come from `Include/IndexSessions.mqh` 1.10 (FTMO: USOIL.cash / UKOIL.cash). Oil alerts reach Ledger from 1.50 with list mode "IMM + TODAY", like the indices'.
 
 ### 1.49 (2026-11-16)
 - **M3 on the indices off by default** (Galib's request). The input is now `InpM3Indices` ("Scan M3 on the indices only", off), replacing `InpIndexM3`, so a chart that saved it on doesn't keep it on. Turn it on to get 1.44–1.48's M3 column back.
@@ -869,6 +879,9 @@ Versions match `#property version` in each `.mq5`.
 
 ## IndexMomentumPanel
 
+### 1.41 (2026-11-16)
+- **Oil charts:** `Include/IndexSessions.mqh` 1.10 knows XTIUSD and XBRUSD (and USOIL / UKOIL names), so on their charts the countdown and the today row use oil's session, 03:00–14:30 New York, the same as SmaEngulfScanner 1.50's oil rows. No code change in the panel; index charts are as before.
+
 ### 1.40 (2026-11-15)
 - **Today row replaces the noise row:** IndexMomentumMatrix 2.09's TODAY for this index (`today ↑ UP`), and on the right how long it has held (`for 1h05`, `just now`, `mixed`); `wait` with `till 17:00` while the 30-minute range forms, `cash closed` outside cash hours.
 - Same `Include/IndexCashTrend.mqh` and the same input as IMM (`InpRangeMinutes` 30). The noise inputs are gone.
@@ -912,6 +925,10 @@ Removed in IndexMomentumMatrix 2.09 / IndexMomentumPanel 1.40 (Galib dropped NOI
 - Reads `InpNoiseDays` / `InpNoiseMult` from the including program, like `IndexMomentumCore.mqh`. Needs `IndexSessions.mqh` included first.
 
 ## IndexSessions (include)
+
+### 1.10 (2026-11-16)
+- **Oil:** XTIUSD (aliases USOIL, WTI, XTI, USOUSD, WTIUSD) and XBRUSD (UKOIL, BRENT, XBR, UKOUSD, BRENTUSD) join the known list, with the session `NY 03:00-14:30` (08:00 London to the NYMEX settlement), for SmaEngulfScanner 1.50's oil rows. `KNOWN_COUNT` 18.
+- IndexMomentumMatrix shows them if they are typed into its list; IndexMomentumPanel reads them on oil charts (1.41); SesCompanion 1.14 shows their session. Every program that includes it was recompiled; the others don't use the list.
 
 ### 1.00 (2026-10-17)
 - Taken out of IndexMomentumMatrix 2.04, unchanged: index names and aliases, cash sessions, the New York / Europe / Tokyo / Hong Kong / Sydney DST rules, the server-offset logic and the string / time helpers.

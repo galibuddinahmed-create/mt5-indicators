@@ -11,6 +11,9 @@
 //|    - a today row in cash hours (1.40): IMM's TODAY, UP / DOWN when|
 //|      price is beyond the first 30 minutes' range and on the same  |
 //|      side of the session VWAP, and how long that has held         |
+//|    - oil charts (1.41: XTIUSD / XBRUSD and their USOIL / UKOIL    |
+//|      names, IndexSessions.mqh 1.10): oil's session, 03:00-14:30   |
+//|      New York, for the countdown and the today row                |
 //|   Same engine and numbers as IndexMomentumMatrix                  |
 //|   (Include/IndexMomentumCore.mqh), same index names and sessions  |
 //|   (Include/IndexSessions.mqh), same pivots                        |
@@ -19,7 +22,7 @@
 //|   see identical values. Insight only: it never trades.            |
 //+------------------------------------------------------------------+
 #property copyright "Galib"
-#property version   "1.40"
+#property version   "1.41"
 #property indicator_chart_window
 #property indicator_plots 0
 

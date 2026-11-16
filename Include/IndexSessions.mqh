@@ -27,11 +27,15 @@ string g_zoneName[ZONE_COUNT] = {"SRV", "NY", "LON", "EU", "TKY", "HKG", "SYD"};
 
 //--- built-in indices: canonical name, other broker names, cash session.
 //    A name can be the canonical name or any alias.
-#define KNOWN_COUNT 16
+//    1.10: also oil (XTIUSD = WTI, XBRUSD = Brent), for SmaEngulfScanner 1.50's oil rows: its
+//    "cash session" is oil's active day, 08:00 London (03:00 New York) to the NYMEX settlement
+//    (14:30 New York), so TODAY's opening range is 03:00-03:30 New York.
+#define KNOWN_COUNT 18
 string g_kName[KNOWN_COUNT] =
   {
    "US500", "NAS100", "US30", "US2000", "GER40", "UK100", "EU50", "FRA40",
-   "JP225", "AUS200", "HK50", "CHINAH", "CA60", "E35", "NETH25", "SWI20"
+   "JP225", "AUS200", "HK50", "CHINAH", "CA60", "E35", "NETH25", "SWI20",
+   "XTIUSD", "XBRUSD"
   };
 string g_kAlias[KNOWN_COUNT] =
   {
@@ -50,14 +54,17 @@ string g_kAlias[KNOWN_COUNT] =
    "CAN60,TSX60,CANADA60",                                 // CA60
    "ESP35,SPA35,IBEX35,ES35",                              // E35
    "NL25,AEX25,AEX,NED25",                                 // NETH25
-   "SMI20,CH20,SUI20,SMI,SWISS20"                          // SWI20
+   "SMI20,CH20,SUI20,SMI,SWISS20",                         // SWI20
+   "USOIL,WTI,XTI,USOUSD,WTIUSD",                          // XTIUSD (1.10; FTMO USOIL.cash)
+   "UKOIL,BRENT,XBR,UKOUSD,BRENTUSD"                       // XBRUSD (1.10; FTMO UKOIL.cash)
   };
 string g_kSess[KNOWN_COUNT] =
   {
    "NY 09:30-16:00",  "NY 09:30-16:00",  "NY 09:30-16:00",  "NY 09:30-16:00",
    "EU 09:00-17:30",  "LON 08:00-16:30", "EU 09:00-17:30",  "EU 09:00-17:30",
    "TKY 09:00-15:30", "SYD 10:00-16:00", "HKG 09:30-16:00", "HKG 09:30-16:00",
-   "NY 09:30-16:00",  "EU 09:00-17:30",  "EU 09:00-17:30",  "EU 09:00-17:30"
+   "NY 09:30-16:00",  "EU 09:00-17:30",  "EU 09:00-17:30",  "EU 09:00-17:30",
+   "NY 03:00-14:30",  "NY 03:00-14:30"
   };
 
 //--- one index's cash session

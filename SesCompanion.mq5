@@ -15,10 +15,12 @@
 //|  Rows are led by words, each row's figure at its right; a click  |
 //|  opens a detail box under the panel (FXVolIndex 1.03's style).   |
 //|  Design notes: docs/SesCompanion.md.                             |
+//|  1.14: SES 1.50's oil rows too (InpOil, SES_OIL: XTIUSD and      |
+//|  XBRUSD), each with its session, 03:00-14:30 New York.           |
 //+------------------------------------------------------------------+
 #property copyright   "Galib"
-#property version     "1.13"
-#define   SCP_VERSION "1.13"   // keep equal to #property version
+#property version     "1.14"
+#define   SCP_VERSION "1.14"   // keep equal to #property version
 #property description "SmaEngulfScanner's alert hours (the pairs' window and each index's cash session) and today's"
 #property description "economic news for its currencies (MT5's calendar, high and medium impact). Click a row for details."
 #property indicator_chart_window
@@ -40,6 +42,7 @@ input string InpLondonClose    = "16:00";  // London close, London time
 input int    InpStartMinutes   = 60;       // Start alerts this many minutes before the London open
 input int    InpStopBefore     = 60;       // ...and stop them this many minutes before the London close
 input bool   InpIndices        = true;     // SES's indices (those the broker has)
+input bool   InpOil            = true;     // SES's oil rows, XTIUSD and XBRUSD (those the broker has; SES 1.50)
 input bool   InpIndexCashOnly  = true;     // Indices alert only in their cash session
 input string InpSymbolSuffix   = "";       // Broker suffix, e.g. .cash (common ones are found anyway)
 input group "News"
@@ -61,6 +64,7 @@ input color            InpAccentColor = C'86,156,255'; // Accent (title bar)
 #include <IndexSessions.mqh>       // index names, aliases, cash sessions and DST (shared with SES and IMM)
 
 #define SES_INDICES   "US500,NAS100,US30,US2000,GER40,UK100,JP225,AUS200"   // SmaEngulfScanner 1.45's
+#define SES_OIL       "XTIUSD,XBRUSD"   // SmaEngulfScanner 1.50's oil rows
 #define CCY_N         9
 #define FONT_MONO     "Consolas"
 #define FONT_BOLD     "Consolas Bold"
@@ -231,12 +235,15 @@ bool BuildRows()
         }
      }
    g_nRows = 1;
-   if(!InpIndices)
+   string list = InpIndices ? SES_INDICES : "";   // 1.14: then SES's oil rows
+   if(InpOil)
+      list += (list == "" ? "" : ",") + SES_OIL;
+   if(list == "")
       return(true);
 
    LoadBrokerSymbols();
    string ix[];
-   int    ni = StringSplit(SES_INDICES, ',', ix);
+   int    ni = StringSplit(list, ',', ix);
    string lacks = "";
    for(int i = 0; i < ni; i++)
      {
@@ -259,7 +266,7 @@ bool BuildRows()
    ArrayFree(g_bkName);
    ArrayFree(g_bkUpper);
    if(lacks != "")
-      PrintFormat("SesCompanion: indices not at this broker, left out:%s", lacks);
+      PrintFormat("SesCompanion: indices / oil not at this broker, left out:%s", lacks);
    return(true);
   }
 
@@ -1240,7 +1247,8 @@ void DetHours(const int i)
   {
    if(i < 0 || i >= g_nRows)
       return;
-   g_dlTitle = g_rows[i].pairs ? "PAIRS: SES'S ALERT WINDOW" : g_rows[i].name + ": CASH SESSION";
+   g_dlTitle = g_rows[i].pairs ? "PAIRS: SES'S ALERT WINDOW"
+               : g_rows[i].name + (StringFind("," + SES_OIL + ",", "," + g_rows[i].name + ",") >= 0 ? ": SESSION" : ": CASH SESSION");
    if(g_rows[i].always)
      {
       DLWrap(g_rows[i].pairs ? "The alert window is off: SES alerts the pairs at any hour."

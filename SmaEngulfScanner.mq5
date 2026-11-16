@@ -58,6 +58,10 @@
 //|  what it is on the pairs; it was 0.02 points on JPN225.          |
 //|  1.49: M3 on the indices off by default (InpM3Indices, which     |
 //|  replaces InpIndexM3 so a saved "on" doesn't keep it).           |
+//|  1.50: oil (InpOil: XTIUSD, XBRUSD, those the broker has) as     |
+//|  index rows: IMM's momentum and TODAY as their list, alerts in   |
+//|  their session, 08:00 London (03:00 New York) to 14:30 New York  |
+//|  (IndexSessions.mqh's oil entries).                              |
 //|  Pivot stop (1.09): no signal once the day's high reached its    |
 //|  Fibonacci R3 or its low its S3 (DailyPivots' levels).           |
 //|  EMA filter (1.11): a BUY's trigger closes above the M30 EMA 200 |
@@ -103,8 +107,8 @@
 //|  Design notes: docs/SmaEngulfScanner.md.                         |
 //+------------------------------------------------------------------+
 #property copyright   "Galib"
-#property version     "1.49"
-#define   SES_VERSION   "1.49"   // keep equal to #property version: the heartbeat tells Ledger which copy runs
+#property version     "1.50"
+#define   SES_VERSION   "1.50"   // keep equal to #property version: the heartbeat tells Ledger which copy runs
 #property description "The 28 FX pairs, the SGD pairs, gold, silver and IMM's indices on the timeframes you pick: pullbacks to the SMA 20, then an engulfing or outside bar"
 #property description "in the daily bias' direction (CandleSetups' rules), with StochDivergence's blue line at or below 20 (BUY) /"
 #property description "at or above 80 (SELL), and below / above 50 on the signal candle. Alerts on a new one, optionally"
@@ -149,6 +153,7 @@ input group "Pairs"
 input string InpSymbols      = "EURUSD,GBPUSD,AUDUSD,NZDUSD,USDJPY,USDCAD,USDCHF,EURGBP,EURJPY,EURCHF,EURAUD,EURNZD,EURCAD,GBPJPY,GBPCHF,GBPAUD,GBPNZD,GBPCAD,AUDJPY,AUDNZD,AUDCAD,AUDCHF,NZDJPY,NZDCAD,NZDCHF,CADJPY,CADCHF,CHFJPY"; // Pairs, comma-separated (NAME=BROKERSYMBOL forces a name)
 input bool   InpExtraPairs   = true;          // Add the SGD pairs, gold and XAGUSD (those the broker has)
 input bool   InpIndices      = true;          // Add IMM's indices (those the broker has), IMM's momentum and TODAY as their list
+input bool   InpOil          = true;          // Add oil, XTIUSD and XBRUSD (those the broker has), as index rows: 08:00 London-14:30 New York (1.50)
 input bool   InpIndexCashOnly = true;         // Indices alert only in their cash session (off = the pairs' alert hours; TODAY still needs cash hours)
 input double InpIndexPipPct  = 0.01;          // Indices: a pip for the candle rules' tolerances, % of the close (1.48; 0 = CandleSetups' pip)
 input bool   InpSortPairs    = true;          // Pairs in alphabetical order (off = in the order listed)
@@ -420,6 +425,7 @@ namespace SesFmm
 //| these (ImmCalc). If IMM's defaults change, change these too.      |
 //+------------------------------------------------------------------+
 #define SES_INDICES "US500,NAS100,US30,US2000,GER40,UK100,JP225,AUS200"   // IndexMomentumMatrix's InpSymbols default (12 in 1.42-1.44)
+#define SES_OIL     "XTIUSD,XBRUSD"   // 1.50: oil, read as index rows (IndexSessions.mqh's oil entries); SesCompanion copies it
 #define IMM_TF_PRIM      PERIOD_M15   // IMM's InpTimeframe
 #define IMM_TF_CONF      PERIOD_H1    // IMM's InpConfirmTF
 #define IMM_LOAD_TIMEOUT 60           // s, IndexMomentumMatrix.mq5's LOAD_TIMEOUT
@@ -598,6 +604,7 @@ bool            g_fmmPair[];             // ...the row is found and one of FMM_H
 int             g_csmIdx[];              // row -> CurrencyStrengthCore's g_pairs index, -1 = not one of its 28
 datetime        g_fmmInit      = 0;      // local time FMM's part started loading (its 60 s timeout)
 bool            g_hasIndex     = false;  // 1.42: index rows exist
+bool            g_hasOil       = false;  // 1.50: oil rows exist
 bool            g_immLive      = false;  // ...IMM's momentum has loaded (IndexMomentumMatrix's rule)
 datetime        g_immBeat      = 0;      // ...its heartbeat, as CSM's / FMM's
 datetime        g_immLost      = 0;      // ...first seen not live, 0 while live
@@ -656,7 +663,7 @@ long            g_origMouseScroll, g_origKeyboard, g_origMouseMove, g_origWheel;
 //+------------------------------------------------------------------+
 int OnInit()
   {
-   g_m3Index = (!InpM3 && InpM3Indices && InpIndices);   // 1.44: dropped again below if the broker has no index
+   g_m3Index = (!InpM3 && InpM3Indices && (InpIndices || InpOil));   // 1.44: dropped again below if the broker has no index
    BuildTfs(InpM3 || g_m3Index);
 
    if(g_nTf == 0)
@@ -1305,12 +1312,17 @@ void ParseSymbols()
    if(lacks != "")
       PrintFormat("SmaEngulfScanner: extra pairs not at this broker, left out:%s", lacks);
 
-   // 1.42: IMM's indices this broker has, after the pairs, in IMM's order
+   // 1.42: IMM's indices this broker has, after the pairs, in IMM's order;
+   // 1.50: then oil, read the same way (IndexSessions.mqh's oil entries)
    g_hasIndex = false;
-   if(!InpIndices)
+   g_hasOil   = false;
+   string idxList = InpIndices ? SES_INDICES : "";
+   if(InpOil)
+      idxList += (idxList == "" ? "" : ",") + SES_OIL;
+   if(idxList == "")
       return;
    string ix[];
-   int    ni = StringSplit(SES_INDICES, ',', ix);
+   int    ni = StringSplit(idxList, ',', ix);
    lacks = "";
    for(int i = 0; i < ni && g_nRows < MAX_PAIRS; i++)
      {
@@ -1328,11 +1340,13 @@ void ParseSymbols()
       if(g_rows[g_nRows].known >= 0)
          ParseSessSpec(g_kSess[g_rows[g_nRows].known], g_rows[g_nRows].ss);
       g_hasIndex = true;
+      if(IsOilRow(g_nRows))
+         g_hasOil = true;
       g_nRows++;
      }
    ArrayResize(g_rows, g_nRows);
    if(lacks != "")
-      PrintFormat("SmaEngulfScanner: indices not at this broker, left out:%s", lacks);
+      PrintFormat("SmaEngulfScanner: indices / oil not at this broker, left out:%s", lacks);
   }
 
 //+------------------------------------------------------------------+
@@ -1940,12 +1954,19 @@ string CashText(const int p)
    UpdateServerOffset();
    g_now = TimeTradeServer();
    datetime o, c;
-   string s = "cash session " + SessText(g_rows[p].ss);
+   string s = (IsOilRow(p) ? "session " : "cash session ") + SessText(g_rows[p].ss);   // 1.50: oil's isn't a cash session
    if(LastSession(g_rows[p].ss, g_now, o, c) && g_now >= o && g_now < c)
       return(s + ", open till " + TimeToString(PcTime((datetime)((long)c - g_srvOff)), TIME_MINUTES) + " local");
    if(NextSession(g_rows[p].ss, g_now, o, c))
       return(s + ", closed; opens " + CandleTime(PcTime((datetime)((long)o - g_srvOff))) + " local");
    return(s + ", closed");
+  }
+
+//+------------------------------------------------------------------+
+// row p is one of the oil rows (1.50, SES_OIL)
+bool IsOilRow(const int p)
+  {
+   return(g_rows[p].isIndex && StringFind("," + SES_OIL + ",", "," + g_rows[p].name + ",") >= 0);
   }
 
 //+------------------------------------------------------------------+
@@ -4021,6 +4042,7 @@ string IndexListText()
                        "So an index alerts only in its cash session, and not in its first %d minutes",
                        SesFmm::InpMinValue, ICT_RangeMin(), -SesFmm::InpMinValue, ICT_RangeMin())
           + (InpIndexCashOnly ? "." : " (TODAY runs in cash hours only).")
+          + (g_hasOil ? " Oil (XTIUSD, XBRUSD, 1.50) the same way, its session 08:00 London to 14:30 New York." : "")
           + " IMM " + StateText(ImmState()) + ".");
   }
 
@@ -4135,7 +4157,8 @@ string PairTip(const int p)
       return(g_rows[p].name + ": not found at this broker. Tried " + g_rows[p].tried
              + ". Add NAME=BROKERSYMBOL to the pair list.");
    return(g_rows[p].name + (g_rows[p].sym != g_rows[p].name ? " (" + g_rows[p].sym + ")" : "")
-          + (g_rows[p].isIndex ? ", one of IndexMomentumMatrix's indices: " + CashText(p) : "")   // 1.42
+          + (g_rows[p].isIndex ? (IsOilRow(p) ? ", oil, read as IndexMomentumMatrix's indices: "   // 1.50
+                                              : ", one of IndexMomentumMatrix's indices: ") + CashText(p) : "")   // 1.42
           + ". Click a timeframe cell to open that chart.");
   }
 

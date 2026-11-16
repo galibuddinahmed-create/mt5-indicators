@@ -186,6 +186,8 @@ Each index has a cash session in **exchange local time**: built in (`g_kSess`), 
 
 The server offset is `TimeTradeServer() − TimeGMT()`, rounded to 30 minutes. A session is open when server time is inside the window on an exchange weekday and the symbol has quoted in the last 15 minutes (`QUOTE_STALE`).
 
+`IndexSessions.mqh` 1.10 also knows oil (XTIUSD / XBRUSD and their USOIL / UKOIL names) with the session `NY 03:00-14:30`, for SmaEngulfScanner 1.50's oil rows. IMM shows them only if they are typed into its list; IndexMomentumPanel reads them on oil charts (1.41).
+
 On a New York close server (Fusion, 2026), for the default indices (the others in `IndexSessions.mqh` keep their own sessions):
 
 | Index | Server window | When |
@@ -383,7 +385,7 @@ today ↑ UP       for 1h05
   - `opens in 3h20` when it is shut, or `opens Mon 16:30` when that is more than a day away;
   - its tooltip gives the session in exchange and server time;
   - long broker names (`US100.cash`) get the short form (`close 2h10`).
-  - **Which index it is:** the chart symbol is matched to IMM's built-in list, by name or alias, with or without a broker suffix (`US100.cash` is NAS100). The session and DST rules are IMM's (`Include/IndexSessions.mqh`).
+  - **Which index it is:** the chart symbol is matched to IMM's built-in list, by name or alias, with or without a broker suffix (`US100.cash` is NAS100). The session and DST rules are IMM's (`Include/IndexSessions.mqh`). Since 1.41 that list also has oil, so an XTIUSD / XBRUSD (USOIL.cash ...) chart gets oil's session, 03:00–14:30 New York, for the countdown and the today row.
   - **Override:** "Cash session override" (`InpSession`, e.g. `NY 09:30-16:00`) sets the session for a symbol the list doesn't know, or replaces the built-in one.
   - **No known session:** the strip shows the timeframes instead (`M15+H1 momentum`).
 - **Timeframes row** (PairStrengthSpread's base / quote row): momentum on the primary and confirmation timeframe. Without a confirmation timeframe (Chart mode, or blending off) the right side shows ADX instead.

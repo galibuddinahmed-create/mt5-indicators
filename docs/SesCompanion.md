@@ -1,6 +1,6 @@
 # SesCompanion: design and maintenance notes
 
-Current version: **1.13**, object prefix `SCP_`. One file, `SesCompanion.mq5`. It includes `Include/IndexSessions.mqh` for index names, aliases, cash sessions, daylight saving and its string and date helpers.
+Current version: **1.14**, object prefix `SCP_`. One file, `SesCompanion.mq5`. It includes `Include/IndexSessions.mqh` for index names, aliases, cash sessions, daylight saving and its string and date helpers.
 
 ## Purpose
 
@@ -36,7 +36,7 @@ Since 1.10 it also **saves the calendar for the Market Hours phone app** (Galib'
 
 | Part | Meaning |
 |---|---|
-| Name | `PAIRS` (the alert window), then each SES index the broker has, in `SES_INDICES` order |
+| Name | `PAIRS` (the alert window), then each SES index the broker has, in `SES_INDICES` order, then (1.14) SES's oil rows (`SES_OIL`) |
 | Word | `OPEN` (green, bold), `OPEN, no quotes` (amber: an open session without a quote for 15 min, `IXS_QUOTE_STALE`, likely a holiday), `closed` (grey), `ANY TIME` (the window or cash-only is off) |
 | Session | exchange-time spec, e.g. `LON 07:00-15:00`, `NY 09:30-16:00` (`SessText`) |
 | Figure | `closes 4h18` while open (amber in the last 30 min); `opens 2h48` within 12 hours, else `opens Mon 11:00` on the local clock |
@@ -69,6 +69,7 @@ They make a session spec `LON 07:00-15:00` (`ParseSessSpec`). `LastSession` / `N
 
 ### Index sessions (copy of SES)
 
+- **Oil (1.14):** `SES_OIL` is SmaEngulfScanner 1.50's XTIUSD and XBRUSD, with their session from `IndexSessions.mqh` (03:00–14:30 New York, 08:00 London to the NYMEX settlement). Their detail box is titled "SESSION".
 - **Which indices:** `SES_INDICES` is SES 1.45's list (IndexMomentumMatrix 2.10's default indices: US500, NAS100, US30, US2000, GER40, UK100, JP225, AUS200; 1.00–1.11 also had EU50, FRA40, E35 and HK50).
 - **Lookup:** `ResolveIndex` copies SES's `ResolveIndexRow`, with `TrySymbol`, `ScanSymbol`, `AddCand` and `LoadBrokerSymbols`. It tries the name, then IndexSessions' canonical name and aliases, each with `InpSymbolSuffix` and bare, then any broker suffix. Indices the broker lacks are left out with one Experts-log line.
 - **Sessions:** `g_kSess[known]`, with SES's `CashOpen` rule: open while server time is inside the session on an exchange weekday. "OPEN" here means SES can alert that index now. `InpIndexCashOnly` off shows `ANY TIME` (SES then uses the pairs' hours).
@@ -108,6 +109,7 @@ They make a session spec `LON 07:00-15:00` (`ParseSessSpec`). `LastSession` / `N
 |---|---|---|---|
 | SmaEngulfScanner's alert hours | `InpAlertWindow`, `InpMondays`, `InpLondonOpen`, `InpLondonClose`, `InpStartMinutes`, `InpStopBefore` | on, on, 08:00, 16:00, 60, 60 | copies of SES's; keep them equal |
 | | `InpIndices` | on | SES's indices the broker has |
+| | `InpOil` (1.14) | on | SES's oil rows, XTIUSD and XBRUSD, the ones the broker has |
 | | `InpIndexCashOnly` | on | as SES's: off = indices in the pairs' hours |
 | | `InpSymbolSuffix` | "" | for the index lookup |
 | News | `InpNews` | on | |
@@ -145,7 +147,7 @@ They make a session spec `LON 07:00-15:00` (`ParseSessSpec`). `LastSession` / `N
 
 - **SmaEngulfScanner:**
   - its alert-window inputs and defaults;
-  - `SES_INDICES`, the index lookup (`ResolveIndexRow` and helpers);
+  - `SES_INDICES`, `SES_OIL` (1.14), the index lookup (`ResolveIndexRow` and helpers);
   - the cash-session rule (`CashOpen`, `InpIndexCashOnly`);
   - the news currencies (`g_ccy`, `CCY_N`): the currencies of SES's pairs, gold and silver left out (no calendar).
 
