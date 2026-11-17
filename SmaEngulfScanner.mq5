@@ -62,6 +62,10 @@
 //|  index rows: IMM's momentum and TODAY as their list, alerts in   |
 //|  their session, 08:00 London (03:00 New York) to 14:30 New York  |
 //|  (IndexSessions.mqh's oil entries).                              |
+//|  1.51: an index or oil row needs only TODAY's opening range:     |
+//|  price above the high of its session's first 30 minutes for a    |
+//|  BUY, below the low for a SELL; the session VWAP is no longer    |
+//|  needed (InpTodayVwap, off). IMM's own TODAY is unchanged.       |
 //|  Pivot stop (1.09): no signal once the day's high reached its    |
 //|  Fibonacci R3 or its low its S3 (DailyPivots' levels).           |
 //|  EMA filter (1.11): a BUY's trigger closes above the M30 EMA 200 |
@@ -107,8 +111,8 @@
 //|  Design notes: docs/SmaEngulfScanner.md.                         |
 //+------------------------------------------------------------------+
 #property copyright   "Galib"
-#property version     "1.50"
-#define   SES_VERSION   "1.50"   // keep equal to #property version: the heartbeat tells Ledger which copy runs
+#property version     "1.51"
+#define   SES_VERSION   "1.51"   // keep equal to #property version: the heartbeat tells Ledger which copy runs
 #property description "The 28 FX pairs, the SGD pairs, gold, silver and IMM's indices on the timeframes you pick: pullbacks to the SMA 20, then an engulfing or outside bar"
 #property description "in the daily bias' direction (CandleSetups' rules), with StochDivergence's blue line at or below 20 (BUY) /"
 #property description "at or above 80 (SELL), and below / above 50 on the signal candle. Alerts on a new one, optionally"
@@ -156,6 +160,7 @@ input bool   InpIndices      = true;          // Add IMM's indices (those the br
 input bool   InpOil          = true;          // Add oil, XTIUSD and XBRUSD (those the broker has), as index rows: 08:00 London-14:30 New York (1.50)
 input bool   InpIndexCashOnly = true;         // Indices alert only in their cash session (off = the pairs' alert hours; TODAY still needs cash hours)
 input double InpIndexPipPct  = 0.01;          // Indices: a pip for the candle rules' tolerances, % of the close (1.48; 0 = CandleSetups' pip)
+input bool   InpTodayVwap    = false;         // Indices: TODAY also needs the session VWAP (1.43-1.50; off = the opening range alone, 1.51)
 input bool   InpSortPairs    = true;          // Pairs in alphabetical order (off = in the order listed)
 input string InpSymbolSuffix = "";            // Broker suffix, e.g. .a (common ones are found anyway)
 input ENUM_PAIR_SOURCE InpPairSource = SRC_BOTH;   // Alert only for pairs listed by
@@ -450,6 +455,8 @@ namespace SesFmm
 //| price above the high of the cash session's first InpRangeMinutes |
 //| and above the session VWAP, DOWN = below both. It reads          |
 //| InpRangeMinutes from here: keep it equal to IMM's input.         |
+//| 1.51: the rows use its opening-range half alone (ct.orb) unless  |
+//| InpTodayVwap; see TodayDir.                                      |
 //+------------------------------------------------------------------+
 const int InpRangeMinutes = 30;       // IndexMomentumMatrix's InpRangeMinutes (TODAY's opening range)
 #include <IndexCashTrend.mqh>
@@ -535,7 +542,7 @@ struct PairRow
    bool              isIndex;   // 1.42: one of IMM's indices (after the pairs)
    int               known;     // ...its IndexSessions.mqh index (KnownIndex), -1 = not a known one
    int               imm;       // ...IMM's momentum: +1 VALUE >= +0.5, -1 <= -0.5, 0 between or not live
-   int               today;     // ...1.43: IMM's TODAY: +1 UP, -1 DOWN, 0 mixed, waiting, closed
+   int               today;     // ...1.43: IMM's TODAY: +1 UP, -1 DOWN, 0 mixed, waiting, closed (1.51: TodayDir)
    ICT_State         ct;        // ...its TODAY reading (IndexCashTrend.mqh)
    IXS_Session       ss;        // ...its cash session (IndexSessions.mqh)
    int               bias;      // daily bias now: +1 above today's PP, -1 below, 0 at it or unknown
@@ -1488,7 +1495,7 @@ void UpdateLists()
       g_rows[p].csm = (g_csmLive && g_csmIdx[p] >= 0) ? SesCsm::g_list[g_csmIdx[p]] : 0;
       g_rows[p].fmm = g_fmmLive ? SesFmm::ListOf(g_fmmPair[p], g_fmmM[p]) : 0;
       g_rows[p].imm = (g_immLive && g_rows[p].isIndex) ? SesFmm::ListOf(g_rows[p].ok, g_fmmM[p]) : 0;
-      g_rows[p].today = (g_rows[p].isIndex && g_rows[p].ct.state == ICT_OK) ? g_rows[p].ct.dir : 0;
+      g_rows[p].today = g_rows[p].isIndex ? TodayDir(p) : 0;   // 1.51: the opening range alone unless InpTodayVwap
      }
 
    // when each list was first seen not built; a gap in our own scanning (PC
@@ -3049,7 +3056,7 @@ void LogAlert(const int p, const int t)
                                    InpEmaFilter ? DoubleToString(g_cells[k].sigEma, dg) : "", g_cells[k].sigSto,
                                    DoubleToString(g_cells[k].sigPP, dg), ix ? "0" : LogList(g_csmLive, g_rows[p].csm),
                                    ix ? LogList(g_immLive, g_rows[p].imm) : LogList(g_fmmLive, g_rows[p].fmm),
-                                   ix ? "IMM + TODAY" : ModeText()));
+                                   ix ? (InpTodayVwap ? "IMM + TODAY" : "IMM + opening range") : ModeText()));   // 1.51
    FileClose(h);
 
    // tell Ledger at once (1.21), so the panel can show whether it got this one
@@ -3276,8 +3283,8 @@ string ListsShort(const int p, const int dir)
   {
    if(InpPairSource == SRC_ALL)
       return("");
-   if(g_rows[p].isIndex)                       // 1.42; 1.43 with TODAY
-      return(Allowed(p, dir) ? ", IMM+TODAY" : "");
+   if(g_rows[p].isIndex)                       // 1.42; 1.43 with TODAY; 1.51 its opening range
+      return(Allowed(p, dir) ? (InpTodayVwap ? ", IMM+TODAY" : ", IMM+range") : "");
    bool c = g_csmLive && g_rows[p].csm == dir;
    bool f = g_fmmLive && g_rows[p].fmm == dir;
    if(c && f)
@@ -3311,7 +3318,9 @@ string ListsAgree(const int p, const int dir)
       return("");
    if(g_rows[p].isIndex)                       // 1.42: " | IMM up +0.62"; 1.43: ", TODAY UP"
       return(Allowed(p, dir)
-             ? StringFormat(" | IMM %s %+.2f, TODAY %s", dir > 0 ? "up" : "down", g_fmmM[p].value, dir > 0 ? "UP" : "DOWN") : "");
+             ? StringFormat(" | IMM %s %+.2f, %s", dir > 0 ? "up" : "down", g_fmmM[p].value,
+                            InpTodayVwap ? (dir > 0 ? "TODAY UP" : "TODAY DOWN")                       // 1.51
+                                         : (dir > 0 ? "above opening range" : "below opening range")) : "");
    string s = "";
    if(g_csmLive && g_rows[p].csm == dir)
       s = (dir > 0) ? "CSM buy" : "CSM sell";
@@ -3582,7 +3591,8 @@ void DrawPanel()
    CreateLabel(PREFIX + "h_d", x + CX(COL_BIAS), y, "D", InpInfoColor,
                "Daily bias now, DailyPivots' rule: price above (\x25B2) / below (\x25BC) today's PP");
    CreateLabel(PREFIX + "h_c", x + CX(COL_CSM), y, "C", InpInfoColor, "CurrencyStrengthMatrix's POTENTIAL TRADES, built in"
-               + string(g_hasIndex ? "; on an index, IndexMomentumMatrix's TODAY" : ""));
+               + string(g_hasIndex ? (InpTodayVwap ? "; on an index, IndexMomentumMatrix's TODAY"
+                                                   : "; on an index, TODAY's opening range (above / below the first 30 minutes)") : ""));
    CreateLabel(PREFIX + "h_f", x + CX(COL_FMM), y, "F", InpInfoColor, "FxMomentumMatrix_H1's UPTRENDS / DOWNTRENDS, built in"
                + string(g_hasIndex ? "; on an index, IndexMomentumMatrix's momentum" : ""));
    for(int t = 0; t < g_nTf; t++)
@@ -3640,7 +3650,8 @@ void DrawPanel()
    else
       legendTip += "\x25B2 / \x25BC / \x2500: direction up / down / none. ";
    legendTip += "D: daily bias. C / F: CurrencyStrengthMatrix's / FxMomentumMatrix_H1's list, built in"
-                + string(g_hasIndex ? "; on an index (after the pairs) C is IndexMomentumMatrix's TODAY and F its momentum" : "")
+                + string(g_hasIndex ? (InpTodayVwap ? "; on an index (after the pairs) C is IndexMomentumMatrix's TODAY and F its momentum"
+                                                    : "; on an index (after the pairs) C is TODAY's opening range and F IMM's momentum") : "")
                 + ". Grey: not on the lists (no alert).";
    CreateLabel(PREFIX + "legend", x, y, legend, InpInfoColor, legendTip);
    y += g_lineH;
@@ -4036,6 +4047,15 @@ string IndexListText()
   {
    if(!g_hasIndex)
       return("");
+   if(!InpTodayVwap)                                // 1.51: the opening range alone
+      return(StringFormat(" Indices (after the pairs): IndexMomentumMatrix's momentum and TODAY's opening range instead, built in "
+                          "with its own code and defaults. A BUY alerts at VALUE %+.1f or more (M15 + H1) with price above the high "
+                          "of the cash session's first %d minutes, a SELL at %+.1f or less with price below its low (1.51: the "
+                          "session VWAP is no longer needed). So an index alerts only in its cash session, and not in its first %d minutes",
+                          SesFmm::InpMinValue, ICT_RangeMin(), -SesFmm::InpMinValue, ICT_RangeMin())
+             + (InpIndexCashOnly ? "." : " (TODAY runs in cash hours only).")
+             + (g_hasOil ? " Oil (XTIUSD, XBRUSD, 1.50) the same way, its session 08:00 London to 14:30 New York." : "")
+             + " IMM " + StateText(ImmState()) + ".");
    return(StringFormat(" Indices (after the pairs): IndexMomentumMatrix's momentum and TODAY instead, both built in with its own code "
                        "and defaults. A BUY alerts at VALUE %+.1f or more (M15 + H1) with TODAY UP (price above the high of the cash "
                        "session's first %d minutes and above the session VWAP), a SELL at %+.1f or less with TODAY DOWN (below both). "
@@ -4047,6 +4067,25 @@ string IndexListText()
   }
 
 //+------------------------------------------------------------------+
+// an index row's TODAY now (1.51): by default its opening range alone,
+// IndexCashTrend's orb (+1 price above the high of the session's first
+// 30 minutes, -1 below its low, 0 inside); with InpTodayVwap IMM's full
+// TODAY (the session VWAP too, 1.43-1.50). 0 while waiting or closed.
+int TodayDir(const int p)
+  {
+   if(g_rows[p].ct.state != ICT_OK)
+      return(0);
+   return(InpTodayVwap ? g_rows[p].ct.dir : g_rows[p].ct.orb);
+  }
+
+//+------------------------------------------------------------------+
+// what an index row's C column goes by, for tooltips (1.51)
+string TodayWord()
+  {
+   return(InpTodayVwap ? "TODAY" : "the opening range");
+  }
+
+//+------------------------------------------------------------------+
 // the C column on an index row (1.43): IMM's TODAY, as its TODAY column
 // says it: up / down arrow, a dot when mixed, ? while its opening range
 // forms or M1 bars load, - while the cash session is closed
@@ -4054,7 +4093,7 @@ string TodayMark(const int p)
   {
    switch(g_rows[p].ct.state)
      {
-      case ICT_OK:   return(g_rows[p].ct.dir > 0 ? "\x25B2" : (g_rows[p].ct.dir < 0 ? "\x25BC" : "\x00B7"));
+      case ICT_OK:   return(TodayDir(p) > 0 ? "\x25B2" : (TodayDir(p) < 0 ? "\x25BC" : "\x00B7"));   // 1.51: TodayDir
       case ICT_WAIT: return("?");
      }
    return("-");
@@ -4074,8 +4113,21 @@ color TodayColor(const int p)
 // the C column's tooltip on an index row (1.43): IndexCashTrend's own
 string TodayTip(const int p)
   {
-   return("IndexMomentumMatrix's TODAY (built in). " + ICT_Tip(g_rows[p].ct, g_rows[p].name, g_rows[p].sym)
-          + " A BUY needs UP, a SELL DOWN, with IMM's momentum (F) the same way.");
+   string ict = ICT_Tip(g_rows[p].ct, g_rows[p].name, g_rows[p].sym);
+   if(InpTodayVwap)
+      return("IndexMomentumMatrix's TODAY (built in). " + ict + " A BUY needs UP, a SELL DOWN, with IMM's momentum (F) the same way.");
+   // 1.51: the opening range alone
+   string s = "TODAY's opening range (built in; 1.51: without VWAP). ";
+   if(g_rows[p].ct.state == ICT_OK)
+     {
+      int dg = g_rows[p].digits;
+      s += StringFormat("%s %s is %s the first %d minutes' range, %s-%s. ", g_rows[p].name,
+                        DoubleToString(g_rows[p].ct.price, dg),
+                        g_rows[p].ct.orb > 0 ? "above" : (g_rows[p].ct.orb < 0 ? "below" : "inside"), ICT_RangeMin(),
+                        DoubleToString(g_rows[p].ct.rangeLo, dg), DoubleToString(g_rows[p].ct.rangeHi, dg));
+     }
+   return(s + "A BUY needs price above it, a SELL below it, with IMM's momentum (F) the same way. "
+          + "IndexMomentumMatrix's TODAY, which also needs VWAP: " + ict);
   }
 
 //+------------------------------------------------------------------+
@@ -4086,12 +4138,17 @@ string ImmTodayNow(const int p)
    string t;
    switch(g_rows[p].ct.state)
      {
-      case ICT_OK:   t = g_rows[p].ct.dir > 0 ? "UP" : (g_rows[p].ct.dir < 0 ? "DOWN" : "mixed"); break;
-      case ICT_WAIT: t = "waiting"; break;
-      case ICT_SHUT: t = "closed"; break;
-      default:       t = "none";
+      case ICT_OK:
+         if(InpTodayVwap)
+            t = "TODAY " + (g_rows[p].ct.dir > 0 ? "UP" : (g_rows[p].ct.dir < 0 ? "DOWN" : "mixed"));
+         else                                    // 1.51
+            t = "price " + (g_rows[p].ct.orb > 0 ? "above" : (g_rows[p].ct.orb < 0 ? "below" : "inside")) + " the opening range";
+         break;
+      case ICT_WAIT: t = "TODAY waiting"; break;
+      case ICT_SHUT: t = "TODAY closed"; break;
+      default:       t = "TODAY none";
      }
-   return("momentum " + m + ", TODAY " + t);
+   return("momentum " + m + ", " + t);
   }
 
 //+------------------------------------------------------------------+
@@ -4249,8 +4306,8 @@ string CellTip(const int p, const int t)
       if(g_rows[p].isIndex)                     // 1.42
         {
          if(InpPairSource != SRC_ALL)
-            s += Allowed(p, dir) ? " IMM's momentum and TODAY point this way."
-                 : " IMM's momentum and TODAY don't both point this way (" + ImmTodayNow(p) + "): no alert.";   // 1.43
+            s += Allowed(p, dir) ? " IMM's momentum and " + TodayWord() + " point this way."
+                 : " IMM's momentum and " + TodayWord() + " don't both point this way (" + ImmTodayNow(p) + "): no alert.";   // 1.43
          if(InpIndexCashOnly && g_rows[p].ss.hasSess)
             s += " Alerts in its " + CashText(p) + ".";
         }
