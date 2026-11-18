@@ -172,6 +172,10 @@ Versions match `#property version` in each `.mq5`.
 
 ## SmaEngulfScanner
 
+### 1.52 (2026-11-18)
+- **1.51 undone** (Galib's choice): the code is 1.50's again. The index and oil rows need TODAY in full: price past the first 30 minutes' range and on the same side of the session VWAP. The input "Indices: TODAY also needs the session VWAP" is gone, so a chart that saved it doesn't keep it. Popups end `TODAY UP` / `DOWN` and the alert log says `IMM + TODAY`, as in 1.43–1.50.
+- Fusion's chart was still running 1.50 while 1.51 was out (its heartbeat), so no logged alert used 1.51's rule.
+
 ### 1.51 (2026-11-17)
 - **Index and oil rows without the VWAP** (Galib's request): TODAY now needs only its opening range: price above the high of the session's first 30 minutes for a BUY, below its low for a SELL (`TodayDir`, IndexCashTrend's `orb`). The session VWAP no longer counts. "Indices: TODAY also needs the session VWAP" (`InpTodayVwap`, off) brings back 1.43–1.50's rule. The pairs don't change.
 - **Why so little changes:** On Fusion's cached bars (`research/ses_test/ses_index_vwap.js` on `ses_index_daily.js`'s setups: 8 indices, the 1.48 pip, M5–M30, 6 July – 19 October 2026, 76 weekdays; not in git) 79 setups were in cash hours with IMM's momentum that way. TODAY let 46 through. VWAP alone stopped 2, the opening range alone 16, both 9, and 6 came in the first 30 minutes. The 2 were JPN225 and AUS200 SELLs judged on 15-minute bars (no 1-minute bars then), with price within 4 points of VWAP; of the 65 setups with 1-minute bars, VWAP alone stopped none. On oil (`ses_oil_daily.js`, 10 August – 16 November) TODAY kept 28 of 34 with or without VWAP. Price beyond the first 30 minutes' high is nearly always above a VWAP that began at the open.
