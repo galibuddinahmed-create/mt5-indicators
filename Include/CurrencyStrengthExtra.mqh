@@ -1,7 +1,7 @@
 //+------------------------------------------------------------------+
 //|                                      CurrencyStrengthExtra.mqh    |
-//|   SGD, XAU (gold) and since CSM 3.20 XAG (silver; CSM 3.10        |
-//|   also had ZAR and MXN), for                                      |
+//|   SGD, XAU (gold), since CSM 3.20 XAG (silver) and since 3.30     |
+//|   MXN again (CSM 3.10 also had ZAR), for                          |
 //|   CurrencyStrengthMatrix, PairStrengthSpread and (since its 1.40) |
 //|   SmaEngulfScanner, kept outside the 8 currencies of              |
 //|   CurrencyStrengthCore.mqh: the 8's values, and the lists         |
@@ -39,19 +39,20 @@
 //|   doesn't expose its per-bar rows). If StrengthOnTF changes,      |
 //|   change it too.                                                  |
 //+------------------------------------------------------------------+
-#define CSX_COUNT       3    // extra currencies (SGD, XAU; XAG since CSM 3.20; CSM 3.10 also had ZAR, MXN)
-#define CSX_PAIRS       11   // real pairs with an extra currency
-#define CSX_LINKS       24   // CSX_COUNT x CCY_COUNT comparisons
-#define CCY_ALL         11   // CCY_COUNT + CSX_COUNT
-#define CSX_PAIR_TOTAL  39   // PAIR_COUNT + CSX_PAIRS (unified pair index)
+#define CSX_COUNT       4    // extra currencies (SGD, XAU; XAG since CSM 3.20; MXN again since 3.30; 3.10 also had ZAR)
+#define CSX_PAIRS       13   // real pairs with an extra currency
+#define CSX_LINKS       32   // CSX_COUNT x CCY_COUNT comparisons
+#define CCY_ALL         12   // CCY_COUNT + CSX_COUNT
+#define CSX_PAIR_TOTAL  41   // PAIR_COUNT + CSX_PAIRS (unified pair index)
 #define CSX_MIN_LINKS   4    // comparisons with data needed to show a value
 
-string  g_ccyX[CSX_COUNT]   = {"SGD","XAU","XAG"};
+string  g_ccyX[CSX_COUNT]   = {"SGD","XAU","XAG","MXN"};
 // new pairs go at the end, so the unified index of the earlier ones stays put
 string  g_pairsX[CSX_PAIRS] = {
    "AUDSGD","CHFSGD","EURSGD","GBPSGD","NZDSGD","SGDJPY","USDSGD",
    "XAUUSD","XAUEUR","XAUAUD",
-   "XAGUSD"
+   "XAGUSD",
+   "USDMXN","EURMXN"
 };
 
 //--- cached per-pair state of the extra pairs
@@ -72,7 +73,7 @@ struct CsxLink
   };
 CsxLink g_xLink[CSX_LINKS];      // [s * CCY_COUNT + j]
 
-//--- unified view: 0..7 the core's currencies, 8.. the extras (SGD, XAU, XAG)
+//--- unified view: 0..7 the core's currencies, 8.. the extras (SGD, XAU, XAG, MXN)
 string  g_ccyAll[CCY_ALL];
 double  g_strAll[CCY_ALL];
 bool    g_validAll[CCY_ALL];
@@ -84,7 +85,7 @@ int     g_xReadyPairs    = 0;
 int     g_xResolvedPairs = 0;
 
 //+------------------------------------------------------------------+
-//| Unified pair index: 0..27 the core's g_pairs, 28..37 g_pairsX.    |
+//| Unified pair index: 0..27 the core's g_pairs, 28..40 g_pairsX.    |
 //+------------------------------------------------------------------+
 string CSX_PairName(const int u)
   {
@@ -513,7 +514,7 @@ void CSX_Calculate()
 //+------------------------------------------------------------------+
 string CSX_PairLabel(const string a, const string b)
   {
-   string order = "XAU XAG EUR GBP AUD NZD USD CAD CHF SGD JPY";
+   string order = "XAU XAG EUR GBP AUD NZD USD CAD CHF SGD MXN JPY";
    return((StringFind(order, a) <= StringFind(order, b)) ? a + b : b + a);
   }
 //+------------------------------------------------------------------+

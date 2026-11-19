@@ -1,7 +1,8 @@
 //+------------------------------------------------------------------+
 //|                                        FxMomentumMatrix_H1.mq5    |
 //|   FX Momentum Matrix, H1 version: IndexMomentumMatrix for the 28  |
-//|   major FX pairs (since 1.12 also SGD / gold, 1.15 XAGUSD), for   |
+//|   major FX pairs (since 1.12 also SGD / gold, 1.15 XAGUSD, 1.16   |
+//|   USDMXN / EURMXN), for                                           |
 //|   picking pairs before M15-M5 entries. Pairs                      |
 //|   moving up are listed under UPTRENDS, pairs moving down under    |
 //|   DOWNTRENDS, each with its momentum value, move state (EARLY /   |
@@ -16,8 +17,8 @@
 //|   .md.                                                            |
 //+------------------------------------------------------------------+
 #property copyright   "Galib"
-#property version     "1.15"
-#property description "FX Momentum Matrix, H1 version: the 28 major pairs (plus the SGD pairs and gold since 1.12, XAGUSD since 1.15) split into uptrends and downtrends, with momentum value and move state (EARLY / RUN / PULL / EXT / RANGE). IndexMomentumMatrix's math. Insight only."
+#property version     "1.16"
+#property description "FX Momentum Matrix, H1 version: the 28 major pairs (plus the SGD pairs and gold since 1.12, XAGUSD since 1.15, USDMXN and EURMXN since 1.16) split into uptrends and downtrends, with momentum value and move state (EARLY / RUN / PULL / EXT / RANGE). IndexMomentumMatrix's math. Insight only."
 #property indicator_chart_window
 #property indicator_plots 0
 
@@ -39,7 +40,7 @@ enum ENUM_FMM_SCHEME
 
 input group "Pairs"
 input string InpSymbols      = "EURUSD,GBPUSD,AUDUSD,NZDUSD,USDJPY,USDCAD,USDCHF,EURGBP,EURJPY,EURCHF,EURAUD,EURNZD,EURCAD,GBPJPY,GBPCHF,GBPAUD,GBPNZD,GBPCAD,AUDJPY,AUDNZD,AUDCAD,AUDCHF,NZDJPY,NZDCAD,NZDCHF,CADJPY,CADCHF,CHFJPY"; // Pairs, comma-separated (NAME=BROKERSYMBOL forces a name)
-input bool   InpExtraPairs   = true;        // Add the SGD pairs, gold and XAGUSD (those the broker has)
+input bool   InpExtraPairs   = true;        // Add the SGD pairs, gold, XAGUSD, USDMXN and EURMXN (those the broker has)
 input string InpSymbolSuffix = "";          // Broker suffix, e.g. .a (common ones are found anyway)
 
 input group "Momentum (IndexMomentumMatrix's math)"

@@ -1,13 +1,13 @@
 # SesCompanion: design and maintenance notes
 
-Current version: **1.14**, object prefix `SCP_`. One file, `SesCompanion.mq5`. It includes `Include/IndexSessions.mqh` for index names, aliases, cash sessions, daylight saving and its string and date helpers.
+Current version: **1.15**, object prefix `SCP_`. One file, `SesCompanion.mq5`. It includes `Include/IndexSessions.mqh` for index names, aliases, cash sessions, daylight saving and its string and date helpers.
 
 ## Purpose
 
 Galib asked (15 November 2026) for a companion dashboard on the right side of the chart, beside SmaEngulfScanner's panel (top left). It shows two things:
 
 - **When SES alerts.** The pairs' alert window, and each index's cash session (SES 1.42's index hours). Each row is open or closed, with the time left to close or until it opens. For the pairs he wanted "just the SES session when the setups will be alerted", not the four FX sessions.
-- **Today's economic news** for SES's currencies (USD, EUR, GBP, JPY, AUD, NZD, CAD, CHF, SGD; ZAR and MXN until 1.12) from MT5's built-in calendar. High and medium impact by default. Released events show the actual against the forecast; coming ones a countdown.
+- **Today's economic news** for SES's currencies (USD, EUR, GBP, JPY, AUD, NZD, CAD, CHF, SGD and, since 1.15, MXN again; ZAR and MXN until 1.12) from MT5's built-in calendar. High and medium impact by default. Released events show the actual against the forecast; coming ones a countdown.
 
 His choices: high and medium impact, today both released and coming, and no alerts (display only). It's a separate indicator, so SmaEngulfScanner (the forward test) doesn't change.
 
@@ -76,7 +76,7 @@ They make a session spec `LON 07:00-15:00` (`ParseSessSpec`). `LastSession` / `N
 
 ### News (MT5's economic calendar)
 
-- **Fetch** (`FetchNews`): `CalendarValueHistory(values, from, to, NULL, ccy)` for each of the 9 currencies. The window is from today's local midnight to the next, converted to server time, because the calendar's times are trade-server time. Gold has no calendar; EUR covers every euro-area country.
+- **Fetch** (`FetchNews`): `CalendarValueHistory(values, from, to, NULL, ccy)` for each of the 10 currencies. The window is from today's local midnight to the next, converted to server time, because the calendar's times are trade-server time. Gold has no calendar; EUR covers every euro-area country.
 - **Details:** `CalendarEventById` (name, importance, unit, multiplier, digits, time mode, source URL) and `CalendarCountryById` (code). Values are `long` × 10^6, with `LONG_MIN` meaning none (`ValText` formats them with K / M / B / T and %).
 - **Importance:** `InpMinImportance`, high + medium by default (`CALENDAR_IMPORTANCE_MODERATE` and up).
 - **Refresh** (`NeedFetch`):

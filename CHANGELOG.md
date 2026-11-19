@@ -23,6 +23,9 @@ Versions match `#property version` in each `.mq5`.
 
 ## SesCompanion
 
+### 1.15 (2026-11-19)
+- **MXN news again**, with SmaEngulfScanner 1.53's USDMXN and EURMXN: USD, EUR, GBP, JPY, AUD, NZD, CAD, CHF, SGD and MXN (`g_ccy`, `CCY_N` 10).
+
 ### 1.14 (2026-11-16)
 - **Oil rows:** SmaEngulfScanner 1.50's XTIUSD and XBRUSD, each with its session, 03:00–14:30 New York (08:00 London to the NYMEX settlement), `OPEN` / `closed` as the indices. Input "SES's oil rows" (`InpOil`, on); `SES_OIL` copies SES's. Their detail box says "SESSION", not "CASH SESSION".
 
@@ -171,6 +174,11 @@ Versions match `#property version` in each `.mq5`.
 - Object prefix `FXV_`. Needs `Include/IndexSessions.mqh`.
 
 ## SmaEngulfScanner
+
+### 1.53 (2026-11-19)
+- **USDMXN and EURMXN again** (Galib's request), as in 1.41–1.45 but without the ZAR pairs: after XAGUSD under the same input ("Add the SGD pairs, gold, XAGUSD, USDMXN and EURMXN", on), with CSM 3.30's and FMM 1.16's lists, and the pairs' alert window (07:00–15:00 London) like every pair. 41 pair rows on Fusion, 34 on FTMO (no EURMXN). The setup rules are the same as for the 28.
+- **How many:** about 0.3 alerts a day in the pairs' window: USDMXN 6 and EURMXN 3 in the 1.41 replay's 30 days (14 September – 23 October), and 0.24 and 0.03 a day on Fusion's caches from 21 September to 13 November (`research/ses_test/ses_zm_hours.js`; few days on the short timeframes). In London and New York hours it would have been about 0.8 a day; he chose the pairs' window.
+- No other pair's list changes: each extra currency is measured against the 8 alone. MXN alerts reach Ledger from 1.53, so keep them apart when comparing.
 
 ### 1.52 (2026-11-18)
 - **1.51 undone** (Galib's choice): the code is 1.50's again. The index and oil rows need TODAY in full: price past the first 30 minutes' range and on the same side of the session VWAP. The input "Indices: TODAY also needs the session VWAP" is gone, so a chart that saved it doesn't keep it. Popups end `TODAY UP` / `DOWN` and the alert log says `IMM + TODAY`, as in 1.43–1.50.
@@ -608,6 +616,9 @@ Versions match `#property version` in each `.mq5`.
 
 `FxMomentumMatrix_H1.mq5` and, since 1.08, `FxMomentumMatrix_HTF.mq5`, with their code in `Include/FxMomentumMatrix.mqh` and one version number. 1.00–1.05 also had `FxMomentumMatrix_M30.mq5`, which shared that include and the version number.
 
+### 1.16 (2026-11-19)
+- **USDMXN and EURMXN again** (Galib's request), after XAGUSD in `FMM_EXTRA` (= CurrencyStrengthExtra's `g_pairsX` = SmaEngulfScanner's `SES_EXTRA`), the ones the broker has: 41 rows on Fusion, 34 on FTMO (no EURMXN). They tested the same as the 28 in 1.13. No other row changes.
+
 ### 1.15 (2026-11-16)
 - **XAGUSD (silver)** (Galib's request) joins `FMM_EXTRA` after the gold pairs, in both versions; the input reads "Add the SGD pairs, gold and XAGUSD (those the broker has)". Every other row and `FMMH1_L_<PAIR>` value is as before. Not tested on exports as the SGD / gold pairs were.
 
@@ -956,6 +967,10 @@ Removed in IndexMomentumMatrix 2.09 / IndexMomentumPanel 1.40 (Galib dropped NOI
 
 ## CurrencyStrengthMatrix
 
+### 3.30 (2026-11-19)
+- **MXN again** (Galib's request), as in 3.10 but without ZAR: from USDMXN and EURMXN, its other 6 comparisons filled through USD. USDMXN and EURMXN can appear in POTENTIAL TRADES. The input reads "Add SGD, gold, silver and MXN".
+- `Include/CurrencyStrengthExtra.mqh`: MXN as a 4th extra currency (12 in all, 41 unified pairs). No other value changes: each extra currency is measured against the 8 alone.
+
 ### 3.20 (2026-11-16)
 - **XAG (silver) as a row** (Galib's request), from XAGUSD; its other 7 comparisons are filled through USD, as gold's missing ones are. XAGUSD can appear in POTENTIAL TRADES. The input reads "Add SGD, gold and silver".
 - No other value changes: each extra currency is measured against the 8 alone. Not tested on exports as the SGD / gold pairs were.
@@ -1021,6 +1036,9 @@ Removed in IndexMomentumMatrix 2.09 / IndexMomentumPanel 1.40 (Galib dropped NOI
 - Earlier, outside the repo: POTENTIAL TRADES moved to a column beside the strength rows (2.50); template-load fixes: stale saved objects cleared on load, panel rebuilt if its background is missing (2.41); OPEN button per row (brings an open chart of that pair to the front, else opens one, optional template), strength engine moved to `Include/CurrencyStrengthCore.mqh` with bar-based smoothing so values no longer shift on a chart timeframe change (2.40); POTENTIAL TRADES list: every strong (> 0) vs weak (< 0) pair with gap >= "Potential trade: min strength gap" (2.30); redesigned panel, DPI-aware layout, tooltips (2.20); original strength matrix + move scanner (2.10). Object prefix `CSM_`.
 
 ## PairStrengthSpread
+
+### 1.44 (2026-11-19)
+- **USDMXN and EURMXN again**, with CurrencyStrengthMatrix 3.30's numbers.
 
 ### 1.43 (2026-11-16)
 - **XAGUSD too**, with CurrencyStrengthMatrix 3.20's numbers.

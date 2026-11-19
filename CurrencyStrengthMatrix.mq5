@@ -23,11 +23,13 @@
 //|   v3.11  ZAR and MXN removed again (Galib's request).            |
 //|   v3.20  XAG (silver) too, from XAGUSD (the rest filled through  |
 //|            USD), the same way as SGD / XAU.                      |
+//|   v3.30  MXN again (USDMXN, EURMXN; the rest filled through       |
+//|            USD), as in 3.10, without ZAR (Galib's request).       |
 //|   Strength engine: Include\CurrencyStrengthCore.mqh (shared with |
 //|   PairStrengthSpread so both show the same numbers).             |
 //+------------------------------------------------------------------+
 #property copyright "Galib"
-#property version   "3.20"
+#property version   "3.30"
 #property indicator_chart_window
 #property indicator_plots 0
 
@@ -50,7 +52,7 @@ input int               InpATRPeriod      = 14;          // ATR period for norma
 input bool              InpZScoreScale    = true;        // Scale output to bounded z-score
 input double            InpScaleCap       = 10.0;        // Output clamp (+/-)
 input int               InpSmoothPeriod   = 3;           // EMA smoothing on strength (bars)
-input bool              InpExtraCcy       = true;        // Add SGD, gold and silver (missing pairs filled from crosses)
+input bool              InpExtraCcy       = true;        // Add SGD, gold, silver and MXN (missing pairs filled from crosses)
 //--- move scanner inputs
 input bool              InpShowScanner    = true;        // Show POTENTIAL TRADES list
 input double            InpMinSpread      = 1.0;         // Potential trade: min strength gap (strong - weak)
@@ -87,7 +89,7 @@ input color             InpAccentColor    = C'86,156,255'; // Accent (title bar)
 #include <CurrencyStrengthExtra.mqh>
 
 //--- scanner indicator handles (primary TF), by unified pair index:
-//    0..27 the core's pairs, 28.. the SGD / gold pairs (3.00; ZAR / MXN in 3.10 only), then XAGUSD (3.20)
+//    0..27 the core's pairs, 28.. the SGD / gold pairs (3.00; ZAR / MXN in 3.10), then XAGUSD (3.20), USDMXN, EURMXN (3.30)
 int     g_adxP[CSX_PAIR_TOTAL];
 int     g_emaP[CSX_PAIR_TOTAL];
 
@@ -797,7 +799,7 @@ void DrawPanel()
              allReady ? Mix(CLR_POS, CLR_MUTED, 0.35) : CLR_WARN, g_fsS,
              FONT_MONO, ANCHOR_RIGHT_UPPER,
              g_xOn ? StringFormat("Pairs with data / pairs found on this broker: %d/%d of the 28, "
-                                  "%d/%d with SGD, gold or silver", g_readyPairs, g_resolvedPairs,
+                                  "%d/%d with SGD, gold, silver or MXN", g_readyPairs, g_resolvedPairs,
                                   g_xReadyPairs, g_xResolvedPairs)
                    : "Pairs with data / pairs found on this broker");
 
