@@ -1,6 +1,6 @@
 # SesCompanion: design and maintenance notes
 
-Current version: **1.15**, object prefix `SCP_`. One file, `SesCompanion.mq5`. It includes `Include/IndexSessions.mqh` for index names, aliases, cash sessions, daylight saving and its string and date helpers.
+Current version: **1.16**, object prefix `SCP_`. One file, `SesCompanion.mq5`. It includes `Include/IndexSessions.mqh` for index names, aliases, cash sessions, daylight saving and its string and date helpers.
 
 ## Purpose
 
@@ -63,7 +63,8 @@ Since 1.10 it also **saves the calendar for the Market Hours phone app** (Galib'
 SES's inputs with the same names and defaults:
 - `InpAlertWindow` (on), `InpMondays` (on);
 - `InpLondonOpen` 08:00, `InpStartMinutes` 60;
-- `InpLondonClose` 16:00, `InpStopBefore` 60.
+- `InpLondonClose` 16:00, `InpStopBefore` 60;
+- `InpMxnStartMinutes` 0 (1.16): SES 1.54 starts USDMXN / EURMXN at the London open. The pairs' detail box says so, and the About box has a "MXN pairs" line (`MxnStartHHMM`); the PAIRS row itself shows the other pairs' window.
 
 They make a session spec `LON 07:00-15:00` (`ParseSessSpec`). `LastSession` / `NextSession` from `IndexSessions.mqh` then give London's daylight saving and weekdays. With `InpMondays` off, a window that opens on a Monday in London is skipped (`MondayOff`, `LastRowSession`, `NextRowSession`). One indicator can't read another's inputs, so a change on SES's chart must be made here too; the About box says so.
 
@@ -107,7 +108,7 @@ They make a session spec `LON 07:00-15:00` (`ParseSessSpec`). `LastSession` / `N
 
 | Group | Input | Default | Notes |
 |---|---|---|---|
-| SmaEngulfScanner's alert hours | `InpAlertWindow`, `InpMondays`, `InpLondonOpen`, `InpLondonClose`, `InpStartMinutes`, `InpStopBefore` | on, on, 08:00, 16:00, 60, 60 | copies of SES's; keep them equal |
+| SmaEngulfScanner's alert hours | `InpAlertWindow`, `InpMondays`, `InpLondonOpen`, `InpLondonClose`, `InpStartMinutes`, `InpStopBefore`, `InpMxnStartMinutes` (1.16) | on, on, 08:00, 16:00, 60, 60, 0 | copies of SES's; keep them equal |
 | | `InpIndices` | on | SES's indices the broker has |
 | | `InpOil` (1.14) | on | SES's oil rows, XTIUSD and XBRUSD, the ones the broker has |
 | | `InpIndexCashOnly` | on | as SES's: off = indices in the pairs' hours |

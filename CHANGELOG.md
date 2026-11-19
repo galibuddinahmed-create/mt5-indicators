@@ -23,6 +23,9 @@ Versions match `#property version` in each `.mq5`.
 
 ## SesCompanion
 
+### 1.16 (2026-11-19)
+- **The MXN pairs' start:** SmaEngulfScanner 1.54 starts USDMXN / EURMXN at the London open. New input `InpMxnStartMinutes` (0, a copy of SES's); the pairs' detail box and the About box say when they start. The PAIRS row still shows the other pairs' window.
+
 ### 1.15 (2026-11-19)
 - **MXN news again**, with SmaEngulfScanner 1.53's USDMXN and EURMXN: USD, EUR, GBP, JPY, AUD, NZD, CAD, CHF, SGD and MXN (`g_ccy`, `CCY_N` 10).
 
@@ -174,6 +177,11 @@ Versions match `#property version` in each `.mq5`.
 - Object prefix `FXV_`. Needs `Include/IndexSessions.mqh`.
 
 ## SmaEngulfScanner
+
+### 1.54 (2026-11-19)
+- **USDMXN and EURMXN from the London open** (Galib's request): their alerts start at 08:00 London instead of 07:00 (the Frankfurt open, where the other pairs' window starts) and stop at 15:00 with the rest. New input "USDMXN / EURMXN: start alerts this many minutes before the London open" (`InpMxnStartMinutes`, 0). A setup between 07:00 and 08:00 gets the fate "quiet hours". The other pairs and the rules don't change.
+- On the replay (`research/ses_test/ses_zm_hours.js`, Fusion's caches, 21 September – 13 November) the MXN pairs had 1 of their 4 listed setups in 07:00–08:00 London: about 0.24 alerts a day instead of 0.26.
+- The pair's name tooltip and the info line's tooltip say when the MXN pairs start.
 
 ### 1.53 (2026-11-19)
 - **USDMXN and EURMXN again** (Galib's request), as in 1.41–1.45 but without the ZAR pairs: after XAGUSD under the same input ("Add the SGD pairs, gold, XAGUSD, USDMXN and EURMXN", on), with CSM 3.30's and FMM 1.16's lists, and the pairs' alert window (07:00–15:00 London) like every pair. 41 pair rows on Fusion, 34 on FTMO (no EURMXN). The setup rules are the same as for the 28.

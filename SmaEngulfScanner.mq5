@@ -64,8 +64,10 @@
 //|  (IndexSessions.mqh's oil entries).                              |
 //|  1.51 dropped the VWAP from the index rows' TODAY; 1.52 puts it  |
 //|  back (Galib's choice), so the rules are 1.50's again.           |
-//|  1.53: USDMXN and EURMXN again (as 1.41-1.45, without the ZAR     |
-//|  pairs), with CSM 3.30 / FMM 1.16; the pairs' alert window.       |
+//|  1.53: USDMXN and EURMXN again (as 1.41-1.45, without the ZAR    |
+//|  pairs), with CSM 3.30 / FMM 1.16; the pairs' alert window.      |
+//|  1.54: USDMXN / EURMXN alerts start at the London open, an hour  |
+//|  after the other pairs' (InpMxnStartMinutes, 0; Galib's request).|
 //|  Pivot stop (1.09): no signal once the day's high reached its    |
 //|  Fibonacci R3 or its low its S3 (DailyPivots' levels).           |
 //|  EMA filter (1.11): a BUY's trigger closes above the M30 EMA 200 |
@@ -111,8 +113,8 @@
 //|  Design notes: docs/SmaEngulfScanner.md.                         |
 //+------------------------------------------------------------------+
 #property copyright   "Galib"
-#property version     "1.53"
-#define   SES_VERSION   "1.53"   // keep equal to #property version: the heartbeat tells Ledger which copy runs
+#property version     "1.54"
+#define   SES_VERSION   "1.54"   // keep equal to #property version: the heartbeat tells Ledger which copy runs
 #property description "The 28 FX pairs, the SGD pairs, gold, silver, the MXN pairs and IMM's indices on the timeframes you pick: pullbacks to the SMA 20, then an engulfing or outside bar"
 #property description "in the daily bias' direction (CandleSetups' rules), with StochDivergence's blue line at or below 20 (BUY) /"
 #property description "at or above 80 (SELL), and below / above 50 on the signal candle. Alerts on a new one, optionally"
@@ -276,6 +278,7 @@ input string InpLondonClose    = "16:00";  // London close, London time
 // named InpStartBefore until 1.26: the new name makes charts that saved 120 load 60
 input int    InpStartMinutes   = 60;       // Start alerts this many minutes before the London open
 input int    InpStopBefore     = 60;       // ...and stop them this many minutes before the London close (no new trades then)
+input int    InpMxnStartMinutes = 0;       // USDMXN / EURMXN: start alerts this many minutes before the London open (1.54; 0 = at it)
 // named InpVolExtend (on) in 1.28-1.34: the new name makes charts that saved it load busy days off
 input bool   InpBusyDays       = false;    // Busy days: after that, carry on while FXVolIndex says today is busier than normal
 input double InpVolAbove       = 1.0;      // ...busier: FXVolIndex's Today above this (1.0 = normal); an hour at or below it ends the day
@@ -330,6 +333,7 @@ input string InpTemplateIndex = "regular index template (clean)";     // Click: 
 //| 1.53: MXN again (CSM 3.30), the same way.                         |
 //+------------------------------------------------------------------+
 #define SES_EXTRA "AUDSGD,CHFSGD,EURSGD,GBPSGD,NZDSGD,SGDJPY,USDSGD,XAUUSD,XAUEUR,XAUAUD,XAGUSD,USDMXN,EURMXN"   // FxMomentumMatrix.mqh's FMM_EXTRA (= CSX's g_pairsX)
+#define SES_MXN   "USDMXN,EURMXN"   // 1.54: these start alerting InpMxnStartMinutes before the London open; SesCompanion copies it
 
 namespace SesCsm
   {
@@ -694,7 +698,7 @@ int OnInit()
      }
    g_lonOpenMin  -= InpStartMinutes;         // 1.22: alerts start before the London open (2 hours in 1.23-1.26)
    g_lonCloseMin -= InpStopBefore;           // 1.17: no new trades in the London session's last hour
-   if(InpAlertWindow && (InpStartMinutes < 0 || InpStopBefore < 0 || g_lonOpenMin < 0 || g_lonCloseMin < 0))
+   if(InpAlertWindow && (InpStartMinutes < 0 || InpStopBefore < 0 || InpMxnStartMinutes < 0 || g_lonOpenMin < 0 || g_lonCloseMin < 0))
      {
       Print("SmaEngulfScanner: start and stop alerts 0 or more minutes before the London open and close, and not before midnight London time.");
       return(INIT_PARAMETERS_INCORRECT);
@@ -1928,13 +1932,14 @@ bool InAlertWindow()
   }
 
 //+------------------------------------------------------------------+
-// row p may alert now (1.42): a pair in the alert window (InAlertWindow);
+// row p may alert now (1.42): a pair in the alert window (InAlertWindow;
+// 1.54: USDMXN / EURMXN from InpMxnStartMinutes before the London open);
 // an index, with InpIndexCashOnly, in its cash session, not on a Monday
 // that is off
 bool RowAlertWindow(const int p)
   {
    if(!g_rows[p].isIndex || !InpIndexCashOnly || !g_rows[p].ss.hasSess)
-      return(InAlertWindow());
+      return(InAlertWindow() && (!IsMxnRow(p) || MxnStarted()));
    return(!MondayOff() && CashOpen(p));
   }
 
@@ -1966,6 +1971,47 @@ string CashText(const int p)
    if(NextSession(g_rows[p].ss, g_now, o, c))
       return(s + ", closed; opens " + CandleTime(PcTime((datetime)((long)o - g_srvOff))) + " local");
    return(s + ", closed");
+  }
+
+//+------------------------------------------------------------------+
+// row p is USDMXN or EURMXN (1.54, SES_MXN)
+bool IsMxnRow(const int p)
+  {
+   return(!g_rows[p].isIndex && StringFind("," + SES_MXN + ",", "," + g_rows[p].name + ",") >= 0);
+  }
+
+//+------------------------------------------------------------------+
+// the broker has USDMXN or EURMXN rows (1.54)
+bool HasMxnRows()
+  {
+   for(int p = 0; p < g_nRows; p++)
+      if(g_rows[p].ok && IsMxnRow(p))
+         return(true);
+   return(false);
+  }
+
+//+------------------------------------------------------------------+
+// the MXN pairs' part of today's window has begun (1.54): the window's
+// start moved from InpStartMinutes to InpMxnStartMinutes before the
+// London open (never earlier than the window itself). Call it inside
+// the window; with the window off, always.
+bool MxnStarted()
+  {
+   if(!InpAlertWindow)
+      return(true);
+   datetime now = TimeGMT(), o, c, e;
+   if(!NextWindow(now, o, c, e))
+      return(false);
+   int late = InpStartMinutes - InpMxnStartMinutes;
+   return(now >= (datetime)((long)o + (long)(late > 0 ? late : 0) * 60));
+  }
+
+//+------------------------------------------------------------------+
+// "the London open (08:00 London)" / "30 min before the London open": when the MXN pairs' alerts start (1.54)
+string MxnStartText()
+  {
+   return((InpMxnStartMinutes > 0 ? StringFormat("%d min before ", InpMxnStartMinutes) : "") + "the London open ("
+          + InpLondonOpen + " London)");
   }
 
 //+------------------------------------------------------------------+
@@ -3522,7 +3568,8 @@ void DrawPanel()
                  + (InpStartMinutes > 0 ? StringFormat("%d min before ", InpStartMinutes) : "") + "the London open (" + InpLondonOpen + " London) to "
                  + (InpStopBefore > 0 ? StringFormat("%d min before ", InpStopBefore) : "") + "the London close (" + InpLondonClose
                  + " London), " + WindowText() + " on this PC's clock; daylight saving is followed. "
-                 "Outside it the grid still shows every signal, but there's no popup or push.";
+                 + (HasMxnRows() ? "USDMXN and EURMXN start at " + MxnStartText() + " (1.54). " : "")
+                 + "Outside it the grid still shows every signal, but there's no popup or push.";
    if(InpAlertWindow && InpBusyDays)
       infoTip += StringFormat(" Busy days: after that, alerts carry on until %d min before the New York close (%s New York) "
                               "while FXVolIndex's Today is above %.2f, and stop for the day after the first full hour that reads "
@@ -4165,6 +4212,7 @@ string PairTip(const int p)
    return(g_rows[p].name + (g_rows[p].sym != g_rows[p].name ? " (" + g_rows[p].sym + ")" : "")
           + (g_rows[p].isIndex ? (IsOilRow(p) ? ", oil, read as IndexMomentumMatrix's indices: "   // 1.50
                                               : ", one of IndexMomentumMatrix's indices: ") + CashText(p) : "")   // 1.42
+          + (IsMxnRow(p) && InpAlertWindow ? ", alerts from " + MxnStartText() + ", not before" : "")   // 1.54
           + ". Click a timeframe cell to open that chart.");
   }
 

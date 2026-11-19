@@ -17,11 +17,13 @@
 //|  Design notes: docs/SesCompanion.md.                             |
 //|  1.14: SES 1.50's oil rows too (InpOil, SES_OIL: XTIUSD and      |
 //|  XBRUSD), each with its session, 03:00-14:30 New York.           |
-//|  1.15: MXN news again, with SES 1.53's USDMXN and EURMXN.         |
+//|  1.15: MXN news again, with SES 1.53's USDMXN and EURMXN.        |
+//|  1.16: SES 1.54's later start for USDMXN / EURMXN (the London    |
+//|  open; InpMxnStartMinutes) in the pairs' detail box.             |
 //+------------------------------------------------------------------+
 #property copyright   "Galib"
-#property version     "1.15"
-#define   SCP_VERSION "1.15"   // keep equal to #property version
+#property version     "1.16"
+#define   SCP_VERSION "1.16"   // keep equal to #property version
 #property description "SmaEngulfScanner's alert hours (the pairs' window and each index's cash session) and today's"
 #property description "economic news for its currencies (MT5's calendar, high and medium impact). Click a row for details."
 #property indicator_chart_window
@@ -42,6 +44,7 @@ input string InpLondonOpen     = "08:00";  // London open, London time
 input string InpLondonClose    = "16:00";  // London close, London time
 input int    InpStartMinutes   = 60;       // Start alerts this many minutes before the London open
 input int    InpStopBefore     = 60;       // ...and stop them this many minutes before the London close
+input int    InpMxnStartMinutes = 0;       // USDMXN / EURMXN: start alerts this many minutes before the London open (SES 1.54)
 input bool   InpIndices        = true;     // SES's indices (those the broker has)
 input bool   InpOil            = true;     // SES's oil rows, XTIUSD and XBRUSD (those the broker has; SES 1.50)
 input bool   InpIndexCashOnly  = true;     // Indices alert only in their cash session
@@ -158,7 +161,7 @@ bool     g_expLogged   = false;
 //+------------------------------------------------------------------+
 int OnInit()
   {
-   if(InpNewsRows < 1 || InpNewsPast < 0 || InpStartMinutes < 0 || InpStopBefore < 0)
+   if(InpNewsRows < 1 || InpNewsPast < 0 || InpStartMinutes < 0 || InpStopBefore < 0 || InpMxnStartMinutes < 0)
      {
       Print("SesCompanion: news rows 1 or more, released rows 0 or more, start / stop minutes 0 or more.");
       return(INIT_PARAMETERS_INCORRECT);
@@ -1221,6 +1224,14 @@ void DLWrap(const string text, const color clr = CLR_MUTED)
   }
 
 //+------------------------------------------------------------------+
+// when SES's USDMXN / EURMXN alerts start, London time (1.16): "08:00"
+string MxnStartHHMM()
+  {
+   int o = ParseHHMM(InpLondonOpen), s = InpStartMinutes < InpMxnStartMinutes ? InpStartMinutes : InpMxnStartMinutes;
+   return(o < 0 ? InpLondonOpen : HHMM(o - s));
+  }
+
+//+------------------------------------------------------------------+
 void DetAbout()
   {
    g_dlTitle = "ABOUT";
@@ -1232,6 +1243,8 @@ void DetAbout()
       KV("", StringFormat("(%d min before the %s open to %d min before", InpStartMinutes, InpLondonOpen, InpStopBefore), CLR_MUTED);
    if(InpAlertWindow)
       KV("", "the " + InpLondonClose + " close, London time)", CLR_MUTED);
+   if(InpAlertWindow)
+      KV("MXN pairs", "from " + MxnStartHHMM() + " London (SES 1.54)");
    KV("Indices", InpIndexCashOnly ? "each in its own cash session" : "the pairs' hours (cash-only off)");
    KV("News", "MT5's calendar, today on this PC's clock");
    DL("");
@@ -1270,7 +1283,10 @@ void DetHours(const int i)
       KV("Symbol", g_rows[i].sym, CLR_MUTED);
    DL("");
    if(g_rows[i].pairs)
+     {
       DLWrap("SES alerts a BUY / SELL on the pairs only in this window, Monday" + string(InpMondays ? "" : " off,") + " to Friday, with London's daylight saving.");
+      DLWrap("USDMXN and EURMXN start later, at " + MxnStartHHMM() + " London (SES 1.54).");
+     }
    else
       DLWrap("SES alerts a BUY / SELL on " + g_rows[i].name + " only in this session, Monday to Friday, when IndexMomentumMatrix's momentum points that way.");
   }
