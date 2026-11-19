@@ -1,6 +1,6 @@
 # SesCompanion: design and maintenance notes
 
-Current version: **1.16**, object prefix `SCP_`. One file, `SesCompanion.mq5`. It includes `Include/IndexSessions.mqh` for index names, aliases, cash sessions, daylight saving and its string and date helpers.
+Current version: **1.17**, object prefix `SCP_`. One file, `SesCompanion.mq5`. It includes `Include/IndexSessions.mqh` for index names, aliases, cash sessions, daylight saving and its string and date helpers.
 
 ## Purpose
 
@@ -28,7 +28,7 @@ Since 1.10 it also **saves the calendar for the Market Hours phone app** (Galib'
 ```
 
 - **Place and size:** top right (`InpCorner` `CORNER_RIGHT_UPPER`, `InpX` / `InpY`). It is 48 characters wide (`CONTENT_CHARS`), so it fits beside SES's 70 at 150% scaling. The figures are right-aligned at character 46 (`FIG_RIGHT`) in the small font; the click mark is at 47.
-- **Style:** Galib's "dashboards in words" rule from FXVolIndex 1.03. Rows are led by words with each row's figure at its right, and a click opens a detail box under the panel (or above it when it doesn't fit). There are no hover-only details.
+- **Style:** Galib's "dashboards in words" rule from FXVolIndex 1.03. Rows are led by words with each row's figure at its right, and a click opens a detail box under the panel (or above it when it doesn't fit, and since 1.17 beside it, to its left on the right side, when it fits neither). There are no hover-only details.
 - **Click mark:** a dim `›`, or an accent `‹` while that row's box is open. Clicking the same row or the box's `×` closes it.
 - **Timer:** 1 s, for the countdowns and the clock.
 
@@ -54,7 +54,7 @@ Since 1.10 it also **saves the calendar for the Market Hours phone app** (Galib'
 | Box | name, country, impact, time (local and MT5), countdown, actual (good / bad for the currency), forecast, previous (and revised), the source page |
 
 - **Order:** by time, then the more important first.
-- **Which rows:** at most `InpNewsRows` (14). The list starts `InpNewsPast` (3) released events above the first one still to come. When there are more, ▲ / ▼ in the news heading scroll 3 rows, and the heading shows `n (first-last)`.
+- **Which rows:** at most `InpNewsRows` (14), and since 1.17 only as many as fit the chart's height, `InpY` from its top and bottom (`g_newsFit`, at least 1). With SES's 11 hour rows at 150% scaling a short chart shows fewer. The list starts `InpNewsPast` (3) released events above the first one still to come. When there are more, ▲ / ▼ in the news heading scroll 3 rows, and the heading shows `n (first-last)`.
 
 ## Where the data comes from
 
@@ -115,7 +115,7 @@ They make a session spec `LON 07:00-15:00` (`ParseSessSpec`). `LastSession` / `N
 | | `InpSymbolSuffix` | "" | for the index lookup |
 | News | `InpNews` | on | |
 | | `InpMinImportance` | high and medium | or high only, or all |
-| | `InpNewsRows` | 14 | rows shown; the rest scroll |
+| | `InpNewsRows` | 14 | rows shown at most (fewer when the chart is too short, 1.17); the rest scroll |
 | | `InpNewsPast` | 3 | released events kept above the coming ones |
 | Phone sync | `InpPhoneExport` | on | save the calendar for the Market Hours app |
 | | `InpPhoneCurrencies` | NOK,SEK,SGD,MXN,ZAR | comma-separated |
@@ -166,13 +166,14 @@ They make a session spec `LON 07:00-15:00` (`ParseSessSpec`). `LastSession` / `N
 | MT5's built-in calendar | No web access or files needed. It is MetaQuotes' calendar, the same one as Toolbox > Calendar, and it carries actual / forecast / previous and the impact direction. |
 | High + medium, today, no alerts | Galib's choices. |
 | Times on the local clock | Galib reads times in UAE time; the detail boxes also give exchange / MT5 time. |
+| News rows fit the chart (1.17) | With the oil rows (1.14) the panel was 11 hour rows plus 14 news rows, taller than Galib's chart, and ran off its bottom. Fewer news rows, with the scroll arrows for the rest, keep every hour row and the heading on screen; the hour rows are the part SES's alerts depend on. The detail box then has no room under or above, so it goes beside the panel. |
 
 ## Testing a change
 
 No way to run MT5 from here: compile cleanly with `deploy.ps1`, then check on a chart.
 
 1. `deploy.ps1 -Name SesCompanion` ends with `0 errors, 0 warnings` in every terminal.
-2. **Placement:** add it to SES's chart. The panel sits top right, beside SES's, without overlapping on Galib's usual chart width.
+2. **Placement:** add it to SES's chart. The panel sits top right, beside SES's, without overlapping on Galib's usual chart width. Its bottom stays inside the chart (1.17): make the chart shorter and the news list loses rows, with ▲ / ▼ and `n (first-last)` in its heading; a detail box opens beside the panel when there's no room under or above it.
 3. **Pairs row:** in UK winter time it reads `OPEN … closes …` between 11:00 and 19:00 UAE and `closed … opens …` outside, as SES's info line says. At the weekend it says `opens Mon 11:00`.
 4. **Index rows:** Fusion shows all 8, FTMO its `.cash` ones. US500 opens 17:30 UAE (09:30 New York) and closes 00:00. Its box shows the session in both times and the symbol.
 5. **News:**

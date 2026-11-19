@@ -23,6 +23,10 @@ Versions match `#property version` in each `.mq5`.
 
 ## SesCompanion
 
+### 1.17 (2026-11-19)
+- **Fits the chart:** the panel ran off the bottom of a short chart (11 hour rows with the oil rows, plus 14 news rows). It now shows only the news rows that fit, `InpY` from the chart's top and bottom (at most "News rows shown", 14, at least 1); ▲ / ▼ scroll the rest. The hour rows don't change. Resizing the chart redraws it.
+- **Detail box:** when it fits neither under nor above the panel, it opens beside it (to the left of a right-side panel).
+
 ### 1.16 (2026-11-19)
 - **The MXN pairs' start:** SmaEngulfScanner 1.54 starts USDMXN / EURMXN at the London open. New input `InpMxnStartMinutes` (0, a copy of SES's); the pairs' detail box and the About box say when they start. The PAIRS row still shows the other pairs' window.
 

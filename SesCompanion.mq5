@@ -20,10 +20,13 @@
 //|  1.15: MXN news again, with SES 1.53's USDMXN and EURMXN.        |
 //|  1.16: SES 1.54's later start for USDMXN / EURMXN (the London    |
 //|  open; InpMxnStartMinutes) in the pairs' detail box.             |
+//|  1.17: no taller than the chart: only the news rows that fit are |
+//|  shown (at most InpNewsRows; the rest scroll), and the detail    |
+//|  box goes beside the panel when it fits neither under nor above. |
 //+------------------------------------------------------------------+
 #property copyright   "Galib"
-#property version     "1.16"
-#define   SCP_VERSION "1.16"   // keep equal to #property version
+#property version     "1.17"
+#define   SCP_VERSION "1.17"   // keep equal to #property version
 #property description "SmaEngulfScanner's alert hours (the pairs' window and each index's cash session) and today's"
 #property description "economic news for its currencies (MT5's calendar, high and medium impact). Click a row for details."
 #property indicator_chart_window
@@ -139,6 +142,7 @@ bool     g_calLogged = false;
 datetime g_lastFetch = 0;        // local time
 datetime g_fetchDay  = 0;        // local date of the last read
 int      g_newsScroll = 0;       // rows moved from the automatic start
+int      g_newsFit    = 14;      // 1.17: news rows that fit the chart's height (at most InpNewsRows)
 ulong    g_visId[];              // news rows on screen -> value ids
 int      g_lastShown = 0;        // news rows drawn last time
 int      g_detail   = DET_NONE;
@@ -834,7 +838,7 @@ string NewsFig(const NewsItem &e, color &clr)
 // first one still to come, moved by the scroll arrows
 int NewsFirst()
   {
-   if(g_nNews <= InpNewsRows)
+   if(g_nNews <= g_newsFit)
       return(0);
    datetime srv  = TimeTradeServer();
    int      next = g_nNews;
@@ -845,7 +849,7 @@ int NewsFirst()
          break;
         }
    int base  = next - InpNewsPast;
-   int first = MathMax(0, MathMin(g_nNews - InpNewsRows, base + g_newsScroll));
+   int first = MathMax(0, MathMin(g_nNews - g_newsFit, base + g_newsScroll));
    g_newsScroll = first - base;               // so the arrows never run past either end
    return(first);
   }
@@ -1029,13 +1033,16 @@ void DrawPanel()
    int   W       = CX(CONTENT_CHARS);
    int   pw      = W + 2 * pad;
    int   hdrH    = g_lh + 2 * vpad;
-   int   nNewsRows = InpNews ? MathMin(InpNewsRows, MathMax(1, g_nNews)) : 0;
-   int   ph      = hdrH + gap + g_lh + g_nRows * g_lh + (InpNews ? gap + g_lh + nNewsRows * g_lh : 0) + pad;
 
    int chartW = (int)ChartGetInteger(0, CHART_WIDTH_IN_PIXELS);
    int chartH = (int)ChartGetInteger(0, CHART_HEIGHT_IN_PIXELS, 0);
    if(chartW <= 0 || chartH <= 0)
       return;                                 // chart not laid out yet
+   // 1.17: only the news rows that fit between InpY from the top and InpY from the bottom (the rest scroll)
+   int   fixed   = hdrH + gap + g_lh + g_nRows * g_lh + (InpNews ? gap + g_lh : 0) + pad;
+   g_newsFit     = MathMax(1, MathMin(InpNewsRows, (chartH - 2 * InpY - fixed) / g_lh));
+   int   nNewsRows = InpNews ? MathMin(g_newsFit, MathMax(1, g_nNews)) : 0;
+   int   ph      = fixed + nNewsRows * g_lh;
    bool right  = (InpCorner == CORNER_RIGHT_UPPER || InpCorner == CORNER_RIGHT_LOWER);
    bool bottom = (InpCorner == CORNER_LEFT_LOWER || InpCorner == CORNER_RIGHT_LOWER);
    int  x0 = right ? MathMax(0, chartW - InpX - pw) : InpX;
@@ -1077,16 +1084,16 @@ void DrawPanel()
       string imp = (InpMinImportance == SCP_NEWS_HIGH) ? "high" : (InpMinImportance == SCP_NEWS_ALL ? "all" : "high + medium");
       MakeLabel(P + "s2", cx, y, "NEWS today, " + imp, CLR_MUTED, g_fsS, FONT_MONO, ANCHOR_LEFT_UPPER,
                 "MT5's economic calendar for SES's currencies (USD EUR GBP JPY AUD NZD CAD CHF SGD MXN), today on this PC's clock.");
-      bool scroll = (g_nNews > InpNewsRows);
+      bool scroll = (g_nNews > g_newsFit);
       int  first  = NewsFirst();
       string cnt  = !g_calOk ? "calendar loading" : (g_nNews == 0 ? "none" : StringFormat("%d", g_nNews)
-                    + (scroll ? StringFormat(" (%d-%d)", first + 1, first + InpNewsRows) : ""));
+                    + (scroll ? StringFormat(" (%d-%d)", first + 1, first + g_newsFit) : ""));
       Fig(P + "s2_f", cx - (scroll ? CX(3.5) : 0), y, cnt, g_calOk ? CLR_MUTED : CLR_WARN);
       if(scroll)
         {
          MakeLabel(P + "up", cx + CX(FIG_RIGHT - 2.4), y, "\x25B2", first > 0 ? CLR_TEXT : CLR_DIM, g_fsS, FONT_MONO,
                    ANCHOR_LEFT_UPPER, "Earlier news", 3);
-         MakeLabel(P + "dn", cx + CX(FIG_RIGHT - 0.9), y, "\x25BC", first + InpNewsRows < g_nNews ? CLR_TEXT : CLR_DIM, g_fsS,
+         MakeLabel(P + "dn", cx + CX(FIG_RIGHT - 0.9), y, "\x25BC", first + g_newsFit < g_nNews ? CLR_TEXT : CLR_DIM, g_fsS,
                    FONT_MONO, ANCHOR_LEFT_UPPER, "Later news", 3);
         }
       else
@@ -1096,7 +1103,7 @@ void DrawPanel()
         }
       y += g_lh;
       int shown = 0;
-      for(int k = first; k < g_nNews && shown < InpNewsRows; k++, shown++)
+      for(int k = first; k < g_nNews && shown < g_newsFit; k++, shown++)
         {
          ArrayResize(g_visId, shown + 1);
          g_visId[shown] = g_news[k].id;
@@ -1334,6 +1341,7 @@ void DetNews(const ulong id)
 
 //+------------------------------------------------------------------+
 //| The box goes under the panel, or above it when it doesn't fit;    |
+//| 1.17: beside it when it fits neither, left of a right-side one.  |
 //| its objects (SCP_d_*) are rebuilt only when its text changes.     |
 //+------------------------------------------------------------------+
 void DrawDetail(const int x0, const int y0, const int pw, const int ph, const int chartH)
@@ -1369,13 +1377,22 @@ void DrawDetail(const int x0, const int y0, const int pw, const int ph, const in
    int hdrH = g_lh + 2 * vpad;
    int bh   = hdrH + vpad + g_dlN * g_lh + pad;
    int y    = y0 + ph + DET_GAP;
-   if(y + bh > chartH && y0 - DET_GAP - bh >= 0)
-      y = y0 - DET_GAP - bh;
-   int cx = x0 + pad;
+   int bx   = x0;
+   if(y + bh > chartH)
+     {
+      if(y0 - DET_GAP - bh >= 0)
+         y = y0 - DET_GAP - bh;
+      else                                    // 1.17: beside the panel, as low as fits
+        {
+         bx = (x0 - DET_GAP - pw >= 0) ? x0 - DET_GAP - pw : x0 + pw + DET_GAP;
+         y  = MathMax(0, MathMin(y0, chartH - bh));
+        }
+     }
+   int cx = bx + pad;
    int rx = cx + pw - 2 * pad;
-   MakeRect(P + "bg",  x0, y, pw, bh, cBg, cBorder, "", 3);
-   MakeRect(P + "hd",  x0 + 1, y + 1, pw - 2, hdrH - 1, cHead, clrNONE, "", 3);
-   MakeRect(P + "acc", x0 + 1, y + 1, 3, hdrH - 1, InpAccentColor, clrNONE, "", 3);
+   MakeRect(P + "bg",  bx, y, pw, bh, cBg, cBorder, "", 3);
+   MakeRect(P + "hd",  bx + 1, y + 1, pw - 2, hdrH - 1, cHead, clrNONE, "", 3);
+   MakeRect(P + "acc", bx + 1, y + 1, 3, hdrH - 1, InpAccentColor, clrNONE, "", 3);
    MakeLabel(P + "t", cx, y + vpad, g_dlTitle, clrWhite, InpFontSize, FONT_BOLD, ANCHOR_LEFT_UPPER, "", 4);
    MakeRect(P + "xr", rx - CX(2.2), y + 1, CX(2.6), hdrH - 1, cHead, clrNONE, "Close", 4);
    MakeLabel(P + "x", rx, y + vpad, "\x00D7", CLR_TEXT, InpFontSize, FONT_BOLD, ANCHOR_RIGHT_UPPER, "Close", 5);
