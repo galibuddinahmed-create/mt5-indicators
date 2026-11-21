@@ -76,6 +76,7 @@ Adding an existing indicator from Documents: copy its `.mq5` and `.ex5` here, ad
     - **FX 28 untouched:** they stay at `g_p[0..27]`, and every FX loop and everything published or written to Ledger's file uses `p < FXV_PAIRS` only. Keep it that way.
     - **Measure:** each symbol is read against its own past, in its group's open slots (`g_openG`, `RvOpen`). Its breaks (`HourStates`) are left out of its usual day. Groups are medians, with gold's crosses folded (`GroupMedian`).
     - **Gauges:** Day / Week / Month replaced Today / This week / This year. The Day gauge ranks today among completed days of M15 sums (`CalcDayDist`).
+    - **1.08:** every group has the same gauge section (`GroupSection`), each with its own Day yardstick (`GroupDayDist`). This replaced 1.07's grid of words.
     - **Research:** `research/fxvol_test/multi_replay.js` / `multi_daily.js` (not in git) did it; rerun them after a change.
   - **Panel (1.03):** 62 chars wide, each row's figure at its right, a Usually row, and a detail box under the panel when a row is clicked (Galib's request: details on click, not hover).
     - **Box:** `OnPanelClick` / `DetailOf` / `DrawDetail` / `Det*`; its objects are `FXV_d_*`; times are shown MT5 · local.

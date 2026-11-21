@@ -112,6 +112,13 @@ Versions match `#property version` in each `.mq5`.
 
 ## FXVolIndex
 
+### 1.08 (2026-11-21)
+- **Every group gets FX 28's gauges** (Galib's request, on seeing 1.07's): each of SGD · MXN, Metals, Indices and Oil has its own section with Day / Week / Month bars (low / normal / high zones, a marker, the percentile and the words). They replace 1.07's grid of words.
+- **Each group's Day gauge** ranks its today so far among its own last 250 completed days: on each date the median of its symbols' M15 sums against their own last 20 days, with gold counted once. That's FX 28's method from 1.07, now built for every symbol once a day. Until 60 days are in, it shows the ratio's word.
+- **Clicks:** a group's header or any of its rows opens its box, which also gives its Day rank. FX 28's section header now opens its currencies.
+- **The detail box** opens beside the panel when it fits neither under nor above it (the panel is taller now).
+- **Unchanged:** the measures, FX 28's readings, what SmaEngulfScanner reads and Ledger's file.
+
 ### 1.07 (2026-11-21)
 - **All of SmaEngulfScanner's symbols** (Galib's request), in four groups beside FX 28:
   - **SGD · MXN:** the 7 SGD pairs, USDMXN, EURMXN.
