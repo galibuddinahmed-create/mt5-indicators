@@ -13,8 +13,15 @@
 //|    - the last 12 hours as small bars                              |
 //|    - what this hour is usually like and when the day's usual peak |
 //|      comes (1.03), from the same 20-day baseline                  |
-//|    - today so far, this week (5-day vs 20-day vol) and this year  |
-//|      (the 20-day vol's percentile)                                |
+//|    - FX 28, where is it (1.07): Day, Week and Month gauges, each  |
+//|      ranked in its own past year (today so far against completed  |
+//|      days of M15 sums; 5-day and 20-day vol against their year)   |
+//|    - all markets (1.07): SmaEngulfScanner's other symbols in 4    |
+//|      groups (SGD and MXN pairs, metals, indices, oil) beside FX   |
+//|      28, each with Today / Week / Month. Every symbol is read     |
+//|      against its own past in its own hours (its group's open      |
+//|      slots), then the group's median; the FX 28's figures and     |
+//|      everything published are unchanged                           |
 //|   Each row shows its key figure at the right (1.03), and a click  |
 //|   on a row opens a box under the panel with its details. Every    |
 //|   number is realized volatility (Rogers-Satchell variance of bid  |
@@ -35,7 +42,7 @@
 //|   copy in research/fxvol_test/fxv_rules.js: change both.          |
 //+------------------------------------------------------------------+
 #property copyright   "Galib"
-#property version     "1.06"
+#property version     "1.07"
 #property description "FX volatility for the whole market, from the 28 major and minor pairs, in words."
 #property indicator_chart_window
 #property indicator_plots 0
@@ -56,6 +63,9 @@ input group "Symbols"
 input string           InpSymbolPrefix       = "";            // Broker prefix added to every pair
 input string           InpSymbolSuffix       = "";            // Broker suffix, e.g. .r (common ones are found anyway)
 input string           InpSymbolMap          = "";            // Broker names it can't find, e.g. NZDCHF=NZDCHF.pro
+input bool             InpExtraPairs         = true;          // Add the SGD pairs, gold, XAGUSD, USDMXN and EURMXN (those the broker has)
+input bool             InpIndices            = true;          // Add SmaEngulfScanner's 8 indices (those the broker has)
+input bool             InpOil                = true;          // Add oil, XTIUSD and XBRUSD (those the broker has)
 input group "Display"
 input ENUM_BASE_CORNER InpCorner             = CORNER_RIGHT_UPPER; // Panel corner
 input int              InpX                  = 10;            // Gap from the chart's side (px)
@@ -105,8 +115,21 @@ input color            InpColorBuild         = C'38,190,170'; // Waking up (belo
 
 #include <IndexSessions.mqh>       // Trim, Upper, SuffixOk, DayStart
 
-#define FXV_PAIRS      28
+#define FXV_PAIRS      28        // the FX 28: g_p[0..27], the headline and everything published
 #define FXV_CCYS       8
+//--- 1.07: SmaEngulfScanner's other symbols, in groups after the FX 28 (g_p[28..])
+#define FXV_EXTRA      "AUDSGD,CHFSGD,EURSGD,GBPSGD,NZDSGD,SGDJPY,USDSGD,XAUUSD,XAUEUR,XAUAUD,XAGUSD,USDMXN,EURMXN" // = SES_EXTRA
+#define FXV_INDICES    "US500,NAS100,US30,US2000,GER40,UK100,JP225,AUS200"   // = SES_INDICES
+#define FXV_OIL        "XTIUSD,XBRUSD"                                       // = SES_OIL
+#define MAX_SYM        64
+#define NGROUPS        5
+#define G_FX           0         // FX 28
+#define G_OFX          1         // the SGD and MXN pairs
+#define G_METAL        2         // gold (XAU crosses, folded into one value) and silver
+#define G_INDEX        3         // the 8 indices
+#define G_OIL          4         // WTI and Brent
+#define DAY_DIST       250       // 1.07: completed days the Day gauge ranks today against
+#define DAY_DIST_MIN   60        // ... fewer than this: no Day percentile yet
 #define NA             -1.0      // no reading (ratios and vols are >= 0)
 #define HIST_HOURS     14        // hours of open slots kept for the strip, the EMA and the slope
 #define STRIP_BARS     12
@@ -156,7 +179,13 @@ input color            InpColorBuild         = C'38,190,170'; // Waking up (belo
 #define DET_USUAL      4         // the rows r0..r3 open DET_USUAL + i
 #define DET_TODAY      5
 #define DET_WEEK       6
-#define DET_YEAR       7
+#define DET_YEAR       7         // 1.07: the Month gauge's box (THIS YEAR until 1.06)
+#define DET_GROUP      8         // 1.07: grid rows gr0..gr4 open DET_GROUP + g
+#define GAUGE_AT       31.0      // 1.07: gauges run from this char ...
+#define GAUGE_LEN      20.0      // ... for this many chars
+#define GRID_C1        24.0      // 1.07: the grid's Today, Week and Month columns
+#define GRID_C2        36.0
+#define GRID_C3        48.0
 #define DL_TEXT        0         // detail line kinds
 #define DL_BAR         1         // text with a small bar at barAt chars
 #define DL_CHART       2         // the 24-hour usual-day chart
@@ -179,6 +208,14 @@ struct FxvPair
    int               nvd;
    int               dDay[];    // completed D1 bars: day numbers
    double            dRs[];     // ... and their variance
+   int               grp;       // 1.07: group (G_*)
+   bool              isIndex;   // 1.07: found through IndexSessions' index and oil aliases
+   double            cc[];      // 1.07: squared close-to-close log move per slot (consecutive bars only)
+   uchar             hst[24];   // 1.07: each server hour: 0 open, 1 closed, 2 reopen, 3 spread spike
+   double            now;       // 1.07: hourly ratio now (smoothed), NA = none or closed
+   double            today;     // 1.07: today so far vs normal by this time, NA = none
+   double            p5, p20;   // 1.07: 5-day / 20-day vol's rank in its own year, NA = none
+   double            v5, v20;   // 1.07: 5-day / 20-day vol, % a year
   };
 
 string   g_pairName[FXV_PAIRS] =
@@ -195,8 +232,29 @@ string   g_ccy[FXV_CCYS] = {"USD", "EUR", "GBP", "JPY", "AUD", "NZD", "CAD", "CH
 string   g_levelWord[6]  = {"VERY QUIET", "QUIET", "NORMAL", "BUSY", "VERY BUSY", "EXTREME"};
 string   g_statePhrase[4] = {"heating up", "cooling", "settling", "waking up"};
 
-FxvPair  g_p[FXV_PAIRS];
+FxvPair  g_p[MAX_SYM];             // 1.07: the FX 28 at 0..27, then the other groups' symbols
+int      g_nSym     = FXV_PAIRS;
 string   g_prefix   = "FXV_";
+
+//--- 1.07: groups
+string   g_gName[NGROUPS]  = {"FX 28", "SGD \x00B7 MXN", "Metals", "Indices", "Oil"};
+string   g_gTitle[NGROUPS] = {"FX 28", "SGD \x00B7 MXN", "METALS", "INDICES", "OIL"};
+uchar    g_openG[];                // open slots per group 1..4: [g * g_N + k]
+int      g_gFound[NGROUPS], g_gM5[NGROUPS], g_gD1[NGROUPS];
+int      g_gLast[NGROUPS];         // the group's newest open slot, -1 = none
+bool     g_gOpenNow[NGROUPS];      // an open slot in the last hour
+bool     g_gEarly[NGROUPS];        // its Today is not judged yet (first 2 hours of the server day)
+double   g_gNow[NGROUPS], g_gToday[NGROUPS], g_gP5[NGROUPS], g_gP20[NGROUPS];
+double   g_gUsual[];               // usual day per group: [g * 24 + h], NA = none
+string   g_gMissing[NGROUPS];
+bool     g_mdOk      = false;      // the groups' daily figures are in
+datetime g_mdCalcDay = 0;
+double   g_dPct5     = NA;         // FX 28's 5-day vol rank in the year (the Week gauge)
+double   g_dayDist[];              // FX 28's completed-day ratios (M15 sums), oldest first (the Day gauge)
+int      g_dayDistN  = 0;
+datetime g_ddCalcDay = 0;
+datetime g_ddTry     = 0;          // local time of the last try
+datetime g_ddFirst   = 0, g_ddLast = 0;
 string   g_bkName[];             // broker symbols, for the name scan at start-up
 string   g_bkUpper[];
 
@@ -310,6 +368,20 @@ int OnInit()
    ArrayFree(g_bkUpper);
 
    ArrayInitialize(g_usual, NA);           // 1.03: no usual day until the history is in
+   for(int g = 0; g < NGROUPS; g++)        // 1.07: no group figures until theirs are in
+     {
+      g_gNow[g]     = NA;
+      g_gToday[g]   = NA;
+      g_gP5[g]      = NA;
+      g_gP20[g]     = NA;
+      g_gLast[g]    = -1;
+      g_gOpenNow[g] = false;
+      g_gEarly[g]   = false;
+      g_gM5[g]      = 0;
+      g_gD1[g]      = 0;
+     }
+   ArrayResize(g_gUsual, NGROUPS * 24);
+   ArrayInitialize(g_gUsual, NA);
    g_initTime = TimeLocal();
    EventSetTimer(1);
    Recalc();
@@ -464,6 +536,12 @@ int DetailOf(const string name)
       if(c >= '0' && c <= '3')
          return(DET_USUAL + (c - '0'));
      }
+   if(StringLen(s) >= 3 && StringFind(s, "gr") == 0)      // 1.07: the All markets rows
+     {
+      ushort c = StringGetCharacter(s, 2);
+      if(c >= '0' && c < '0' + NGROUPS)
+         return(DET_GROUP + (c - '0'));
+     }
    return(DET_NONE);
   }
 
@@ -589,36 +667,170 @@ bool ResolvePair(const int p)
    return(true);
   }
 //+------------------------------------------------------------------+
+//| 1.07: an index or oil symbol: the forced name alone, else its name |
+//| and IndexSessions' aliases, with the suffix input, bare, then with |
+//| any suffix the broker uses (SesCompanion's ResolveIndex, which is  |
+//| SmaEngulfScanner's ResolveIndexRow).                               |
+//+------------------------------------------------------------------+
+void AddCand(string &arr[], int &n, const string c)
+  {
+   string t = Trim(c);
+   if(t == "")
+      return;
+   for(int k = 0; k < n; k++)
+      if(Upper(arr[k]) == Upper(t))
+         return;
+   ArrayResize(arr, n + 1);
+   arr[n] = t;
+   n++;
+  }
+//+------------------------------------------------------------------+
+bool ResolveIndexSym(const int p)
+  {
+   string sym = "";
+   if(g_p[p].forced != "")
+      TrySymbol(g_p[p].forced, sym);
+   else
+     {
+      string cands[];
+      int nc = 0;
+      AddCand(cands, nc, g_p[p].name);
+      int known = KnownIndex(g_p[p].name);
+      if(known >= 0)
+        {
+         AddCand(cands, nc, g_kName[known]);
+         string a[];
+         int na = StringSplit(g_kAlias[known], ',', a);
+         for(int j = 0; j < na; j++)
+            AddCand(cands, nc, a[j]);
+        }
+      string sfx = Trim(InpSymbolSuffix);
+      for(int k = 0; k < nc && sym == ""; k++)
+        {
+         if(sfx != "" && TrySymbol(cands[k] + sfx, sym))
+            break;
+         TrySymbol(cands[k], sym);
+        }
+      for(int k = 0; k < nc && sym == ""; k++)
+         ScanSymbol(cands[k], sym);
+     }
+   if(sym == "")
+      return(false);
+   if(!SymbolSelect(sym, true))
+     {
+      PrintFormat("FXV: %s found as %s but it can't be added to Market Watch (error %d)", g_p[p].name, sym, GetLastError());
+      return(false);
+     }
+   g_p[p].sym = sym;
+   return(true);
+  }
+//+------------------------------------------------------------------+
+//| 1.07: the group of one of the extra pairs: gold and silver are    |
+//| Metals, the rest (SGD and MXN pairs) SGD + MXN.                   |
+//+------------------------------------------------------------------+
+int ExtraGroup(const string name)
+  {
+   if(StringFind(name, "XAU") == 0 || StringFind(name, "XAG") == 0)
+      return(G_METAL);
+   return(G_OFX);
+  }
+//+------------------------------------------------------------------+
+//| The FX 28 at 0..27 (as until 1.06), then with the inputs on the   |
+//| extra pairs, the indices and oil (1.07). g_nFound counts the FX   |
+//| 28 only: the headline waits for them alone.                       |
+//+------------------------------------------------------------------+
 void ResolvePairs()
   {
    string map[];
    int nm = StringSplit(InpSymbolMap, ',', map);
    g_nFound = 0;
    string missing = "";
+
+   string names[];
+   int    grps[];
+   bool   idx[];
+   int    n = 0;
    for(int p = 0; p < FXV_PAIRS; p++)
      {
-      g_p[p].name   = g_pairName[p];
-      g_p[p].forced = "";
-      g_p[p].sym    = "";
-      g_p[p].m5ok   = false;
-      g_p[p].d1ok   = false;
-      g_p[p].bday   = -1;
-      g_p[p].nvd    = 0;
+      ArrayResize(names, n + 1);
+      ArrayResize(grps, n + 1);
+      ArrayResize(idx, n + 1);
+      names[n] = g_pairName[p];
+      grps[n]  = G_FX;
+      idx[n]   = false;
+      n++;
+     }
+   string lists[3];
+   lists[0] = InpExtraPairs ? FXV_EXTRA : "";
+   lists[1] = InpIndices ? FXV_INDICES : "";
+   lists[2] = InpOil ? FXV_OIL : "";
+   for(int l = 0; l < 3; l++)
+     {
+      string a[];
+      int na = StringSplit(lists[l], ',', a);
+      for(int j = 0; j < na && n < MAX_SYM; j++)
+        {
+         ArrayResize(names, n + 1);
+         ArrayResize(grps, n + 1);
+         ArrayResize(idx, n + 1);
+         names[n] = Upper(Trim(a[j]));
+         grps[n]  = (l == 0) ? ExtraGroup(names[n]) : ((l == 1) ? G_INDEX : G_OIL);
+         idx[n]   = (l > 0);
+         n++;
+        }
+     }
+   g_nSym = n;
+   for(int g = 0; g < NGROUPS; g++)
+     {
+      g_gFound[g]   = 0;
+      g_gMissing[g] = "";
+     }
+
+   for(int p = 0; p < g_nSym; p++)
+     {
+      g_p[p].name    = names[p];
+      g_p[p].grp     = grps[p];
+      g_p[p].isIndex = idx[p];
+      g_p[p].forced  = "";
+      g_p[p].sym     = "";
+      g_p[p].m5ok    = false;
+      g_p[p].d1ok    = false;
+      g_p[p].bday    = -1;
+      g_p[p].nvd     = 0;
+      g_p[p].now     = NA;
+      g_p[p].today   = NA;
+      g_p[p].p5      = NA;
+      g_p[p].p20     = NA;
+      g_p[p].v5      = NA;
+      g_p[p].v20     = NA;
+      ArrayInitialize(g_p[p].hst, 0);
       for(int j = 0; j < nm; j++)
         {
          string t = Trim(map[j]);
          int eq = StringFind(t, "=");
-         if(eq > 0 && Upper(Trim(StringSubstr(t, 0, eq))) == g_pairName[p])
+         if(eq > 0 && Upper(Trim(StringSubstr(t, 0, eq))) == names[p])
             g_p[p].forced = Trim(StringSubstr(t, eq + 1));
         }
-      g_p[p].found = ResolvePair(p);
+      g_p[p].found = g_p[p].isIndex ? ResolveIndexSym(p) : ResolvePair(p);
       if(g_p[p].found)
-         g_nFound++;
+        {
+         g_gFound[g_p[p].grp]++;
+         if(p < FXV_PAIRS)
+            g_nFound++;
+        }
       else
-         missing += ((missing == "") ? "" : ", ") + g_pairName[p];
+        {
+         g_gMissing[g_p[p].grp] += ((g_gMissing[g_p[p].grp] == "") ? "" : ", ") + names[p] +
+                                   ((g_p[p].forced != "") ? " (" + g_p[p].forced + ")" : "");
+         if(p < FXV_PAIRS)
+            missing += ((missing == "") ? "" : ", ") + names[p];
+        }
      }
    if(missing != "")
       PrintFormat("FXV: %d of %d pairs found; missing: %s", g_nFound, FXV_PAIRS, missing);
+   for(int g = 1; g < NGROUPS; g++)
+      if(g_gMissing[g] != "")
+         PrintFormat("FXV: %s: not at this broker: %s", g_gName[g], g_gMissing[g]);
   }
 
 //+------------------------------------------------------------------+
@@ -724,9 +936,11 @@ void BaselineDays(const int p, const int day)
 double RvOpen(const int p, const int k, const int off)
   {
    double s = 0.0;
+   bool   fx   = (g_p[p].grp == G_FX);     // 1.07: the FX 28 use the FX open slots, the others their group's
+   int    base = g_p[p].grp * g_N;
    for(int j = k - g_W + 1; j <= k; j++)
      {
-      if(j < 0 || g_open[j] == 0)
+      if(j < 0 || (fx ? g_open[j] : g_openG[base + j]) == 0)
          continue;
       int q = j - off;
       if(q >= 0 && q < g_N)
@@ -957,14 +1171,17 @@ void Recalc()
 
    g_nM5 = 0;
    int bars = 0;
-   for(int p = 0; p < FXV_PAIRS; p++)
+   ArrayInitialize(g_gM5, 0);
+   for(int p = 0; p < g_nSym; p++)                 // 1.07: every symbol; the FX 28 count for the headline
      {
       if(!g_p[p].found)
          continue;
       int got = LoadPairM5(p, S, timedOut);
       if(got > 0)
         {
-         g_nM5++;
+         g_gM5[g_p[p].grp]++;
+         if(p < FXV_PAIRS)
+            g_nM5++;
          bars += got;
         }
      }
@@ -974,6 +1191,10 @@ void Recalc()
    else
       if(g_fhPending)
          WriteHistory();          // 1.06: the last write found the file in use
+   if(!g_mdOk || DayStart(now) != g_mdCalcDay)
+      CalcMarketsDaily(now);      // 1.07: each symbol's week and month
+   if((g_dayDistN < DAY_DIST_MIN && TimeLocal() - g_ddTry >= 60) || DayStart(now) != g_ddCalcDay)
+      CalcDayDist(now);           // 1.07: FX 28's completed days for the Day gauge (M15 history: retried each minute)
 
    if(g_nFound == 0)
       g_mode = MODE_NODATA;
@@ -985,6 +1206,7 @@ void Recalc()
          BuildOpen();
          BuildHistory();
         }
+   BuildMarkets();                // 1.07: the other groups, whether or not the FX 28 are in yet
 
    if(g_mode >= MODE_LIVE && !g_timed)
      {
@@ -1016,8 +1238,12 @@ int LoadPairM5(const int p, const datetime S, const bool timedOut)
    ArrayResize(g_p[p].rs, g_N);
    ArrayResize(g_p[p].has, g_N);
    ArrayResize(g_p[p].pre, g_N + 1);
+   ArrayResize(g_p[p].cc, g_N);
    ArrayInitialize(g_p[p].rs, 0.0);
    ArrayInitialize(g_p[p].has, 0);
+   ArrayInitialize(g_p[p].cc, 0.0);
+   int    prevK = -2;
+   double prevC = 0.0;
    for(int i = 0; i < got; i++)
      {
       int k = (int)(((long)r[i].time - (long)g_T0) / g_sec);
@@ -1028,6 +1254,10 @@ int LoadPairM5(const int p, const datetime S, const bool timedOut)
          continue;
       g_p[p].rs[k]  = v;
       g_p[p].has[k] = 1;
+      if(k == prevK + 1 && prevC > 0.0)               // 1.07: close-to-close between consecutive bars
+         g_p[p].cc[k] = MathPow(MathLog(r[i].close / prevC), 2);
+      prevK = k;
+      prevC = r[i].close;
      }
    g_p[p].pre[0] = 0.0;
    for(int k = 0; k < g_N; k++)
@@ -1255,10 +1485,17 @@ void BuildHistory()
          if(!g_p[p].m5ok)
             continue;
          double v = PairToday(p, g_kNow);
+         g_p[p].today = v;                 // 1.07: for the FX 28 box's currencies
          if(v >= 0.0)
             tr[g_todayN++] = v;
         }
       g_today = MedianOf(tr, g_todayN);
+     }
+   for(int p = 0; p < FXV_PAIRS; p++)
+     {
+      g_p[p].now = g_pRatio[p];            // 1.07: the same, for the hour
+      if(g_todayEarly)
+         g_p[p].today = NA;
      }
    UsualProfile();
   }
@@ -1320,6 +1557,231 @@ void UsualProfile()
       ArrayResize(row, cnt[hr]);
       ArrayCopy(row, per, 0, hr * FXV_PAIRS, cnt[hr]);
       g_usual[hr] = MedianOf(row, cnt[hr]);
+     }
+  }
+//+------------------------------------------------------------------+
+//| 1.07: the other groups (SGD + MXN, Metals, Indices, Oil). Each     |
+//| symbol is read against its own past only, in its own hours:       |
+//|  - open slots per group: half its loaded symbols have a bar, so a |
+//|    symbol's window and baseline count only the group's open time  |
+//|    (RvOpen) and a symbol that is shut while the group trades has  |
+//|    no reading then (its baseline at those slots is 0);            |
+//|  - now: the hourly ratio (PairRatio) at the group's newest open   |
+//|    slot, smoothed with the chip's EMA over its last open slots;   |
+//|  - today: PairToday at that slot, from 2 hours into the day;      |
+//|  - hours (HourStates): closed, reopen and spread-spike hours from |
+//|    its own bars, left out of its usual day (SymUsual).            |
+//| Group values are medians (GroupMedian, gold folded). The FX 28's  |
+//| engine is not touched.                                            |
+//+------------------------------------------------------------------+
+void BuildMarkets()
+  {
+   ArrayResize(g_openG, NGROUPS * g_N);
+   ArrayInitialize(g_openG, 0);
+   ArrayResize(g_gUsual, NGROUPS * 24);
+   ArrayInitialize(g_gUsual, NA);
+   for(int g = 1; g < NGROUPS; g++)
+     {
+      g_gLast[g]    = -1;
+      g_gOpenNow[g] = false;
+      g_gEarly[g]   = false;
+      g_gNow[g]     = NA;
+      g_gToday[g]   = NA;
+      if(g_gM5[g] == 0)
+         continue;
+      int base = g * g_N;
+      for(int k = 0; k <= g_last; k++)
+        {
+         int c = 0;
+         for(int p = FXV_PAIRS; p < g_nSym; p++)
+            if(g_p[p].grp == g && g_p[p].m5ok && g_p[p].has[k] != 0)
+               c++;
+         g_openG[base + k] = (uchar)((c * 2 >= g_gM5[g]) ? 1 : 0);
+        }
+      for(int k = g_last; k >= MathMax(0, g_last - WALK_DAYS * g_perDay); k--)
+         if(g_openG[base + k] != 0)
+           {
+            g_gLast[g] = k;
+            break;
+           }
+      g_gOpenNow[g] = (g_gLast[g] >= 0 && g_gLast[g] >= g_last - g_perHour + 1);
+     }
+
+   double nowV[MAX_SYM], todayV[MAX_SYM];
+   ArrayInitialize(nowV, NA);
+   ArrayInitialize(todayV, NA);
+   double a = 2.0 / (g_smooth + 1.0);
+   for(int p = FXV_PAIRS; p < g_nSym; p++)
+     {
+      g_p[p].now   = NA;
+      g_p[p].today = NA;
+      int g = g_p[p].grp;
+      if(!g_p[p].m5ok || g_gLast[g] < 0)
+         continue;
+      HourStates(p);
+      int kNow = g_gLast[g];
+      if(PairRatio(p, kNow) >= 0.0)           // shut while the group trades: no reading
+        {
+         double vals[];
+         int    nv = 0;
+         int    base = g * g_N;
+         for(int k = kNow; k >= MathMax(0, kNow - g_perDay) && nv < 2 * g_perHour; k--)
+           {
+            if(g_openG[base + k] == 0)
+               continue;
+            double r = PairRatio(p, k);
+            if(r < 0.0)
+               break;
+            ArrayResize(vals, nv + 1);
+            vals[nv++] = r;
+           }
+         double e = NA;
+         for(int i = nv - 1; i >= 0; i--)
+            e = (e < 0.0 || g_smooth <= 1) ? vals[i] : e + a * (vals[i] - e);
+         g_p[p].now = e;
+        }
+      int s0 = DayStartSlot(DayOfSlot(kNow));
+      if(kNow - s0 + 1 >= TODAY_MIN_HRS * g_perHour)
+         g_p[p].today = PairToday(p, kNow);
+      else
+         g_gEarly[g] = true;
+      nowV[p]   = g_p[p].now;
+      todayV[p] = g_p[p].today;
+     }
+   for(int g = 1; g < NGROUPS; g++)
+     {
+      if(g_gLast[g] < 0)
+         continue;
+      g_gNow[g]   = GroupMedian(g, nowV);
+      g_gToday[g] = GroupMedian(g, todayV);
+      // usual day: the median of the members' usual hours
+      int    day = DayOfSlot(g_gLast[g]);
+      double prof[MAX_SYM * 24];
+      for(int p = FXV_PAIRS; p < g_nSym; p++)
+        {
+         for(int h = 0; h < 24; h++)
+            prof[p * 24 + h] = NA;
+         if(g_p[p].grp == g && g_p[p].m5ok)
+            SymUsual(p, day, prof);
+        }
+      double col[MAX_SYM];
+      for(int h = 0; h < 24; h++)
+        {
+         ArrayInitialize(col, NA);
+         for(int p = FXV_PAIRS; p < g_nSym; p++)
+            col[p] = prof[p * 24 + h];
+         g_gUsual[g * 24 + h] = GroupMedian(g, col);
+        }
+     }
+  }
+//+------------------------------------------------------------------+
+//| 1.07: a symbol's hours over the last 20 weekdays on the grid:     |
+//| closed (a bar on fewer than half the days), reopen (the first     |
+//| open hour after a closed one), spread spike (its RS / close-to-   |
+//| close above 1.4x the symbol's median over its open hours: wide    |
+//| spreads at a break, as FX's rollover). Research R2: gold, the US  |
+//| indices, JP225 and WTI shut at 00:00 MT5 and reopen at 01:00 with |
+//| spreads 2.0-2.5x; GER40 and UK100 shut 23:00-02:00, Brent         |
+//| 00:00-02:00.                                                      |
+//+------------------------------------------------------------------+
+void HourStates(const int p)
+  {
+   ArrayInitialize(g_p[p].hst, 0);
+   int    seen[24];
+   double rsH[24], ccH[24];
+   ArrayInitialize(seen, 0);
+   ArrayInitialize(rsH, 0.0);
+   ArrayInitialize(ccH, 0.0);
+   int nd = 0;
+   for(int d = DayOfSlot(g_last) - 1; nd < 20 && DayStartSlot(d) >= 0; d--)
+     {
+      if(!WeekdayNo(d))
+         continue;
+      int s0 = DayStartSlot(d);
+      bool any = false;
+      for(int h = 0; h < 24; h++)
+        {
+         bool hb = false;
+         for(int q = 0; q < g_perHour; q++)
+           {
+            int k = s0 + h * g_perHour + q;
+            if(k >= g_N || g_p[p].has[k] == 0)
+               continue;
+            hb = true;
+            rsH[h] += g_p[p].rs[k];
+            ccH[h] += g_p[p].cc[k];
+           }
+         if(hb)
+           {
+            seen[h]++;
+            any = true;
+           }
+        }
+      if(any)
+         nd++;
+     }
+   if(nd == 0)
+      return;
+   double ratio[24], ok[24];
+   int    no = 0;
+   for(int h = 0; h < 24; h++)
+     {
+      if(seen[h] * 2 < nd)
+         g_p[p].hst[h] = 1;
+      ratio[h] = (g_p[p].hst[h] == 0 && ccH[h] > 0.0) ? rsH[h] / ccH[h] : NA;
+      if(ratio[h] >= 0.0)
+         ok[no++] = ratio[h];
+     }
+   for(int h = 0; h < 24; h++)
+      if(g_p[p].hst[h] == 0 && g_p[p].hst[(h + 23) % 24] == 1)
+         g_p[p].hst[h] = 2;
+   double md = MedianOf(ok, no);
+   for(int h = 0; h < 24; h++)
+      if(g_p[p].hst[h] == 0 && md > 0.0 && ratio[h] > 1.4 * md)
+         g_p[p].hst[h] = 3;
+  }
+//+------------------------------------------------------------------+
+//| 1.07: a symbol's usual day for "today" = day: each open hour's RS |
+//| on its baseline days (their median or mean, InpBaselineMethod)    |
+//| against an average open hour of those days (median day total /   |
+//| its open hours), square-rooted, into prof[p * 24 + h]. Closed,    |
+//| reopen and spike hours stay NA.                                   |
+//+------------------------------------------------------------------+
+void SymUsual(const int p, const int day, double &prof[])
+  {
+   BaselineDays(p, day);
+   int n = g_p[p].nvd;
+   if(n < g_minB)
+      return;
+   int openH = 0;
+   for(int h = 0; h < 24; h++)
+      if(g_p[p].hst[h] != 1)
+         openH++;
+   if(openH == 0)
+      return;
+   double tot[], v[];
+   ArrayResize(tot, n);
+   ArrayResize(v, n);
+   for(int i = 0; i < n; i++)
+     {
+      int s = DayStartSlot(g_p[p].vdays[i]);
+      tot[i] = SumRS(p, s, s + g_perDay - 1);
+     }
+   double avgHour = MedianOf(tot, n) / openH;
+   if(!(avgHour > 0.0))
+      return;
+   for(int h = 0; h < 24; h++)
+     {
+      if(g_p[p].hst[h] != 0)
+         continue;
+      for(int i = 0; i < n; i++)
+        {
+         int s = DayStartSlot(g_p[p].vdays[i]) + h * g_perHour;
+         v[i] = SumRS(p, s, s + g_perHour - 1);
+        }
+      double b = BaseOf(v, n);
+      if(b >= 0.0)
+         prof[p * 24 + h] = MathSqrt(b / avgHour);
      }
   }
 //+------------------------------------------------------------------+
@@ -1549,6 +2011,8 @@ void CalcDaily(const datetime now)
    int nw = 0;
    g_dPct    = YearPctAt(lng, cnt - 1, nw);
    g_dSeries = nw;
+   int nw5 = 0;
+   g_dPct5   = YearPctAt(sht, cnt - 1, nw5);  // 1.07: the Week gauge, the 5-day vol's rank the same way
 
    //--- week: direction of the 5-day / 20-day ratio over the last DAILY_EXTRA dates
    int dir = WeekDirAt(ratio, cnt - 1);
@@ -1721,6 +2185,243 @@ string FileServer()
    for(int i = 0; i < StringLen(bad); i++)
       StringReplace(s, StringSubstr(bad, i, 1), "_");
    return(s);
+  }
+//+------------------------------------------------------------------+
+//| 1.07: one symbol's 5-day and 20-day vol (% a year, RS of its own  |
+//| completed D1 bars) and their ranks among its own last g_dPctN     |
+//| dates (YearPctAt, as the Month gauge). Fewer than DAY_DIST_MIN    |
+//| dates: no rank. The FX 28 keep RS alone, and so do the others:    |
+//| counting the gap from the previous close changed no symbol's      |
+//| ranks much (rank agreement 0.95-1.00 on 500 dates, the docs).     |
+//+------------------------------------------------------------------+
+void SymDaily(const int p)
+  {
+   g_p[p].p5 = NA;
+   g_p[p].p20 = NA;
+   g_p[p].v5 = NA;
+   g_p[p].v20 = NA;
+   if(!g_p[p].d1ok)
+      return;
+   int n    = ArraySize(g_p[p].dRs);
+   int from = MathMax(g_dLongN - 1, n - g_dPctN);
+   int L    = n - from;
+   if(L < 1)
+      return;
+   double s5[], s20[];
+   ArrayResize(s5, L);
+   ArrayResize(s20, L);
+   for(int i = 0; i < L; i++)
+     {
+      int    j = from + i;
+      double a = 0.0, b = 0.0;
+      for(int k = j - g_dLongN + 1; k <= j; k++)
+         a += g_p[p].dRs[k];
+      for(int k = j - g_dShortN + 1; k <= j; k++)
+         b += g_p[p].dRs[k];
+      s20[i] = MathSqrt(260.0 * a / g_dLongN) * 100.0;
+      s5[i]  = MathSqrt(260.0 * b / g_dShortN) * 100.0;
+     }
+   g_p[p].v20 = s20[L - 1];
+   g_p[p].v5  = s5[L - 1];
+   if(L < DAY_DIST_MIN)
+      return;
+   int nw = 0;
+   g_p[p].p20 = YearPctAt(s20, L - 1, nw);
+   g_p[p].p5  = YearPctAt(s5, L - 1, nw);
+  }
+//+------------------------------------------------------------------+
+//| 1.07: the median of a group's values (vals[p], NA = none). In     |
+//| Metals gold's crosses are folded into one value first (their      |
+//| daily volatility moves together, 0.98), so gold and silver count  |
+//| the same.                                                         |
+//+------------------------------------------------------------------+
+double GroupMedian(const int g, const double &vals[])
+  {
+   double v[MAX_SYM], gold[MAX_SYM];
+   int    n = 0, ng = 0;
+   for(int p = 0; p < g_nSym; p++)
+     {
+      if(g_p[p].grp != g || vals[p] < 0.0)
+         continue;
+      if(g == G_METAL && StringFind(g_p[p].name, "XAU") == 0)
+         gold[ng++] = vals[p];
+      else
+         v[n++] = vals[p];
+     }
+   if(ng > 0)
+      v[n++] = MedianOf(gold, ng);
+   return(MedianOf(v, n));
+  }
+//+------------------------------------------------------------------+
+//| 1.07: each symbol's week and month (SymDaily), the groups' ranks  |
+//| (GroupMedian), once a server day. The FX 28's D1 bars come from   |
+//| CalcDaily; the others' are loaded here.                           |
+//+------------------------------------------------------------------+
+void CalcMarketsDaily(const datetime now)
+  {
+   datetime today = DayStart(now);
+   int need = (g_dPctN + g_dLongN + 15) * 7 / 5 + 2;
+   ArrayInitialize(g_gD1, 0);
+   for(int p = 0; p < g_nSym; p++)
+     {
+      if(!g_p[p].found)
+         continue;
+      if(p >= FXV_PAIRS)
+         LoadPairD1(p, today, need);
+      SymDaily(p);
+      if(g_p[p].v20 >= 0.0)
+         g_gD1[g_p[p].grp]++;
+     }
+   double p5[MAX_SYM], p20[MAX_SYM];
+   for(int p = 0; p < g_nSym; p++)
+     {
+      p5[p]  = g_p[p].p5;
+      p20[p] = g_p[p].p20;
+     }
+   bool all = true;
+   for(int g = 1; g < NGROUPS; g++)
+     {
+      g_gP5[g]  = GroupMedian(g, p5);
+      g_gP20[g] = GroupMedian(g, p20);
+      if(g_gFound[g] > 0 && g_gD1[g] == 0)
+         all = false;                             // still loading: try again next recalculation
+     }
+   g_mdOk      = all && g_dOk;
+   g_mdCalcDay = today;
+  }
+//+------------------------------------------------------------------+
+//| 1.07: the Day gauge's yardstick. For each FX 28 pair, each        |
+//| completed server day's RS summed over its M15 bars, against the   |
+//| median of the 20 days before it, square-rooted; the market's day  |
+//| is the median of the pairs (half of them at least). Today's       |
+//| reading (M5 sums vs normal by this time) is ranked among the last |
+//| DAY_DIST of these. Built from intraday sums, not single D1 bars:  |
+//| against D1 bars today bunched in the middle (research R4, the     |
+//| docs). Once a server day.                                         |
+//+------------------------------------------------------------------+
+void CalcDayDist(const datetime now)
+  {
+   g_ddTry = TimeLocal();
+   datetime today = DayStart(now);
+   datetime from  = today - (datetime)((DAY_DIST + 30) * 7 / 5 + 7) * 86400;
+   int      ref   = -1;
+   int      nP    = 0;
+   int      dDay[];                               // per pair, flattened: day numbers ...
+   double   dRat[];                               // ... and day ratios
+   int      start[FXV_PAIRS], len[FXV_PAIRS];
+   ArrayInitialize(start, 0);
+   ArrayInitialize(len, 0);
+   for(int p = 0; p < FXV_PAIRS; p++)
+     {
+      if(!g_p[p].found)
+         continue;
+      MqlRates r[];
+      int got = CopyRates(g_p[p].sym, PERIOD_M15, from, today - 1, r);
+      if(got <= 0)
+         continue;
+      // RS per server day (weekdays)
+      int    days[];
+      double tot[];
+      int    nd = 0, cur = -1;
+      ArrayResize(days, 0);
+      ArrayResize(tot, 0);
+      for(int i = 0; i < got; i++)
+        {
+         int d = (int)((long)r[i].time / 86400);
+         if(!WeekdayNo(d))
+            continue;
+         double v;
+         if(!BarRS(r[i], g_p[p].sym, v))
+            continue;
+         if(d != cur)
+           {
+            ArrayResize(days, nd + 1);
+            ArrayResize(tot, nd + 1);
+            days[nd] = d;
+            tot[nd]  = 0.0;
+            nd++;
+            cur = d;
+           }
+         tot[nd - 1] += v;
+        }
+      if(nd <= 20)
+         continue;
+      start[p] = ArraySize(dDay);
+      len[p]   = nd - 20;
+      ArrayResize(dDay, start[p] + len[p]);
+      ArrayResize(dRat, start[p] + len[p]);
+      double prev[20];
+      for(int i = 20; i < nd; i++)
+        {
+         for(int k = 0; k < 20; k++)
+            prev[k] = tot[i - 20 + k];
+         double md = MedianOf(prev, 20);
+         dDay[start[p] + i - 20] = days[i];
+         dRat[start[p] + i - 20] = (md > 0.0 && tot[i] > 0.0) ? MathSqrt(tot[i] / md) : NA;
+        }
+      nP++;
+      if(ref < 0)
+         ref = p;
+     }
+   g_ddCalcDay = today;
+   if(ref < 0)
+      return;
+   double out[];
+   int    outD[];
+   int    no = 0;
+   ArrayResize(out, len[ref]);
+   ArrayResize(outD, len[ref]);
+   double v[FXV_PAIRS];
+   for(int i = 0; i < len[ref]; i++)
+     {
+      int D = dDay[start[ref] + i];
+      int m = 0;
+      for(int p = 0; p < FXV_PAIRS; p++)
+        {
+         if(len[p] == 0)
+            continue;
+         int lo = start[p], hi = start[p] + len[p];      // exact day, binary search
+         while(lo < hi)
+           {
+            int mid = (lo + hi) / 2;
+            if(dDay[mid] < D)
+               lo = mid + 1;
+            else
+               hi = mid;
+           }
+         if(lo < start[p] + len[p] && dDay[lo] == D && dRat[lo] >= 0.0)
+            v[m++] = dRat[lo];
+        }
+      if(m * 2 < nP || m == 0)
+         continue;
+      outD[no]  = D;
+      out[no++] = MedianOf(v, m);
+     }
+   int keep = MathMin(no, DAY_DIST);
+   ArrayResize(g_dayDist, keep);
+   for(int i = 0; i < keep; i++)
+      g_dayDist[i] = out[no - keep + i];
+   g_dayDistN = keep;
+   if(keep > 0)
+     {
+      g_ddFirst = (datetime)((long)outD[no - keep] * 86400);
+      g_ddLast  = (datetime)((long)outD[no - 1] * 86400);
+     }
+  }
+//+------------------------------------------------------------------+
+//| 1.07: the Day gauge: the share of the completed days whose ratio  |
+//| was below today's so far (0-100), NA before 2 hours of today or   |
+//| with fewer than DAY_DIST_MIN days.                                |
+//+------------------------------------------------------------------+
+double DayPct()
+  {
+   if(g_mode != MODE_LIVE || g_todayEarly || g_today < 0.0 || g_dayDistN < DAY_DIST_MIN)
+      return(NA);
+   int below = 0;
+   for(int i = 0; i < g_dayDistN; i++)
+      if(g_dayDist[i] < g_today)
+         below++;
+   return(100.0 * below / g_dayDistN);
   }
 //+------------------------------------------------------------------+
 //| 1.03: one pair's day D against its own last 20 days:              |
@@ -2051,7 +2752,9 @@ void DrawPanel()
    int hdrH   = g_lh + 2 * vpad;
    int chipH  = g_lh + 4;
    int stripH = MathMax(g_lh, (int)MathRound(g_lh * 1.3));
-   int ph     = hdrH + gap + chipH + gap / 2 + g_lh + gap + stripH + gap / 2 + 4 * g_lh + pad;
+   int subH   = g_lhs + 2;                       // 1.07: the gauges' and the grid's header lines
+   int ph     = hdrH + gap + chipH + gap / 2 + g_lh + gap + stripH + gap / 2 + g_lh +
+                gap / 2 + subH + 3 * g_lh + gap / 2 + subH + NGROUPS * g_lh + pad;
 
    int chartW = (int)ChartGetInteger(0, CHART_WIDTH_IN_PIXELS);
    int chartH = (int)ChartGetInteger(0, CHART_HEIGHT_IN_PIXELS, 0);
@@ -2154,42 +2857,79 @@ void DrawPanel()
    Row(0, cx, y, W, "Usually", uText, uCol, (g_usual[hn] >= 0.0 && hn != RolloverHour()) ? Fx(g_usual[hn]) : "");
    y += g_lh;
 
-   string tdText;
-   color  tdCol = CLR_MUTED;
-   bool   tdOk  = false;
+   //--- 1.07: FX 28, where is it: Day / Week / Month gauges (rows r1..r3) ------
+   y += gap / 2;
+   int gx = cx + CX(GAUGE_AT), gw = CX(GAUGE_LEN);
+   MakeLabel(P + "wh_t", cx, y, "FX 28: WHERE IS IT?", CLR_MUTED, g_fsS, FONT_BOLD, ANCHOR_LEFT_UPPER,
+             "Day, week and month: where each sits among its own past year (percentile)");
+   MakeLabel(P + "wh_l", gx + (int)MathRound(gw * 0.175), y, "low", CLR_DIM, g_fsS, FONT_MONO, ANCHOR_UPPER, "below the 35th percentile");
+   MakeLabel(P + "wh_n", gx + (int)MathRound(gw * 0.50), y, "normal", CLR_DIM, g_fsS, FONT_MONO, ANCHOR_UPPER, "35th to 65th");
+   MakeLabel(P + "wh_h", gx + (int)MathRound(gw * 0.825), y, "high", CLR_DIM, g_fsS, FONT_MONO, ANCHOR_UPPER, "above the 65th");
+   y += subH;
+
+   double dp = DayPct();
+   string dText;
+   color  dCol = CLR_MUTED;
    if(g_mode == MODE_CLOSED)
-      tdText = "Closed";
+      dText = "Closed";
    else
       if(g_mode != MODE_LIVE || g_todayEarly || g_today < 0.0)
-         tdText = (g_mode == MODE_LIVE || g_mode == MODE_OPENING) ? "Too early to tell" : "\x2014";
+         dText = (g_mode == MODE_LIVE || g_mode == MODE_OPENING) ? "Too early to tell" : "\x2014";
       else
-        {
-         int tl = LevelOf(g_today);
-         tdText = TodayText(tl);
-         tdCol  = LevelColor(tl);
-         tdOk   = true;
-        }
-   Row(1, cx, y, W, "Today", tdText, tdCol, tdOk ? Fx(g_today) : "");
+         if(dp >= 0.0)
+           {
+            dText = GaugeWord(YearBucket(dp), "day");
+            dCol  = YearColor(YearBucket(dp));
+           }
+         else
+           {
+            int tl = LevelOf(g_today);            // no yardstick yet (M15 history loading): the ratio's word
+            dText = DayWord(tl);
+            dCol  = LevelColor(tl);
+           }
+   GaugeRow(1, cx, y, W, "Day", dText, dCol, dp,
+            (dp >= 0.0) ? Ordinal((int)MathRound(dp)) : ((g_mode == MODE_LIVE && !g_todayEarly && g_today >= 0.0) ? Fx(g_today) : ""));
    y += g_lh;
 
-   string wkText = g_dOk ? WeekText(g_dState) : "\x2014";
-   Row(2, cx, y, W, "This week", wkText, g_dOk ? StateColor(g_dState) : CLR_MUTED,
-       (g_dOk && g_dRatio >= 0.0) ? Fx(g_dRatio) : "");
+   string wText = "\x2014";
+   color  wCol  = CLR_MUTED;
+   if(g_dOk && g_dPct5 >= 0.0 && g_dSeries >= 20)
+     {
+      wText = GaugeWord(YearBucket(g_dPct5), "week");
+      wCol  = YearColor(YearBucket(g_dPct5));
+     }
+   GaugeRow(2, cx, y, W, "Week", wText, wCol, (g_dOk && g_dSeries >= 20) ? g_dPct5 : NA,
+            (g_dOk && g_dPct5 >= 0.0 && g_dSeries >= 20) ? Ordinal((int)MathRound(g_dPct5)) : "");
    y += g_lh;
 
-   string yrText = "\x2014", yrFig = "";
-   color  yrCol  = CLR_MUTED;
+   string mText = "\x2014";
+   color  mCol  = CLR_MUTED;
    if(g_dOk && g_dPct >= 0.0 && g_dSeries >= 20)
      {
-      int yb = YearBucket(g_dPct);
-      yrText = YearText(yb);
-      yrCol  = YearColor(yb);
-      yrFig  = Ordinal((int)MathRound(g_dPct)) + " pct";
+      mText = GaugeWord(YearBucket(g_dPct), "month");
+      mCol  = YearColor(YearBucket(g_dPct));
      }
    else
       if(g_dOk)
-         yrText = "Not enough history yet";
-   Row(3, cx, y, W, "This year", yrText, yrCol, yrFig);
+         mText = "Not enough history";
+   GaugeRow(3, cx, y, W, "Month", mText, mCol, (g_dOk && g_dSeries >= 20) ? g_dPct : NA,
+            (g_dOk && g_dPct >= 0.0 && g_dSeries >= 20) ? Ordinal((int)MathRound(g_dPct)) : "");
+   y += g_lh;
+
+   //--- 1.07: all markets: each group's Today / Week / Month (rows gr0..gr4) ----
+   y += gap / 2;
+   MakeLabel(P + "gh_t", cx, y, "ALL MARKETS", CLR_MUTED, g_fsS, FONT_BOLD, ANCHOR_LEFT_UPPER,
+             "Each group against its own past: today so far vs normal by this time, and the week's and month's volatility "
+             "ranked in its own year");
+   MakeLabel(P + "gh_1", cx + CX(GRID_C1), y, "Today", CLR_DIM, g_fsS, FONT_MONO, ANCHOR_LEFT_UPPER, "today so far vs normal by this time");
+   MakeLabel(P + "gh_2", cx + CX(GRID_C2), y, "Week", CLR_DIM, g_fsS, FONT_MONO, ANCHOR_LEFT_UPPER, "5-day volatility's rank in its year");
+   MakeLabel(P + "gh_3", cx + CX(GRID_C3), y, "Month", CLR_DIM, g_fsS, FONT_MONO, ANCHOR_LEFT_UPPER, "20-day volatility's rank in its year");
+   y += subH;
+   for(int g = 0; g < NGROUPS; g++)
+     {
+      GridRow(g, cx, y, W);
+      y += g_lh;
+     }
 
    ObjectSetInteger(0, P + "bg", OBJPROP_YSIZE, ph);
    DrawDetail(x0, y0, pw, ph, chartH);
@@ -2209,6 +2949,151 @@ void Row(const int i, const int cx, const int y, const int W, const string label
    MakeLabel(P + "_v", cx + CX(LABEL_CHARS), y, value, clr, InpFontSize, FONT_MONO, ANCHOR_LEFT_UPPER, tip);
    Fig(P + "_f", cx, y, fig);
    Mark(P + "_c", cx, y, DET_USUAL + i);
+  }
+//+------------------------------------------------------------------+
+//| 1.07: a gauge row (r1..r3: Day, Week, Month): label, words, a     |
+//| bar of three tinted zones (low below the 35th percentile, normal  |
+//| to the 65th, high above) with a white marker at pct, the figure   |
+//| and the click mark. pct NA: zones only.                           |
+//+------------------------------------------------------------------+
+void GaugeRow(const int i, const int cx, const int y, const int W, const string label, const string text,
+              const color clr, const double pct, const string fig)
+  {
+   string P   = g_prefix + "r" + (string)i;
+   string tip = "Click for details";
+   MakeRect(P + "_hit", cx - CX(0.4), y, W + CX(0.8), g_lh, InpBgColor, clrNONE, tip, 1);
+   MakeLabel(P + "_l", cx, y, label, CLR_MUTED, InpFontSize, FONT_MONO, ANCHOR_LEFT_UPPER, tip);
+   MakeLabel(P + "_v", cx + CX(LABEL_CHARS), y, text, clr, InpFontSize, FONT_MONO, ANCHOR_LEFT_UPPER, tip);
+   int gx = cx + CX(GAUGE_AT), gw = CX(GAUGE_LEN);
+   int th = MathMax(4, g_lh / 3);
+   int ty = y + (g_lh - th) / 2;
+   int z1 = (int)MathRound(gw * 0.35), z2 = (int)MathRound(gw * 0.65);
+   MakeRect(P + "_z0", gx, ty, z1, th, Mix(InpBgColor, CLR_QUIET, 0.35), clrNONE, tip, 1);
+   MakeRect(P + "_z1", gx + z1, ty, z2 - z1, th, Mix(InpBgColor, CLR_NEUTRAL, 0.30), clrNONE, tip, 1);
+   MakeRect(P + "_z2", gx + z2, ty, gw - z2, th, Mix(InpBgColor, CLR_WARN, 0.35), clrNONE, tip, 1);
+   if(pct < 0.0)
+      ObjectDelete(0, P + "_m");
+   else
+     {
+      int mx = gx + (int)MathRound(gw * MathMin(100.0, pct) / 100.0) - 2;
+      MakeRect(P + "_m", MathMax(gx, MathMin(gx + gw - 4, mx)), y + 2, 4, g_lh - 4, clrWhite, clrNONE, tip, 2);
+     }
+   Fig(P + "_f", cx, y, fig);
+   Mark(P + "_c", cx, y, DET_USUAL + i);
+  }
+//+------------------------------------------------------------------+
+//| 1.07: a grid row: the group, its Today / Week / Month words, the  |
+//| click mark (opens DET_GROUP + g).                                 |
+//+------------------------------------------------------------------+
+void GridRow(const int g, const int cx, const int y, const int W)
+  {
+   string P   = g_prefix + "gr" + (string)g;
+   string tip = "Click for details";
+   string t, w, m;
+   color  ct, cw, cm;
+   CellToday(g, t, ct);
+   CellPct(g, true, w, cw);
+   CellPct(g, false, m, cm);
+   MakeRect(P + "_hit", cx - CX(0.4), y, W + CX(0.8), g_lh, InpBgColor, clrNONE, tip, 1);
+   MakeLabel(P + "_l", cx, y, g_gName[g], CLR_TEXT, InpFontSize, FONT_MONO, ANCHOR_LEFT_UPPER, tip);
+   MakeLabel(P + "_t", cx + CX(GRID_C1), y, t, ct, InpFontSize, FONT_MONO, ANCHOR_LEFT_UPPER, tip);
+   MakeLabel(P + "_w", cx + CX(GRID_C2), y, w, cw, InpFontSize, FONT_MONO, ANCHOR_LEFT_UPPER, tip);
+   MakeLabel(P + "_m", cx + CX(GRID_C3), y, m, cm, InpFontSize, FONT_MONO, ANCHOR_LEFT_UPPER, tip);
+   Mark(P + "_c", cx, y, DET_GROUP + g);
+  }
+//+------------------------------------------------------------------+
+//| 1.07: words for gauges and grid cells                             |
+//+------------------------------------------------------------------+
+string GaugeWord(const int b, const string noun)
+  {
+   string w[5] = {"Very calm ", "Calm ", "Average ", "Lively ", "Very lively "};
+   return(w[MathMax(0, MathMin(4, b))] + noun);
+  }
+string DayWord(const int lv)
+  {
+   string w[6] = {"Very quiet day", "Quiet day", "Normal day", "Busy day", "Very busy day", "Extreme day"};
+   return(w[MathMax(0, MathMin(5, lv))]);
+  }
+string CellLevel(const int lv)
+  {
+   string w[6] = {"v.low", "low", "normal", "high", "v.high", "v.high"};
+   return(w[MathMax(0, MathMin(5, lv))]);
+  }
+string CellBucket(const int b)
+  {
+   string w[5] = {"v.low", "low", "normal", "high", "v.high"};
+   return(w[MathMax(0, MathMin(4, b))]);
+  }
+//+------------------------------------------------------------------+
+//| 1.07: a group's Today cell: its today ratio's level (the chip's   |
+//| thresholds), or closed / early / loading. FX 28's is the panel's  |
+//| Today (the Day gauge's reading).                                  |
+//+------------------------------------------------------------------+
+void CellToday(const int g, string &s, color &c)
+  {
+   c = CLR_MUTED;
+   if(g == G_FX)
+     {
+      if(g_mode == MODE_CLOSED)
+         s = "closed";
+      else
+         if(g_mode == MODE_OPENING)
+            s = "opening";
+         else
+            if(g_mode != MODE_LIVE)
+               s = "loading";
+            else
+               if(g_todayEarly || g_today < 0.0)
+                  s = "early";
+               else
+                 {
+                  int lv = LevelOf(g_today);
+                  s = CellLevel(lv);
+                  c = LevelColor(lv);
+                 }
+      return;
+     }
+   if(g_gFound[g] == 0)
+      s = "\x2014";
+   else
+      if(g_gM5[g] == 0)
+         s = "loading";
+      else
+         if(!g_gOpenNow[g])
+            s = "closed";
+         else
+            if(g_gToday[g] < 0.0)
+               s = g_gEarly[g] ? "early" : "\x2014";
+            else
+              {
+               int lv = LevelOf(g_gToday[g]);
+               s = CellLevel(lv);
+               c = LevelColor(lv);
+              }
+  }
+//+------------------------------------------------------------------+
+//| 1.07: a group's Week or Month cell: the rank of its 5-day / 20-day|
+//| volatility in its own year (FX 28: the gauges' ranks; the others: |
+//| the median of their symbols' ranks).                              |
+//+------------------------------------------------------------------+
+void CellPct(const int g, const bool week, string &s, color &c)
+  {
+   c = CLR_MUTED;
+   if(g != G_FX && g_gFound[g] == 0)
+     {
+      s = "\x2014";
+      return;
+     }
+   double v = (g == G_FX) ? ((g_dSeries >= 20) ? (week ? g_dPct5 : g_dPct) : NA) : (week ? g_gP5[g] : g_gP20[g]);
+   if(v < 0.0)
+     {
+      bool ready = (g == G_FX) ? g_dOk : g_mdOk;
+      s = ready ? "\x2014" : "loading";
+      return;
+     }
+   int b = YearBucket(v);
+   s = CellBucket(b);
+   c = YearColor(b);
   }
 //+------------------------------------------------------------------+
 //| A row's figure: small, muted, right-aligned at FIG_RIGHT.         |
@@ -2295,6 +3180,9 @@ void BuildDetail()
       case DET_TODAY:  DetToday();  break;
       case DET_WEEK:   DetWeek();   break;
       case DET_YEAR:   DetYear();   break;
+      default:
+         if(g_detail >= DET_GROUP && g_detail < DET_GROUP + NGROUPS)
+            DetGroup(g_detail - DET_GROUP);   // 1.07
      }
   }
 //+------------------------------------------------------------------+
@@ -2453,6 +3341,17 @@ void DetAbout()
          fin++;
    KV("Published", StringFormat("FXV_TODAY %s, %d finished hours", (pub >= 0.0) ? DoubleToString(pub, 2) : "-1 (none)", fin));
    KV("", "for SmaEngulfScanner's busy-day alerts");
+   for(int g = 1; g < NGROUPS; g++)                    // 1.07: the other groups
+     {
+      int all = 0;
+      for(int p = FXV_PAIRS; p < g_nSym; p++)
+         if(g_p[p].grp == g)
+            all++;
+      if(all == 0)
+         continue;
+      KV((g == 1) ? "Groups" : "", StringFormat("%s: %d of %d found, %d read", g_gName[g], g_gFound[g], all, g_gM5[g]),
+         (g_gFound[g] < all) ? CLR_WARN : CLR_TEXT);
+     }
    DLWrap("Realized volatility from bid bars, not implied volatility. Insight only: no signals, alerts or trades.");
   }
 //+------------------------------------------------------------------+
@@ -2627,7 +3526,7 @@ void DetUsual()
 //+------------------------------------------------------------------+
 void DetToday()
   {
-   g_dlTitle = "TODAY";
+   g_dlTitle = "DAY (FX 28)";
    if(g_hN == 0)
      {
       DLWrap(StringFormat("Today so far against normal by this time of day, from %d hours after server midnight, "
@@ -2645,6 +3544,13 @@ void DetToday()
       int lv = LevelOf(g_today);
       KV("So far", Fx(g_today) + " a normal day by this time: " + Lower(g_levelWord[lv]), LevelColor(lv));
      }
+   double dp = DayPct();                       // 1.07: the gauge
+   if(dp >= 0.0)
+      KV("Rank", StringFormat("%s percentile of the last %d days: %s", Ordinal((int)MathRound(dp)), g_dayDistN,
+                              Lower(GaugeWord(YearBucket(dp), "day"))), YearColor(YearBucket(dp)));
+   else
+      if(g_dayDistN < DAY_DIST_MIN)
+         KV("Rank", StringFormat("needs %d days of M15 history (%d so far)", DAY_DIST_MIN, g_dayDistN), CLR_MUTED);
    KV("Since", Both(dStart) + " (server midnight)");
    KV("", MinsText((g_kNow - s0 + 1) * g_sec / 60) + " of bars, " + (string)g_todayN + " pairs read");
    int hi = -1, lo = -1;
@@ -2663,17 +3569,24 @@ void DetToday()
       KV("Quietest", Both(g_stripHour[lo], g_stripHour[lo] + 3600) + "  " + Fx(g_stripVal[lo]), LevelColor(g_stripLv[lo]));
       DL(Spaces((int)LABEL_CHARS) + "of today's hours in the last 12", CLR_MUTED);
      }
-   DLWrap("SmaEngulfScanner reads this as FXV_TODAY: above its level (1.0 by default) its alerts carry on after 15:00 London.");
+   if(g_dayDistN > 0)
+      DLWrap(StringFormat("The gauge ranks today among the completed days %s to %s, each one's M15 Rogers-Satchell sum "
+                          "against its own last 20 days (the median of the pairs). Low below the 35th percentile, high "
+                          "above the 65th.", DateText(g_ddFirst), DateText(g_ddLast)));
+   DLWrap("Published as FXV_TODAY for SmaEngulfScanner's busy days (off by default there since 1.35).");
   }
 //+------------------------------------------------------------------+
 void DetWeek()
   {
-   g_dlTitle = "THIS WEEK";
+   g_dlTitle = "WEEK (FX 28)";
    if(!g_dOk)
      {
       DLWrap("The last 5 days' volatility against the last 20 days', once the D1 history is in.");
       return;
      }
+   if(g_dPct5 >= 0.0 && g_dSeries >= 20)             // 1.07: the gauge
+      KV("Rank", StringFormat("%s percentile of the last %d days: %s", Ordinal((int)MathRound(g_dPct5)), g_dSeries,
+                              Lower(GaugeWord(YearBucket(g_dPct5), "week"))), YearColor(YearBucket(g_dPct5)));
    KV(StringFormat("%d days", g_dShortN), StringFormat("%.1f%% a year", g_dShort));
    KV(StringFormat("%d days", g_dLongN), StringFormat("%.1f%% a year", g_dLong));
    string lag = (g_dRatioLag >= 0.0) ? StringFormat(" \x00B7 %s %d days ago", Fx(g_dRatioLag), g_dSlope) : "";
@@ -2695,7 +3608,7 @@ void DetWeek()
 //+------------------------------------------------------------------+
 void DetYear()
   {
-   g_dlTitle = "THIS YEAR";
+   g_dlTitle = "MONTH (FX 28)";
    if(!g_dOk)
      {
       DLWrap("Where the 20-day volatility ranks in the last year, once the D1 history is in.");
@@ -2725,8 +3638,106 @@ void DetYear()
       KV("Year low", StringFormat("%.1f%% on %s", g_dVal[lo], DateText(g_dDt[lo])), CLR_QUIET);
       KV("Year high", StringFormat("%.1f%% on %s", g_dVal[hi], DateText(g_dDt[hi])), CLR_WARN);
      }
-   DL("Calmest < 10th \x00B7 calmer < 35th \x00B7 average < 65th", CLR_MUTED);
-   DL("livelier < 90th \x00B7 liveliest from the 90th", CLR_MUTED);
+   DL("Very calm < 10th \x00B7 calm < 35th \x00B7 average < 65th", CLR_MUTED);
+   DL("lively < 90th \x00B7 very lively from the 90th", CLR_MUTED);
    DLWrap("Read it against its own history: high-vol pairs like GBPJPY lift the level.");
   }
+//+------------------------------------------------------------------+
+//| 1.07: a group's box. FX 28: its 8 currencies (pairs are never     |
+//| shown). The others: each symbol's hour now, today, week and month |
+//| rank and 20-day vol, the group's usual busiest hour, its breaks   |
+//| and the symbols this broker hasn't got.                           |
+//+------------------------------------------------------------------+
+void DetGroup(const int g)
+  {
+   g_dlTitle = g_gTitle[g];
+   string tc, wc, mc;
+   color  tcc, wcc, mcc;
+   CellToday(g, tc, tcc);
+   CellPct(g, true, wc, wcc);
+   CellPct(g, false, mc, mcc);
+   DL(StringFormat("Today %s \x00B7 week %s \x00B7 month %s", tc, wc, mc), CLR_TEXT);
+   DL("         now     today   week    month   20-day vol", CLR_MUTED);
+   if(g == G_FX)
+     {
+      for(int c = 0; c < FXV_CCYS; c++)
+        {
+         double nv[FXV_PAIRS], tv[FXV_PAIRS], wv[FXV_PAIRS], mv[FXV_PAIRS], vv[FXV_PAIRS];
+         int    nn = 0, nt = 0, nw = 0, nm = 0, nvv = 0;
+         for(int p = 0; p < FXV_PAIRS; p++)
+           {
+            if(StringFind(g_pairName[p], g_ccy[c]) < 0)
+               continue;
+            if(g_p[p].now >= 0.0)
+               nv[nn++] = g_p[p].now;
+            if(g_p[p].today >= 0.0)
+               tv[nt++] = g_p[p].today;
+            if(g_p[p].p5 >= 0.0)
+               wv[nw++] = g_p[p].p5;
+            if(g_p[p].p20 >= 0.0)
+               mv[nm++] = g_p[p].p20;
+            if(g_p[p].v20 >= 0.0)
+               vv[nvv++] = g_p[p].v20;
+           }
+         double t = MedianOf(tv, nt);
+         DL(StringFormat("%-8s %s %s %s %s %s", g_ccy[c], FxOr(MedianOf(nv, nn)), FxOr(t), PctOr(MedianOf(wv, nw)),
+                         PctOr(MedianOf(mv, nm)), VolOr(MedianOf(vv, nvv))), (t >= 0.0) ? LevelColor(LevelOf(t)) : CLR_TEXT);
+        }
+      DLWrap("Each currency: the median of its 7 pairs. Pairs are never shown, only currencies. FX 28's own figures "
+             "are the panel's top rows and the Day / Week / Month gauges.");
+      return;
+     }
+   int shown = 0;
+   for(int p = FXV_PAIRS; p < g_nSym; p++)
+     {
+      if(g_p[p].grp != g || !g_p[p].found)
+         continue;
+      string now = (g_p[p].m5ok && g_p[p].now < 0.0 && g_gOpenNow[g]) ? " shut  " : FxOr(g_p[p].now);
+      DL(StringFormat("%-8s %s %s %s %s %s", g_p[p].name, now, FxOr(g_p[p].today), PctOr(g_p[p].p5),
+                      PctOr(g_p[p].p20), VolOr(g_p[p].v20)), (g_p[p].today >= 0.0) ? LevelColor(LevelOf(g_p[p].today)) : CLR_TEXT);
+      shown++;
+     }
+   if(shown == 0)
+      DL("None of these symbols at this broker.", CLR_MUTED);
+   // usual busiest hour and the breaks
+   int pk = -1;
+   for(int h = 0; h < 24; h++)
+      if(g_gUsual[g * 24 + h] >= 0.0 && (pk < 0 || g_gUsual[g * 24 + h] > g_gUsual[g * 24 + pk]))
+         pk = h;
+   datetime d0 = DayStart(TimeTradeServer());
+   if(pk >= 0)
+      KV("Busiest", Both(d0 + pk * 3600, d0 + (pk + 1) * 3600) + "  " + Fx(g_gUsual[g * 24 + pk]),
+         LevelColor(LevelOf(g_gUsual[g * 24 + pk])));
+   string breaks = "", reopen = "";
+   for(int h = 0; h < 24; h++)
+     {
+      int nClosed = 0, nRe = 0, n = 0;
+      for(int p = FXV_PAIRS; p < g_nSym; p++)
+        {
+         if(g_p[p].grp != g || !g_p[p].m5ok)
+            continue;
+         n++;
+         if(g_p[p].hst[h] == 1)
+            nClosed++;
+         if(g_p[p].hst[h] == 2)
+            nRe++;
+        }
+      if(n > 0 && nClosed * 2 >= n)
+         breaks += ((breaks == "") ? "" : " ") + StringFormat("%02d", h);
+      if(nRe > 0)
+         reopen += ((reopen == "") ? "" : " ") + StringFormat("%02d", h);
+     }
+   if(breaks != "")
+      KV("Shut", breaks + " MT5 (most of them)", CLR_MUTED);
+   if(reopen != "")
+      KV("Reopen", reopen + " MT5: spreads wide, left out", CLR_MUTED);
+   if(g_gMissing[g] != "")
+      DLWrap("Not at this broker: " + g_gMissing[g] + ".", CLR_WARN);
+   DLWrap("Each symbol against its own past only: now and today vs the same hours on its last 20 trading days, week "
+          "and month ranked in its own year. The group is their median" + ((g == G_METAL) ? " (gold's crosses count once)." : "."));
+  }
+//+------------------------------------------------------------------+
+string FxOr(const double v)  { return((v >= 0.0) ? StringFormat("%5.2fx ", v) : "   -   "); }
+string PctOr(const double v) { return((v >= 0.0) ? StringFormat("%-7s", Ordinal((int)MathRound(v))) : "-      "); }
+string VolOr(const double v) { return((v >= 0.0) ? StringFormat("%5.1f%%", v) : "    -"); }
 //+------------------------------------------------------------------+

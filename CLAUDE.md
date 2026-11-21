@@ -71,6 +71,12 @@ Adding an existing indicator from Documents: copy its `.mq5` and `.ex5` here, ad
 - `FXVolIndex.mq5`: read [docs/FXVolIndex.md](docs/FXVolIndex.md) before changing it and update it with each change.
   - **Daily history file (1.06):** `WriteHistory` writes `Common\Files\FXVolIndex\<server>_daily.csv` once per server day for Ledger 1.18+, which reads it by column name and tags each trade with the row for its day. Keep the folder, the file name and the columns (`date,vol_5d,vol_20d,ratio,week,year_pct,year,pairs`) and the words. The panel and the file share `YearPctAt` / `WeekDirAt`, so change the rule there.
   - **What it is:** Galib's FX Volatility Index spec (5 Nov 2026), built as a word dashboard at his request: no line, currencies named but never pairs. Insight only.
+  - **All markets (1.07, Galib's request):**
+    - **Groups:** SES's other symbols in four groups (SGD · MXN, Metals, Indices, Oil). `FXV_EXTRA` / `FXV_INDICES` / `FXV_OIL` are copies of SES's `SES_EXTRA` / `SES_INDICES` / `SES_OIL`: change both.
+    - **FX 28 untouched:** they stay at `g_p[0..27]`, and every FX loop and everything published or written to Ledger's file uses `p < FXV_PAIRS` only. Keep it that way.
+    - **Measure:** each symbol is read against its own past, in its group's open slots (`g_openG`, `RvOpen`). Its breaks (`HourStates`) are left out of its usual day. Groups are medians, with gold's crosses folded (`GroupMedian`).
+    - **Gauges:** Day / Week / Month replaced Today / This week / This year. The Day gauge ranks today among completed days of M15 sums (`CalcDayDist`).
+    - **Research:** `research/fxvol_test/multi_replay.js` / `multi_daily.js` (not in git) did it; rerun them after a change.
   - **Panel (1.03):** 62 chars wide, each row's figure at its right, a Usually row, and a detail box under the panel when a row is clicked (Galib's request: details on click, not hover).
     - **Box:** `OnPanelClick` / `DetailOf` / `DrawDetail` / `Det*`; its objects are `FXV_d_*`; times are shown MT5 · local.
     - **Usually** (`UsualProfile`) leaves out the rollover hour (`RolloverHour`, 17:00 New York), because bid bars overstate it.

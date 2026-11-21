@@ -21,7 +21,7 @@ MetaTrader 5 indicators. Each `.mq5` is the source; the `.ex5` next to it is the
 | `FxMomentumMatrix_H1.mq5` | IndexMomentumMatrix for the 28 major FX pairs on H1 + H2, plus the SGD pairs and gold the broker has (since 1.12; they test the same as the 28) XAGUSD (since 1.15; not tested) and USDMXN and EURMXN (since 1.16; they tested the same as the 28 in 1.13), with thresholds tested on Fusion's and FTMO's FX data. Pairs moving up go under UPTRENDS and pairs moving down under DOWNTRENDS. Each shows its momentum value, move state and the furthest daily Fib pivot hit today (CurrencyStrengthMatrix's PIVOT), and a footer counts the pairs with no clear move. The panel sits top-left and scrolls when the pairs don't fit. Clicking a pair opens it with `regular currency pair ltf fx (clean)`. It publishes its UPTRENDS / DOWNTRENDS for SmaEngulfScanner. Need `Include/FxMomentumMatrix.mqh`, `Include/IndexMomentumCore.mqh`, `Include/IndexSessions.mqh` and `Include/DailyPivotHit.mqh`. See [FxMomentumMatrix](#fxmomentummatrix). |
 | `FxMomentumMatrix_HTF.mq5` | FxMomentumMatrix_H1 on H12 candles (a D1 blend is optional), for the higher-timeframe picture: the same panel without the PIVOT column (since 1.10), click-to-open and published list (`FMMHTF_L_*`), with thresholds from its own test (gate 0.75, ADX 23). Needs the same four include files. See [FxMomentumMatrix](#fxmomentummatrix). |
 | `FxMomentumPanel.mq5` | Compact top-right panel for the chart's own FX pair, PairStrengthSpread's design for FxMomentumMatrix_H1. It shows today's furthest daily pivot hit (R1–R3 / S1–S3), momentum on H1 and H2, and a status chip with the move state (↑ EARLY / RUN / PULL / EXT, RANGE, NO CLEAR MOVE) and the blended value. Same numbers as FxMomentumMatrix_H1. It's in `regular currency pair ltf fx (clean)`. Needs `Include/IndexMomentumCore.mqh` and `Include/DailyPivotHit.mqh`. |
-| `FXVolIndex.mq5` | FX volatility for the whole market, from the 28 major and minor pairs, as a panel in words. It shows the last hour against normal for this time of day (QUIET / NORMAL / BUSY … and heating up / cooling / settling / waking up), whether the move is broad or one currency's, the last 12 hours as small bars, what this hour is usually like, and today, this week and this year in a phrase each. Each row has its figure beside it, and a click opens its details under the panel (1.03). Its Today reading and hourly bars also tell SmaEngulfScanner when to keep alerting after London (1.01–1.02), and since 1.06 it writes its daily figures for Ledger, which tags each trade with the week's and month's volatility. See [FXVolIndex](#fxvolindex). |
+| `FXVolIndex.mq5` | FX volatility for the whole market, from the 28 major and minor pairs, as a panel in words. It shows the last hour against normal for this time of day (QUIET / NORMAL / BUSY … and heating up / cooling / settling / waking up), whether the move is broad or one currency's, the last 12 hours as small bars, what this hour is usually like, and Day / Week / Month gauges showing where FX volatility sits in its year (1.07). Since 1.07 an All markets grid adds SmaEngulfScanner's other symbols in four groups (SGD · MXN, metals, indices, oil), each read against its own past. Each row has its figure beside it, and a click opens its details under the panel (1.03). Its Today reading and hourly bars also tell SmaEngulfScanner when to keep alerting after London (1.01–1.02), and since 1.06 it writes its daily figures for Ledger, which tags each trade with the week's and month's volatility. See [FXVolIndex](#fxvolindex). |
 | `ZScoreReversion.mq5` | Compact top-right panel: how far price is from its 20 SMA as a z-score (±2 = the Bollinger Bands (20, 2)), and how often this symbol's past candles with a z like now's touched the SMA (the middle band) within 10 candles, with the number of cases, next to how often a random walk made from the same candles did. History, not a forecast. See [ZScoreReversion](#zscorereversion). |
 | `Scripts/RoundNumberAudit.mq5` | Script: writes the round-number spacing DailyPivots would use for every broker symbol to `MQL5\Files\RoundNumberAudit.csv`. |
 | `Scripts/OpenAllCharts.mq5` | Script: opens one chart per Market Watch symbol on a chosen timeframe (H4 by default) with a template on each, optionally closing every other chart first. See [OpenAllCharts](#openallcharts). |
@@ -500,9 +500,16 @@ How volatile the whole FX market is, in words. Attach it to any chart (the chart
  Narrow: mostly JPY pairs.                       22/28 busy ›
  Last 12h   ▁▁▂▂▃▂▂▃▅▆▇█                                    ›
  Usually    Busy hour · peak 19:00 local, in 2h10      1.38x ›
- Today      A busy day so far                          1.31x ›
- This week  Busier than the month · easing             1.08x ›
- This year  Calmer than most of the year            37th pct ›
+ FX 28: WHERE IS IT?               low    normal    high
+ Day        Lively day            ▕▁▁▁▁▁▁▁▁▁▁▁●▁▁▁▏    81st ›
+ Week       Lively week           ▕▁▁▁▁▁▁▁▁▁▁●▁▁▁▁▏    78th ›
+ Month      Average month         ▕▁▁▁▁▁▁●▁▁▁▁▁▁▁▁▏    52nd ›
+ ALL MARKETS            Today       Week        Month
+ FX 28                  high        high        normal       ›
+ SGD · MXN              normal      high        normal       ›
+ Metals                 v.high      high        high         ›
+ Indices                normal      low         low          ›
+ Oil                    closed      high        normal       ›
 ```
 
 | Row | |
@@ -511,9 +518,8 @@ How volatile the whole FX market is, in words. Attach it to any chart (the chart
 | insight line | **Broad** when most pairs are busy (US data, risk-off). It names a currency when at least 5 of its pairs are busy (`Narrow: mostly JPY pairs.`). Otherwise it says whether most pairs are normal or quiet. |
 | Last 12h | the chip's reading at the end of each of the last 12 trading hours; taller = busier, the faint line is normal |
 | Usually | what this hour is normally like (the same 20 weekdays as the chip) and when the day's usual peak comes, in your PC's time (`Busy hour · peak 19:00 local, in 2h10`). The rollover hour (00:00 MT5) reads `Rollover hour`: spreads widen then, so it isn't counted |
-| Today | today so far against a normal day by this time (`A busy day so far`); from 2 hours after server midnight |
-| This week | the last 5 days' volatility against the last 20 days', and which way it's going (`Busier than the month · easing`) |
-| This year | where the last 20 days' volatility ranks among the last 250 days (`Calmer than most of the year`) |
+| Day / Week / Month (1.07) | where FX 28's volatility sits in its own past year, as a bar from low to high with a marker and the percentile: today so far against the last 250 completed days (from 2 hours after server midnight), the last 5 days' volatility and the last 20 days' against their last 250 values. `Very calm` / `Calm` / `Average` / `Lively` / `Very lively` day, week or month. Until 1.06 these were the Today, This week and This year rows |
+| All markets (1.07) | FX 28 and SmaEngulfScanner's other symbols in four groups. **SGD · MXN:** the 7 SGD pairs, USDMXN and EURMXN. **Metals:** gold (3 crosses, counted once) and silver. **Indices:** SES's 8. **Oil:** XTIUSD, XBRUSD. Each with Today (today so far vs normal by this time; `closed` in its breaks), Week and Month (its 5-day and 20-day volatility's rank in its own year) as `v.low` … `v.high`. Every symbol is read against its own past in its own hours, then the group's median, because their volatility runs from 5% to 45% a year. Click a group for each symbol (FX 28: each currency), its usual busiest hour and its breaks |
 
 - **Figures (1.03):** each row's key figure is at its right in small grey type: the hour's ratio, busy pairs, this hour's usual level, Today, 5-day ÷ 20-day vol and the percentile.
 - **Click for details (1.03):** click any row (the `›` marks them) and a box opens under the panel (above it in a bottom corner). Times are shown as `17:00 MT5 · 19:00 local`. Click another row to switch, or the same row or `×` to close.
@@ -526,16 +532,17 @@ How volatile the whole FX market is, in words. Attach it to any chart (the chart
   | insight | the 8 currencies, busiest first |
   | Last 12h | every hour with its word, ratio, busy pairs and leading currency |
   | Usually | the usual busiest, second and quietest hours and a chart of the usual day |
-  | Today | today so far and its busiest and quietest hours |
-  | This week | 5-day and 20-day vol, and the last 5 days one by one |
-  | This year | the year's low, high, a month and 3 months ago |
+  | Day | today so far, its rank and its busiest and quietest hours |
+  | Week | its rank, 5-day and 20-day vol, and the last 5 days one by one |
+  | Month | its rank, the year's low, high, a month and 3 months ago |
+  | a group | each symbol (FX 28: each currency) now, today, week, month and 20-day vol; the usual busiest hour; when it's shut |
 - **What it measures:** realized volatility from the pairs' bid bars (Rogers-Satchell), not implied volatility. It shows what the market is doing, not what comes next.
 - **Tested on Fusion's data** (Aug – Oct 2026, 57 weekdays):
   - normal days read about 1.0 at every hour;
   - NFP read 2.9–3.2x on the release bar, with all pairs busy;
   - the chip reads NORMAL 78% of the time, BUSY 16%, QUIET 3%, VERY BUSY 2.5% and EXTREME 0.5%, and changes about every 50 minutes.
-- **Broker names:** found automatically, with a prefix and suffix if needed. `NAME=BROKER` in "Broker names it can't find" covers the rest. A pair that isn't found is left out, and the title shows `27 of 28`.
-- **History:** it needs about 4 weeks of M5 history on each pair. The first time, it may show LOADING for up to a minute.
+- **Broker names:** found automatically, with a prefix and suffix if needed; indices and oil through IndexMomentumMatrix's aliases (`US500.cash`, `USOIL.cash` …). `NAME=BROKER` in "Broker names it can't find" covers the rest. A pair that isn't found is left out, and the title shows `27 of 28`; a group symbol that isn't found is named in its group's box.
+- **History:** it needs about 4 weeks of M5 history on each symbol, and for the Day gauge about a year of M15 on the 28 pairs. The first time, it may show LOADING for up to a minute, and the Day gauge shows the ratio until its year is in.
 - **For SmaEngulfScanner (1.01–1.02):** it publishes Today and its finished hourly bars as global variables (`FXV_TODAY`, `FXV_H0` …, F3). While Today is above 1.0, the scanner keeps alerting after 15:00 London until 15:00 New York, and stops for the day after an hour at 1.0 or below. Keep it on a chart in the same MT5 as the scanner.
 - **Which hours and weekdays move most:** [docs/FxVolatilityByHour.md](docs/FxVolatilityByHour.md), the same measure over four years.
   - **Busiest:** 15:00–18:00 MT5 (17:00–20:00 UAE now, 16:00–19:00 in summer).

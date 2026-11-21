@@ -112,6 +112,33 @@ Versions match `#property version` in each `.mq5`.
 
 ## FXVolIndex
 
+### 1.07 (2026-11-21)
+- **All of SmaEngulfScanner's symbols** (Galib's request), in four groups beside FX 28:
+  - **SGD · MXN:** the 7 SGD pairs, USDMXN, EURMXN.
+  - **Metals:** gold's 3 crosses, counted once, and XAGUSD.
+  - **Indices:** SES's 8.
+  - **Oil:** XTIUSD, XBRUSD.
+
+  New inputs `InpExtraPairs` / `InpIndices` / `InpOil` (on). Indices and oil are found through IndexSessions' aliases (FTMO's `US500.cash`, `USOIL.cash`).
+- **How they're measured** (rethought and researched on Fusion's four-year exports):
+  - **Each symbol against its own past only:** its hour against the same hour on its last 20 trading days, and its week and month ranked in its own year. Then the group's median. Their volatility runs from 5% a year (FX) to 45% (oil), so it can't be averaged.
+  - **Its own hours:** each group has its own open slots, so a symbol is read only while its market trades.
+  - **Its own breaks:** each symbol's shut, reopen and spread-spike hours are found from its own bars (gold, US indices, JP225 and WTI shut at 00:00 MT5; GER40 and UK100 23:00–02:00; Brent 00:00–02:00). They're left out of its usual day, as FX's rollover is.
+- **Research results:**
+  - **Normal level:** every symbol's hourly reading centres on 0.96–1.02, with no spikes at session opens.
+  - **NFP stands out:** gold 1.58, US500 1.46, USDMXN 1.50, against about 0.9–1.1 on other Fridays.
+  - **Gaps:** counting them in the daily variance changes no symbol's week or month ranks much (rank agreement 0.95–1.00), so every symbol keeps Rogers-Satchell alone, as FX 28 does.
+  - **Groups:** each carries its own information. Their month ranks agree with FX 28 at 0.92 (SGD · MXN), 0.71 (indices), 0.46 (metals) and 0.42 (oil).
+- **FX 28, where is it:** three gauges replace Today, This week and This year. Each is a bar with low / normal / high zones (35th / 65th percentile), a marker and the percentile:
+  - **Day:** today so far, ranked among the last 250 completed days (built from M15 sums, which rank it fairly; single D1 bars bunched it in the middle).
+  - **Week:** the 5-day volatility's rank in its year.
+  - **Month:** the 20-day volatility's rank in its year (the old This year).
+
+  Words: `Very calm` … `Very lively` day / week / month.
+- **All markets grid:** each group's Today (its today ratio, `closed` in its breaks), Week and Month, as `v.low` … `v.high`. Click a group for each symbol (FX 28: each currency) with now, today, week and month rank and 20-day vol, its usual busiest hour and its breaks.
+- **Boxes:** DAY / WEEK / MONTH (from TODAY / THIS WEEK / THIS YEAR) add their rank. ABOUT lists the groups.
+- **Unchanged:** FX 28's chip, insight line, strip, Usually row and figures; what SmaEngulfScanner reads (`FXV_TODAY`, `FXV_HN`, `FXV_H<i>`, `FXV_HT<i>`, `FXV_UPTO`, `FXV_TIME`); and Ledger's daily file. A chart must reload FXVolIndex to get 1.07.
+
 ### 1.06 (2026-11-13)
 - **Daily history file for Ledger** (Galib's request: each trade tagged with the weekly and monthly figures as they stood when it opened). Once a day, and at start-up, it writes `Common\Files\FXVolIndex\<server>_daily.csv`: one row per day for about the last 2 years, with the 5-day and 20-day volatility (% a year), their ratio and the THIS WEEK words, and the 20-day figure's rank in the year with the THIS YEAR words. Ledger 1.18 matches each trade to its day, past trades included.
 - **The panel is unchanged:** the year's rank and the week's direction moved into `YearPctAt` / `WeekDirAt`, shared by the panel and the file. With the file on it loads about 2 more years of D1 bars, which doesn't change any figure.

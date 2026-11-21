@@ -1,6 +1,12 @@
 # FXVolIndex: design and maintenance notes
 
-Current version: **1.06**, object prefix `FXV_`. One file, `FXVolIndex.mq5`; it includes `Include/IndexSessions.mqh` for its string and date helpers.
+Current version: **1.07**, object prefix `FXV_`. One file, `FXVolIndex.mq5`; it includes `Include/IndexSessions.mqh` for its string and date helpers, and since 1.07 for the index and oil aliases.
+
+1.07 adds:
+- SmaEngulfScanner's other 23 symbols, in four groups beside FX 28, each read against its own past ([All markets](#all-markets-107));
+- Day / Week / Month gauges for FX 28 that show where each sits in its own year ([Gauges](#fx-28-where-is-it-day--week--month-gauges-107)).
+
+FX 28's readings, what it publishes and Ledger's file are unchanged.
 
 1.06 writes the daily figures, day by day, to a file for Ledger ([Daily history file](#daily-history-file-for-ledger-106)). 1.05 is 1.03 again. 1.04 (6 November) published each currency's figure (`FXV_C_<CCY>`) and recalculated 1 s into each bar for SmaEngulfScanner 1.31's volatility filter, which SmaEngulfScanner 1.32 undid. 1.04's code is at commit `de0203e`.
 
@@ -18,6 +24,10 @@ Galib's spec (*FX Volatility Index — MQL5 Indicator Spec*, 5 Nov 2026) asks fo
   - a click on any row opens a **detail box** under the panel, with times in MT5 and local PC time.
 
   The tooltips now only say "Click for details".
+- **1.07, all SES symbols (Galib's request: "implement all the symbols of SES into FXVolIndex, rethink and research how to measure volatility for all those symbols, and improve the design to tell me better where the monthly, weekly and daily volatility is").** His choices:
+  - **Headline:** FX 28 stays as it is.
+  - **Groups:** five, beside it.
+  - **Day / week / month:** gauges for FX 28 plus an All markets grid.
 
 The pairs are inputs only: the panel names currencies, never pairs (the spec's rule). It shows **realized** volatility from MT5's bid bars, not implied volatility from options: what the market is doing now, not what it expects. Insight only: no alerts, signals or trades of its own. Since 1.01 it publishes Today for SmaEngulfScanner's busy days ([below](#published-for-smaengulfscanner-101)).
 
@@ -31,10 +41,19 @@ The pairs are inputs only: the panel names currencies, never pairs (the spec's r
  Narrow: mostly JPY pairs.                       22/28 busy ›     insight line
  Last 12h   ▁▁▂▂▃▂▂▃▅▆▇█                                    ›     12 bars, one per trading hour
  Usually    Busy hour · peak 19:00 local, in 2h10      1.38x ›    level colour (1.03)
- Today      A busy day so far                          1.31x ›    level colour
- This week  Busier than the month · easing             1.08x ›    daily state colour
- This year  Calmer than most of the year            37th pct ›    level colour
+ FX 28: WHERE IS IT?               low    normal    high          (1.07)
+ Day        Lively day            ▕▁▁▁▁▁▁▁▁▁▁▁●▁▁▁▏    81st ›    gauges: where each sits in its year
+ Week       Lively week           ▕▁▁▁▁▁▁▁▁▁▁●▁▁▁▁▏    78th ›
+ Month      Average month         ▕▁▁▁▁▁▁●▁▁▁▁▁▁▁▁▏    52nd ›
+ ALL MARKETS            Today       Week        Month               (1.07)
+ FX 28                  high        high        normal       ›
+ SGD · MXN              normal      high        normal       ›
+ Metals                 v.high      high        high         ›
+ Indices                normal      low         low          ›
+ Oil                    closed      high        normal       ›
 ```
+
+Until 1.06 the last three rows were Today (`A busy day so far`), This week (`Busier than the month · easing`) and This year (`Calmer than most of the year`). 1.07 replaced them with the gauges and the grid. The same figures and more are in their boxes.
 
 - **Width (1.03):** 62 characters (`CONTENT_CHARS`; 46 until 1.02). The values end by about character 53. The figures are right-aligned at character 60 (`FIG_RIGHT`) in the small font, and the click mark sits at character 61 (`MARK_AT`). The longest value is the Usually row's `Very busy hour · peak 19:00 local, in 2h10`.
 - **Click mark:** a dim `›`, or an accent `‹` while that row's box is open.
@@ -45,9 +64,10 @@ The pairs are inputs only: the panel names currencies, never pairs (the spec's r
   | chip | the smoothed hourly ratio |
   | insight | busy pairs of the pairs read |
   | Usually | this hour's usual level |
-  | Today | the Today ratio |
-  | This week | 5-day ÷ 20-day |
-  | This year | the percentile |
+  | Day (1.07) | the percentile, or the Today ratio until the M15 yardstick is in |
+  | Week (1.07) | the 5-day vol's percentile |
+  | Month (1.07) | the 20-day vol's percentile |
+  | Today / This week / This year (until 1.06) | the Today ratio, 5-day ÷ 20-day, the percentile |
 
   A row without a reading has no figure.
 
@@ -116,7 +136,34 @@ The row reads `<word> hour · peak HH:MM local, in 2h10` (or `peak now`, or `pea
 - the second is the London open (10:00, once 11:00);
 - the quietest is 02:00 or 23:00.
 
-### Today, This week, This year
+### FX 28, where is it: Day / Week / Month gauges (1.07)
+
+Three rows answer "where does today's, this week's and this month's volatility sit?" for FX 28. Each is a percentile in its own past year, drawn as a bar with three tinted zones and a white marker:
+- **Zones:** low below the 35th percentile, normal from the 35th to the 65th, high above.
+- **Words:** `Very calm` (< 10th), `Calm` (< 35th), `Average` (< 65th), `Lively` (< 90th), `Very lively`, plus `day` / `week` / `month`.
+- **Colour:** the This year colours (blue, plain, amber, red).
+
+| Gauge | Reading | Ranked against |
+|---|---|---|
+| Day | today so far vs normal by this time: the old Today ratio (`g_today`, M5 sums) | the last 250 completed days (`CalcDayDist`, `DayPct`). For each pair, a day's RS summed over its M15 bars against the median of the 20 days before; the market's day is the median of the pairs. |
+| Week | the 5-day FX vol (the old This week's "5 days") | its own last 250 values (`g_dPct5`, the Month rule) |
+| Month | the 20-day FX vol | its last 250 values (`g_dPct`, the old This year) |
+
+**Why the Day gauge uses M15 sums** (research R4, `research/fxvol_test/multi_replay.js` on Fusion's M15 export, the last 120 weekdays to 16 Oct 2026, at 4 / 8 / 12 / 16 / 20 / 24 hours into the day):
+
+| Completed days built from | Median rank | Middle half | Above the 90th |
+|---|---|---|---|
+| one D1 bar each | 47–51 | 30–72 to 38–68 | 1–4% |
+| H1 sums | 50–53 | 26–76 to 32–72 | 3–8% |
+| **M15 sums (used)** | 48–51 | 23–78 to 31–74 | 6–10% |
+
+A fair yardstick puts today at a median near 50, a middle half near 25–75 and about 10% of days above the 90th:
+- **One D1 bar:** too noisy as an estimate, so today bunched in the middle and almost never read very lively.
+- **M15 sums:** the same family as today's M5 sums, so they rank today fairly.
+
+The gauge costs one M15 load a day: about 26,000 bars per pair for a year. Until 60 days are in, the Day row shows the ratio's word (`Busy day`) and figure instead.
+
+Until 1.06 the panel had these rows instead (their words live on in the boxes and in Ledger's file):
 
 - **Today:** today's RS from server midnight to now, against the same span on the baseline days, then the median across pairs: `A <level> day so far`, with the chip's words but no hysteresis. It reads `Too early to tell` in the first 2 hours of the server day (`TODAY_MIN_HRS`) and `Closed` while the market is closed. Without this comparison a partial day always looks quiet.
 - **This week:** the 5-day FX vol divided by the 20-day, compared with 3 days ago (`InpDailySlopeDays`), with the same deadband:
@@ -134,6 +181,100 @@ The row reads `<word> hour · peak HH:MM local, in 2h10` (or `peak now`, or `pea
   - otherwise: `Liveliest stretch of the year`
 
   With fewer than 20 values: `Not enough history yet`.
+
+## All markets (1.07)
+
+SmaEngulfScanner's other 23 symbols, in four groups beside FX 28:
+
+| Group | Symbols (`FXV_EXTRA`, `FXV_INDICES`, `FXV_OIL` = SES's `SES_EXTRA`, `SES_INDICES`, `SES_OIL`) |
+|---|---|
+| SGD · MXN | AUDSGD, CHFSGD, EURSGD, GBPSGD, NZDSGD, SGDJPY, USDSGD, USDMXN, EURMXN |
+| Metals | XAUUSD, XAUEUR, XAUAUD (gold, counted once), XAGUSD |
+| Indices | US500, NAS100, US30, US2000, GER40, UK100, JP225, AUS200 |
+| Oil | XTIUSD, XBRUSD |
+
+- **Inputs:** `InpExtraPairs` / `InpIndices` / `InpOil` (on) turn the groups on.
+- **Lookup:** extras use the pairs' lookup. Indices and oil use IndexSessions' names and aliases (`ResolveIndexSym`, a copy of SesCompanion's `ResolveIndex`, itself SES's `ResolveIndexRow`), so FTMO's `US500.cash` and `USOIL.cash` are found.
+- **Not at this broker:** the symbol is skipped and named in the group's box and in ABOUT.
+
+### Why each symbol is measured on its own terms
+
+A read-only pilot on Fusion's M15 exports (Oct 2024 – Oct 2026, about 517 weekdays) showed what differs:
+
+| | FX 28 | SGD | MXN | Gold | Indices | Oil |
+|---|---|---|---|---|---|---|
+| Hours traded (server) | 24 | 23–24 | 24 | 23 | 23 (US, JP), 22 (AUS), 20 (GER40, UK100) | 23 (WTI), 21 (Brent) |
+| Share of movement across breaks and gaps (M15) | 3–6% | 3–7% | 4–7% | 2–3% | 5–7% US / JP, 10–12% GER / UK / AUS | 13% WTI, 22% Brent |
+| Annualized vol | 5–9% | 5–8% | 10.5% | 22–23% | 13–23% | 40–45% |
+| Daily co-movement within the group | 0.57 | 0.66 (0.63 with FX) | 0.92 | 0.98 | 0.81 | 0.98 |
+
+So:
+1. **Each symbol is read only against its own past:** its hour against the same hour on its last 20 trading days, and its week and month against its own year. Then the group is the median of its symbols. Levels from 5% to 45% a year can't be averaged into one figure.
+2. **Its own hours:** each group has its own open slots (`g_openG`; half its loaded symbols have a bar). `RvOpen` counts only those for its symbols, as FX 28's `g_open` does for the pairs. A symbol that is shut while its group trades (GER40 at 01:00) has no reading then, because its baseline at those slots is 0.
+3. **Its own breaks** (`HourStates`, from its own last 20 weekdays):
+   - **closed:** a bar on under half the days;
+   - **reopen:** the first open hour after a closed one;
+   - **spread spike:** RS ÷ close-to-close above 1.4× its median.
+
+   They are left out of its usual day (`SymUsual`, against an average open hour), as the FX rollover is from FX 28's.
+4. **The groups follow how they move.** Gold's three crosses co-move at 0.98, so `GroupMedian` folds them into one value and gold and silver count the same.
+
+### Research on Fusion's exports (`research/fxvol_test/`, not in git)
+
+**R1. The hourly ratio per symbol** (`multi_replay.js`, M15 standing in for M5, the last 120 weekdays to 16 Oct 2026, each symbol with its group's open slots):
+- **Weekdays:** every symbol's median is 0.96–1.02.
+- **By server hour:** medians mostly 0.93–1.06, so the opens show no spikes (indices 0.93–1.05, oil 0.93–0.99, gold 0.94–1.01).
+- **NFP stands out** (first Fridays, the 15:30 bar):
+
+  | Symbol | NFP | Other Fridays |
+  |---|---|---|
+  | EURUSD | 1.59 | 1.07 |
+  | USDMXN | 1.50 | 1.12 |
+  | XAUUSD | 1.58 | 0.94 |
+  | US500 | 1.46 | 0.91 |
+  | NAS100 | 1.23 | 0.95 |
+  | GER40 | 1.12 | 1.04 |
+- **EIA hardly does:** oil on Wednesdays at 17:30 reads 0.97–0.98, against 0.92–0.96 on other days.
+
+**R2. Breaks found from the data:**
+
+| Symbols | Shut (MT5) | Reopen | Spread at reopen |
+|---|---|---|---|
+| Gold, US500 / NAS100 / US30 / US2000, JP225, WTI, CHFSGD / EURSGD / GBPSGD | 00:00 | 01:00 | 1.4–2.5× |
+| GER40, UK100 | 23:00–02:00 | 03:00 | 1.8–2.1× |
+| AUS200 | 00:00–01:00 | 02:00 | 1.4× |
+| Brent | 00:00–02:00 | 03:00 | 1.6× |
+
+- **The FX pairs:** their spikes sit at 00:00, the rollover.
+- **Usual day per group** with those hours left out:
+  - FX 28 and SGD · MXN peak at 17:00;
+  - Metals at 15:00–17:00;
+  - Indices at 16:00–17:00 (the US cash open);
+  - Oil at 15:00.
+
+  All are quietest around 23:00 and 02:00, or 07:00 for indices and oil.
+
+**R3. Daily estimator** (`multi_daily.js`, 500 dates of D1):
+- **The comparison:** RS alone against RS + (ln open ÷ previous close)².
+- **What the gaps carry:** 2–12% of D1 variance for most symbols; Brent 19.7%, GBPCHF 24.4%.
+- **The ranks barely change:** 5-day and 20-day percentiles agree at 0.95–1.00 for every symbol, except GBPCHF at 0.93 (an FX 28 pair, which keeps RS anyway). Oil scores 0.98–0.99, the EU indices 0.97–0.99 and JP225 0.95.
+- **Decision:** every symbol uses RS alone. FX 28 stays as it was, and Ledger's file is unchanged.
+
+**R5. Groups** (month percentiles, rank agreement with FX 28 over 500 dates):
+- SGD · MXN 0.92, Indices 0.71, Metals 0.46, Oil 0.42, so each group carries its own information.
+- FX 28's grid row uses FX 28's own gauge ranks: the percentile of the pairs' mean vol. That agrees with the median of the pairs' percentiles at 0.96.
+
+### Grid and group boxes
+
+- **Today:** the group's today ratio (the median of its symbols' `PairToday` at the group's newest open slot) in the chip's levels: `v.low` < 0.5, `low` < 0.75, `normal`, `high` ≥ 1.25, `v.high` ≥ 1.75. It reads `closed` when the group has had no open slot for an hour, and `early` in the first 2 hours of the server day.
+- **Week / Month:** the median of its symbols' 5-day / 20-day percentiles in their own year (`SymDaily`, `GroupMedian`), in the percentile words: `v.low` < 10th, `low` < 35th, `normal`, `high` > 65th, `v.high` ≥ 90th.
+- **FX 28's row:** its own Today and gauge ranks.
+- **A group's box:**
+  - each symbol's hour now (`shut` while the group trades and it doesn't), today, week and month rank and 20-day vol % a year;
+  - the group's usual busiest hour (MT5 · local), the hours most of it is shut, the reopen hours;
+  - the symbols not at this broker.
+- **FX 28's box:** its 8 currencies, each the median of its 7 pairs; pairs are never shown.
+- **Silver (XAGUSD)** has no export, so it is untested, as in SES.
 
 ## How it works
 
@@ -190,7 +331,10 @@ A full recalculation reads about 28 × 7,500 bars. The first one logs its time (
 |---|---|---|---|
 | Symbols | `InpSymbolPrefix` | "" | added to every pair |
 | | `InpSymbolSuffix` | "" | e.g. `.r`; common suffixes are found anyway |
-| | `InpSymbolMap` | "" | `NAME=BROKER,...` for names it can't find; a wrong one leaves the pair missing |
+| | `InpSymbolMap` | "" | `NAME=BROKER,...` for names it can't find (any symbol since 1.07); a wrong one leaves it missing |
+| | `InpExtraPairs` | true | 1.07: the SGD and MXN pairs, gold and silver (SES's names) |
+| | `InpIndices` | true | 1.07: SES's 8 indices |
+| | `InpOil` | true | 1.07: XTIUSD, XBRUSD |
 | Display | `InpCorner` | right upper | |
 | | `InpX`, `InpY` | 10, 20 | px from the corner |
 | | `InpFontSize` | 9 | |
@@ -297,6 +441,8 @@ SmaEngulfScanner 1.28+ reads them: while `FXV_TODAY` is above 1.0, its alerts ca
 
 ## Daily history file for Ledger (1.06)
 
+**Unchanged in 1.07:** FX 28 only, the same columns and values. The other groups are not in it.
+
 Galib's request (13 November 2026): Ledger should tag each trade with the weekly and monthly figures as they stood when it opened. Those figures (THIS WEEK's 5-day and 20-day vol, its words, THIS YEAR's rank) are worked out once per server day from completed D1 bars, so they are fixed all day: the figure for a trade is the row for its day. `WriteHistory` writes that history, so Ledger tags past and imported trades too, for accounts in any terminal.
 
 - **File:** `Common\Files\FXVolIndex\<server>_daily.csv` (`FileServer`: the trade server's name with `\/:*?"<>|` as `_`). ANSI, CRLF. Written at the end of `CalcDaily` (start-up and each new server day) to a `.tmp` file and moved over the old one, so Ledger never reads half of it. If the move fails (Ledger reading it just then), each recalculation tries again (`g_fhPending`).
@@ -330,9 +476,10 @@ Clicking a row opens its box under the panel at the same width. When it doesn't 
 | Insight line | WHO'S MOVING | busy count and the broad rule; the 8 currencies, busiest first, each with a bar, its pairs' median smoothed ratio, busy x/n and word |
 | Last 12h (label or a bar) | LAST 12 HOURS | each hour, newest first: MT5 and local time, word, ratio, busy pairs then, and `broad` or the leading currency (from `g_hPE`, each pair's smoothed ratio per slot). The clicked hour is marked `›` |
 | Usually | USUALLY | this hour's usual level; the usual busiest, second (at least 3 h away) and quietest hours; a 24-bar chart of the usual day with this hour outlined and the rollover hour grey, labelled in MT5 and local hours |
-| Today | TODAY | the ratio, or when it starts; since server midnight, bars so far and pairs read; today's busiest and quietest hours in the last 12; the SmaEngulfScanner note |
-| This week | THIS WEEK | 5-day and 20-day vol; the ratio now and 3 days ago, and its words; the last 5 completed days, each against its own last 20 (`DayRatio`); the formula |
-| This year | THIS YEAR | 20-day vol and its percentile; a month ago (21 dates) and 3 months ago (63); the year's low and high with dates; the percentile words |
+| Day gauge (1.07; Today until 1.06) | DAY (FX 28) | the ratio, or when it starts; its rank among the completed days, and their dates; since server midnight, bars so far and pairs read; today's busiest and quietest hours in the last 12; the `FXV_TODAY` note |
+| Week gauge (This week) | WEEK (FX 28) | the 5-day vol's rank; 5-day and 20-day vol; the ratio now and 3 days ago, and its words; the last 5 completed days, each against its own last 20 (`DayRatio`); the formula |
+| Month gauge (This year) | MONTH (FX 28) | 20-day vol and its percentile; a month ago (21 dates) and 3 months ago (63); the year's low and high with dates; the percentile words |
+| A grid row (1.07) | FX 28 / SGD · MXN / METALS / INDICES / OIL | the group's Today / week / month; one line per symbol (FX 28: per currency) with now, today, week and month rank and 20-day vol; the usual busiest hour, shut and reopen hours; missing symbols |
 
 **Clicks:**
 - **Event:** `OnChartEvent` passes `CHARTEVENT_OBJECT_CLICK` on `FXV_*` objects to `OnPanelClick`, and `DetailOf` maps the name to a box: `hd_` ABOUT, `ch_` THE LAST HOUR, `in` WHO'S MOVING, `sl` / `sn` / `sb<i>` / `st_` LAST 12 HOURS, `r0`–`r3` the rows.
@@ -357,6 +504,11 @@ Clicking a row opens its box under the panel at the same width. When it doesn't 
 | `UsualProfile`, `RolloverHour`, `UsualPeak`, `UsualLow`, `UsualText`, `HourNow` | the Usually row (1.03) |
 | `LevelOf`, `LevelLow`, `StateOf`, `*Text`, `*Color` | words and colours |
 | `DrawPanel`, `Row`, `Fig`, `Mark`, `MakeLabel`, `MakeRect`, `TextOrDelete` | the panel (FxMomentumPanel's helpers); figures and click marks since 1.03 |
+| `ResolveIndexSym`, `AddCand`, `ExtraGroup` | 1.07: the other groups' symbols (index and oil lookup from SesCompanion) |
+| `BuildMarkets`, `HourStates`, `SymUsual`, `GroupMedian` | 1.07: the groups' open slots, each symbol's hours, now, today and usual day, the group medians |
+| `CalcMarketsDaily`, `SymDaily` | 1.07: each symbol's 5-day and 20-day vol and ranks, the groups' week and month |
+| `CalcDayDist`, `DayPct` | 1.07: the Day gauge's yardstick (M15 sums) and today's rank |
+| `GaugeRow`, `GridRow`, `CellToday`, `CellPct`, `GaugeWord`, `DayWord`, `CellLevel`, `CellBucket`, `DetGroup` | 1.07: gauges, grid and group boxes |
 | `OnPanelClick`, `DetailOf` | clicks (1.03) |
 | `DrawDetail`, `DrawUsualChart`, `BuildDetail`, `DL`, `KV`, `DLWrap`, `Det*` | the detail box and its eight contents (1.03) |
 | `LocalOff`, `LocalHM`, `Both`, `DateText`, `ClockText` | MT5 and local times (1.03) |
@@ -399,4 +551,7 @@ The chip compares each hour with the same hour on past days, so it never says wh
    - With `InpDebugLog` on for an hour, the log lines should match `node fxv_replay.js "<dir>" dump=<YYYY-MM-DD>` for the same bars. Run the dump once the terminal has written the new bars to its `M5.hc`, which happens when MT5 closes.
    - Clicking each row opens its box under the panel, another row switches it, and the same row or `×` closes it. In a bottom corner it opens above. The figures match the boxes (1.03).
    - `Common\Files\FXVolIndex\<server>_daily.csv` exists after a restart, and its last row matches the THIS WEEK box (5 days, 20 days, the ratio and the words) and the THIS YEAR rank (1.06). Ledger's Settings → MT5 connection counts its days.
-5. **Docs:** update these notes, the README row and section, and CHANGELOG.
+   - The gauges show markers once the history is in, and the Day gauge shows its rank from 2 hours into the server day. The grid fills group by group, and indices and oil read `closed` in their breaks (00:00–01:00 MT5). FTMO names the symbols it hasn't got in their group's box (1.07).
+   - Ledger's file is unchanged by 1.07: after a reload, its rows for past dates equal `research/fxvol_test/baseline_1.06/` (saved on 21 Nov 2026 from 1.06).
+5. **Groups (1.07):** after a change to the groups' measure, rerun `node multi_replay.js` and `node multi_daily.js` (their arguments: `Common\Files\FMM_export\<server>` and `IMM_export\<server>`) and compare with [All markets](#all-markets-107). Keep `FXV_EXTRA` / `FXV_INDICES` / `FXV_OIL` equal to SES's lists.
+6. **Docs:** update these notes, the README row and section, and CHANGELOG.
