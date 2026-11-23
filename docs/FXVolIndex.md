@@ -1,6 +1,6 @@
 # FXVolIndex: design and maintenance notes
 
-Current version: **1.08**, object prefix `FXV_`. One file, `FXVolIndex.mq5`; it includes `Include/IndexSessions.mqh` for its string and date helpers, and since 1.07 for the index and oil aliases.
+Current version: **1.09**, object prefix `FXV_`. One file, `FXVolIndex.mq5`; it includes `Include/IndexSessions.mqh` for its string and date helpers, and since 1.07 for the index and oil aliases.
 
 1.08 gives each of the four other groups FX 28's Day / Week / Month gauge section (Galib's request, on seeing 1.07's FX 28 gauges), in place of 1.07's grid of words. Each group's Day gauge ranks its today among its own last 250 completed days.
 

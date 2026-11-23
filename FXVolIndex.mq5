@@ -43,7 +43,7 @@
 //|   copy in research/fxvol_test/fxv_rules.js: change both.          |
 //+------------------------------------------------------------------+
 #property copyright   "Galib"
-#property version     "1.08"
+#property version     "1.09"
 #property description "FX volatility for the whole market, from the 28 major and minor pairs, in words."
 #property indicator_chart_window
 #property indicator_plots 0
@@ -3622,8 +3622,6 @@ void DetStrip()
                                  busy, read, (tag != "") ? " \x00B7 " + tag : "");
       DL(t, LevelColor(lv));
      }
-   DLWrap("Each hour's reading at its last bar, newest first. SmaEngulfScanner's busy-day alerts stop after a finished "
-          "hour from 15:00 London at 1.0 or below.");
   }
 //+------------------------------------------------------------------+
 void DetUsual()

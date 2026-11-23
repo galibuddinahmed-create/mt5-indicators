@@ -112,6 +112,9 @@ Versions match `#property version` in each `.mq5`.
 
 ## FXVolIndex
 
+### 1.09 (2026-11-23)
+- **LAST 12 HOURS box:** the note at its foot (how the hours are read and SmaEngulfScanner's busy-day rule) is gone (Galib's request). Nothing else changed.
+
 ### 1.08 (2026-11-21)
 - **Every group gets FX 28's gauges** (Galib's request, on seeing 1.07's): each of SGD · MXN, Metals, Indices and Oil has its own section with Day / Week / Month bars (low / normal / high zones, a marker, the percentile and the words). They replace 1.07's grid of words.
 - **Each group's Day gauge** ranks its today so far among its own last 250 completed days: on each date the median of its symbols' M15 sums against their own last 20 days, with gold counted once. That's FX 28's method from 1.07, now built for every symbol once a day. Until 60 days are in, it shows the ratio's word.
