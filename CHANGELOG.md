@@ -219,6 +219,11 @@ Versions match `#property version` in each `.mq5`.
 
 ## SmaEngulfScanner
 
+### 1.55 (2026-11-23)
+- **A candle closing at the window's end alerts** (Galib's request): a pair signal on a candle that closes at 15:00 London (19:00 UAE in winter) was checked a second after the window ended and never alerted. Now it alerts when the scan comes within `InpAlertWithin` (15 s) of the close (`ClosedAtWindowEnd`); later than that it stays quiet. The start (07:00 London), the MXN pairs' start and the indices' sessions don't change.
+- **How many:** On Fusion's cached bars (`research/ses_test/ses_end_close.js`, the 28 pairs, both lists, 14 September – 23 October, 30 weekdays; not in git) that adds 12 alerts to the window's 317, about 0.4 a day: M30 4, M5 2, M15 2, and 1 each on M6, M10, M12 and M20. The replays before 1.55 count closes before 15:00 only (`ses_extra_daily.js` has `SES_END_INCL=1` for this).
+- Alerts on candles closing at 15:00 London reach Ledger from 1.55.
+
 ### 1.54 (2026-11-19)
 - **USDMXN and EURMXN from the London open** (Galib's request): their alerts start at 08:00 London instead of 07:00 (the Frankfurt open, where the other pairs' window starts) and stop at 15:00 with the rest. New input "USDMXN / EURMXN: start alerts this many minutes before the London open" (`InpMxnStartMinutes`, 0). A setup between 07:00 and 08:00 gets the fate "quiet hours". The other pairs and the rules don't change.
 - On the replay (`research/ses_test/ses_zm_hours.js`, Fusion's caches, 21 September – 13 November) the MXN pairs had 1 of their 4 listed setups in 07:00–08:00 London: about 0.24 alerts a day instead of 0.26.

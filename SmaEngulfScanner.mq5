@@ -68,6 +68,9 @@
 //|  pairs), with CSM 3.30 / FMM 1.16; the pairs' alert window.      |
 //|  1.54: USDMXN / EURMXN alerts start at the London open, an hour  |
 //|  after the other pairs' (InpMxnStartMinutes, 0; Galib's request).|
+//|  1.55: a pair's candle that closes at the window's end (15:00    |
+//|  London) alerts too, within InpAlertWithin (15 s) of its close   |
+//|  (ClosedAtWindowEnd; Galib's request).                           |
 //|  Pivot stop (1.09): no signal once the day's high reached its    |
 //|  Fibonacci R3 or its low its S3 (DailyPivots' levels).           |
 //|  EMA filter (1.11): a BUY's trigger closes above the M30 EMA 200 |
@@ -113,8 +116,8 @@
 //|  Design notes: docs/SmaEngulfScanner.md.                         |
 //+------------------------------------------------------------------+
 #property copyright   "Galib"
-#property version     "1.54"
-#define   SES_VERSION   "1.54"   // keep equal to #property version: the heartbeat tells Ledger which copy runs
+#property version     "1.55"
+#define   SES_VERSION   "1.55"   // keep equal to #property version: the heartbeat tells Ledger which copy runs
 #property description "The 28 FX pairs, the SGD pairs, gold, silver, the MXN pairs and IMM's indices on the timeframes you pick: pullbacks to the SMA 20, then an engulfing or outside bar"
 #property description "in the daily bias' direction (CandleSetups' rules), with StochDivergence's blue line at or below 20 (BUY) /"
 #property description "at or above 80 (SELL), and below / above 50 on the signal candle. Alerts on a new one, optionally"
@@ -1944,6 +1947,26 @@ bool RowAlertWindow(const int p)
   }
 
 //+------------------------------------------------------------------+
+// 1.55: a pair's signal candle that closed at the alert window's end
+// (15:00 London) is only checked a second later, after the window. It
+// still alerts within InpAlertWithin (15 s; 15 when that is 0) of its
+// close, as a candle closing a minute earlier would. closeSrv is the
+// candle's close in server time. Index rows keep their cash session.
+bool ClosedAtWindowEnd(const int p, const datetime closeSrv)
+  {
+   if(!InpAlertWindow || (g_rows[p].isIndex && InpIndexCashOnly && g_rows[p].ss.hasSess))
+      return(false);
+   int within = (InpAlertWithin > 0) ? InpAlertWithin : 15;
+   if(TimeTradeServer() - closeSrv > within)
+      return(false);
+   UpdateServerOffset();
+   datetime closeGmt = (datetime)((long)closeSrv - g_srvOff), o, c, e;
+   if(!NextWindow(closeGmt - 1, o, c, e))      // the window still open a second before the close
+      return(false);
+   return(closeGmt - 1 >= o && closeGmt <= c);  // the candle closed in it, at its end at the latest
+  }
+
+//+------------------------------------------------------------------+
 // index row p's cash session is open now (1.42): IndexSessions.mqh's
 // LastSession, in exchange time with its daylight saving, weekdays only
 bool CashOpen(const int p)
@@ -3032,8 +3055,9 @@ string CheckNew(const int p, const int t)
       return("start-up");
 
    // outside the alert window (an index: its cash session, 1.42): recorded
-   // above, so it doesn't fire when the window opens
-   if(!RowAlertWindow(p))
+   // above, so it doesn't fire when the window opens. 1.55: a pair's candle
+   // that closed at the window's end still counts (ClosedAtWindowEnd)
+   if(!RowAlertWindow(p) && !ClosedAtWindowEnd(p, bt + PeriodSeconds(tf)))
       return("quiet hours");
 
    // too long after the close to be taken at the next candle's open (1.15): a pair
@@ -3569,6 +3593,8 @@ void DrawPanel()
                  + (InpStopBefore > 0 ? StringFormat("%d min before ", InpStopBefore) : "") + "the London close (" + InpLondonClose
                  + " London), " + WindowText() + " on this PC's clock; daylight saving is followed. "
                  + (HasMxnRows() ? "USDMXN and EURMXN start at " + MxnStartText() + " (1.54). " : "")
+                 + "A candle that closes at the window's end still alerts, within "
+                 + IntegerToString(InpAlertWithin > 0 ? InpAlertWithin : 15) + " s of its close (1.55). "
                  + "Outside it the grid still shows every signal, but there's no popup or push.";
    if(InpAlertWindow && InpBusyDays)
       infoTip += StringFormat(" Busy days: after that, alerts carry on until %d min before the New York close (%s New York) "
