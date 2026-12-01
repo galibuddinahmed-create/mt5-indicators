@@ -23,6 +23,9 @@ Versions match `#property version` in each `.mq5`.
 
 ## SesCompanion
 
+### 1.18 (2026-12-01)
+- **JP225 and AUS200 gone**, with SmaEngulfScanner 1.56: `SES_INDICES` is US500, NAS100, US30, US2000, GER40 and UK100.
+
 ### 1.17 (2026-11-19)
 - **Fits the chart:** the panel ran off the bottom of a short chart (11 hour rows with the oil rows, plus 14 news rows). It now shows only the news rows that fit, `InpY` from the chart's top and bottom (at most "News rows shown", 14, at least 1); ▲ / ▼ scroll the rest. The hour rows don't change. Resizing the chart redraws it.
 - **Detail box:** when it fits neither under nor above the panel, it opens beside it (to the left of a right-side panel).
@@ -111,6 +114,9 @@ Versions match `#property version` in each `.mq5`.
 - **Replay** (`research/brs_test/`, Fusion's caches, M5–M30, 15 September – 30 October, n=34 weekdays): 6.9 alerts a day at 1.5x on neither list (95% range 4.8–9.0); 11.0 at 1.25x, 2.6 at 2.0x. The Bollinger rule removes none of them at 1.25x or wider, and about 5% at any width (41.4 → 39.2).
 
 ## FXVolIndex
+
+### 1.11 (2026-12-01)
+- **JP225 and AUS200 left the Indices group**, with SmaEngulfScanner 1.56 (`FXV_INDICES` = `SES_INDICES`): US500, NAS100, US30, US2000, GER40 and UK100. The FX 28 and the other groups don't change.
 
 ### 1.10 (2026-12-01)
 - **A Pivots row in every section** (Galib's request: is the S3 to R3 range of DailyPivots' Fibonacci pivots expanding or contracting?). It sits under Month, for FX 28 and each group: `Pivots   Normal · contracting   ▃▂▃▅▅▄▄▆▂▄   0.99x`.
@@ -230,6 +236,10 @@ Versions match `#property version` in each `.mq5`.
 - Object prefix `FXV_`. Needs `Include/IndexSessions.mqh`.
 
 ## SmaEngulfScanner
+
+### 1.56 (2026-12-01)
+- **JP225 and AUS200 dropped from the indices** (Galib's request), with IndexMomentumMatrix 2.12's default list: US500, NAS100, US30, US2000, GER40 and UK100 (`SES_INDICES`). The pairs, the other indices, oil and the rules don't change.
+- In Fusion's alert log they gave 7 of the 23 index alerts from 16 November to 1 December (JP225 4, AUS200 3), all between 01:25 and 03:45 UAE; on the 6 July – 19 October replay (`research/ses_test/ses_index_vwap.js`) JP225 gave 5 of 46 and AUS200 none. Index alerts from 1.56 come only from the 6, so keep earlier JP225 / AUS200 alerts apart when comparing.
 
 ### 1.55 (2026-11-23)
 - **A candle closing at the window's end alerts** (Galib's request): a pair signal on a candle that closes at 15:00 London (19:00 UAE in winter) was checked a second after the window ended and never alerted. Now it alerts when the scan comes within `InpAlertWithin` (15 s) of the close (`ClosedAtWindowEnd`); later than that it stays quiet. The start (07:00 London), the MXN pairs' start and the indices' sessions don't change.
@@ -844,6 +854,10 @@ Versions match `#property version` in each `.mq5`.
 - `PivotHit` taken out of FxMomentumMatrix 1.03, unchanged (CSM's `PairPivotHit`, DailyPivots' levels). Shared by FxMomentumMatrix and FxMomentumPanel.
 
 ## IndexMomentumMatrix
+
+### 2.12 (2026-12-01)
+- **JP225 and AUS200 left out of the default indices** (Galib's request) and of `InpSessions`: US500, NAS100, US30, US2000, GER40 and UK100. SmaEngulfScanner 1.56 follows.
+- The input is renamed `InpIndexList` (was `InpSymbols`), so a chart that saved the 8 loads the 6. A list typed by hand has to be typed again. The two stay in `IndexSessions.mqh`, so they can be typed back in.
 
 ### 2.11 (2026-11-16)
 - **The panel opens top-right** (Galib's request; top-left before). "Panel corner" is renamed `InpPanelCorner` (was `InpCorner`), so a chart that already runs IMM moves too instead of keeping its saved top-left. X still counts from the nearest edge.

@@ -1,6 +1,6 @@
 # IndexMomentumMatrix: design and maintenance notes
 
-Current version: **2.11** (`#property version` in `IndexMomentumMatrix.mq5`). Object prefix `IMM_`.
+Current version: **2.12** (`#property version` in `IndexMomentumMatrix.mq5`). Object prefix `IMM_`.
 
 The VALUE and MOVE math lives in `Include/IndexMomentumCore.mqh` (since 2.04). The index names, aliases, cash sessions and DST rules live in `Include/IndexSessions.mqh` (since 2.05). The cash-hours trend side (TODAY) lives in `Include/IndexCashTrend.mqh` (since 2.09). All three are shared with the one-index chart panel [IndexMomentumPanel](#indexmomentumpanel-companion-panel), so both always show the same numbers. The FX version, FxMomentumMatrix (M30 and H1), uses the same core with its own defaults ([docs/FxMomentumMatrix.md](FxMomentumMatrix.md)), so a change to the core changes it too.
 
@@ -238,7 +238,7 @@ M15+H1 · LR14 · ATR14 · GMT+2 17:40                                   8/8
 
 | Group | Input | Default | |
 |---|---|---|---|
-| Indices | Indices (`InpSymbols`) | US500, NAS100, US30, US2000, GER40, UK100, JP225, AUS200 (2.10; before, also EU50, FRA40, E35, HK50) | comma-separated; canonical names or aliases; `NAME=BROKERSYMBOL` forces a name |
+| Indices | Indices (`InpIndexList`, 2.12; `InpSymbols` until 2.11) | US500, NAS100, US30, US2000, GER40, UK100 (2.12; 2.10–2.11 also JP225, AUS200; before, also EU50, FRA40, E35, HK50) | comma-separated; canonical names or aliases; `NAME=BROKERSYMBOL` forces a name |
 | | Broker suffix (`InpSymbolSuffix`) | "" | tried first; common suffixes are found anyway |
 | Momentum | Momentum timeframe (`InpTFMode`) | Fixed | Fixed / Chart timeframe |
 | | Return lookback (`InpROCPeriod`) | 14 | minimum 2 |
@@ -454,6 +454,7 @@ today ↑ UP       for 1h05
 | Existence check before `SymbolSelect` | Trying aliases must not fill Market Watch. |
 | Sessions in exchange time with DST rules | Server-time defaults were wrong for JP225 about 8 months a year and AUS200 about 10. |
 | CSM template pattern | Already proven in this repo. It doesn't depend on the order in which MT5 runs the old `OnDeinit` and the new `OnInit`. |
+| 6 default indices (2.12; 8 in 2.10–2.11) | Galib's request: JP225 and AUS200 left out of the indices and `InpSessions`, with SmaEngulfScanner 1.56. The input is renamed (`InpIndexList`, was `InpSymbols`) because a chart keeps its saved inputs: with the old name it would have kept showing the 8. They stay in `IndexSessions.mqh`'s known list, so typing one back in works, and IndexMomentumPanel still reads their charts. |
 | 8 default indices (2.10; 12 before) | Galib's request: EU50, FRA40, E35 and HK50 left out of `InpSymbols` and `InpSessions`. They stay in `IndexSessions.mqh`'s known list, so typing one back into the input works, and IndexMomentumPanel still reads their charts. SmaEngulfScanner's `SES_INDICES` copies the list (1.45). The tests in this file ran on all 12. |
 | Top-right by default (2.11; top-left before) | Galib's request. The input was renamed from `InpCorner` to `InpPanelCorner`, so a chart that already runs IMM moves too instead of keeping its saved top-left. |
 

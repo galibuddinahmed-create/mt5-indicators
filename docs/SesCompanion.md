@@ -1,6 +1,6 @@
 # SesCompanion: design and maintenance notes
 
-Current version: **1.17**, object prefix `SCP_`. One file, `SesCompanion.mq5`. It includes `Include/IndexSessions.mqh` for index names, aliases, cash sessions, daylight saving and its string and date helpers.
+Current version: **1.18**, object prefix `SCP_`. One file, `SesCompanion.mq5`. It includes `Include/IndexSessions.mqh` for index names, aliases, cash sessions, daylight saving and its string and date helpers.
 
 ## Purpose
 
@@ -71,7 +71,7 @@ They make a session spec `LON 07:00-15:00` (`ParseSessSpec`). `LastSession` / `N
 ### Index sessions (copy of SES)
 
 - **Oil (1.14):** `SES_OIL` is SmaEngulfScanner 1.50's XTIUSD and XBRUSD, with their session from `IndexSessions.mqh` (03:00–14:30 New York, 08:00 London to the NYMEX settlement). Their detail box is titled "SESSION".
-- **Which indices:** `SES_INDICES` is SES 1.45's list (IndexMomentumMatrix 2.10's default indices: US500, NAS100, US30, US2000, GER40, UK100, JP225, AUS200; 1.00–1.11 also had EU50, FRA40, E35 and HK50).
+- **Which indices:** `SES_INDICES` is SES 1.56's list (IndexMomentumMatrix 2.12's default indices: US500, NAS100, US30, US2000, GER40, UK100; 1.00–1.11 also had EU50, FRA40, E35 and HK50, and 1.12–1.17 JP225 and AUS200).
 - **Lookup:** `ResolveIndex` copies SES's `ResolveIndexRow`, with `TrySymbol`, `ScanSymbol`, `AddCand` and `LoadBrokerSymbols`. It tries the name, then IndexSessions' canonical name and aliases, each with `InpSymbolSuffix` and bare, then any broker suffix. Indices the broker lacks are left out with one Experts-log line.
 - **Sessions:** `g_kSess[known]`, with SES's `CashOpen` rule: open while server time is inside the session on an exchange weekday. "OPEN" here means SES can alert that index now. `InpIndexCashOnly` off shows `ANY TIME` (SES then uses the pairs' hours).
 
@@ -175,7 +175,7 @@ No way to run MT5 from here: compile cleanly with `deploy.ps1`, then check on a 
 1. `deploy.ps1 -Name SesCompanion` ends with `0 errors, 0 warnings` in every terminal.
 2. **Placement:** add it to SES's chart. The panel sits top right, beside SES's, without overlapping on Galib's usual chart width. Its bottom stays inside the chart (1.17): make the chart shorter and the news list loses rows, with ▲ / ▼ and `n (first-last)` in its heading; a detail box opens beside the panel when there's no room under or above it.
 3. **Pairs row:** in UK winter time it reads `OPEN … closes …` between 11:00 and 19:00 UAE and `closed … opens …` outside, as SES's info line says. At the weekend it says `opens Mon 11:00`.
-4. **Index rows:** Fusion shows all 8, FTMO its `.cash` ones. US500 opens 17:30 UAE (09:30 New York) and closes 00:00. Its box shows the session in both times and the symbol.
+4. **Index rows:** Fusion shows all 6 (since 1.18), then the 2 oil rows. US500 opens 17:30 UAE (09:30 New York) and closes 00:00. Its box shows the session in both times and the symbol.
 5. **News:**
    - Today's high / medium events for those currencies match Toolbox > Calendar at the same times on the local clock.
    - A released one shows the actual with `f` forecast; a coming one counts down.

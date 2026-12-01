@@ -48,7 +48,7 @@
 //|   Design notes: docs/IndexMomentumMatrix.md.                     |
 //+------------------------------------------------------------------+
 #property copyright   "Galib"
-#property version     "2.11"
+#property version     "2.12"
 #property description "CurrencyStrengthMatrix for equity indices: momentum value and move state (EARLY / RUN / PULL / EXT / RANGE) per index, around the clock. Insight only."
 #property indicator_chart_window
 #property indicator_buffers 1
@@ -77,7 +77,8 @@ enum ENUM_IMM_SCHEME
   };
 
 input group "Indices"
-input string InpSymbols      = "US500,NAS100,US30,US2000,GER40,UK100,JP225,AUS200"; // Indices, comma-separated (NAME=BROKERSYMBOL forces a name)
+// named InpSymbols until 2.11: the new name makes charts that saved the 8 load the 6 (2.12: JP225, AUS200 left out)
+input string InpIndexList    = "US500,NAS100,US30,US2000,GER40,UK100"; // Indices, comma-separated (NAME=BROKERSYMBOL forces a name)
 input string InpSymbolSuffix = "";          // Broker suffix, e.g. .cash (common ones are found anyway)
 
 input group "Momentum (same math as CurrencyStrengthMatrix)"
@@ -104,7 +105,7 @@ input group "Cash sessions (CASH dot and TODAY)"
 // Zones: NY, LON, EU, TKY, HKG, SYD. "SRV" or no zone = server time as
 // typed (no DST handling). Indices without an entry use the built-in
 // session (table below), or the whole server day if unknown.
-input string InpSessions = "US500=NY 09:30-16:00;NAS100=NY 09:30-16:00;US30=NY 09:30-16:00;US2000=NY 09:30-16:00;GER40=EU 09:00-17:30;UK100=LON 08:00-16:30;JP225=TKY 09:00-15:30;AUS200=SYD 10:00-16:00"; // Cash sessions: NAME=ZONE HH:MM-HH:MM; ...
+input string InpSessions = "US500=NY 09:30-16:00;NAS100=NY 09:30-16:00;US30=NY 09:30-16:00;US2000=NY 09:30-16:00;GER40=EU 09:00-17:30;UK100=LON 08:00-16:30"; // Cash sessions: NAME=ZONE HH:MM-HH:MM; ...
 
 input group "Today (cash hours): opening range + VWAP"
 input int    InpRangeMinutes = 30;          // Opening range: first N minutes of the cash session
@@ -476,14 +477,14 @@ int FindName(const string &names[], const int n, const string name)
    return(-1);
   }
 //+------------------------------------------------------------------+
-//| InpSymbols -> rows.                                               |
+//| InpIndexList -> rows (InpSymbols until 2.11).                    |
 //+------------------------------------------------------------------+
 void ParseSymbols()
   {
    string names[], forced[];
    int n = 0;
    string parts[];
-   int np = StringSplit(InpSymbols, ',', parts);
+   int np = StringSplit(InpIndexList, ',', parts);
    for(int k = 0; k < np; k++)
      {
       string t = Trim(parts[k]);

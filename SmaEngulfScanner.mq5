@@ -71,6 +71,8 @@
 //|  1.55: a pair's candle that closes at the window's end (15:00    |
 //|  London) alerts too, within InpAlertWithin (15 s) of its close   |
 //|  (ClosedAtWindowEnd; Galib's request).                           |
+//|  1.56: JP225 and AUS200 dropped from the indices (IMM 2.12's      |
+//|  default list, 6 left; Galib's request).                          |
 //|  Pivot stop (1.09): no signal once the day's high reached its    |
 //|  Fibonacci R3 or its low its S3 (DailyPivots' levels).           |
 //|  EMA filter (1.11): a BUY's trigger closes above the M30 EMA 200 |
@@ -116,8 +118,8 @@
 //|  Design notes: docs/SmaEngulfScanner.md.                         |
 //+------------------------------------------------------------------+
 #property copyright   "Galib"
-#property version     "1.55"
-#define   SES_VERSION   "1.55"   // keep equal to #property version: the heartbeat tells Ledger which copy runs
+#property version     "1.56"
+#define   SES_VERSION   "1.56"   // keep equal to #property version: the heartbeat tells Ledger which copy runs
 #property description "The 28 FX pairs, the SGD pairs, gold, silver, the MXN pairs and IMM's indices on the timeframes you pick: pullbacks to the SMA 20, then an engulfing or outside bar"
 #property description "in the daily bias' direction (CandleSetups' rules), with StochDivergence's blue line at or below 20 (BUY) /"
 #property description "at or above 80 (SELL), and below / above 50 on the signal candle. Alerts on a new one, optionally"
@@ -436,7 +438,7 @@ namespace SesFmm
 //| row is worked out by SesFmm with g_tfPrim / g_tfConf switched to  |
 //| these (ImmCalc). If IMM's defaults change, change these too.      |
 //+------------------------------------------------------------------+
-#define SES_INDICES "US500,NAS100,US30,US2000,GER40,UK100,JP225,AUS200"   // IndexMomentumMatrix's InpSymbols default (12 in 1.42-1.44)
+#define SES_INDICES "US500,NAS100,US30,US2000,GER40,UK100"   // IndexMomentumMatrix's InpIndexList default (12 in 1.42-1.44, 8 in 1.45-1.55)
 #define SES_OIL     "XTIUSD,XBRUSD"   // 1.50: oil, read as index rows (IndexSessions.mqh's oil entries); SesCompanion copies it
 #define IMM_TF_PRIM      PERIOD_M15   // IMM's InpTimeframe
 #define IMM_TF_CONF      PERIOD_H1    // IMM's InpConfirmTF
@@ -484,7 +486,7 @@ const int InpRangeMinutes = 30;       // IndexMomentumMatrix's InpRangeMinutes (
 #define LIST_GRACE    60           // s a list may be gone (PC waking up, indicator reloading) before it counts as off
 #define CLOSE_SECONDS 15           // scan every second in the first N seconds of each minute (1.14; 15 since 1.16, as InpAlertWithin)
 #define FONT_NAME     "Consolas"
-#define MAX_PAIRS     60            // rows; 40 until 1.40; the 28 + 14 extra pairs were 42 (1.41; + 10, 38, in 1.46; + 11, 39, in 1.47; + 13, 41, since 1.53), + 12 indices (1.42), 8 since 1.45
+#define MAX_PAIRS     60            // rows; 40 until 1.40; the 28 + 14 extra pairs were 42 (1.41; + 10, 38, in 1.46; + 11, 39, in 1.47; + 13, 41, since 1.53), + 12 indices (1.42), 8 in 1.45-1.55, 6 since 1.56
 #define MAX_RETRIES   12
 #define MAX_SHOW      10
 #define D1_BARS       10           // daily bars copied for the pivot points

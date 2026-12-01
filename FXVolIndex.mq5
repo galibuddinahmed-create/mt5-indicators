@@ -44,11 +44,13 @@
 //|   the year's rank) for each of the last ~2 years of days, written |
 //|   once a day to Common\Files\FXVolIndex\<server>_daily.csv, so    |
 //|   Ledger can show each trade's volatility at entry.               |
+//|   1.11: JP225 and AUS200 left the Indices group with              |
+//|   SmaEngulfScanner 1.56 (FXV_INDICES = SES_INDICES).              |
 //|   Design notes: docs/FXVolIndex.md. The rules have a JavaScript   |
 //|   copy in research/fxvol_test/fxv_rules.js: change both.          |
 //+------------------------------------------------------------------+
 #property copyright   "Galib"
-#property version     "1.10"
+#property version     "1.11"
 #property description "FX volatility for the whole market, from the 28 major and minor pairs, in words."
 #property indicator_chart_window
 #property indicator_plots 0
@@ -70,7 +72,7 @@ input string           InpSymbolPrefix       = "";            // Broker prefix a
 input string           InpSymbolSuffix       = "";            // Broker suffix, e.g. .r (common ones are found anyway)
 input string           InpSymbolMap          = "";            // Broker names it can't find, e.g. NZDCHF=NZDCHF.pro
 input bool             InpExtraPairs         = true;          // Add the SGD pairs, gold, XAGUSD, USDMXN and EURMXN (those the broker has)
-input bool             InpIndices            = true;          // Add SmaEngulfScanner's 8 indices (those the broker has)
+input bool             InpIndices            = true;          // Add SmaEngulfScanner's 6 indices (those the broker has; 8 until 1.10)
 input bool             InpOil                = true;          // Add oil, XTIUSD and XBRUSD (those the broker has)
 input group "Display"
 input ENUM_BASE_CORNER InpCorner             = CORNER_RIGHT_UPPER; // Panel corner
@@ -130,14 +132,14 @@ input double           InpPivWideFrom        = 1.25;          // Wide from this 
 #define FXV_CCYS       8
 //--- 1.07: SmaEngulfScanner's other symbols, in groups after the FX 28 (g_p[28..])
 #define FXV_EXTRA      "AUDSGD,CHFSGD,EURSGD,GBPSGD,NZDSGD,SGDJPY,USDSGD,XAUUSD,XAUEUR,XAUAUD,XAGUSD,USDMXN,EURMXN" // = SES_EXTRA
-#define FXV_INDICES    "US500,NAS100,US30,US2000,GER40,UK100,JP225,AUS200"   // = SES_INDICES
+#define FXV_INDICES    "US500,NAS100,US30,US2000,GER40,UK100"                 // = SES_INDICES
 #define FXV_OIL        "XTIUSD,XBRUSD"                                       // = SES_OIL
 #define MAX_SYM        64
 #define NGROUPS        5
 #define G_FX           0         // FX 28
 #define G_OFX          1         // the SGD and MXN pairs
 #define G_METAL        2         // gold (XAU crosses, folded into one value) and silver
-#define G_INDEX        3         // the 8 indices
+#define G_INDEX        3         // the 6 indices (8 until 1.10)
 #define G_OIL          4         // WTI and Brent
 #define DAY_DIST       250       // 1.07: completed days the Day gauge ranks today against
 #define DAY_DIST_MIN   60        // ... fewer than this: no Day percentile yet

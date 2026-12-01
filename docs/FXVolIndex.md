@@ -1,6 +1,6 @@
 # FXVolIndex: design and maintenance notes
 
-Current version: **1.10**, object prefix `FXV_`. One file, `FXVolIndex.mq5`; it includes `Include/IndexSessions.mqh` for its string and date helpers, and since 1.07 for the index and oil aliases.
+Current version: **1.11**, object prefix `FXV_`. One file, `FXVolIndex.mq5`; it includes `Include/IndexSessions.mqh` for its string and date helpers, and since 1.07 for the index and oil aliases.
 
 1.10 adds a Pivots row to every section (Galib's request): how wide today's S3 to R3 of DailyPivots is against its usual, and whether the pivots are expanding or contracting ([Pivots](#pivots-110)).
 
@@ -208,7 +208,7 @@ SmaEngulfScanner's other 23 symbols, in four groups beside FX 28:
 |---|---|
 | SGD · MXN | AUDSGD, CHFSGD, EURSGD, GBPSGD, NZDSGD, SGDJPY, USDSGD, USDMXN, EURMXN |
 | Metals | XAUUSD, XAUEUR, XAUAUD (gold, counted once), XAGUSD |
-| Indices | US500, NAS100, US30, US2000, GER40, UK100, JP225, AUS200 |
+| Indices | US500, NAS100, US30, US2000, GER40, UK100 (1.11; JP225 and AUS200 until 1.10) |
 | Oil | XTIUSD, XBRUSD |
 
 - **Inputs:** `InpExtraPairs` / `InpIndices` / `InpOil` (on) turn the groups on.
@@ -427,7 +427,7 @@ A full recalculation reads about 28 × 7,500 bars. The first one logs its time (
 | | `InpSymbolSuffix` | "" | e.g. `.r`; common suffixes are found anyway |
 | | `InpSymbolMap` | "" | `NAME=BROKER,...` for names it can't find (any symbol since 1.07); a wrong one leaves it missing |
 | | `InpExtraPairs` | true | 1.07: the SGD and MXN pairs, gold and silver (SES's names) |
-| | `InpIndices` | true | 1.07: SES's 8 indices |
+| | `InpIndices` | true | 1.07: SES's indices, 6 since 1.11 (8 before) |
 | | `InpOil` | true | 1.07: XTIUSD, XBRUSD |
 | Display | `InpCorner` | right upper | |
 | | `InpX`, `InpY` | 10, 20 | px from the corner |

@@ -23,10 +23,11 @@
 //|  1.17: no taller than the chart: only the news rows that fit are |
 //|  shown (at most InpNewsRows; the rest scroll), and the detail    |
 //|  box goes beside the panel when it fits neither under nor above. |
+//|  1.18: JP225 and AUS200 gone with SES 1.56 (6 indices).          |
 //+------------------------------------------------------------------+
 #property copyright   "Galib"
-#property version     "1.17"
-#define   SCP_VERSION "1.17"   // keep equal to #property version
+#property version     "1.18"
+#define   SCP_VERSION "1.18"   // keep equal to #property version
 #property description "SmaEngulfScanner's alert hours (the pairs' window and each index's cash session) and today's"
 #property description "economic news for its currencies (MT5's calendar, high and medium impact). Click a row for details."
 #property indicator_chart_window
@@ -70,7 +71,7 @@ input color            InpAccentColor = C'86,156,255'; // Accent (title bar)
 
 #include <IndexSessions.mqh>       // index names, aliases, cash sessions and DST (shared with SES and IMM)
 
-#define SES_INDICES   "US500,NAS100,US30,US2000,GER40,UK100,JP225,AUS200"   // SmaEngulfScanner 1.45's
+#define SES_INDICES   "US500,NAS100,US30,US2000,GER40,UK100"   // SmaEngulfScanner 1.56's
 #define SES_OIL       "XTIUSD,XBRUSD"   // SmaEngulfScanner 1.50's oil rows
 #define CCY_N         10
 #define FONT_MONO     "Consolas"
