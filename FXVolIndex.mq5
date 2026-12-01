@@ -23,6 +23,11 @@
 //|      past in its own hours (its group's open slots), then the     |
 //|      group's median; the FX 28's figures and everything published |
 //|      are unchanged                                                |
+//|    - Pivots (1.10, every section): today's S3-R3 width of         |
+//|      DailyPivots' levels (2 x the previous day's high - low)      |
+//|      against its usual (narrow / normal / wide), expanding or     |
+//|      contracting (the last 3 pivots against the 3 before), and    |
+//|      the last 10 pivots as small bars                             |
 //|   Each row shows its key figure at the right (1.03), and a click  |
 //|   on a row opens a box under the panel with its details. Every    |
 //|   number is realized volatility (Rogers-Satchell variance of bid  |
@@ -43,7 +48,7 @@
 //|   copy in research/fxvol_test/fxv_rules.js: change both.          |
 //+------------------------------------------------------------------+
 #property copyright   "Galib"
-#property version     "1.09"
+#property version     "1.10"
 #property description "FX volatility for the whole market, from the 28 major and minor pairs, in words."
 #property indicator_chart_window
 #property indicator_plots 0
@@ -113,6 +118,11 @@ input color            InpColorExpAccel      = C'240,84,84';  // Heating up (abo
 input color            InpColorExpFade       = C'245,166,35'; // Cooling (above normal, falling)
 input color            InpColorContract      = C'86,156,255'; // Settling (below normal, falling)
 input color            InpColorBuild         = C'38,190,170'; // Waking up (below normal, rising)
+input group "Pivots (DailyPivots' S3 - R3 width)"
+input bool             InpPivots             = true;          // Show a Pivots row in each section
+input int              InpPivUsualDays       = 20;            // Usual width: the median of this many pivots before today's
+input double           InpPivNarrowBelow     = 0.8;           // Narrow below this x the usual width
+input double           InpPivWideFrom        = 1.25;          // Wide from this x the usual width
 
 #include <IndexSessions.mqh>       // Trim, Upper, SuffixOk, DayStart
 
@@ -184,6 +194,12 @@ input color            InpColorBuild         = C'38,190,170'; // Waking up (belo
 #define DET_GROUP      8         // 1.07: grid rows gr0..gr4 open DET_GROUP + g
 #define GAUGE_AT       31.0      // 1.07: gauges run from this char ...
 #define GAUGE_LEN      20.0      // ... for this many chars
+#define DET_PIVOT      13        // 1.10: the Pivots rows pv0..pv4 open DET_PIVOT + g
+#define PIV_DAYS       10        // 1.10: pivots kept per symbol and drawn per row (today's first)
+#define PIV_TREND      3         // ... expanding / contracting: the mean of the last 3 against the 3 before
+#define PIV_AT         33.0      // ... the row's bars run from this char ...
+#define PIV_LEN        18.0      // ... for this many chars (to the gauges' end)
+#define PIV_CAP        2.0       // ... a bar's height is capped at this x the usual width
 #define DL_TEXT        0         // detail line kinds
 #define DL_BAR         1         // text with a small bar at barAt chars
 #define DL_CHART       2         // the 24-hour usual-day chart
@@ -214,6 +230,9 @@ struct FxvPair
    double            today;     // 1.07: today so far vs normal by this time, NA = none
    double            p5, p20;   // 1.07: 5-day / 20-day vol's rank in its own year, NA = none
    double            v5, v20;   // 1.07: 5-day / 20-day vol, % a year
+   double            dW[];      // 1.10: completed D1 bars: the S3-R3 width they give the next day, % of its PP
+   double            pw, pu;    // 1.10: today's pivot width and its usual (% of price), NA = none
+   double            pRel[PIV_DAYS]; // 1.10: the last PIV_DAYS pivot widths / pu, [0] = today's, NA = none
   };
 
 string   g_pairName[FXV_PAIRS] =
@@ -253,6 +272,12 @@ int      g_ddGN[NGROUPS];          // ... how many (FX 28's: the Day gauge since
 datetime g_ddGFirst[NGROUPS], g_ddGLast[NGROUPS];
 datetime g_ddCalcDay = 0;
 datetime g_ddTry     = 0;          // local time of the last try
+double   g_pvG[NGROUPS * PIV_DAYS];   // 1.10: each group's pivots against their usual, [g * PIV_DAYS + k], k = 0 today's
+datetime g_pvDay[NGROUPS * PIV_DAYS]; // ... the day each pivot is for
+int      g_pvN[NGROUPS];           // ... symbols in today's
+int      g_pvDir[NGROUPS];         // ... +1 expanding, -1 contracting, 0 not known
+double   g_pvA[NGROUPS], g_pvB[NGROUPS]; // ... the mean of the last PIV_TREND pivots, and of the PIV_TREND before
+int      g_pvU      = 20;
 string   g_bkName[];             // broker symbols, for the name scan at start-up
 string   g_bkUpper[];
 
@@ -542,6 +567,12 @@ int DetailOf(const string name)
      }
    if(StringFind(s, "wh_") == 0)                         // 1.08: FX 28's section header: its currencies
       return(DET_GROUP + G_FX);
+   if(StringLen(s) >= 3 && StringFind(s, "pv") == 0)     // 1.10: a section's Pivots row
+     {
+      ushort c = StringGetCharacter(s, 2);
+      if(c >= '0' && c < '0' + NGROUPS)
+         return(DET_PIVOT + (c - '0'));
+     }
    return(DET_NONE);
   }
 
@@ -569,6 +600,7 @@ void CheckSettings()
    g_dShortN = MathMax(1, InpDailyShortDays);
    g_dPctN   = MathMax(2, InpPercentileDays);
    g_dSlope  = MathMax(1, InpDailySlopeDays);
+   g_pvU     = MathMax(2, InpPivUsualDays);
   }
 
 //+------------------------------------------------------------------+
@@ -1877,12 +1909,14 @@ void LoadPairD1(const int p, const datetime today, const int need)
    g_p[p].d1ok = false;
    ArrayResize(g_p[p].dDay, 0);
    ArrayResize(g_p[p].dRs, 0);
+   ArrayResize(g_p[p].dW, 0);
    MqlRates r[];
    int got = CopyRates(g_p[p].sym, PERIOD_D1, 0, need, r);
    if(got <= 0)
       return;
    ArrayResize(g_p[p].dDay, got);
    ArrayResize(g_p[p].dRs, got);
+   ArrayResize(g_p[p].dW, got);
    int n = 0;
    for(int i = 0; i < got; i++)
      {
@@ -1897,10 +1931,13 @@ void LoadPairD1(const int p, const datetime today, const int need)
          continue;
       g_p[p].dDay[n] = day;
       g_p[p].dRs[n]  = v;
+      // 1.10: DailyPivots' Fibonacci S3-R3 for the next day = 2 x (H - L), here as % of its PP = (H + L + C) / 3
+      g_p[p].dW[n]   = 200.0 * (r[i].high - r[i].low) * 3.0 / (r[i].high + r[i].low + r[i].close);
       n++;
      }
    ArrayResize(g_p[p].dDay, n);
    ArrayResize(g_p[p].dRs, n);
+   ArrayResize(g_p[p].dW, n);
    g_p[p].d1ok = (n >= g_dLongN);
   }
 //+------------------------------------------------------------------+
@@ -2288,6 +2325,97 @@ void CalcMarketsDaily(const datetime now)
      }
    g_mdOk      = all && g_dOk;
    g_mdCalcDay = today;
+   CalcPivots(today);                             // 1.10
+  }
+//+------------------------------------------------------------------+
+//| 1.10: the Pivots rows. DailyPivots' Fibonacci S3-R3 width is 2 x  |
+//| the previous server day's high - low (4 x on Standard, so the     |
+//| same ratios). Per symbol, from its completed D1 bars (dW):        |
+//|  - today's width comes from its newest bar, as DailyPivots takes  |
+//|    the bar before today (a holiday's gap included);               |
+//|  - its usual width is the median of the g_pvU pivots before it;   |
+//|  - the last PIV_DAYS widths are kept against that usual.          |
+//| A symbol whose newest bar is over a week old is left out. Per     |
+//| group, on each of those days: the median of its symbols           |
+//| (GroupMedian, gold's crosses folded; FX 28 the median of the      |
+//| 28). Expanding when the mean of its last PIV_TREND pivots is      |
+//| above the mean of the PIV_TREND before (day to day the width is a |
+//| coin flip, the docs). Once a server day, after CalcDaily and      |
+//| CalcMarketsDaily have loaded the D1 bars.                         |
+//+------------------------------------------------------------------+
+void CalcPivots(const datetime today)
+  {
+   int    tDay = (int)((long)today / 86400);
+   double u[];
+   ArrayResize(u, g_pvU);
+   for(int p = 0; p < g_nSym; p++)
+     {
+      g_p[p].pw = NA;
+      g_p[p].pu = NA;
+      for(int k = 0; k < PIV_DAYS; k++)
+         g_p[p].pRel[k] = NA;
+      int j = ArraySize(g_p[p].dW) - 1;
+      if(!g_p[p].found || !g_p[p].d1ok || j < g_pvU || tDay - g_p[p].dDay[j] > 7)
+         continue;
+      for(int i = 0; i < g_pvU; i++)
+         u[i] = g_p[p].dW[j - g_pvU + i];
+      double U = MedianOf(u, g_pvU);
+      if(U <= 0.0)
+         continue;
+      g_p[p].pw = g_p[p].dW[j];
+      g_p[p].pu = U;
+      for(int k = 0; k < PIV_DAYS && j - k >= 0; k++)
+         g_p[p].pRel[k] = g_p[p].dW[j - k] / U;
+     }
+   double vals[MAX_SYM];
+   for(int g = 0; g < NGROUPS; g++)
+     {
+      g_pvN[g] = 0;
+      int ref = -1;                                // the group's first symbol with a reading: the days
+      for(int p = 0; p < g_nSym; p++)
+         if(g_p[p].grp == g && g_p[p].pRel[0] >= 0.0)
+           {
+            g_pvN[g]++;
+            if(ref < 0)
+               ref = p;
+           }
+      for(int k = 0; k < PIV_DAYS; k++)
+        {
+         for(int p = 0; p < g_nSym; p++)
+            vals[p] = g_p[p].pRel[k];
+         g_pvG[g * PIV_DAYS + k]   = (g_pvN[g] > 0) ? GroupMedian(g, vals) : NA;
+         int j = (ref >= 0) ? ArraySize(g_p[ref].dDay) - 1 : -1;
+         // the day a pivot is for: today's is today; an older one's is the day of the bar after the one it comes from
+         g_pvDay[g * PIV_DAYS + k] = (k == 0) ? today : ((j - k + 1 >= 0) ? (datetime)((long)g_p[ref].dDay[j - k + 1] * 86400) : 0);
+        }
+      g_pvDir[g] = 0;
+      g_pvA[g]   = NA;
+      g_pvB[g]   = NA;
+      if(PivTrend(g_pvG, g * PIV_DAYS, g_pvA[g], g_pvB[g]))
+         g_pvDir[g] = (g_pvA[g] > g_pvB[g]) ? 1 : ((g_pvA[g] < g_pvB[g]) ? -1 : 0);
+     }
+  }
+//+------------------------------------------------------------------+
+//| 1.10: the mean of the last PIV_TREND pivots (a) and of the        |
+//| PIV_TREND before them (b), from v[at + 0] (today's) on; false if  |
+//| any is missing.                                                   |
+//+------------------------------------------------------------------+
+bool PivTrend(const double &v[], const int at, double &a, double &b)
+  {
+   a = 0.0;
+   b = 0.0;
+   for(int k = 0; k < 2 * PIV_TREND; k++)
+     {
+      if(v[at + k] < 0.0)
+         return(false);
+      if(k < PIV_TREND)
+         a += v[at + k];
+      else
+         b += v[at + k];
+     }
+   a /= PIV_TREND;
+   b /= PIV_TREND;
+   return(true);
   }
 //+------------------------------------------------------------------+
 //| 1.07: the Day gauge's yardstick. For each FX 28 pair, each        |
@@ -2811,8 +2939,9 @@ void DrawPanel()
    for(int g = 1; g < NGROUPS; g++)
       if(GroupListed(g))
          nSec++;
+   int secRows = InpPivots ? 4 : 3;              // 1.10: Day, Week, Month (+ Pivots)
    int ph     = hdrH + gap + chipH + gap / 2 + g_lh + gap + stripH + gap / 2 + g_lh +
-                nSec * (gap / 2 + subH + 3 * g_lh) + pad;
+                nSec * (gap / 2 + subH + secRows * g_lh) + pad;
 
    int chartW = (int)ChartGetInteger(0, CHART_WIDTH_IN_PIXELS);
    int chartH = (int)ChartGetInteger(0, CHART_HEIGHT_IN_PIXELS, 0);
@@ -2973,6 +3102,11 @@ void DrawPanel()
    GaugeRow(3, cx, y, W, "Month", mText, mCol, (g_dOk && g_dSeries >= 20) ? g_dPct : NA,
             (g_dOk && g_dPct >= 0.0 && g_dSeries >= 20) ? Ordinal((int)MathRound(g_dPct)) : "");
    y += g_lh;
+   if(InpPivots)
+     {
+      PivotRow(G_FX, cx, y, W);                  // 1.10
+      y += g_lh;
+     }
 
    //--- 1.08: the same Day / Week / Month section for each other group (1.07 had a grid of words) ----
    for(int g = 1; g < NGROUPS; g++)
@@ -3123,7 +3257,90 @@ int GroupSection(const int g, const int cx, int y, const int W, const int gap, c
                 (g_gFound[g] > 0 && v >= 0.0) ? Ordinal((int)MathRound(v)) : "");
       y += g_lh;
      }
+   if(InpPivots)
+     {
+      PivotRow(g, cx, y, W);                     // 1.10
+      y += g_lh;
+     }
    return(y);
+  }
+//+------------------------------------------------------------------+
+//| 1.10: Pivots words and colours. Level: today's S3-R3 width against|
+//| its usual, 0 narrow, 1 normal, 2 wide. Colour: the chip's four    |
+//| states (wide and expanding red, wide and contracting amber,       |
+//| narrow and contracting blue, narrow and expanding teal), normal   |
+//| plain.                                                            |
+//+------------------------------------------------------------------+
+int PivLevel(const double x)
+  {
+   if(x < InpPivNarrowBelow)
+      return(0);
+   return((x >= InpPivWideFrom) ? 2 : 1);
+  }
+string PivWord(const int lv)
+  {
+   string w[3] = {"Narrow", "Normal", "Wide"};
+   return(w[MathMax(0, MathMin(2, lv))]);
+  }
+string PivDirWord(const int dir) { return((dir > 0) ? "expanding" : ((dir < 0) ? "contracting" : "")); }
+color PivColor(const int lv, const int dir)
+  {
+   if(lv == 2)
+      return((dir < 0) ? InpColorExpFade : InpColorExpAccel);
+   if(lv == 0)
+      return((dir > 0) ? InpColorBuild : InpColorContract);
+   return(CLR_TEXT);
+  }
+color PivBarColor(const int lv) { return(BarColor(lv + 1)); }   // blue, grey, amber: the strip's
+//+------------------------------------------------------------------+
+//| 1.10: a section's Pivots row (pv<g>): words, the last PIV_DAYS    |
+//| pivots as small bars (oldest left, today's right, against today's |
+//| usual width: the faint line is 1.0), the figure (today's width /  |
+//| usual) and the click mark. Opens DET_PIVOT + g.                   |
+//+------------------------------------------------------------------+
+void PivotRow(const int g, const int cx, const int y, const int W)
+  {
+   string P     = g_prefix + "pv" + (string)g;
+   string tip   = "Click for details";
+   bool   found = ((g == G_FX) ? g_nFound : g_gFound[g]) > 0;
+   double x     = g_pvG[g * PIV_DAYS];
+   string text  = "\x2014", fig = "";
+   color  clr   = CLR_MUTED;
+   if(found && x >= 0.0)
+     {
+      int lv = PivLevel(x);
+      text = PivWord(lv) + ((g_pvDir[g] != 0) ? " \x00B7 " + PivDirWord(g_pvDir[g]) : "");
+      clr  = PivColor(lv, g_pvDir[g]);
+      fig  = Fx(x);
+     }
+   else
+      if(found && !g_mdOk)
+         text = "Loading";
+   MakeRect(P + "_hit", cx - CX(0.4), y, W + CX(0.8), g_lh, InpBgColor, clrNONE, tip, 1);
+   MakeLabel(P + "_l", cx, y, "Pivots", CLR_MUTED, InpFontSize, FONT_MONO, ANCHOR_LEFT_UPPER, tip);
+   MakeLabel(P + "_v", cx + CX(LABEL_CHARS), y, text, clr, InpFontSize, FONT_MONO, ANCHOR_LEFT_UPPER, tip);
+   int    sx   = cx + CX(PIV_AT);
+   int    sw   = CX(PIV_LEN);
+   double slot = (double)sw / PIV_DAYS;
+   int    bw   = MathMax(3, (int)MathRound(slot * 0.62));
+   int    area = MathMax(4, g_lh - 4);
+   int    yBot = y + g_lh - 2;
+   MakeRect(P + "_n", sx, yBot - (int)MathRound(area / PIV_CAP), sw, 1, Mix(InpBgColor, clrWhite, 0.18), clrNONE, tip, 1);
+   for(int b = 0; b < PIV_DAYS; b++)
+     {
+      string nm = P + "_b" + (string)b;
+      double v  = (found && x >= 0.0) ? g_pvG[g * PIV_DAYS + PIV_DAYS - 1 - b] : NA;
+      if(v < 0.0)
+        {
+         ObjectDelete(0, nm);
+         continue;
+        }
+      int hh = MathMax(2, (int)MathRound(area * MathMin(v, PIV_CAP) / PIV_CAP));
+      int bx = sx + (int)MathRound(b * slot + (slot - bw) / 2.0);
+      MakeRect(nm, bx, yBot - hh + 1, bw, hh, PivBarColor(PivLevel(v)), clrNONE, tip, 2);
+     }
+   Fig(P + "_f", cx, y, fig);
+   Mark(P + "_c", cx, y, DET_PIVOT + g);
   }
 //+------------------------------------------------------------------+
 //| 1.07: words for gauges and grid cells                             |
@@ -3307,6 +3524,8 @@ void BuildDetail()
       default:
          if(g_detail >= DET_GROUP && g_detail < DET_GROUP + NGROUPS)
             DetGroup(g_detail - DET_GROUP);   // 1.07
+         if(g_detail >= DET_PIVOT && g_detail < DET_PIVOT + NGROUPS)
+            DetPivot(g_detail - DET_PIVOT);   // 1.10
      }
   }
 //+------------------------------------------------------------------+
@@ -3875,6 +4094,96 @@ void DetGroup(const int g)
       DLWrap("Not at this broker: " + g_gMissing[g] + ".", CLR_WARN);
    DLWrap("Each symbol against its own past only: now and today vs the same hours on its last 20 trading days, week "
           "and month ranked in its own year. The group is their median" + ((g == G_METAL) ? " (gold's crosses count once)." : "."));
+  }
+//+------------------------------------------------------------------+
+//| 1.10: a section's PIVOTS box: today's S3-R3 width against its     |
+//| usual and the trend, the last PIV_DAYS pivots, then FX 28's       |
+//| currencies (the median of their 7 pairs) or the group's symbols.  |
+//+------------------------------------------------------------------+
+void DetPivot(const int g)
+  {
+   g_dlTitle = "PIVOTS (" + g_gTitle[g] + ")";
+   bool   found = ((g == G_FX) ? g_nFound : g_gFound[g]) > 0;
+   int    at    = g * PIV_DAYS;
+   double x     = g_pvG[at];
+   if(!found || x < 0.0)
+     {
+      DLWrap(!found ? "None of these symbols at this broker." :
+             (g_mdOk ? "No reading: it needs " + (string)(g_pvU + 1) + " daily bars per symbol." :
+              "Today's S3 - R3 width against its usual, once the D1 history is in."));
+      return;
+     }
+   int lv  = PivLevel(x);
+   int dir = g_pvDir[g];
+   KV("Today", "S3 - R3 is " + Fx(x) + " its usual width: " + Lower(PivWord(lv)), PivColor(lv, dir));
+   if(g_pvDay[at + 1] > 0)
+      KV("", "from the D1 bar of " + DateText(g_pvDay[at + 1]), CLR_MUTED);
+   if(dir != 0)
+     {
+      KV("Trend", PivDirWord(dir) + StringFormat(": the last %d pivots average %s,", PIV_TREND, Fx(g_pvA[g])), PivColor(lv, dir));
+      KV("", StringFormat("the %d before them %s", PIV_TREND, Fx(g_pvB[g])));
+     }
+   DL("The last pivots against today's usual width:", CLR_MUTED);
+   for(int k = 0; k < PIV_DAYS; k++)
+     {
+      double v = g_pvG[at + k];
+      if(v < 0.0 || g_pvDay[at + k] <= 0)
+         continue;
+      string d  = DateText(g_pvDay[at + k]);
+      int    vl = PivLevel(v);
+      DL(StringFormat("%s %s %-6s %s  %s%s", StringSubstr(d, 0, 3), Spaces((int)BAR_LEN), StringSubstr(d, 4), Fx(v),
+                      Lower(PivWord(vl)), (k == 0) ? " (today)" : ""), (vl == 1) ? CLR_TEXT : LevelColor(vl == 0 ? 1 : 3),
+         DL_BAR, v, PivBarColor(vl));
+     }
+   DL("         width   today   trend", CLR_MUTED);
+   if(g == G_FX)
+     {
+      for(int c = 0; c < FXV_CCYS; c++)
+        {
+         double rel[PIV_DAYS], w[FXV_PAIRS], kv[FXV_PAIRS];
+         int    nw = 0;
+         for(int p = 0; p < FXV_PAIRS; p++)
+            if(StringFind(g_pairName[p], g_ccy[c]) >= 0 && g_p[p].pw >= 0.0)
+               w[nw++] = g_p[p].pw;
+         for(int k = 0; k < PIV_DAYS; k++)
+           {
+            int m = 0;
+            for(int p = 0; p < FXV_PAIRS; p++)
+               if(StringFind(g_pairName[p], g_ccy[c]) >= 0 && g_p[p].pRel[k] >= 0.0)
+                  kv[m++] = g_p[p].pRel[k];
+            rel[k] = MedianOf(kv, m);
+           }
+         PivLine(g_ccy[c], MedianOf(w, nw), rel);
+        }
+      DLWrap("Each currency: the median of its 7 pairs. Pairs are never shown, only currencies.");
+     }
+   else
+     {
+      for(int p = FXV_PAIRS; p < g_nSym; p++)
+         if(g_p[p].grp == g && g_p[p].found)
+            PivLine(g_p[p].name, g_p[p].pw, g_p[p].pRel);
+      DLWrap("Each symbol against its own usual width; the group is their median" +
+             ((g == G_METAL) ? " (gold's crosses count once)." : "."));
+     }
+   DLWrap(StringFormat("Width: S3 to R3 as %% of the pivot point, 2 x the previous day's high - low, as DailyPivots draws "
+                       "it (Fibonacci; Standard's is 4 x, so the same ratios). Usual: the median of the %d pivots before "
+                       "today's. Narrow below %.2fx, wide from %.2fx. Expanding: the last %d pivots wider on average than "
+                       "the %d before. Day to day the width rises about half the time, so one day says little.",
+                       g_pvU, InpPivNarrowBelow, InpPivWideFrom, PIV_TREND, PIV_TREND));
+  }
+//+------------------------------------------------------------------+
+//| 1.10: one line of the PIVOTS box: name, today's width (% of       |
+//| price), against its usual, and its trend.                         |
+//+------------------------------------------------------------------+
+void PivLine(const string name, const double pw, const double &rel[])
+  {
+   double a, b;
+   int    dir = 0;
+   if(PivTrend(rel, 0, a, b))
+      dir = (a > b) ? 1 : ((a < b) ? -1 : 0);
+   string ws = (pw >= 0.0) ? StringFormat("%5.2f%%", pw) : "    - ";
+   DL(StringFormat("%-8s %s  %s %s", name, ws, FxOr(rel[0]), (rel[0] >= 0.0) ? PivDirWord(dir) : ""),
+      (rel[0] >= 0.0) ? PivColor(PivLevel(rel[0]), dir) : CLR_MUTED);
   }
 //+------------------------------------------------------------------+
 string FxOr(const double v)  { return((v >= 0.0) ? StringFormat("%5.2fx ", v) : "   -   "); }

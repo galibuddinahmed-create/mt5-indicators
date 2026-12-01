@@ -112,6 +112,18 @@ Versions match `#property version` in each `.mq5`.
 
 ## FXVolIndex
 
+### 1.10 (2026-12-01)
+- **A Pivots row in every section** (Galib's request: is the S3 to R3 range of DailyPivots' Fibonacci pivots expanding or contracting?). It sits under Month, for FX 28 and each group: `Pivots   Normal · contracting   ▃▂▃▅▅▄▄▆▂▄   0.99x`.
+  - **The width:** DailyPivots' S3 to R3 is 2 × the previous server day's high − low (4 × on Standard, so the same ratios), taken as % of its pivot point from the D1 bars FXVolIndex already loads.
+  - **Narrow / Normal / Wide:** today's width against its usual, the median of the 20 pivots before it. Narrow below 0.80x, wide from 1.25x. Each symbol is read against its own usual; the section shows their median (gold counted once).
+  - **Expanding / contracting:** the last 3 pivots wider, or narrower, on average than the 3 before. On Fusion's last 500 days the width was wider than the day before on 48–51% of days, and a run lasted 1 day (median), so a single day says little. The 3-against-3 reading lasts 3 days (median).
+  - **Bars:** the last 10 pivots, today's on the right, against today's usual width (the faint line).
+  - **Colours:** the chip's: wide and expanding red, wide and contracting amber, narrow and contracting blue, narrow and expanding teal, normal plain.
+  - **Box (click the row):** today's width and trend, the last 10 pivots by day, then FX 28's currencies (each the median of its 7 pairs) or the group's symbols, each with its width as % of price, against its usual, and its own trend.
+  - **Inputs:** "Show a Pivots row in each section" (on), the usual width's days (20), narrow below (0.8), wide from (1.25).
+- **Checked** on Fusion's D1 caches with the JavaScript copy (`research/fxvol_test/pivot_width.js`, `pivot_dir.js`). Over 500 days, FX 28 read narrow on 18% and wide on 17% of days. On Monday 30 Nov it read Normal · contracting (0.99x), Metals Wide · contracting, Indices Narrow · contracting: Thanksgiving's quiet Thursday sat in the last 3.
+- **Unchanged:** every other reading, what SmaEngulfScanner reads and Ledger's file. With all groups on, the panel is 5 rows taller.
+
 ### 1.09 (2026-11-23)
 - **LAST 12 HOURS box:** the note at its foot (how the hours are read and SmaEngulfScanner's busy-day rule) is gone (Galib's request). Nothing else changed.
 

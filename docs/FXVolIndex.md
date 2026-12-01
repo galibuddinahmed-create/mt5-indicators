@@ -1,6 +1,8 @@
 # FXVolIndex: design and maintenance notes
 
-Current version: **1.09**, object prefix `FXV_`. One file, `FXVolIndex.mq5`; it includes `Include/IndexSessions.mqh` for its string and date helpers, and since 1.07 for the index and oil aliases.
+Current version: **1.10**, object prefix `FXV_`. One file, `FXVolIndex.mq5`; it includes `Include/IndexSessions.mqh` for its string and date helpers, and since 1.07 for the index and oil aliases.
+
+1.10 adds a Pivots row to every section (Galib's request): how wide today's S3 to R3 of DailyPivots is against its usual, and whether the pivots are expanding or contracting ([Pivots](#pivots-110)).
 
 1.08 gives each of the four other groups FX 28's Day / Week / Month gauge section (Galib's request, on seeing 1.07's FX 28 gauges), in place of 1.07's grid of words. Each group's Day gauge ranks its today among its own last 250 completed days.
 
@@ -47,10 +49,12 @@ The pairs are inputs only: the panel names currencies, never pairs (the spec's r
  Day        Lively day            ▕▁▁▁▁▁▁▁▁▁▁▁●▁▁▁▏    81st ›    gauges: where each sits in its year
  Week       Lively week           ▕▁▁▁▁▁▁▁▁▁▁●▁▁▁▁▏    78th ›
  Month      Average month         ▕▁▁▁▁▁▁●▁▁▁▁▁▁▁▁▏    52nd ›
+ Pivots     Normal · contracting    ▃▂▃▅▅▄▄▆▂▄          0.99x ›    (1.10: in every section)
  SGD · MXN                         low    normal    high          (1.08: the same section per group)
  Day        Average day           ▕▁▁▁▁▁▁▁●▁▁▁▁▁▁▁▏    48th ›
  Week       Lively week           ▕▁▁▁▁▁▁▁▁▁▁▁●▁▁▁▏    80th ›
  Month      Lively month          ▕▁▁▁▁▁▁▁▁▁▁▁▁●▁▁▏    85th ›
+ Pivots     Wide · expanding        ▃▃▄▄▅▄▅▆▆▇          1.41x ›
  METALS                            low    normal    high
  Day        Very lively day       ▕▁▁▁▁▁▁▁▁▁▁▁▁▁▁●▏    94th ›
  Week       Average week          ▕▁▁▁▁▁▁●▁▁▁▁▁▁▁▁▏    37th ›
@@ -80,6 +84,7 @@ The same figures and more are in their boxes. With all four groups the panel has
   | Day (1.07) | the percentile, or the Today ratio until the M15 yardstick is in |
   | Week (1.07) | the 5-day vol's percentile |
   | Month (1.07) | the 20-day vol's percentile |
+  | Pivots (1.10) | today's S3 to R3 width ÷ its usual |
   | Today / This week / This year (until 1.06) | the Today ratio, 5-day ÷ 20-day, the percentile |
 
   A row without a reading has no figure.
@@ -297,6 +302,74 @@ Each group gets FX 28's section (`GroupSection`, `GaugeRowN`): a header with the
 - **FX 28's box:** its 8 currencies, each the median of its 7 pairs; pairs are never shown.
 - **Silver (XAGUSD)** has no export, so it is untested, as in SES.
 
+## Pivots (1.10)
+
+Galib's question (1 Dec 2026): is the S3 to R3 range of DailyPivots' Fibonacci pivots expanding or contracting? He chose to have it in FXVolIndex, per group, rather than in DailyPivots for the chart's own symbol.
+
+**The width.** DailyPivots takes the previous server day's D1 bar: PP = (H + L + C) / 3, R3 = PP + 1.000 × (H − L), S3 = PP − 1.000 × (H − L) ([its docs](DailyPivots.md#2-pivot-formulas)). PP drops out, so S3 to R3 = 2 × (H − L); on DailyPivots' Standard setting it is 4 × (H − L), so every ratio below is the same either way. `LoadPairD1` keeps each completed D1 bar's width as % of its PP (`dW`), next to its RS: the bars FXVolIndex already loads for Week and Month, so no extra history.
+
+**Per symbol (`CalcPivots`), once a server day:**
+- **Today's width:** from its newest completed D1 bar, the bar DailyPivots uses today. After a holiday that is the last day the symbol traded, as on the chart.
+- **Usual:** the median of the `InpPivUsualDays` (20) pivots before today's.
+- **The last `PIV_DAYS` (10)** widths against that usual (`pRel[0]` = today's).
+- **Left out:** a symbol with fewer than 21 bars, or whose newest bar is over a week old.
+
+**Per section:** on each of those 10 days the median of its symbols (`GroupMedian`: FX 28 the 28 pairs, gold's crosses folded into one value). The days are the first symbol's (`g_pvDay`): the pivot from bar t is for the day of bar t + 1.
+
+**The row:** `Pivots   <level> · <trend>   <10 bars>   <today ÷ usual>`.
+- **Level:** today's width ÷ usual: `Narrow` below `InpPivNarrowBelow` (0.80), `Wide` from `InpPivWideFrom` (1.25), `Normal` between. 0.80 = 1 ÷ 1.25, so the two bounds are equally far from 1.0 in log terms. No hysteresis: the reading changes once a day.
+- **Trend:** `expanding` when the mean of the last `PIV_TREND` (3) pivots is above the mean of the 3 before (`PivTrend`), `contracting` when below.
+- **Colour:** the chip's states (`PivColor`): wide and expanding red, wide and contracting amber, narrow and contracting blue, narrow and expanding teal, normal plain text.
+- **Bars (`PivotRow`):** the last 10 pivots against today's usual, oldest on the left. The faint line is 1.0 and heights are capped at 2.0 (`PIV_CAP`); blue below 0.80, grey, amber from 1.25. They run from character 33 to the gauges' end (51), so the longest words (`Narrow · contracting`, 20 characters) clear them.
+- **Figure:** today's width ÷ usual.
+
+**The box (`DetPivot`, PIVOTS (FX 28) / (METALS) …):**
+- today's width against its usual, and the bar it comes from;
+- the trend, both means;
+- the last 10 pivots, newest first, each with its day, a bar, its value and word;
+- one line per currency (FX 28: the median of its 7 pairs, never the pairs) or per symbol (`PivLine`): its width as % of price, against its own usual, and its own trend.
+
+**Why 3 against 3** (`research/fxvol_test/pivot_dir.js` on Fusion's D1 caches, 500 bar dates to 27 Nov 2026, the group median of each day's width against its own 20 before; output in `out_pivot_dir.txt`):
+
+| Rule | FX 28 runs: median / 90th / longest | Other groups' medians |
+|---|---|---|
+| A: today against yesterday | 1 / 3 / 5 days | 1 |
+| **B: the last 3 against the 3 before (used)** | **3 / 6 / 11** | **3** |
+| C: 5-day mean against 3 days ago, 0.05 deadband (the old This week's rule) | 5 / 10 / 18 | 5–6 |
+| D: today against the 5 before | 2 / 5 / 9 | 1–2 |
+| E: the 3-day mean against yesterday's | 2 / 4 / 9 | 1–2 |
+
+Every rule reads expanding on 44–52% of days. Today's width is above yesterday's on 48–51% of days, a coin flip, so rule A would change the word almost daily. B holds for 3 days at the median and can be checked by eye with DailyPivots' "Last N days" view. C lags more and is close to what the Week gauge already shows. Chosen on how long a reading lasts, not on what price did next.
+
+**How the level reads** (`pivot_width.js`, the same 500 dates, the JavaScript copy in `fxv_rules.js`: `pivotWidths`, `pivotNow`, `pivotTrend`, `pivotLevel`):
+
+| Section | 10th / 25th / 50th / 75th / 90th | Narrow | Wide |
+|---|---|---|---|
+| FX 28 | 0.75 / 0.83 / 0.99 / 1.17 / 1.40 | 18% | 17% |
+| SGD · MXN | 0.73 / 0.83 / 0.98 / 1.20 / 1.41 | 19% | 20% |
+| Metals | 0.64 / 0.83 / 1.02 / 1.33 / 1.68 | 23% | 30% |
+| Indices | 0.63 / 0.82 / 1.00 / 1.28 / 1.63 | 23% | 27% |
+| Oil | 0.63 / 0.77 / 1.01 / 1.32 / 1.76 | 30% | 29% |
+
+Sections with fewer symbols swing more, because their median smooths less.
+
+**Monday 30 Nov 2026** (from the bars to Fri 27 Nov), what the panel shows that day by the JavaScript copy:
+
+| Section | Row | Last 3 / the 3 before |
+|---|---|---|
+| FX 28 | Normal · contracting 0.99x | 1.04x / 1.17x |
+| SGD · MXN | Normal · contracting 1.04x | 0.95x / 1.10x |
+| Metals | Wide · contracting 1.38x | 1.23x / 1.44x |
+| Indices | Narrow · contracting 0.71x | 0.82x / 1.45x |
+| Oil | Normal · contracting 1.03x | 0.93x / 0.98x |
+
+Thursday 26 Nov (Thanksgiving) was narrow everywhere (indices 0.47x), which pulls the last 3 down.
+
+**Limits:**
+- **Sunday bars:** with `InpSkipSundayBars` on, a broker's short Sunday D1 bar is skipped, so Monday's width comes from Friday. DailyPivots takes whatever the previous bar is, so on a broker with Sunday bars the two differ on Mondays. Fusion and FTMO have none.
+- **Holidays:** an older pivot's day in the box is the first symbol's; a symbol that was shut that day counts its own previous bar.
+- **A width, not a level:** it says how far apart the lines are, not where price is between them. The chart's own pivots are DailyPivots'.
+
 ## How it works
 
 **Symbols (`ResolvePairs`, `ResolvePair`).** The 28 pairs in the spec's order. A pair listed in `InpSymbolMap` (`NAME=BROKER`) uses that name only; if it doesn't exist, the pair is missing. Otherwise the names are tried in this order:
@@ -386,6 +459,9 @@ A full recalculation reads about 28 × 7,500 bars. The first one logs its time (
 | | `InpTimerSeconds` | 5 | |
 | | `InpDebugLog` | false | one Experts-log line per bar, in the replay's `dump=` format |
 | Colors | the four state colours | red, amber, blue, teal | house tones; the spec's `clrTeal` is too dark on the panel |
+| Pivots (1.10) | `InpPivots` | true | a Pivots row in each section; off: the panel is a row shorter per section |
+| | `InpPivUsualDays` | 20 | the usual width: the median of this many pivots before today's |
+| | `InpPivNarrowBelow`, `InpPivWideFrom` | 0.8, 1.25 | the level words' bounds, × the usual width |
 
 ## Tested on Fusion's data (Aug – Oct 2026)
 
@@ -501,9 +577,10 @@ Clicking a row opens its box under the panel at the same width. When it doesn't 
 | Week gauge (This week) | WEEK (FX 28) | the 5-day vol's rank; 5-day and 20-day vol; the ratio now and 3 days ago, and its words; the last 5 completed days, each against its own last 20 (`DayRatio`); the formula |
 | Month gauge (This year) | MONTH (FX 28) | 20-day vol and its percentile; a month ago (21 dates) and 3 months ago (63); the year's low and high with dates; the percentile words |
 | A group's section (1.08; a grid row in 1.07), or FX 28's section header | FX 28 / SGD · MXN / METALS / INDICES / OIL | the group's Today / week / month and its Day rank; one line per symbol (FX 28: per currency) with now, today, week and month rank and 20-day vol; the usual busiest hour, shut and reopen hours; missing symbols |
+| A section's Pivots row (1.10) | PIVOTS (FX 28) / (SGD · MXN) … | today's width against its usual and its bar's date; the trend and both means; the last 10 pivots with day, bar, value and word; each currency (FX 28) or symbol with its width as % of price, against its usual and its trend; how it is worked out |
 
 **Clicks:**
-- **Event:** `OnChartEvent` passes `CHARTEVENT_OBJECT_CLICK` on `FXV_*` objects to `OnPanelClick`, and `DetailOf` maps the name to a box: `hd_` ABOUT, `ch_` THE LAST HOUR, `in` WHO'S MOVING, `sl` / `sn` / `sb<i>` / `st_` LAST 12 HOURS, `r0`–`r3` the rows.
+- **Event:** `OnChartEvent` passes `CHARTEVENT_OBJECT_CLICK` on `FXV_*` objects to `OnPanelClick`, and `DetailOf` maps the name to a box: `hd_` ABOUT, `ch_` THE LAST HOUR, `in` WHO'S MOVING, `sl` / `sn` / `sb<i>` / `st_` LAST 12 HOURS, `r0`–`r3` the rows, `gh<g>` / `gr<g>` a group's section, `pv<g>` a section's Pivots row (1.10, `DET_PIVOT` + g).
 - **Hit areas:** each row has a background-coloured hit rectangle behind its labels (`in_hit`, `st_hit`, `r<i>_hit`).
 - **Z-order:** `OBJPROP_ZORDER` is panel 0, hit areas 1, labels and bars 2, the box 3–5, so the click goes to the row.
 - **The box's objects** are `FXV_d_*`.
@@ -531,11 +608,13 @@ Clicking a row opens its box under the panel at the same width. When it doesn't 
 | `CalcDayDist`, `GroupDayDist`, `GroupDayPct`, `DayPct`, `DayDistShort` | the Day gauges' yardsticks (M15 sums) and today's rank: FX 28 (1.07), every group (1.08) |
 | `GaugeRow`, `GaugeRowN`, `GroupSection`, `GroupListed`, `CellToday`, `CellPct`, `GaugeWord`, `DayWord`, `CellLevel`, `CellBucket`, `DetGroup` | gauges (1.07), the groups' sections (1.08), group boxes |
 | `OnPanelClick`, `DetailOf` | clicks (1.03) |
-| `DrawDetail`, `DrawUsualChart`, `BuildDetail`, `DL`, `KV`, `DLWrap`, `Det*` | the detail box and its eight contents (1.03) |
+| `DrawDetail`, `DrawUsualChart`, `BuildDetail`, `DL`, `KV`, `DLWrap`, `Det*` | the detail box and its contents (1.03) |
 | `LocalOff`, `LocalHM`, `Both`, `DateText`, `ClockText` | MT5 and local times (1.03) |
 | `DebugLine` | `InpDebugLog` |
 | `Publish`, `SetGv` | `FXV_TODAY` / `FXV_TIME` for SmaEngulfScanner (1.01); `FXV_UPTO`, `FXV_HN`, `FXV_H<i>`, `FXV_HT<i>` (1.02) |
 | `YearPctAt`, `WeekDirAt`, `WriteHistory`, `FileServer` | the year's rank and the week's direction for any date (shared by the panel and the file), and the daily history file for Ledger (1.06) |
+| `CalcPivots`, `PivTrend` | 1.10: each symbol's pivot widths against its usual, the sections' medians and trends (end of `CalcMarketsDaily`); the widths come from `LoadPairD1` (`dW`) |
+| `PivotRow`, `PivLevel`, `PivWord`, `PivDirWord`, `PivColor`, `PivBarColor`, `DetPivot`, `PivLine` | 1.10: the Pivots rows and their box |
 
 ## Volatility by hour and weekday
 
@@ -574,5 +653,6 @@ The chip compares each hour with the same hour on past days, so it never says wh
    - `Common\Files\FXVolIndex\<server>_daily.csv` exists after a restart, and its last row matches the THIS WEEK box (5 days, 20 days, the ratio and the words) and the THIS YEAR rank (1.06). Ledger's Settings → MT5 connection counts its days.
    - The gauges show markers once the history is in, and the Day gauge shows its rank from 2 hours into the server day. The groups' sections fill one by one (1.08); indices and oil read `Closed` in their breaks (00:00–01:00 MT5). FTMO names the symbols it hasn't got in their group's box (1.07). A detail box that fits neither under nor above the panel opens beside it (1.08).
    - Ledger's file is unchanged by 1.07: after a reload, its rows for past dates equal `research/fxvol_test/baseline_1.06/` (saved on 21 Nov 2026 from 1.06).
-5. **Groups (1.07):** after a change to the groups' measure, rerun `node multi_replay.js` and `node multi_daily.js` (their arguments: `Common\Files\FMM_export\<server>` and `IMM_export\<server>`) and compare with [All markets](#all-markets-107). Keep `FXV_EXTRA` / `FXV_INDICES` / `FXV_OIL` equal to SES's lists.
-6. **Docs:** update these notes, the README row and section, and CHANGELOG.
+5. **Pivots (1.10):** after a change to the Pivots rules (or to DailyPivots' formula or day), change `pivotWidths` / `pivotNow` / `pivotTrend` / `pivotLevel` in `fxv_rules.js` too, rerun `node pivot_width.js "<Fusion history dir>" [day=YYYY-MM-DD]` and `node pivot_dir.js "<dir>"`, and compare with [Pivots](#pivots-110). On a chart: each section's Pivots row reads the same as `pivot_width.js` for that day, once the terminal has written the day before's bar to `Daily.hc` (when MT5 closes). On a pair's chart with DailyPivots in "Last N days" view, its S3 to R3 gaps day by day match that pair's widths in the box (FX 28's box shows currencies, so check a group symbol such as XAUUSD or US500).
+6. **Groups (1.07):** after a change to the groups' measure, rerun `node multi_replay.js` and `node multi_daily.js` (their arguments: `Common\Files\FMM_export\<server>` and `IMM_export\<server>`) and compare with [All markets](#all-markets-107). Keep `FXV_EXTRA` / `FXV_INDICES` / `FXV_OIL` equal to SES's lists.
+7. **Docs:** update these notes, the README row and section, and CHANGELOG.
