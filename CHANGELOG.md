@@ -237,6 +237,10 @@ Versions match `#property version` in each `.mq5`.
 
 ## SmaEngulfScanner
 
+### 1.57 (2026-12-01)
+- **Charts opened from the grid are checked:** MT5 now and then applies a template to a brand-new chart with two candle colours crossed: on 1 December an AUDCAD M6 chart opened from the grid had red outlines and turquoise bodies on every candle (Bar up and Bear candle swapped), although the template, the saved charts and every other template say turquoise up and red down, and the indicators had all loaded. Nothing in the indicators sets chart colours. Now, 3 s after SES opens a chart, it compares each candle's body and outline colours (the click-to-open templates give them one colour per direction); when they differ, it applies the template once more. If they are still crossed after that, an Experts-log line says so. New include `Include/ChartTemplateCheck.mqh`.
+- No rule, alert or list changes.
+
 ### 1.56 (2026-12-01)
 - **JP225 and AUS200 dropped from the indices** (Galib's request), with IndexMomentumMatrix 2.12's default list: US500, NAS100, US30, US2000, GER40 and UK100 (`SES_INDICES`). The pairs, the other indices, oil and the rules don't change.
 - In Fusion's alert log they gave 7 of the 23 index alerts from 16 November to 1 December (JP225 4, AUS200 3), all between 01:25 and 03:45 UAE; on the 6 July – 19 October replay (`research/ses_test/ses_index_vwap.js`) JP225 gave 5 of 46 and AUS200 none. Index alerts from 1.56 come only from the 6, so keep earlier JP225 / AUS200 alerts apart when comparing.

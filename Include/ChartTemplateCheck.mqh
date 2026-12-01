@@ -1,0 +1,105 @@
+//+------------------------------------------------------------------+
+//|                                          ChartTemplateCheck.mqh   |
+//|   A second look at a chart this program just opened with a        |
+//|   template (SmaEngulfScanner 1.57). MT5 now and then applies a    |
+//|   template to a brand-new chart with two candle colours crossed:  |
+//|   on 1 Dec 2026 an AUDCAD M6 chart came up with red outlines on   |
+//|   every candle and turquoise bodies on every candle (Bar up and   |
+//|   Bear candle swapped), although the .tpl file said turquoise up  |
+//|   and red down. The indicators were all there.                    |
+//|   In Galib's click-to-open templates a candle's body and outline  |
+//|   share one colour (Bar up = Bull candle, Bar down = Bear         |
+//|   candle). TCK_Check() runs on the program's timer; TCK_DELAY     |
+//|   seconds after the chart opened it compares those colours and,   |
+//|   when they disagree, applies the template once more. If they     |
+//|   still disagree after that, it only logs a line.                 |
+//|   Use: TCK_Add(chart, templatePath) after ChartApplyTemplate on a |
+//|   chart from ChartOpen; TCK_Check() from OnTimer. Names: TCK_.    |
+//+------------------------------------------------------------------+
+#define TCK_DELAY   3          // s after opening (and after a second apply) before the check
+#define TCK_RETRIES 1          // times the template is applied again
+
+long     g_tckChart[];
+string   g_tckTpl[];
+datetime g_tckDue[];
+int      g_tckTries[];
+
+//+------------------------------------------------------------------+
+//| Remember a chart just opened with template tpl, to check later.   |
+//+------------------------------------------------------------------+
+void TCK_Add(const long chart, const string tpl)
+  {
+   int n = ArraySize(g_tckChart);
+   ArrayResize(g_tckChart, n + 1);
+   ArrayResize(g_tckTpl, n + 1);
+   ArrayResize(g_tckDue, n + 1);
+   ArrayResize(g_tckTries, n + 1);
+   g_tckChart[n] = chart;
+   g_tckTpl[n]   = tpl;
+   g_tckDue[n]   = (datetime)((long)TimeLocal() + TCK_DELAY);
+   g_tckTries[n] = 0;
+  }
+//+------------------------------------------------------------------+
+//| Each candle's body has the colour of its outline, as the          |
+//| click-to-open templates set them.                                 |
+//+------------------------------------------------------------------+
+bool TCK_ColoursOk(const long chart)
+  {
+   long up   = ChartGetInteger(chart, CHART_COLOR_CHART_UP);
+   long down = ChartGetInteger(chart, CHART_COLOR_CHART_DOWN);
+   long bull = ChartGetInteger(chart, CHART_COLOR_CANDLE_BULL);
+   long bear = ChartGetInteger(chart, CHART_COLOR_CANDLE_BEAR);
+   return(up == bull && down == bear);
+  }
+//+------------------------------------------------------------------+
+void TCK_Remove(const int i)
+  {
+   int last = ArraySize(g_tckChart) - 1;
+   g_tckChart[i] = g_tckChart[last];
+   g_tckTpl[i]   = g_tckTpl[last];
+   g_tckDue[i]   = g_tckDue[last];
+   g_tckTries[i] = g_tckTries[last];
+   ArrayResize(g_tckChart, last);
+   ArrayResize(g_tckTpl, last);
+   ArrayResize(g_tckDue, last);
+   ArrayResize(g_tckTries, last);
+  }
+//+------------------------------------------------------------------+
+//| From OnTimer: check the charts that are due; apply the template   |
+//| again where the candle colours came out crossed.                  |
+//+------------------------------------------------------------------+
+void TCK_Check()
+  {
+   datetime now = TimeLocal();
+   for(int i = ArraySize(g_tckChart) - 1; i >= 0; i--)
+     {
+      if(now < g_tckDue[i])
+         continue;
+      long   id  = g_tckChart[i];
+      string sym = ChartSymbol(id);
+      if(sym == "" || TCK_ColoursOk(id))        // closed meanwhile, or fine
+        {
+         TCK_Remove(i);
+         continue;
+        }
+      if(g_tckTries[i] < TCK_RETRIES)
+        {
+         PrintFormat("%s: the %s %s chart's candle colours came out crossed; applying %s again",
+                     MQLInfoString(MQL_PROGRAM_NAME), sym, EnumToString(ChartPeriod(id)), g_tckTpl[i]);
+         ResetLastError();
+         if(!ChartApplyTemplate(id, g_tckTpl[i]))
+           {
+            PrintFormat("%s: could not apply %s again (error %d)", MQLInfoString(MQL_PROGRAM_NAME), g_tckTpl[i], GetLastError());
+            TCK_Remove(i);
+            continue;
+           }
+         g_tckTries[i]++;
+         g_tckDue[i] = (datetime)((long)now + TCK_DELAY);
+         continue;
+        }
+      PrintFormat("%s: the %s %s chart's candle colours are still crossed after applying the template again",
+                  MQLInfoString(MQL_PROGRAM_NAME), sym, EnumToString(ChartPeriod(id)));
+      TCK_Remove(i);
+     }
+  }
+//+------------------------------------------------------------------+

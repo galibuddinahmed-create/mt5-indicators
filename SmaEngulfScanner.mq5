@@ -71,8 +71,11 @@
 //|  1.55: a pair's candle that closes at the window's end (15:00    |
 //|  London) alerts too, within InpAlertWithin (15 s) of its close   |
 //|  (ClosedAtWindowEnd; Galib's request).                           |
-//|  1.56: JP225 and AUS200 dropped from the indices (IMM 2.12's      |
-//|  default list, 6 left; Galib's request).                          |
+//|  1.56: JP225 and AUS200 dropped from the indices (IMM 2.12's     |
+//|  default list, 6 left; Galib's request).                         |
+//|  1.57: a chart opened from the grid is checked 3 s later; when   |
+//|  MT5 has crossed its candle colours, the template is applied     |
+//|  once more (Include/ChartTemplateCheck.mqh).                     |
 //|  Pivot stop (1.09): no signal once the day's high reached its    |
 //|  Fibonacci R3 or its low its S3 (DailyPivots' levels).           |
 //|  EMA filter (1.11): a BUY's trigger closes above the M30 EMA 200 |
@@ -118,8 +121,8 @@
 //|  Design notes: docs/SmaEngulfScanner.md.                         |
 //+------------------------------------------------------------------+
 #property copyright   "Galib"
-#property version     "1.56"
-#define   SES_VERSION   "1.56"   // keep equal to #property version: the heartbeat tells Ledger which copy runs
+#property version     "1.57"
+#define   SES_VERSION   "1.57"   // keep equal to #property version: the heartbeat tells Ledger which copy runs
 #property description "The 28 FX pairs, the SGD pairs, gold, silver, the MXN pairs and IMM's indices on the timeframes you pick: pullbacks to the SMA 20, then an engulfing or outside bar"
 #property description "in the daily bias' direction (CandleSetups' rules), with StochDivergence's blue line at or below 20 (BUY) /"
 #property description "at or above 80 (SELL), and below / above 50 on the signal candle. Alerts on a new one, optionally"
@@ -316,6 +319,7 @@ input string InpTemplate    = "regular currency pair ltf fx (clean)"; // Click: 
 input string InpTemplateIndex = "regular index template (clean)";     // Click: template for an index (IMM's)
 
 #include <IndexSessions.mqh>       // Trim, Upper, SuffixOk (broker names, as FxMomentumMatrix)
+#include <ChartTemplateCheck.mqh>  // 1.57: TCK_Add / TCK_Check, a second look at charts opened from the grid
 
 //+------------------------------------------------------------------+
 //| The lists, built in (1.36): CurrencyStrengthMatrix's and          |
@@ -845,6 +849,7 @@ void OnTimer()
    // each minute, when candles close, otherwise every InpRescanSeconds
    // (at most 5 s while history for some pairs is still downloading)
    LinkTick();
+   TCK_Check();                               // 1.57: charts opened from the grid
    int  normal  = MathMax(InpRescanSeconds, 2);
    bool loading = (g_pending > 0 && g_retries < MAX_RETRIES);
    bool due     = (g_lastScan == 0 || TimeLocal() - g_lastScan >= (loading ? MathMin(5, normal) : normal));
@@ -1020,8 +1025,13 @@ void OpenChart(const string sym, const ENUM_TIMEFRAMES tf, const string tplName)
 
    // new charts only: an already open chart keeps whatever is drawn on it
    string tpl = TemplatePath(tplName);
-   if(tpl != "" && !ChartApplyTemplate(chart, tpl))
-      PrintFormat("SmaEngulfScanner: could not apply template %s to %s %s (error %d)", tpl, sym, TfName(tf), GetLastError());
+   if(tpl != "")
+     {
+      if(!ChartApplyTemplate(chart, tpl))
+         PrintFormat("SmaEngulfScanner: could not apply template %s to %s %s (error %d)", tpl, sym, TfName(tf), GetLastError());
+      else
+         TCK_Add(chart, tpl);                  // 1.57: its candle colours are checked once it has loaded
+     }
   }
 
 //+------------------------------------------------------------------+

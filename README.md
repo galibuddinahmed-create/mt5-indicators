@@ -36,6 +36,7 @@ MetaTrader 5 indicators. Each `.mq5` is the source; the `.ex5` next to it is the
 | `Include/IndexMomentumCore.mqh` | Shared momentum and move-state engine used by IndexMomentumMatrix and IndexMomentumPanel, so both always show the same values. FxMomentumMatrix uses it too, with its own defaults. |
 | `Include/FxMomentumMatrix.mqh` | Everything in FxMomentumMatrix_H1 and FxMomentumMatrix_HTF except the inputs: symbols, sections, panel. |
 | `Include/DailyPivotHit.mqh` | Which of today's daily Fibonacci pivots (DailyPivots' levels) a symbol has reached, CurrencyStrengthMatrix's rule. Shared by FxMomentumMatrix and FxMomentumPanel. |
+| `Include/ChartTemplateCheck.mqh` | A second look at a chart a scanner just opened with a template (SmaEngulfScanner 1.57): when MT5 has crossed its candle colours, the template is applied once more. |
 | `Include/IndexSessions.mqh` | Index names, broker aliases, cash sessions and DST rules, shared by IndexMomentumMatrix, IndexMomentumPanel and IndexHistoryExport. |
 | `Include/IndexCashTrend.mqh` | The cash-hours trend side (the first 30 minutes' range and the session VWAP) behind IndexMomentumMatrix's TODAY and IndexMomentumPanel's today row, so both show the same reading. |
 | `Templates/regular currency pair (clean).tpl` | Chart template that TrendPatternScanner, EngulfingOutsideScanner and OpenAllCharts apply: Bollinger Bands, moving average, CandleCountdown, DailyPivots, StochDivergence and CandleFib, no saved drawings. Not deployed by `deploy.ps1`; the setup kit installs it, or copy it to that terminal's `MQL5\Profiles\Templates`. |
@@ -227,7 +228,7 @@ AUDCHF  ▼ · ▼  ▼       SELL~ 2 ─       ▼       ▼ touch ▼       �
   - **Info line:** `push on` when it works. If it isn't set up, it shows `PUSH NOT SET UP` and one popup says how to fix it.
   - **Limits:** MT5 allows 10 pushes a minute, so busy moments share pushes. The PC and terminal must be running.
   - "Push to your phone" turns it off.
-- **Click a cell** to open that pair on that timeframe with the template of the list the setup is on. Both templates have Bollinger Bands (20), whose middle line is the same 20 SMA, and DailyPivots, which shows the same bias. A chart that's already open is just brought to the front. The tooltip names the template.
+- **Click a cell** to open that pair on that timeframe with the template of the list the setup is on. Both templates have Bollinger Bands (20), whose middle line is the same 20 SMA, and DailyPivots, which shows the same bias. A chart that's already open is just brought to the front. The tooltip names the template. Since 1.57, if MT5 opens the chart with its candle colours crossed (red outlines and turquoise bodies on every candle), SES applies the template again 3 seconds later.
   - **CSM's template** `regular currency pair ltf (clean)` when CSM lists the pair that way (also when FMM does);
   - **FMM's template** `regular currency pair ltf fx (clean)` when only FMM does, and when neither does;
   - one input for each (Fusion only).
