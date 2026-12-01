@@ -74,4 +74,4 @@ Takeaways: TSM beats a plain 200 MA at staying out of noise and off the wrong si
 
 ## Testing a change
 
-No way to run MT5 from here. After `deploy.ps1` (0 errors, 0 warnings in all 5 terminals): add TSMomentum to a chart; the headline shows UPTREND / DOWNTREND / NO TREND; a TrendPatternScanner row opened on that chart shows the same state; alerts fire only on state switches of closed bars.
+No way to run MT5 from here. After `deploy.ps1` (0 errors, 0 warnings in every terminal): add TSMomentum to a chart; the headline shows UPTREND / DOWNTREND / NO TREND; a TrendPatternScanner row opened on that chart shows the same state; alerts fire only on state switches of closed bars.

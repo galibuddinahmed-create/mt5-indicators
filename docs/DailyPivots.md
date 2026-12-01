@@ -128,7 +128,7 @@ Asked for on 2026-10-13: "be able to set the round number distance for every ins
 
 - **Distance** = the gap between two neighbouring lines, as seen on the chart (500 on US30 = 51000 / 51500 / 52000). With the 50s on, every other line is a solid 00 line.
 - Typed in the **Round lines every [ ]** box (bottom row of the corner block, `DPVB_` objects); Enter saves. The grey word after the box says where the value comes from: `auto`, `saved` (blue) or `chart input`.
-- Stored in `%APPDATA%\MetaQuotes\Terminal\Common\Files\DailyPivots_RoundLines.csv` (`FILE_COMMON`), one `symbol,distance` line per instrument after a header line, sorted by symbol. The Common folder is shared by every MT5 terminal on the PC, so one value covers LiteFinance, Ultima, FTMO, Fusion and City Traders Imperium. Keys are exact symbol names, so a broker that calls it `US30.cash` needs its own line.
+- Stored in `%APPDATA%\MetaQuotes\Terminal\Common\Files\DailyPivots_RoundLines.csv` (`FILE_COMMON`), one `symbol,distance` line per instrument after a header line, sorted by symbol. The Common folder is shared by every MT5 terminal on the PC, so one value covers every terminal (only Fusion since 30 Nov 2026). Keys are exact symbol names, so a broker that calls it `US30.cash` needs its own line.
 - Open charts notice a changed file within 2 s (`OnTimer`), including hand edits in Notepad.
 - Why a shared file and not an input list: inputs live per chart, so a list would have to be set again on every chart (or kept in a template), and terminal global variables are per terminal. The file covers every chart and terminal with one entry.
 
@@ -210,7 +210,7 @@ Because the script briefly adds every broker symbol to Market Watch, Market Watc
 
 There is no way to run MT5 from Claude Code, so:
 
-1. `deploy.ps1` (or `-Name DailyPivots -Rebuild`) must report `0 errors, 0 warnings` in all 5 terminals. A changed `Include/RoundNumberStep.mqh` rebuilds DailyPivots and RoundNumberAudit automatically.
+1. `deploy.ps1` (or `-Name DailyPivots -Rebuild`) must report `0 errors, 0 warnings` in every terminal. A changed `Include/RoundNumberStep.mqh` rebuilds DailyPivots and RoundNumberAudit automatically.
 2. Ask the user to remove and re-add DailyPivots on a chart (existing charts keep their old inputs and the old code until re-added or the terminal restarts).
 3. Read the Experts log yourself: `%APPDATA%\MetaQuotes\Terminal\<id>\MQL5\Logs\YYYYMMDD.log` (UTF-16; `iconv -f UTF-16 -t UTF-8`). Expect one line per chart like:
    `DailyPivots round numbers: US30, index, avg daily range 563.03 -> 00 every 100.00, 50 halfway`

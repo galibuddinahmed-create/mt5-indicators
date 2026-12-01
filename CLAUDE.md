@@ -4,7 +4,7 @@ MQL5 indicators for MetaTrader 5. GitHub: https://github.com/galibuddinahmed-cre
 
 ## This folder is the master copy
 
-Copies also live in `Documents` and in `MQL5\Indicators` of 5 MT5 terminals (LiteFinance, Ultima Markets, FTMO, Fusion Markets, City Traders Imperium). Don't edit those; edit here and deploy.
+Copies also live in `Documents` and in `MQL5\Indicators` of the Fusion Markets MT5 terminal. Since 30 Nov 2026 it is the only one: LiteFinance, Ultima Markets, FTMO and City Traders Imperium were uninstalled with their data (Galib's choice), so FTMO-Server4's history is gone too. `deploy.ps1` finds terminals by itself, so a reinstalled one gets the indicators on the next deploy. Don't edit those; edit here and deploy.
 
 ## Making a change
 
