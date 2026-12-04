@@ -46,11 +46,13 @@
 //|   Ledger can show each trade's volatility at entry.               |
 //|   1.11: JP225 and AUS200 left the Indices group with              |
 //|   SmaEngulfScanner 1.56 (FXV_INDICES = SES_INDICES).              |
+//|   1.12: a group's Day gauge stayed empty when MT5 was still       |
+//|   building its M15 bars at the first try; retried 30 s apart now. |
 //|   Design notes: docs/FXVolIndex.md. The rules have a JavaScript   |
 //|   copy in research/fxvol_test/fxv_rules.js: change both.          |
 //+------------------------------------------------------------------+
 #property copyright   "Galib"
-#property version     "1.11"
+#property version     "1.12"
 #property description "FX volatility for the whole market, from the 28 major and minor pairs, in words."
 #property indicator_chart_window
 #property indicator_plots 0
@@ -143,6 +145,7 @@ input double           InpPivWideFrom        = 1.25;          // Wide from this 
 #define G_OIL          4         // WTI and Brent
 #define DAY_DIST       250       // 1.07: completed days the Day gauge ranks today against
 #define DAY_DIST_MIN   60        // ... fewer than this: no Day percentile yet
+#define DD_QUICK       20        // 1.12: tries 30 s apart while a group's M15 history isn't in, then every 10 minutes
 #define NA             -1.0      // no reading (ratios and vols are >= 0)
 #define HIST_HOURS     14        // hours of open slots kept for the strip, the EMA and the slope
 #define STRIP_BARS     12
@@ -274,6 +277,10 @@ int      g_ddGN[NGROUPS];          // ... how many (FX 28's: the Day gauge since
 datetime g_ddGFirst[NGROUPS], g_ddGLast[NGROUPS];
 datetime g_ddCalcDay = 0;
 datetime g_ddTry     = 0;          // local time of the last try
+bool     g_ddPend[NGROUPS];        // 1.12: a member's M15 history was missing or short at the last try
+int      g_ddTries   = 0;          // 1.12: tries since the server day's first
+bool     g_ddLogged  = false;      // 1.12: "Day yardsticks in" printed
+bool     g_ddWarned  = false;      // 1.12: "still loading" printed
 double   g_pvG[NGROUPS * PIV_DAYS];   // 1.10: each group's pivots against their usual, [g * PIV_DAYS + k], k = 0 today's
 datetime g_pvDay[NGROUPS * PIV_DAYS]; // ... the day each pivot is for
 int      g_pvN[NGROUPS];           // ... symbols in today's
@@ -407,6 +414,10 @@ int OnInit()
      }
    ArrayResize(g_gUsual, NGROUPS * 24);
    ArrayInitialize(g_gUsual, NA);
+   ArrayInitialize(g_ddPend, false);       // 1.12
+   g_ddTries  = 0;
+   g_ddLogged = false;
+   g_ddWarned = false;
    g_initTime = TimeLocal();
    EventSetTimer(1);
    Recalc();
@@ -1227,8 +1238,8 @@ void Recalc()
          WriteHistory();          // 1.06: the last write found the file in use
    if(!g_mdOk || DayStart(now) != g_mdCalcDay)
       CalcMarketsDaily(now);      // 1.07: each symbol's week and month
-   if((DayDistShort() && TimeLocal() - g_ddTry >= ((g_ddGN[G_FX] < DAY_DIST_MIN) ? 60 : 600)) || DayStart(now) != g_ddCalcDay)
-      CalcDayDist(now);           // completed days for the Day gauges (1.07 FX 28, 1.08 every group); M15 history retried
+   if((DayDistShort() && TimeLocal() - g_ddTry >= ((g_ddTries < DD_QUICK) ? 30 : 600)) || DayStart(now) != g_ddCalcDay)
+      CalcDayDist(now);           // completed days for the Day gauges (1.07 FX 28, 1.08 every group); M15 history retried (1.12: 30 s)
 
    if(g_nFound == 0)
       g_mode = MODE_NODATA;
@@ -2428,12 +2439,30 @@ bool PivTrend(const double &v[], const int at, double &a, double &b)
 //| DAY_DIST of these. Built from intraday sums, not single D1 bars:  |
 //| against D1 bars today bunched in the middle (research R4, the     |
 //| docs). Once a server day.                                         |
+//| 1.12: MT5 may still be building a symbol's M15 bars when asked    |
+//| (on 4 Dec the SGD, MXN and metal symbols' were built at the       |
+//| second try, and their Day gauges stayed empty until the third,    |
+//| 20 minutes after loading). A symbol with no bars, or whose first  |
+//| bar comes well after the first one asked for, marks its group     |
+//| pending; pending or short groups are retried 30 s later (Recalc), |
+//| only their own symbols, and a group's yardstick is only replaced  |
+//| by one at least as long.                                          |
 //+------------------------------------------------------------------+
 void CalcDayDist(const datetime now)
   {
    g_ddTry = TimeLocal();
    datetime today = DayStart(now);
    datetime from  = today - (datetime)((DAY_DIST + 30) * 7 / 5 + 7) * 86400;
+   bool     newDay = (today != g_ddCalcDay);
+   if(newDay)
+      g_ddTries = 0;
+   bool     want[NGROUPS];
+   for(int g = 0; g < NGROUPS; g++)
+     {
+      want[g] = newDay || g_ddPend[g] || g_ddGN[g] < DAY_DIST_MIN;
+      if(want[g])
+         g_ddPend[g] = false;
+     }
    int      dDay[];                               // per symbol, flattened: day numbers ...
    double   dRat[];                               // ... and day ratios
    int      start[MAX_SYM], len[MAX_SYM];
@@ -2441,10 +2470,15 @@ void CalcDayDist(const datetime now)
    ArrayInitialize(len, 0);
    for(int p = 0; p < g_nSym; p++)                // 1.08: every symbol, for every group's Day gauge
      {
-      if(!g_p[p].found)
+      if(!g_p[p].found || !want[g_p[p].grp])
          continue;
       MqlRates r[];
       int got = CopyRates(g_p[p].sym, PERIOD_M15, from, today - 1, r);
+      // 1.12: still loading? (its history may really start later: the terminal's first date)
+      datetime first = (datetime)SeriesInfoInteger(g_p[p].sym, PERIOD_M15, SERIES_TERMINAL_FIRSTDATE);
+      datetime base  = (first > from) ? first : from;
+      if(got <= 0 || r[0].time > base + 7 * 86400)
+         g_ddPend[g_p[p].grp] = true;
       if(got <= 0)
          continue;
       // RS per server day (weekdays)
@@ -2491,18 +2525,53 @@ void CalcDayDist(const datetime now)
    g_ddCalcDay = today;
    ArrayResize(g_ddG, NGROUPS * DAY_DIST);
    for(int g = 0; g < NGROUPS; g++)
-      GroupDayDist(g, dDay, dRat, start, len);
+      if(want[g])
+         GroupDayDist(g, dDay, dRat, start, len);
+   g_ddTries++;
+   DayDistLog();
+  }
+//+------------------------------------------------------------------+
+//| 1.12: one line when every group's Day yardstick is in, and one if |
+//| some still aren't after the quick tries. Once per load.           |
+//+------------------------------------------------------------------+
+void DayDistLog()
+  {
+   bool isShort = DayDistShort();
+   if(isShort && (g_ddWarned || g_ddTries < DD_QUICK))
+      return;
+   if(!isShort && g_ddLogged)
+      return;
+   string s = "";
+   for(int g = 0; g < NGROUPS; g++)
+     {
+      if(((g == G_FX) ? g_nFound : g_gFound[g]) == 0)
+         continue;
+      s += StringFormat("%s%s %d%s", (s == "") ? "" : ", ", g_gTitle[g], g_ddGN[g],
+                        g_ddPend[g] ? " (loading)" : "");
+     }
+   if(isShort)
+     {
+      g_ddWarned = true;
+      PrintFormat("FXV: Day gauges' M15 history still not all in after %d tries, now every 10 minutes: %s days", g_ddTries, s);
+     }
+   else
+     {
+      g_ddLogged = true;
+      PrintFormat("FXV: Day gauges' M15 history in after %d tries (%ds after loading): %s days",
+                  g_ddTries, (int)(TimeLocal() - g_initTime), s);
+     }
   }
 //+------------------------------------------------------------------+
 //| 1.08: one group's completed days: on each date any member has,    |
 //| the median of its members' day ratios (gold's crosses folded into |
 //| one, as GroupMedian), when at least half its members have one.    |
 //| FX 28's is 1.07's (the median of the pairs). The last DAY_DIST    |
-//| go into g_ddG[g * DAY_DIST ..], oldest first.                     |
+//| go into g_ddG[g * DAY_DIST ..], oldest first. 1.12: only when     |
+//| they are at least as many as the group already has (a retry that  |
+//| finds the bars still loading keeps the last good yardstick).      |
 //+------------------------------------------------------------------+
 void GroupDayDist(const int g, const int &dDay[], const double &dRat[], const int &start[], const int &len[])
   {
-   g_ddGN[g] = 0;
    int dates[];
    int nDates = 0, nMem = 0;
    bool gold = false;
@@ -2565,6 +2634,8 @@ void GroupDayDist(const int g, const int &dDay[], const double &dRat[], const in
       out[no++] = MedianOf(v, m);
      }
    int keep = MathMin(no, DAY_DIST);
+   if(keep == 0 || keep < g_ddGN[g])
+      return;
    for(int i = 0; i < keep; i++)
       g_ddG[g * DAY_DIST + i] = out[no - keep + i];
    g_ddGN[g] = keep;
@@ -2599,11 +2670,12 @@ double GroupDayPct(const int g)
 double DayPct() { return(GroupDayPct(G_FX)); }
 //+------------------------------------------------------------------+
 //| 1.08: a group with symbols still lacks its DAY_DIST_MIN days.     |
+//| 1.12: or one of its symbols' M15 history was still loading.       |
 //+------------------------------------------------------------------+
 bool DayDistShort()
   {
    for(int g = 0; g < NGROUPS; g++)
-      if(((g == G_FX) ? g_nFound : g_gFound[g]) > 0 && g_ddGN[g] < DAY_DIST_MIN)
+      if(((g == G_FX) ? g_nFound : g_gFound[g]) > 0 && (g_ddGN[g] < DAY_DIST_MIN || g_ddPend[g]))
          return(true);
    return(false);
   }

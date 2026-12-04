@@ -1,6 +1,8 @@
 # FXVolIndex: design and maintenance notes
 
-Current version: **1.11**, object prefix `FXV_`. One file, `FXVolIndex.mq5`; it includes `Include/IndexSessions.mqh` for its string and date helpers, and since 1.07 for the index and oil aliases.
+Current version: **1.12**, object prefix `FXV_`. One file, `FXVolIndex.mq5`; it includes `Include/IndexSessions.mqh` for its string and date helpers, and since 1.07 for the index and oil aliases.
+
+1.12 fixes Day gauges that stayed empty for up to 20 minutes after MT5 restarted: MT5 was still building some symbols' M15 bars when asked, and the next try came 10 minutes later ([Group sections](#group-sections-108-and-group-boxes)).
 
 1.10 adds a Pivots row to every section (Galib's request): how wide today's S3 to R3 of DailyPivots is against its usual, and whether the pivots are expanding or contracting ([Pivots](#pivots-110)).
 
@@ -289,6 +291,7 @@ Each group gets FX 28's section (`GroupSection`, `GaugeRowN`): a header with the
   - **Reading:** the group's today so far, the median of its symbols' `PairToday` at the group's newest open slot.
   - **Rank:** among its own last 250 completed days (`GroupDayPct`). On each date the median of its symbols' day ratios, each an M15 Rogers-Satchell sum against that symbol's 20 days before, with gold folded and at least half the group present (`CalcDayDist`, `GroupDayDist`).
   - **Other states:** `Closed` when the group has had no open slot for an hour, and `Too early to tell` in the first 2 hours of the server day. Until 60 days are in, it shows the ratio's word and figure (`Busy day`, `1.31x`).
+  - **Loading (1.12):** a symbol with no M15 bars, or whose first bar comes more than 7 days after the first one asked for (or after `SERIES_TERMINAL_FIRSTDATE`), marks its group as still loading. Loading or short groups are retried 30 s apart (Recalc runs 5 s and 60 s into each M5 bar), only their own symbols, for `DD_QUICK` (20) tries, then every 10 minutes. A retry keeps the group's yardstick unless it gets at least as many days. Until 1.11 a short group was retried every 10 minutes (FX 28 every minute). On 4 Dec, after a restart, MT5 built the SGD, MXN and metal M15 bars at the second try (their `M15.hc` files were rewritten that second), so their Day rows stayed empty for 20 minutes, Indices and Oil for 10. The log says when every group is in (`DayDistLog`).
   - **Checked:** research R4 checked this yardstick on FX 28. The groups use the same method, not checked separately.
 - **Week / Month:** the median of its symbols' 5-day / 20-day percentiles in their own year (`SymDaily`, `GroupMedian`).
 - **Clicks:** the header or any of its rows opens the group's box. FX 28's header opens its currencies; its rows keep the DAY / WEEK / MONTH boxes.
@@ -605,7 +608,7 @@ Clicking a row opens its box under the panel at the same width. When it doesn't 
 | `ResolveIndexSym`, `AddCand`, `ExtraGroup` | 1.07: the other groups' symbols (index and oil lookup from SesCompanion) |
 | `BuildMarkets`, `HourStates`, `SymUsual`, `GroupMedian` | 1.07: the groups' open slots, each symbol's hours, now, today and usual day, the group medians |
 | `CalcMarketsDaily`, `SymDaily` | 1.07: each symbol's 5-day and 20-day vol and ranks, the groups' week and month |
-| `CalcDayDist`, `GroupDayDist`, `GroupDayPct`, `DayPct`, `DayDistShort` | the Day gauges' yardsticks (M15 sums) and today's rank: FX 28 (1.07), every group (1.08) |
+| `CalcDayDist`, `GroupDayDist`, `GroupDayPct`, `DayPct`, `DayDistShort`, `DayDistLog` | the Day gauges' yardsticks (M15 sums) and today's rank: FX 28 (1.07), every group (1.08); retries while a group's M15 bars are loading, and the log line (1.12) |
 | `GaugeRow`, `GaugeRowN`, `GroupSection`, `GroupListed`, `CellToday`, `CellPct`, `GaugeWord`, `DayWord`, `CellLevel`, `CellBucket`, `DetGroup` | gauges (1.07), the groups' sections (1.08), group boxes |
 | `OnPanelClick`, `DetailOf` | clicks (1.03) |
 | `DrawDetail`, `DrawUsualChart`, `BuildDetail`, `DL`, `KV`, `DLWrap`, `Det*` | the detail box and its contents (1.03) |
@@ -651,7 +654,7 @@ The chip compares each hour with the same hour on past days, so it never says wh
    - With `InpDebugLog` on for an hour, the log lines should match `node fxv_replay.js "<dir>" dump=<YYYY-MM-DD>` for the same bars. Run the dump once the terminal has written the new bars to its `M5.hc`, which happens when MT5 closes.
    - Clicking each row opens its box under the panel, another row switches it, and the same row or `×` closes it. In a bottom corner it opens above. The figures match the boxes (1.03).
    - `Common\Files\FXVolIndex\<server>_daily.csv` exists after a restart, and its last row matches the THIS WEEK box (5 days, 20 days, the ratio and the words) and the THIS YEAR rank (1.06). Ledger's Settings → MT5 connection counts its days.
-   - The gauges show markers once the history is in, and the Day gauge shows its rank from 2 hours into the server day. The groups' sections fill one by one (1.08); indices and oil read `Closed` in their breaks (00:00–01:00 MT5). FTMO names the symbols it hasn't got in their group's box (1.07). A detail box that fits neither under nor above the panel opens beside it (1.08).
+   - The gauges show markers once the history is in, and the Day gauge shows its rank from 2 hours into the server day. The groups' sections fill one by one (1.08), all within a few minutes of loading, and the Experts log says `FXV: Day gauges' M15 history in after N tries` with each group at 250 days (1.12); indices and oil read `Closed` in their breaks (00:00–01:00 MT5). FTMO names the symbols it hasn't got in their group's box (1.07). A detail box that fits neither under nor above the panel opens beside it (1.08).
    - Ledger's file is unchanged by 1.07: after a reload, its rows for past dates equal `research/fxvol_test/baseline_1.06/` (saved on 21 Nov 2026 from 1.06).
 5. **Pivots (1.10):** after a change to the Pivots rules (or to DailyPivots' formula or day), change `pivotWidths` / `pivotNow` / `pivotTrend` / `pivotLevel` in `fxv_rules.js` too, rerun `node pivot_width.js "<Fusion history dir>" [day=YYYY-MM-DD]` and `node pivot_dir.js "<dir>"`, and compare with [Pivots](#pivots-110). On a chart: each section's Pivots row reads the same as `pivot_width.js` for that day, once the terminal has written the day before's bar to `Daily.hc` (when MT5 closes). On a pair's chart with DailyPivots in "Last N days" view, its S3 to R3 gaps day by day match that pair's widths in the box (FX 28's box shows currencies, so check a group symbol such as XAUUSD or US500).
 6. **Groups (1.07):** after a change to the groups' measure, rerun `node multi_replay.js` and `node multi_daily.js` (their arguments: `Common\Files\FMM_export\<server>` and `IMM_export\<server>`) and compare with [All markets](#all-markets-107). Keep `FXV_EXTRA` / `FXV_INDICES` / `FXV_OIL` equal to SES's lists.

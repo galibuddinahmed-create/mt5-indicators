@@ -115,6 +115,12 @@ Versions match `#property version` in each `.mq5`.
 
 ## FXVolIndex
 
+### 1.12 (2026-12-04)
+- **Fix: empty Day gauges after a restart.** After MT5 restarted on 4 Dec, the Day rows of the four groups had no marker or rank (`Normal day 0.99x`): Indices and Oil for 10 minutes, SGD · MXN and Metals for 20. MT5 was still building those symbols' M15 bars when the panel asked for its 250-day yardstick, and a group that came up short was asked again only every 10 minutes (the SGD, MXN and metal `M15.hc` files were rebuilt at the second try, 16:40:05, and read at the third).
+- **Now:** a symbol with no M15 bars, or whose first bar comes more than 7 days after the first one asked for (or after the terminal's first date for it), marks its group as still loading. Loading or short groups are retried 30 s apart (in practice 5 s and 60 s into each M5 bar), each try loading only their own symbols, for 20 tries, then every 10 minutes as before. A retry never swaps a group's yardstick for a shorter one.
+- **Log:** one line once every group's history is in (`FXV: Day gauges' M15 history in after N tries ...`, with each group's day count), or one line after 20 tries naming the groups still loading.
+- **Unchanged:** the readings and words, what SmaEngulfScanner reads, and Ledger's daily file.
+
 ### 1.11 (2026-12-01)
 - **JP225 and AUS200 left the Indices group**, with SmaEngulfScanner 1.56 (`FXV_INDICES` = `SES_INDICES`): US500, NAS100, US30, US2000, GER40 and UK100. The FX 28 and the other groups don't change.
 
