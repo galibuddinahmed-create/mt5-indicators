@@ -2,7 +2,7 @@
 
 Everything needed to change this indicator safely: what it does, how each part works, why it works that way, and what to test. User-facing basics are in the [README](../README.md#smaengulfscanner). Version history is in [CHANGELOG.md](../CHANGELOG.md).
 
-Current version: **1.57** (`#property version` in `SmaEngulfScanner.mq5`). Object prefix `SES_`.
+Current version: **1.58** (`#property version` in `SmaEngulfScanner.mq5`). Object prefix `SES_`.
 ## Purpose
 
 Galib trades pullbacks in the direction of the bigger picture. On the BUY side (price above today's pivot point and the 20 SMA higher than 5 candles ago, since 1.26), price pulls back to the 20 SMA (or within a hair of it) and StochDivergence's blue line reaches 20 or below. Then a bullish engulfing closes at or beyond the 78.6% fib level of its own range, with the blue line still below 50 on that candle (1.33). The SELL side is the mirror case, with the blue line at 80 or above, and above 50 on the engulfing candle. The trigger also closes on the trade side of the M30 EMA 200: above it for a BUY, below for a SELL. Once the day has reached DailyPivots' R3 or S3, nothing more on that pair until the next day. The scanner watches for that on the 28 FX pairs, and since 1.40 the SGD pairs and gold:
@@ -31,6 +31,7 @@ Decisions Galib made (2026-10-23):
 | Lists going missing (1.10) | a list counts as off only after a minute without updates, so the PC waking up or CSM / FMM reloading gives no "paused / resumed" notice |
 | Pivot stop (1.09) | no signal on a pair once its day's high has reached DailyPivots' Fibonacci R3 or its low S3, in either direction, until the next day (Galib's rule) |
 | EMA filter (1.11) | a BUY only if the trigger closes above the 200 EMA of the M30 chart, a SELL only below it (Galib's filter). The templates' white Moving Average is that line: 200, Exponential, Close. |
+| Trend straightness filter (1.58) | linear regression `R²` of the last 30 candle closes (`InpTrendR2Bars`) must slope in the trade direction with `R² >= 0.30` (`InpTrendR2Min`) to filter choppy/sideways price action (`InpTrendR2Filter`, on). |
 | Trendline break (1.24) | the panel and every alert say whether the pattern closed through a trendline, weak or strong. "Alert only when the pattern broke a trendline" is off by default, so the same signals alert as before and the forward test stays comparable. |
 | Panel | grid of all 28 pairs × the timeframes turned on |
 | Default timeframes | every MT5 timeframe from M5 to M30: M5, M6, M10, M12, M15, M20, M30 (1.44–1.48 also M3 on the indices only) |
@@ -740,6 +741,8 @@ CSM and FMM open charts with different templates, and the scanner follows the li
 | Daily pivots (1.09) | No signals once the day's high reached R3 or its low S3 (DailyPivots' Fibonacci) | on | either level stops both directions until the next day |
 | EMA filter (1.11) | BUY only if the trigger closes above the EMA, SELL only below it | on | |
 | | EMA period / EMA timeframe | 200 / M30 | MT5's Moving Average, Exponential, Close; period 2–1000 |
+| Trend straightness filter (1.58) | Filter out choppy / sideways price action (`InpTrendR2Filter`) | on | `R²` of closes in trade direction |
+| | Candles for the trend straightness line / Minimum `R²` | 30 / 0.30 | `InpTrendR2Bars` (5–200), `InpTrendR2Min` (0.00–1.00) |
 | Trendline break (1.24) | Alert only when the pattern broke a trendline | off | weak or strong; `InpTlOnly` |
 | | The line starts at least / at most this many candles before the break | 3 / 11 | `InpTlMinBars`, `InpTlMaxBars` |
 | | Wicks that may go through the line before the break | 2 | `InpTlMaxPierce` |
@@ -796,7 +799,7 @@ These don't collide with any other indicator in this repo, so all can run on one
 | Interaction | `OnChartEvent` (mouse move / wheel, chart change, scroll buttons, track, cell click), `TemplateFor`, `ClickText`, `OpenChart`, `TemplatePath`; `TCK_Add`, `TCK_Check`, `TCK_ColoursOk` (1.57, `Include/ChartTemplateCheck.mqh`) |
 | Pairs | `LoadBrokerSymbols`, `TrySymbol`, `ScanSymbol`, `ResolveRow`, `InitRow`, `UseSymbol`, `AddCand`, `ResolveIndexRow` (1.42), `IsOilRow` (1.50), `ParseSymbols` (from `Include/FxMomentumMatrix.mqh`, with its SGD / gold rows since 1.40, XAGUSD since 1.47 and USDMXN / EURMXN since 1.53 (ZAR / MXN in 1.41–1.45), `SES_EXTRA`); `Trim`, `Upper`, `SuffixOk` from `Include/IndexSessions.mqh` |
 | Lists | `ImmCalc`, `ImmState`, `ImmTip`, `IndexListText` (1.42), `TodayMark`, `TodayColor`, `TodayTip`, `ImmTodayNow` (1.43), `InitLists`, `UpdateLists` (1.36; `ReadLists` until 1.35; also FXVolIndex's Today, 1.28), `SesCsm::BuildList` (10 currencies since 1.40), `SesCsm::PairWhy` (1.40), `SesFmm::ListOf`, `CheckLists`, `CheckText` (1.36), `VolBusy` (1.28), `GvOr`, `QuietHourSince`, `VolCaughtUp`, `VolTip` (1.29), `ListBeat`, `ListsUpdatedSince` (1.14), `EligibleCount`, `EligibleText`, `RuleShort` (1.39), `ListValue`, `ListState`, `CsmState`, `FmmState`, `StateText` (1.10; ready / loading since 1.37), `UsesCsm`, `UsesFmm`, `Allowed`, `ListsPaused` (1.10, was `ListsUsable`), `ModeText`, `MissingText`, `CheckPause` |
-| Scanning | `Scan` (daily bars, today's bias and R3 / S3), `BarsNeeded`, `DayPP`, `DayR3S3` (1.09), `PivotExtremeHit` (1.09), `UpdateEma`, `EmaAt`, `EmaSideOk`, `EmaName` (1.11), `EvalCell` (PP, SMA, stochastic and ATR per bar), `SignalAt`, `DirAt`, `StochReached`, `TrendAt`, `Touched` (with the tolerance), `ClosePct` |
+| Scanning | `Scan` (daily bars, today's bias and R3 / S3), `BarsNeeded`, `DayPP`, `DayR3S3` (1.09), `PivotExtremeHit` (1.09), `UpdateEma`, `EmaAt`, `EmaSideOk`, `EmaName` (1.11), `EvalCell` (PP, SMA, stochastic and ATR per bar), `SignalAt`, `DirAt`, `StochReached`, `TrendAt`, `TrendR2At`, `TrendR2Ok` (1.58), `Touched` (with the tolerance), `ClosePct` |
 | Triggers (CandleSetups port) | `BodyPct`, `InBody`, `CloseTop`, `CloseBot`, `PatternsAt`, `EngulfOf`, `IndecisionAt` (1.07), `PatternText`, `TriggerText` (1.07), `DirText`, `TolText` |
 | Trigger and Bollinger rules (1.07) | `TriggerAt`, `BandInvalid`, `PatternPip` (1.48: the index rows' pip) |
 | Trendline break (1.24) | `TlBreakAt`, `TlWick`, `TlMark`, `TlText`, `TlShort`, `TlTip`, `Notifies` |

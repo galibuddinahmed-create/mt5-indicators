@@ -76,6 +76,9 @@
 //|  1.57: a chart opened from the grid is checked 3 s later; when   |
 //|  MT5 has crossed its candle colours, the template is applied     |
 //|  once more (Include/ChartTemplateCheck.mqh).                     |
+//|  1.58: trend straightness filter (InpTrendR2Filter, 30-bar       |
+//|  linear regression R^2 in the trade direction >= 0.30) to skip   |
+//|  choppy/sideways price action.                                   |
 //|  Pivot stop (1.09): no signal once the day's high reached its    |
 //|  Fibonacci R3 or its low its S3 (DailyPivots' levels).           |
 //|  EMA filter (1.11): a BUY's trigger closes above the M30 EMA 200 |
@@ -121,8 +124,8 @@
 //|  Design notes: docs/SmaEngulfScanner.md.                         |
 //+------------------------------------------------------------------+
 #property copyright   "Galib"
-#property version     "1.57"
-#define   SES_VERSION   "1.57"   // keep equal to #property version: the heartbeat tells Ledger which copy runs
+#property version     "1.58"
+#define   SES_VERSION   "1.58"   // keep equal to #property version: the heartbeat tells Ledger which copy runs
 #property description "The 28 FX pairs, the SGD pairs, gold, silver, the MXN pairs and IMM's indices on the timeframes you pick: pullbacks to the SMA 20, then an engulfing or outside bar"
 #property description "in the daily bias' direction (CandleSetups' rules), with StochDivergence's blue line at or below 20 (BUY) /"
 #property description "at or above 80 (SELL), and below / above 50 on the signal candle. Alerts on a new one, optionally"
@@ -260,6 +263,11 @@ input group "EMA filter"
 input bool            InpEmaFilter = true;       // BUY only if the trigger closes above the EMA, SELL only below it
 input int             InpEmaPeriod = 200;        // EMA period (MT5's Moving Average: Exponential, Close)
 input ENUM_TIMEFRAMES InpEmaTf     = PERIOD_M30; // EMA timeframe
+
+input group "Trend straightness filter (chop filter, 1.58)"
+input bool   InpTrendR2Filter = true;      // Filter out choppy / sideways price action (R^2 of closes in trade direction)
+input int    InpTrendR2Bars   = 30;        // Candles for the trend straightness line (R^2)
+input double InpTrendR2Min    = 0.30;      // Minimum R^2 in trade direction (0.00-1.00; higher = cleaner trend)
 
 input group "Trendline break (the line against the trade, as Galib draws it)"
 input bool   InpTlOnly       = false;    // Alert only when the pattern broke a trendline (weak or strong)
@@ -576,6 +584,7 @@ struct Cell
    int               slope;     // SMA slope on the last closed candle: +1 up, -1 down, 0 flat
    double            sma;       // SMA on the last closed candle
    double            sto;       // stochastic main line on the last closed candle
+   double            r2;        // signed R^2 on the last closed candle in trend's direction (1.58)
    int               sigDir;    // CELL_SIGNAL: +1 BUY, -1 SELL
    int               sigAge;    // candles closed since the signal candle
    datetime          sigTime;   // signal candle's open time
@@ -586,6 +595,7 @@ struct Cell
    double            sigClose;  // where the trigger closed in its range, % from its low (BUY) / high (SELL)
    int               sigMid;    // indecision candles between the engulfed candle and the engulfing (0-2)
    double            sigEma;    // the EMA filter's line when the signal closed, 0 = filter off
+   double            sigR2;     // signed R^2 on the signal candle in sigDir's direction (1.58)
    double            sigPx, sigHi, sigLo; // the signal candle's close, high and low
    int               tlState;   // trendline break in the pattern (1.24): TL_NONE / TL_WEAK / TL_STRONG
    int               tlBars;    // candles from the line's start to the break
@@ -728,6 +738,11 @@ int OnInit()
    if(InpEmaFilter && (InpEmaPeriod < 2 || InpEmaPeriod > 1000 || PeriodSeconds(InpEmaTf) <= 0))
      {
       Print("SmaEngulfScanner: EMA period 2 to 1000, and a valid EMA timeframe.");
+      return(INIT_PARAMETERS_INCORRECT);
+     }
+   if(InpTrendR2Filter && (InpTrendR2Bars < 5 || InpTrendR2Bars > 200 || InpTrendR2Min < 0.0 || InpTrendR2Min > 1.0))
+     {
+      Print("SmaEngulfScanner: trend straightness candles 5 to 200, and minimum R^2 0.00 to 1.00.");
       return(INIT_PARAMETERS_INCORRECT);
      }
    if(InpStochK < 1 || InpStochSlowing < 1 || InpStochBars < 1
@@ -2258,7 +2273,8 @@ int BarsNeeded()
    int atr   = InpShowBars + touch + TOUCH_ATR;
    int ind   = InpShowBars + InpMaxMiddle + MathMax(PB_ClearBars, HM_MinTrendBars) + 2;
    int tl    = InpShowBars + InpMaxMiddle + InpTlMaxBars + 3;   // 1.24: the line's start and the 2 candles before it
-   return(MathMax(MathMax(MathMax(sma, sto), MathMax(atr, ind)), tl));
+   int r2    = InpTrendR2Filter ? (InpShowBars + InpTrendR2Bars + 1) : 0;
+   return(MathMax(MathMax(MathMax(sma, sto), MathMax(atr, ind)), MathMax(tl, r2)));
   }
 
 //+------------------------------------------------------------------+
@@ -2474,6 +2490,7 @@ void EvalCell(const PairRow &pr, const ENUM_TIMEFRAMES tf, const MqlRates &r[], 
    c.slope   = TrendAt(sma, last);
    c.sma     = sma[last];
    c.sto     = sto[last];
+   c.r2      = (c.trend != 0) ? TrendR2At(r, last, c.trend, InpTrendR2Bars) : 0.0;
    c.sigDir  = 0;
    c.sigAge  = 0;
    c.sigTime = 0;
@@ -2484,6 +2501,7 @@ void EvalCell(const PairRow &pr, const ENUM_TIMEFRAMES tf, const MqlRates &r[], 
    c.sigClose = 0.0;
    c.sigMid  = 0;
    c.sigEma  = 0.0;
+   c.sigR2   = 0.0;
    c.sigPx   = 0.0;
    c.sigHi   = 0.0;
    c.sigLo   = 0.0;
@@ -2500,12 +2518,14 @@ void EvalCell(const PairRow &pr, const ENUM_TIMEFRAMES tf, const MqlRates &r[], 
      {
       int    i = n - 1 - s;
       int    kind = 0, mid = 0;
-      double stoX = 0.0, emaX = 0.0;
+      double stoX = 0.0, emaX = 0.0, r2X = 0.0;
       int    dir = SignalAt(r, sma, sto, pp, atr, i, PatternPip(pr, r[i].close), kind, mid, stoX);
       if(dir != 0 && InpPivotStop && PivotExtremeHit(pr, tf, r[i].time, d1, nd))
          dir = 0;                            // the day had already reached R3 / S3 by this candle
       if(dir != 0 && !EmaSideOk(pr, r[i].time + PeriodSeconds(tf), r[i].close, dir, emaX))
          dir = 0;                            // closed on the wrong side of the M30 EMA 200
+      if(dir != 0 && !TrendR2Ok(r, i, dir, r2X))
+         dir = 0;                            // choppy / sideways price action (1.58)
       if(dir != 0)
         {
          c.state   = CELL_SIGNAL;
@@ -2519,6 +2539,7 @@ void EvalCell(const PairRow &pr, const ENUM_TIMEFRAMES tf, const MqlRates &r[], 
          c.sigClose = ClosePct(r[i], dir);
          c.sigMid  = mid;
          c.sigEma  = emaX;
+         c.sigR2   = r2X;
          c.sigPx   = r[i].close;
          c.sigHi   = r[i].high;
          c.sigLo   = r[i].low;
@@ -2533,9 +2554,10 @@ void EvalCell(const PairRow &pr, const ENUM_TIMEFRAMES tf, const MqlRates &r[], 
    // touch: everything but the trigger is in place (direction, SMA
    // touched, the stochastic beyond its level, price on the trade side
    // of the EMA), so a trigger closing on the forming candle would count
-   double stoNow = 0.0, emaNow = 0.0;
+   double stoNow = 0.0, emaNow = 0.0, r2Now = 0.0;
    if(c.trend != 0 && !(InpPivotStop && pr.extHit)
       && EmaSideOk(pr, r[n - 1].time + PeriodSeconds(tf), r[n - 1].close, c.trend, emaNow)
+      && TrendR2Ok(r, n - 1, c.trend, r2Now)
       && StochReached(sto, n - 1, c.trend, InpStochBars, stoNow))
       for(int s = 0; s < InpTouchBars; s++)
          if(Touched(r, sma, atr, n - 1 - s, c.trend))
@@ -2803,6 +2825,47 @@ int TrendAt(const double &sma[], const int i)
    if(now < before)
       return(-1);
    return(0);
+  }
+
+//+------------------------------------------------------------------+
+//| Signed R^2 of closes over `bars` ending at bar i, in direction   |
+//| `dir` (1.58): +R^2 when the regression line slopes with the      |
+//| trade, -R^2 when against it, 0 when flat or insufficient bars.   |
+//+------------------------------------------------------------------+
+double TrendR2At(const MqlRates &r[], const int i, const int dir, const int bars)
+  {
+   if(dir == 0 || bars < 3 || i < bars - 1)
+      return(0.0);
+   double base = r[i - bars + 1].close;
+   double sx = 0.0, sy = 0.0, sxx = 0.0, sxy = 0.0, syy = 0.0;
+   for(int j = 0; j < bars; j++)
+     {
+      double x = (double)j;
+      double y = r[i - bars + 1 + j].close - base;
+      sx  += x;
+      sy  += y;
+      sxx += x * x;
+      sxy += x * y;
+      syy += y * y;
+     }
+   double num  = (double)bars * sxy - sx * sy;
+   double denX = (double)bars * sxx - sx * sx;
+   double denY = (double)bars * syy - sy * sy;
+   if(denX <= 0.0 || denY <= 0.0)
+      return(0.0);
+   double corr = num / MathSqrt(denX * denY);
+   double r2   = corr * corr;
+   return((dir * corr >= 0.0) ? r2 : -r2);
+  }
+
+//+------------------------------------------------------------------+
+// true when trend straightness filter is off or R^2 >= InpTrendR2Min
+bool TrendR2Ok(const MqlRates &r[], const int i, const int dir, double &r2Val)
+  {
+   r2Val = TrendR2At(r, i, dir, InpTrendR2Bars);
+   if(!InpTrendR2Filter)
+      return(true);
+   return(r2Val >= InpTrendR2Min - 1e-9);
   }
 
 //+------------------------------------------------------------------+
@@ -4336,6 +4399,8 @@ string CellTip(const int p, const int t)
       if(InpEmaFilter)
          s += StringFormat(" and %s the %s (%s)", dir > 0 ? "above" : "below", EmaName(),
                            DoubleToString(g_cells[k].sigEma, g_rows[p].digits));
+      if(InpTrendR2Filter)
+         s += StringFormat(", trend R2 %.2f", g_cells[k].sigR2);
       s += ", " + (age == 0 ? "the last closed candle" : IntegerToString(age) + " candle" + (age == 1 ? "" : "s") + " ago")
            + ". " + TlTip(g_cells[k], g_rows[p].digits) + " Now " + now + ".";
       if(g_rows[p].isIndex)                     // 1.42
@@ -4358,16 +4423,22 @@ string CellTip(const int p, const int t)
                                  + (InpStochSigSide ? StringFormat(" and is %s %.0f now", g_cells[k].trend > 0 ? "below" : "above",
                                                                    InpStochMid) : "") : "")
              + (InpEmaFilter ? ", price " + (g_cells[k].trend > 0 ? "above" : "below") + " the " + EmaName() : "")
+             + (InpTrendR2Filter ? StringFormat(", trend R2 %.2f", g_cells[k].r2) : "")
              + ": a " + (g_cells[k].trend > 0 ? "bullish" : "bearish")
              + (InpOutsideTrigger ? " engulfing or outside bar" : " engulfing") + " closing on this candle would signal" + click);
    if(g_cells[k].trend == 0)
       return(pre + "no direction (" + DirRuleText() + "). Now " + now + click);
    if(InpPivotStop && g_rows[p].extHit)
       return(pre + "R3 / S3 already hit today: no new signals until tomorrow. Now " + now + click);
-   if(InpEmaFilter && g_rows[p].emaSide != 0 && g_rows[p].emaSide != g_cells[k].trend)
+   if(InpEmaFilter && g_cells[k].trend != 0 && g_rows[p].emaSide != 0 && g_rows[p].emaSide != g_cells[k].trend)
       return(pre + "direction " + (g_cells[k].trend > 0 ? "BUY" : "SELL") + ", but price is "
              + (g_rows[p].emaSide > 0 ? "above" : "below") + " the " + EmaName() + ": no "
              + (g_cells[k].trend > 0 ? "BUYs" : "SELLs") + " now. Now " + now + click);
+   if(InpTrendR2Filter && g_cells[k].r2 < InpTrendR2Min - 1e-9)
+      return(pre + "direction " + (g_cells[k].trend > 0 ? "BUY" : "SELL")
+             + StringFormat(", but choppy (trend R2 %.2f, need %.2f): no %s now. Now ",
+                            g_cells[k].r2, InpTrendR2Min, g_cells[k].trend > 0 ? "BUYs" : "SELLs")
+             + now + click);
    return(pre + "direction " + (g_cells[k].trend > 0 ? "BUY" : "SELL") + ", no setup. Now " + now + click);
   }
 

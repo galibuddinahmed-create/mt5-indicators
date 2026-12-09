@@ -243,6 +243,13 @@ Versions match `#property version` in each `.mq5`.
 
 ## SmaEngulfScanner
 
+### 1.58 (2026-12-09)
+- **Trend straightness filter (`R²`, Galib's request):** skips signals and `touch` states during choppy/sideways price action where candles oscillate back and forth across a flat SMA. Fits a straight line through the last `InpTrendR2Bars` (30) closes ending on the signal candle; the line must slope in the trade's direction with `R² >= InpTrendR2Min` (`0.30`, `InpTrendR2Filter` on by default). `TrendR2At` / `TrendR2Ok`, shown in the cell tooltip.
+- **Tested on Galib's trades and logged setups:**
+  - Keeps yesterday's clean `NZDCHF M10` winner (`R² = 0.62`) and filters out the choppy `NZDCHF M6` loser (`R² = 0.21`).
+  - Across his 96 `trend continuation` trades from 13 Nov – 8 Dec 2026: catches 8 of the 12 visually choppy trades (with 3/80 clean false positives); filtered (`n = 12`) averaged `+0.002R` (50.0% WR) vs kept (`n = 84`) `+0.272R` (63.1% WR).
+  - Across all 293 logged `SmaEngulfScanner` setups in Ledger (using Ledger's 1:1 what-if rule): filtered (`n = 65`) averaged `-0.231R` vs kept (`n = 228`) `+0.044R` (gap `+0.275R`, 95% CI `[0.00, +0.56]`), and blocks 35% of alerts manually rejected as "Didn't like the chart" vs 13% of taken setups.
+
 ### 1.57 (2026-12-01)
 - **Charts opened from the grid are checked:** MT5 now and then applies a template to a brand-new chart with two candle colours crossed: on 1 December an AUDCAD M6 chart opened from the grid had red outlines and turquoise bodies on every candle (Bar up and Bear candle swapped), although the template, the saved charts and every other template say turquoise up and red down, and the indicators had all loaded. Nothing in the indicators sets chart colours. Now, 3 s after SES opens a chart, it compares each candle's body and outline colours (the click-to-open templates give them one colour per direction); when they differ, it applies the template once more. If they are still crossed after that, an Experts-log line says so. New include `Include/ChartTemplateCheck.mqh`.
 - No rule, alert or list changes.
