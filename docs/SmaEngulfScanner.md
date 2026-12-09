@@ -2,7 +2,7 @@
 
 Everything needed to change this indicator safely: what it does, how each part works, why it works that way, and what to test. User-facing basics are in the [README](../README.md#smaengulfscanner). Version history is in [CHANGELOG.md](../CHANGELOG.md).
 
-Current version: **1.61** (`#property version` in `SmaEngulfScanner.mq5`). Object prefix `SES_`.
+Current version: **1.62** (`#property version` in `SmaEngulfScanner.mq5`). Object prefix `SES_`.
 ## Purpose
 
 Galib trades pullbacks in the direction of the bigger picture. On the BUY side (price above today's pivot point and the 20 SMA higher than 5 candles ago, since 1.26), price pulls back to the 20 SMA (or within a hair of it) and StochDivergence's blue line reaches 20 or below. Then a bullish engulfing closes at or beyond the 78.6% fib level of its own range, with the blue line still below 50 on that candle (1.33). The SELL side is the mirror case, with the blue line at 80 or above, and above 50 on the engulfing candle. The trigger also closes on the trade side of the M30 EMA 200: above it for a BUY, below for a SELL. Once the day has reached DailyPivots' R3 or S3, nothing more on that pair until the next day. The scanner watches for that on the 28 FX pairs, and since 1.40 the SGD pairs and gold:
@@ -34,6 +34,7 @@ Decisions Galib made (2026-10-23):
 | Trend straightness filter (1.58) | linear regression `R²` of the last 30 candle closes (`InpTrendR2Bars`) must slope in the trade direction with `R² >= 0.30` (`InpTrendR2Min`) to filter choppy/sideways price action (`InpTrendR2Filter`, on). |
 | Pullback & trend quality filters (1.59) | four toggleable filters (all on by default, Galib's request): A) room to prior 20-bar swing ≥ `0.80R` (`InpSwingRoomFilter`), B) trigger candle range ≤ `1.50 × ATR(14)` (`InpMaxTriggerFilter`), C) prior 15 bars reached ≥ `2.0 SD` trend-side Bollinger Band (`InpOuterBandFilter`), D) close ≥ `3.0` entry ATRs past M30 EMA 200 (`InpEmaClearFilter`). |
 | Built-in CSM & FMM synced (1.60) | synced `SesCsm` (`InpMinRawSd = 0.50`, dampening quiet days) to CSM 3.40 and `SesFmm` (`M15 + H1`, reducing CSM overlap) to FxMomentumMatrix_H1 1.17. |
+| Dashboard redesign (1.62) | smart active-first row sorting (`InpSmartSort`), clickable `[Eligible]` / `[All]` header toggle (`InpEligibleOnly`), Recent Alerts strip (last 3 session alerts, click-to-open), `GAP` column (CSM spread / IMM VALUE), shaded header + accent bar, zebra rows, status pills, and tinted `BUY`/`SELL`/`touch` cell pills. |
 | Trendline break (1.24) | the panel and every alert say whether the pattern closed through a trendline, weak or strong. "Alert only when the pattern broke a trendline" is off by default, so the same signals alert as before and the forward test stays comparable. |
 | Panel | grid of all 28 pairs × the timeframes turned on |
 | Default timeframes | every MT5 timeframe from M5 to M30: M5, M6, M10, M12, M15, M20, M30 (1.44–1.48 also M3 on the indices only) |
@@ -653,24 +654,26 @@ MT5's `SendNotification` sends a push to the MT5 app of the MetaQuotes ID entere
 ## Panel
 
 ```
-SMA20 ENGULF + STO 20/80  |  28 pairs x 7 TF  |  2 buy  1 sell
-Eligible: 6/28 pairs, on both lists  |  CSM ready  |  FMM ready
-Scan 09:41:05  |  push on  |  click a cell to open
-PAIR    D C F  M5      M6      M10     M12     M15     M20     M30
-AUDCAD  ▲ ▲ ▲  BUY+    ·       ▲ touch ·       ·       ·       ·
-AUDCHF  ▼ · ▼  ·       SELL~ 2 ·       ·       ▼ touch ·       ·
-AUDJPY  ▲ · ·  ·       ·       ·       ·       ·       ·       ·
-...
-+ strong ~ weak TL break | n candles ago | touch: SMA20 | D C F
+▎ SMA20 ENGULF v1.62   2 BUY                   [Eligible 9] [All 49]
+▎ [CSM list] [alerts till 19:00] [Push ON] [Ledger OK]   Scan 09:41:05
+────────────────────────────────────────────────────────────────────────
+LAST 14:35 GBPCHF M5  BUY+  C+F · R2 0.68 · gap +1.8             OPEN ›
+────────────────────────────────────────────────────────────────────────
+PAIR    D C F   GAP  M5      M6      M10     M12     M15     M20     M30
+AUDCAD  ▲ ▲ ▲  +1.8  [BUY+]  ·       [▲touch]·       ·       ·       ·
+AUDCHF  ▼ ▼ ·  -1.4  ·       [SELL~2]·       ·       ·       ·       ·
+──── INDICES & OIL  (C = TODAY · F = IMM) ──────────────────────────────
+NAS100  ▲ ▲ ▲  +1.2  ·       ·       ·       ·       ·       ·       ·
+────────────────────────────────────────────────────────────────────────
++ strong ~ weak TL | n bars ago | touch: SMA20 | GAP: CSM spread (IMM on idx)
 ```
 
 | Part | Detail |
 |---|---|
-| Header | SMA period, `+ STO 20/80` while the stochastic filter is on, pairs × timeframes (the eligible pairs in 1.38 only), the BUY / SELL count the lists allow. Tooltip: the direction rule, the trigger and its close rule, the touch tolerance and the stochastic settings. |
-| Lists line | `Eligible: 6/28 pairs, on both lists` (1.39, BandReversalScanner 1.01's layout; `Alerts: CSM and FMM lists (built in)` in 1.37–1.38), then each list's state, `ready` / `loading` / `off` (1.37; `live` / `wait` / `off` 1.10–1.36; amber when a list the mode needs is off). Eligible (`EligibleCount`): a pair found at the broker that the list mode lets alert now, at least one way (`Allowed`), the bright names; with Both, `C` and `F` show the same arrow. `?` while a list the mode uses is loading. The words after it name the mode (`RuleShort`: on both lists / on either list / on the CSM list / on the FMM list). With All pairs the line says the lists are ignored. Tooltip: the eligible pairs (`EligibleText`: `AUDCAD (BUY only)`, ...), the rule, what each word means and the list check's totals |
-| Info | last scan (local time), history still loading, `push on` / `PUSH NOT SET UP` (amber; tooltip: the fix), "click a cell to open" |
-| Index rows (1.42, 1.43) | after the pairs. `C` is IMM's TODAY since 1.43 (▲ UP, ▼ DOWN, · mixed, `?` opening range forming or M1 bars loading, `-` cash session closed; `TodayMark`, with IMM's own tooltip in `TodayTip`); in 1.42 it was a dim `-`. `F` is IMM's momentum, ▲ / ▼ / · / `?` with its VALUE in the tooltip (`ImmTip`). A signal cell's tooltip says which of the two disagrees (`ImmTodayNow`). The header and the lists line say symbols instead of pairs; the lists line adds `IMM loading` / `IMM off` only while IMM isn't ready, so it stays short. The name tooltip shows the cash session. |
-| Columns | PAIR (8), D (2), C (2), F (3), one 8-character column per timeframe: 70 characters with 7 timeframes, 78 with the indices' M3 (on by default in 1.44–1.48) |
+| Header (1.62) | Bold title + version (`SMA20 ENGULF v1.62`), allowed BUY/SELL counts, clickable `[Eligible n]` / `[All N]` view toggle pills, compact color-coded status pills (`CSM list`, session window, `Push`, `Ledger`), and right-aligned `Scan` time. |
+| Recent Alerts (1.62) | Last 3 alerts fired this session with time, symbol, TF, `BUY`/`SELL`, `C+F`/`C`/`F` list agreement, `R²`, and `GAP`/`VALUE`. Click any alert row to open that exact chart & timeframe. |
+| Smart Sort & Dividers (1.62) | Floats active `BUY`/`SELL` signals first, then `touch` pullbacks, then eligible symbols sorted by `|GAP|`, separated into FX/Extras, `INDICES & OIL`, and `NOT ON LIST` (`[All]` mode). |
+| Columns (1.62) | PAIR (8), D (2), C (2), F (2), GAP (6, CSM spread or IMM VALUE), one 8-character column per timeframe (75+ characters with 7 TFs). |
 | Colours | BUY lime on the last closed candle, sea green after; SELL tomato, then salmon; touch amber; D / C / F green ▲, red ▼; grey = not allowed by the lists, no trendline break with `InpTlOnly` on, no setup, loading, and the D mark once today reached R3 / S3 (1.09) or while the bid is on the other side of the M30 EMA 200 from the bias (1.11). C / F `?`: grey while that list waits, amber when it's off. With Both or the SMA slope rule, the arrows in the cells are dim green / red. |
 | Tooltips | pair: broker symbol (or the names tried); D: BULLISH / BEARISH, today's PP and R3 / S3, and whether they were hit, the M30 EMA 200 and which side the price is on; C / F: what the list says; cell: the state, the trigger, its day's PP, the SMA and its slope, the stochastic (and since 1.33 its value on the signal candle), the M30 EMA 200 at its close, the signal candle's time, the trendline break (`TlTip`), whether it's on the lists |
 | Click | a timeframe cell opens that pair / timeframe; the pair name (or D / C / F) opens the first timeframe. A chart that's already open is brought to the front, untouched. A new chart gets the template of the list the setup is on ([below](#which-template-a-new-chart-gets-templatefor-105)). TrendPatternScanner's `OpenChart` / `TemplatePath`. Since 1.57, 3 s after it opens, a new chart's candle colours are checked: in the click-to-open templates a candle's body and outline share one colour (Bar up = Bull candle, Bar down = Bear candle), and when they don't, the template is applied once more (`Include/ChartTemplateCheck.mqh`: `TCK_Add`, `TCK_Check` on the timer). If they are still crossed after that, an Experts-log line says so. |
@@ -772,7 +775,8 @@ CSM and FMM open charts with different templates, and the scanner follows the li
 | | ...less this many minutes (1.28) | 120 | `InpNyStopBefore`; busy days end 15:00 New York |
 | | Alert only within N seconds of the candle close (1.15) | 15 (60 in 1.15) | later ones are logged as `late`, no popup / push; 0 = no limit |
 | Panel | X / Y offset, font size | 10 / 25 / 9 | |
-| | Colours | | background, border, header, info, pair, BUY / older BUY, SELL / older SELL, touch, up / down arrows, dim, scrollbar |
+| | Eligible-only start / Smart sort (1.62) | on / on | `InpEligibleOnly`, `InpSmartSort` |
+| | Colours | | background, border, accent (`InpAccentColor`), header, info, pair, BUY / older BUY, SELL / older SELL, touch, up / down arrows, dim, scrollbar |
 | | Click: template when CSM lists the pair that way (also when FMM does) (1.05) | `regular currency pair ltf (clean)` | CSM's template |
 | | Click: template when only FMM lists it (1.05) | `regular currency pair ltf fx (clean)` | FMM's template |
 | | Click: template for an index (1.42) | `regular index template (clean)` | `InpTemplateIndex`, IMM's template |

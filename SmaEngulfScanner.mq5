@@ -86,6 +86,9 @@
 //|  quiet days) and built-in FMM synced to 1.17 (M15 + H1).         |
 //|  1.61: default list mode switched to CSM only (SRC_CSM via       |
 //|  InpListSource, renamed from InpPairSource so charts switch).    |
+//|  1.62: redesigned dashboard: active-first smart sorting,         |
+//|  [Eligible] / [All] toggle, Recent Alerts click-to-open strip,   |
+//|  GAP column (CSM spread / IMM VALUE), and CSM-style pills/zebra. |
 //|  Pivot stop (1.09): no signal once the day's high reached its    |
 //|  Fibonacci R3 or its low its S3 (DailyPivots' levels).           |
 //|  EMA filter (1.11): a BUY's trigger closes above the M30 EMA 200 |
@@ -131,8 +134,8 @@
 //|  Design notes: docs/SmaEngulfScanner.md.                         |
 //+------------------------------------------------------------------+
 #property copyright   "Galib"
-#property version     "1.61"
-#define   SES_VERSION   "1.61"   // keep equal to #property version: the heartbeat tells Ledger which copy runs
+#property version     "1.62"
+#define   SES_VERSION   "1.62"   // keep equal to #property version: the heartbeat tells Ledger which copy runs
 #property description "The 28 FX pairs, the SGD pairs, gold, silver, the MXN pairs and IMM's indices on the timeframes you pick: pullbacks to the SMA 20, then an engulfing or outside bar"
 #property description "in the daily bias' direction (CandleSetups' rules), with StochDivergence's blue line at or below 20 (BUY) /"
 #property description "at or above 80 (SELL), and below / above 50 on the signal candle. Alerts on a new one, optionally"
@@ -326,8 +329,11 @@ input group "Panel"
 input int   InpX            = 10;          // Panel X offset (pixels)
 input int   InpY            = 25;          // Panel Y offset (pixels)
 input int   InpFontSize     = 9;           // Font size
+input bool  InpEligibleOnly = true;        // Start in Eligible-only view (toggle in header)
+input bool  InpSmartSort    = true;        // Float active signals, touches & strongest gaps to top
 input color InpBgColor      = C'22,24,32'; // Background
 input color InpBorderColor  = C'70,70,90'; // Border
+input color InpAccentColor  = C'86,156,255'; // Accent (header bar & active view pill)
 input color InpHeaderColor  = clrGold;     // Header text
 input color InpInfoColor    = clrSilver;   // Info text
 input color InpPairColor    = C'226,229,237'; // Pair name
@@ -505,6 +511,7 @@ const int InpRangeMinutes = 30;       // IndexMomentumMatrix's InpRangeMinutes (
 #define PREFIX        "SES_"
 #define GV_PREFIX     "SES_A_"
 #define GV_SCROLL     "SES_S_"
+#define GV_VIEW       "SES_V_"     // 1.62: panel view mode per chart (1 = Eligible, 0 = All)
 #define LOG_DIR       "SmaEngulfScanner"   // alert log folder in Common\Files (1.13)
 #define LEDGER_FILE   "ledger.txt"         // Ledger's heartbeat in LOG_DIR (1.21)
 #define BEAT_SECONDS  10                   // heartbeat written and ledger.txt read every N seconds
@@ -519,6 +526,8 @@ const int InpRangeMinutes = 30;       // IndexMomentumMatrix's InpRangeMinutes (
 #define LIST_GRACE    60           // s a list may be gone (PC waking up, indicator reloading) before it counts as off
 #define CLOSE_SECONDS 15           // scan every second in the first N seconds of each minute (1.14; 15 since 1.16, as InpAlertWithin)
 #define FONT_NAME     "Consolas"
+#define FONT_BOLD     "Consolas Bold"
+#define MAX_RECENT    3            // 1.62: alerts shown in the Recent Alerts strip
 #define MAX_PAIRS     60            // rows; 40 until 1.40; the 28 + 14 extra pairs were 42 (1.41; + 10, 38, in 1.46; + 11, 39, in 1.47; + 13, 41, since 1.53), + 12 indices (1.42), 8 in 1.45-1.55, 6 since 1.56
 #define MAX_RETRIES   12
 #define MAX_SHOW      10
@@ -564,9 +573,38 @@ const int InpRangeMinutes = 30;       // IndexMomentumMatrix's InpRangeMinutes (
 #define COL_BIAS      8
 #define COL_CSM       10
 #define COL_FMM       12
-#define COL_TF0       15
+#define COL_GAP       14
+#define COL_TF0       20
 #define TF_PITCH      8
 #define CELL_CHARS    7
+
+//--- display rows (1.62: smart-sorted view with section headers)
+#define DISP_ROW      0            // symbol row (rowIdx = index in g_rows)
+#define DISP_SEP      1            // section header / divider
+#define DISP_MSG      2            // empty-state note
+
+struct DispItem
+  {
+   int    kind;
+   int    rowIdx;
+   string label;
+  };
+
+struct RecentAlert
+  {
+   datetime timeLocal;
+   int      rowIdx;
+   int      tfIdx;
+   string   pair;
+   string   tfName;
+   int      dir;
+   bool     csmOk;
+   bool     fmmOk;
+   bool     isIndex;
+   double   r2;
+   double   gap;
+   int      tlState;
+  };
 
 struct PairRow
   {
@@ -705,15 +743,22 @@ string          g_bkUpper[];
 
 //--- panel and scrolling
 double          g_cw           = 7.0;    // character width (px)
+int             g_fontH        = 14;     // text height (px)
 int             g_lineH        = 18;     // line height (px)
-int             g_scroll       = 0;      // first visible row
-int             g_visible      = 0;      // rows shown
+int             g_fsS          = 8;      // small label font size
+int             g_scroll       = 0;      // first visible display slot
+int             g_visible      = 0;      // display rows shown
 int             g_px1 = 0, g_py1 = 0, g_px2 = 0, g_py2 = 0;   // panel bounds
 int             g_thumbY       = 0;
-int             g_slotRow[];             // visible row slot -> index in g_rows
+int             g_slotRow[];             // visible row slot -> index in g_rows (-1 for dividers/messages)
 string          g_used[];                // object names in the current layout
 bool            g_hover        = false;
 long            g_origMouseScroll, g_origKeyboard, g_origMouseMove, g_origWheel;
+bool            g_viewEligible = true;   // 1.62: true = Eligible/Active view, false = All
+DispItem        g_disp[];                // 1.62: ordered display items for the grid
+int             g_dispN        = 0;
+RecentAlert     g_recent[MAX_RECENT];    // 1.62: last MAX_RECENT alerts fired this session
+int             g_recentN      = 0;
 
 //+------------------------------------------------------------------+
 int OnInit()
@@ -854,11 +899,16 @@ int OnInit()
    g_origWheel       = ChartGetInteger(0, CHART_EVENT_MOUSE_WHEEL);
    ChartSetInteger(0, CHART_EVENT_MOUSE_MOVE, true);
    ChartSetInteger(0, CHART_EVENT_MOUSE_WHEEL, true);
+   ChartSetInteger(0, CHART_EVENT_OBJECT_DELETE, true);
 
-   // keep the scroll position across re-initialisation
+   // keep the scroll position and view mode across re-initialisation
    string gv = ScrollGv();
    if(GlobalVariableCheck(gv))
       g_scroll = (int)GlobalVariableGet(gv);
+   g_viewEligible = InpEligibleOnly;
+   string vgv = ViewGv();
+   if(GlobalVariableCheck(vgv))
+      g_viewEligible = (GlobalVariableGet(vgv) > 0.5);
 
    g_started  = TimeGMT();
    g_lastBeat = 0;           // first heartbeat with the first timer
@@ -877,7 +927,10 @@ void OnDeinit(const int reason)
    ChartSetInteger(0, CHART_EVENT_MOUSE_MOVE, g_origMouseMove);
    ChartSetInteger(0, CHART_EVENT_MOUSE_WHEEL, g_origWheel);
    if(reason == REASON_REMOVE)
+     {
       GlobalVariableDel(ScrollGv());
+      GlobalVariableDel(ViewGv());
+     }
    if(g_listsInit)
      {
       SesCsm::CS_Release();
@@ -969,8 +1022,58 @@ void OnChartEvent(const int id, const long &lparam, const double &dparam, const 
       return;
      }
 
+   if(id == CHARTEVENT_OBJECT_DELETE && sparam == PREFIX + "bg")
+     {
+      DrawPanel();                // rebuild cleanly if template swap removed bg
+      return;
+     }
+
    if(id != CHARTEVENT_OBJECT_CLICK)
       return;
+
+   if(sparam == PREFIX + "btn_elig" || sparam == PREFIX + "btn_elig_t")
+     {
+      if(!g_viewEligible)
+        {
+         g_viewEligible = true;
+         g_scroll = 0;
+         SaveViewGv();
+         DrawPanel();
+        }
+      return;
+     }
+   if(sparam == PREFIX + "btn_all" || sparam == PREFIX + "btn_all_t")
+     {
+      if(g_viewEligible)
+        {
+         g_viewEligible = false;
+         g_scroll = 0;
+         SaveViewGv();
+         DrawPanel();
+        }
+      return;
+     }
+
+   string recHead = PREFIX + "rec_";
+   if(StringFind(sparam, recHead) == 0)
+     {
+      int rus = StringFind(sparam, "_", StringLen(recHead));
+      if(rus > StringLen(recHead))
+        {
+         int ri = (int)StringToInteger(StringSubstr(sparam, StringLen(recHead), rus - StringLen(recHead)));
+         if(ri >= 0 && ri < g_recentN)
+           {
+            int p = g_recent[ri].rowIdx;
+            int t = g_recent[ri].tfIdx;
+            if(p >= 0 && p < g_nRows && g_rows[p].ok && t >= 0 && t < g_nTf)
+              {
+               string src = "";
+               OpenChart(g_rows[p].sym, g_tfs[t], TemplateFor(p, t, src));
+              }
+           }
+        }
+      return;
+     }
 
    if(sparam == PREFIX + "up" || sparam == PREFIX + "down")
      {
@@ -999,10 +1102,12 @@ void OnChartEvent(const int id, const long &lparam, const double &dparam, const 
    if(p < 0 || p >= g_nRows || !g_rows[p].ok)
       return;
 
-   // a timeframe cell opens that timeframe, the rest of the row the first one
+   // a timeframe cell (or its pill) opens that timeframe, the rest of the row the first one
    string part = StringSubstr(sparam, us + 1);
    int t = 0;
-   if(StringSubstr(part, 0, 1) == "t")
+   if(StringSubstr(part, 0, 2) == "pt")
+      t = (int)StringToInteger(StringSubstr(part, 2));
+   else if(StringSubstr(part, 0, 1) == "t")
       t = (int)StringToInteger(StringSubstr(part, 1));
    if(t < 0 || t >= g_nTf)
       t = 0;
@@ -3282,6 +3387,73 @@ string DirText(const int dir, const string pp = "")
 //| "alerts off"; "" when there is nothing new (old candle, handled   |
 //| before).                                                          |
 //+------------------------------------------------------------------+
+//+------------------------------------------------------------------+
+//| Current CSM strength spread (base - quote) for FX / Extras, or   |
+//| IMM momentum VALUE for indices / oil (1.62).                     |
+//+------------------------------------------------------------------+
+double PairGap(const int p, bool &ok)
+  {
+   ok = false;
+   if(p < 0 || p >= g_nRows || !g_rows[p].ok)
+      return(0.0);
+   if(g_rows[p].isIndex)
+     {
+      ok = (g_immLive && g_fmmM[p].primOk);
+      return(ok ? g_fmmM[p].value : 0.0);
+     }
+   if(!g_csmLive)
+      return(0.0);
+   int b = SesCsm::CSX_CcyIndex(StringSubstr(g_rows[p].name, 0, 3), true);
+   int q = SesCsm::CSX_CcyIndex(StringSubstr(g_rows[p].name, 3, 3), true);
+   if(b >= 0 && q >= 0 && SesCsm::g_validAll[b] && SesCsm::g_validAll[q])
+     {
+      ok = true;
+      return(SesCsm::g_strAll[b] - SesCsm::g_strAll[q]);
+     }
+   return(0.0);
+  }
+
+//+------------------------------------------------------------------+
+//| Save a fired alert in the dashboard's Recent Alerts strip (1.62).|
+//+------------------------------------------------------------------+
+void RecordRecent(const int p, const int t)
+  {
+   int k   = p * g_nTf + t;
+   int dir = g_cells[k].sigDir;
+   bool gOk = false;
+   double gap = PairGap(p, gOk);
+
+   RecentAlert ra;
+   ra.timeLocal = TimeLocal();
+   ra.rowIdx    = p;
+   ra.tfIdx     = t;
+   ra.pair      = g_rows[p].name;
+   ra.tfName    = TfName(g_tfs[t]);
+   ra.dir       = dir;
+   ra.csmOk     = g_rows[p].isIndex ? (g_immLive && g_rows[p].today == dir) : (g_csmLive && g_rows[p].csm == dir);
+   ra.fmmOk     = g_rows[p].isIndex ? (g_immLive && g_rows[p].imm == dir)   : (g_fmmLive && g_rows[p].fmm == dir);
+   ra.isIndex   = g_rows[p].isIndex;
+   ra.r2        = g_cells[k].sigR2;
+   ra.gap       = gOk ? gap : 0.0;
+   ra.tlState   = g_cells[k].tlState;
+
+   datetime now = ra.timeLocal;
+   for(int i = 0; i < g_recentN; i++)
+      if(g_recent[i].pair == ra.pair && g_recent[i].tfName == ra.tfName && g_recent[i].dir == ra.dir
+         && (now - g_recent[i].timeLocal) <= 60)
+        {
+         g_recent[i] = ra;
+         return;
+        }
+
+   int keep = MathMin(g_recentN, MAX_RECENT - 1);
+   for(int i = keep; i > 0; i--)
+      g_recent[i] = g_recent[i - 1];
+   g_recent[0] = ra;
+   g_recentN = MathMin(MAX_RECENT, g_recentN + 1);
+  }
+
+//+------------------------------------------------------------------+
 string CheckNew(const int p, const int t)
   {
    int             k  = p * g_nTf + t;
@@ -3327,6 +3499,7 @@ string CheckNew(const int p, const int t)
       QueuePush(StringFormat("%s %s %s (%s%s, %s%s)", g_rows[p].name, TfName(tf), dir > 0 ? "BUY" : "SELL",
                              DirText(dir), InpStochFilter ? StringFormat(", sto %.0f", g_cells[k].sigSto) : "",
                              TlShort(g_cells[k]), ListsShort(p, dir)));
+   RecordRecent(p, t);
    return("alert");
   }
 
@@ -3778,26 +3951,204 @@ void PrintSignals()
 //+------------------------------------------------------------------+
 //| Panel                                                            |
 //+------------------------------------------------------------------+
+int RowPriority(const int p, int &bestAge, double &absGap)
+  {
+   bestAge = 999;
+   bool gOk = false;
+   absGap = MathAbs(PairGap(p, gOk));
+   if(!gOk)
+      absGap = 0.0;
+
+   bool hasSigAllowed = false, hasTouchAllowed = false, hasOtherSetup = false;
+   for(int t = 0; t < g_nTf; t++)
+     {
+      int k = p * g_nTf + t;
+      if(g_cells[k].state == CELL_SIGNAL)
+        {
+         if(Notifies(p, g_cells[k]))
+           {
+            hasSigAllowed = true;
+            if(g_cells[k].sigAge < bestAge)
+               bestAge = g_cells[k].sigAge;
+           }
+         else
+            hasOtherSetup = true;
+        }
+      else if(g_cells[k].state == CELL_TOUCH)
+        {
+         if(Allowed(p, g_cells[k].trend))
+            hasTouchAllowed = true;
+         else
+            hasOtherSetup = true;
+        }
+     }
+   if(hasSigAllowed)
+      return(4);
+   if(hasTouchAllowed)
+      return(3);
+   if(g_rows[p].ok && (Allowed(p, 1) || Allowed(p, -1)))
+      return(2);
+   if(hasOtherSetup)
+      return(1);
+   return(0);
+  }
+
+//+------------------------------------------------------------------+
+void SortRowIndices(int &idx[], const int &tier[], const int &age[], const double &agap[])
+  {
+   int n = ArraySize(idx);
+   if(!InpSmartSort || n <= 1)
+      return;
+   for(int i = 1; i < n; i++)
+     {
+      int cur = idx[i], j = i - 1;
+      while(j >= 0)
+        {
+         int prv = idx[j];
+         bool move = false;
+         if(tier[cur] != tier[prv])
+            move = (tier[cur] > tier[prv]);
+         else if(tier[cur] == 4 && age[cur] != age[prv])
+            move = (age[cur] < age[prv]);
+         else if(MathAbs(agap[cur] - agap[prv]) > 0.001)
+            move = (agap[cur] > agap[prv]);
+         else
+            move = (cur < prv);
+         if(!move)
+            break;
+         idx[j + 1] = prv;
+         j--;
+        }
+      idx[j + 1] = cur;
+     }
+  }
+
+//+------------------------------------------------------------------+
+void AddDispItem(const int kind, const int rowIdx, const string label)
+  {
+   int n = ArraySize(g_disp);
+   ArrayResize(g_disp, n + 1);
+   g_disp[n].kind   = kind;
+   g_disp[n].rowIdx = rowIdx;
+   g_disp[n].label  = label;
+  }
+
+//+------------------------------------------------------------------+
+void BuildDisplayList()
+  {
+   ArrayResize(g_disp, 0);
+   int tier[], age[];
+   double agap[];
+   ArrayResize(tier, g_nRows);
+   ArrayResize(age,  g_nRows);
+   ArrayResize(agap, g_nRows);
+
+   int grpFx[], grpIx[], grpOff[];
+   for(int p = 0; p < g_nRows; p++)
+     {
+      tier[p] = RowPriority(p, age[p], agap[p]);
+      if(tier[p] >= 2)
+        {
+         if(g_rows[p].isIndex)
+           { int k = ArraySize(grpIx); ArrayResize(grpIx, k + 1); grpIx[k] = p; }
+         else
+           { int k = ArraySize(grpFx); ArrayResize(grpFx, k + 1); grpFx[k] = p; }
+        }
+      else
+        { int k = ArraySize(grpOff); ArrayResize(grpOff, k + 1); grpOff[k] = p; }
+     }
+
+   SortRowIndices(grpFx,  tier, age, agap);
+   SortRowIndices(grpIx,  tier, age, agap);
+   SortRowIndices(grpOff, tier, age, agap);
+
+   for(int i = 0; i < ArraySize(grpFx); i++)
+      AddDispItem(DISP_ROW, grpFx[i], "");
+
+   if(ArraySize(grpIx) > 0)
+     {
+      AddDispItem(DISP_SEP, -1, "INDICES & OIL  (C = TODAY \x00B7 F = IMM)");
+      for(int i = 0; i < ArraySize(grpIx); i++)
+         AddDispItem(DISP_ROW, grpIx[i], "");
+     }
+
+   if(g_viewEligible && ArraySize(g_disp) == 0)
+      AddDispItem(DISP_MSG, -1, StringFormat("No eligible symbols right now \x2014 click [All %d] above", g_nRows));
+
+   if(!g_viewEligible && ArraySize(grpOff) > 0)
+     {
+      AddDispItem(DISP_SEP, -1, "NOT ON LIST  (inactive)");
+      for(int i = 0; i < ArraySize(grpOff); i++)
+         AddDispItem(DISP_ROW, grpOff[i], "");
+     }
+
+   g_dispN = ArraySize(g_disp);
+  }
+
+//+------------------------------------------------------------------+
+color Mix(const color a, const color b, double t)
+  {
+   if(t < 0.0) t = 0.0;
+   if(t > 1.0) t = 1.0;
+   int ia = (int)a, ib = (int)b;
+   int r  = (int)MathRound(( ia      & 0xFF) + ((( ib      & 0xFF) - ( ia      & 0xFF)) * t));
+   int g  = (int)MathRound(((ia >> 8)  & 0xFF) + ((((ib >> 8)  & 0xFF) - ((ia >> 8)  & 0xFF)) * t));
+   int bl = (int)MathRound(((ia >> 16) & 0xFF) + ((((ib >> 16) & 0xFF) - ((ia >> 16) & 0xFF)) * t));
+   return((color)(r | (g << 8) | (bl << 16)));
+  }
+
+//+------------------------------------------------------------------+
+void DelSlotContent(const string slot)
+  {
+   for(int i = ObjectsTotal(0, -1, -1) - 1; i >= 0; i--)
+     {
+      string name = ObjectName(0, i, -1, -1);
+      if(StringFind(name, slot) == 0 && name != slot + "z")
+         ObjectDelete(0, name);
+     }
+  }
+
+//+------------------------------------------------------------------+
 // objects are updated in place (never deleted and recreated) so scrolling doesn't flicker
 void DrawPanel()
   {
+   // if the background was dropped (template swap / first draw), clear stale objects so draw order stays clean
+   if(ObjectFind(0, PREFIX + "bg") < 0)
+      ObjectsDeleteAll(0, PREFIX);
+
    ArrayResize(g_used, 0);
    MeasureFont();
+   BuildDisplayList();
 
-   int pad   = 8;
-   int total = g_nRows;
-   int fixed = 5;                    // 3 header lines, column headers, legend
+   color cHead   = Mix(InpBgColor, clrWhite, 0.06);
+   color cRecent = Mix(InpBgColor, clrWhite, 0.035);
+   color cZebra  = Mix(InpBgColor, clrWhite, 0.03);
+   color cDiv    = Mix(InpBgColor, clrWhite, 0.14);
+   color cBorder = Mix(InpBgColor, clrWhite, 0.18);
+
+   int pad         = 8;
+   int hdrPadY     = 6;
+   int hdrH        = 2 * g_lineH + hdrPadY;
+   int recentLines = MathMax(1, g_recentN);
+   int recH        = recentLines * g_lineH + 4;
+   int colH        = g_lineH + 2;
+   int legH        = g_lineH + 4;
+   int total       = g_dispN;
+
+   // overhead outside the scrolling grid
+   int chromeH = 1 + hdrH + 1 + recH + 1 + colH + 2 + legH + pad / 2;
 
    // fit the chart's height (FxMomentumMatrix's rule); the rest scrolls
    int chartH  = (int)ChartGetInteger(0, CHART_HEIGHT_IN_PIXELS, 0);
    int visible = total;
    if(chartH > 0)
      {
-      int fit = (chartH - 2 * InpY - 2 * pad) / g_lineH - fixed;
+      int avail = chartH - 2 * InpY - chromeH;
+      int fit   = avail / g_lineH;
       if(fit < total)
-         visible = MathMin(total, MathMax(5, fit - 1));   // the scroll footer takes a line
+         visible = MathMin(total, MathMax(4, (avail - g_lineH) / g_lineH));
      }
-   bool scroll = visible < total;
+   bool scroll = (visible < total);
    int  first  = scroll ? MathMax(0, MathMin(g_scroll, total - visible)) : 0;
    if(g_lastScan != 0)        // keep a restored position until the first scan has run
       g_scroll = first;
@@ -3810,28 +4161,123 @@ void DrawPanel()
          int k = p * g_nTf + t;
          if(g_cells[k].state == CELL_SIGNAL && Notifies(p, g_cells[k]))
            {
-            if(g_cells[k].sigDir > 0)
-               buys++;
-            else
-               sells++;
+            if(g_cells[k].sigDir > 0) buys++;
+            else                      sells++;
            }
         }
 
-   string sto   = InpStochFilter ? StringFormat(" + STO %.0f/%.0f", InpStochLow, InpStochHigh) : "";
-   string title = StringFormat("SMA%d ENGULF%s  |  %d %s x %d TF  |  %d buy  %d sell",
-                               InpMAPeriod, sto, g_nRows, g_hasIndex ? "symbols" : "pairs", g_nTf, buys, sells);
-   string lists = ListsLine();
-   string info;
-   if(g_lastScan == 0)
-      info = "Scanning...";
-   else
-      info = "Scan " + TimeToString(g_lastScan, TIME_MINUTES | TIME_SECONDS)
-             + (g_pending > 0 ? StringFormat("  |  loading: %d", g_pending) : "")
-             + (!InpPush ? "" : (g_pushState == PUSH_OK ? "  |  push on" : "  |  PUSH NOT SET UP"))
-             + (InpAlertWindow ? "  |  " + WindowState() : (MondayOff() ? "  |  no alerts on Mondays" : "  |  click a cell to open"))
-             + (InpLedgerLink ? "  |  " + LedgerText() : "");
-   bool pushWarn   = InpPush && g_pushState != PUSH_OK;
-   bool ledgerWarn = InpLedgerLink && g_ledgerState != LEDGER_OK;
+   int    csmSt     = CsmState();
+   int    fmmSt     = FmmState();
+   int    immSt     = ImmState();
+   bool   listsWarn = (UsesCsm() && csmSt == LIST_OFF) || (UsesFmm() && fmmSt == LIST_OFF) || ListsPaused();
+   bool   pushWarn  = InpPush && g_pushState != PUSH_OK;
+   bool   ledgerWarn = InpLedgerLink && g_ledgerState != LEDGER_OK;
+
+   int    eligCnt = EligibleCount();
+   string btnEligTxt = StringFormat("Eligible %s", eligCnt < 0 ? "?" : IntegerToString(eligCnt));
+   string btnAllTxt  = StringFormat("All %d", g_nRows);
+   int    btnEligW   = CX(StringLen(btnEligTxt) + 1.4);
+   int    btnAllW    = CX(StringLen(btnAllTxt) + 1.4);
+
+   string titleStr = StringFormat("SMA%d ENGULF v%s", InpMAPeriod, SES_VERSION);
+   string sigStr   = (buys == 0 && sells == 0) ? "0 signals"
+                     : (buys > 0 && sells > 0 ? StringFormat("%d BUY  %d SELL", buys, sells)
+                        : (buys > 0 ? StringFormat("%d BUY", buys) : StringFormat("%d SELL", sells)));
+
+   // Row 2 status pills
+   string listPillTxt = (InpListSource == SRC_ALL ? "All pairs" : ModeText())
+                        + (InpTlOnly ? " + TL" : "")
+                        + (ListsPaused() ? " (PAUSED)" : (MissingText() != "" ? " (wait)" : ""));
+   string winTxt = InpAlertWindow ? WindowState() : (MondayOff() ? "no Mon alerts" : "all hours");
+   bool   winOpen = !MondayOff() && (!InpAlertWindow || InAlertWindow());
+   string pushTxt = InpPush ? (g_pushState == PUSH_OK ? "Push ON" : "PUSH OFF") : "";
+   string ledTxt  = InpLedgerLink ? LedgerText() : "";
+   string scanTxt = (g_lastScan == 0) ? "Scanning..."
+                    : ("Scan " + TimeToString(g_lastScan, TIME_MINUTES | TIME_SECONDS)
+                       + (g_pending > 0 ? StringFormat(" (load %d)", g_pending) : ""));
+
+   int wListP = CX(StringLen(listPillTxt) + 1.4);
+   int wWinP  = CX(StringLen(winTxt) + 1.4);
+   int wPushP = (pushTxt != "") ? CX(StringLen(pushTxt) + 1.4) : 0;
+   int wLedP  = (ledTxt != "")  ? CX(StringLen(ledTxt) + 1.4)  : 0;
+   int pillsW = wListP + 6 + wWinP + (wPushP > 0 ? 6 + wPushP : 0) + (wLedP > 0 ? 6 + wLedP : 0);
+
+   int row1W  = CX(StringLen(titleStr) + StringLen(sigStr) + 4) + btnEligW + 6 + btnAllW;
+   int row2W  = pillsW + CX(StringLen(scanTxt) + 2);
+   string legend = StringFormat("+ strong ~ weak TL | n bars ago | touch: SMA%d | GAP: CSM spread (IMM on idx)", InpMAPeriod);
+   string foot   = scroll ? StringFormat("Rows %d-%d of %d  |  mouse wheel or arrows to scroll", first + 1, first + visible, total) : "";
+
+   int rowChars = COL_TF0 + g_nTf * TF_PITCH - 1;
+   int textW    = MathMax(CX(rowChars), MathMax(row1W, row2W));
+   uint mw = 0, mh = 0;
+   if(TextGetSize(legend, mw, mh)) textW = MathMax(textW, (int)mw);
+   if(foot != "" && TextGetSize(foot, mw, mh)) textW = MathMax(textW, (int)mw);
+
+   int sbW    = scroll ? g_lineH : 0;
+   int width  = textW + pad * 2 + (scroll ? sbW + 6 : 0);
+   int height = chromeH + visible * g_lineH + (scroll ? g_lineH : 0);
+
+   g_px1 = InpX;
+   g_py1 = InpY;
+   g_px2 = InpX + width;
+   g_py2 = InpY + height;
+   CreateRect(PREFIX + "bg", InpX, InpY, width, height, InpBgColor, cBorder, 0);
+
+   int x     = InpX + pad;
+   int right = InpX + width - pad;
+   int y     = InpY + 1;
+
+   //--- header band + left accent stripe --------------------------------
+   CreateRect(PREFIX + "hd_bg",  InpX + 1, y, width - 2, hdrH, cHead, cHead, 0);
+   CreateRect(PREFIX + "hd_acc", InpX + 1, y, 3,         hdrH, InpAccentColor, InpAccentColor, 1);
+
+   string hdrTip = "Direction: " + DirRuleText() + ". Trigger: CandleSetups' engulfing"
+                   + (InpOutsideTrigger ? " or outside bar" : "")
+                   + (InpCloseFib > 0.0 ? StringFormat(", closing at or beyond the %.1f%% fib level of its own range.", InpCloseFib) : ".")
+                   + (InpMaxMiddle > 0 ? StringFormat(" The engulfed candle may be up to %d pin bars / hanging men back.", InpMaxMiddle) : "")
+                   + (InpBandRule ? " Not if the trigger touches the middle and an outer Bollinger band." : "")
+                   + (InpEmaFilter ? " A BUY's trigger closes above the " + EmaName() + ", a SELL's below it." : "")
+                   + " Touch: the SMA" + TolText() + ".";
+   if(InpStochFilter)
+     {
+      hdrTip += StringFormat(" STO: StochDivergence's blue Sto Main line (%d,%d) at or below %.0f for a BUY / at or above %.0f"
+                             " for a SELL on the trigger candle or the %d before it", InpStochK, InpStochSlowing,
+                             InpStochLow, InpStochHigh, InpStochBars - 1);
+      hdrTip += InpStochSigSide ? StringFormat(", and below / above %.0f on the trigger candle itself.", InpStochMid) : ".";
+     }
+
+   int hy1  = y + 4;
+   int pillH = g_lineH - 2;
+   CreateLabelEx(PREFIX + "hdr", x, hy1 + 1, titleStr, InpHeaderColor, hdrTip, InpFontSize, FONT_BOLD, ANCHOR_LEFT_UPPER, 2);
+   color sigClr = (buys > 0 && sells == 0) ? InpBuyColor : ((sells > 0 && buys == 0) ? InpSellColor : (buys + sells > 0 ? InpPairColor : InpDimColor));
+   CreateLabelEx(PREFIX + "hsig", x + CX(StringLen(titleStr) + 2), hy1 + 1, sigStr, sigClr,
+                 "Allowed BUY / SELL signals currently visible across all pairs", InpFontSize, (buys + sells > 0) ? FONT_BOLD : FONT_NAME, ANCHOR_LEFT_UPPER, 2);
+
+   // clickable view toggles on right of header row 1
+   int bxAll  = right - btnAllW;
+   int bxElig = bxAll - 6 - btnEligW;
+   color bgActive   = Mix(cHead, InpAccentColor, 0.28);
+   color bgInactive = Mix(cHead, clrWhite, 0.04);
+   CreatePill(PREFIX + "btn_elig", PREFIX + "btn_elig_t", bxElig, hy1, btnEligW, pillH,
+              g_viewEligible ? bgActive : bgInactive, g_viewEligible ? InpAccentColor : cBorder,
+              btnEligTxt, g_viewEligible ? clrWhite : InpInfoColor,
+              "Show only eligible / active symbols (sorted by signals, touches, and strongest gap)",
+              g_viewEligible ? FONT_BOLD : FONT_NAME, g_fsS, 6);
+   CreatePill(PREFIX + "btn_all", PREFIX + "btn_all_t", bxAll, hy1, btnAllW, pillH,
+              !g_viewEligible ? bgActive : bgInactive, !g_viewEligible ? InpAccentColor : cBorder,
+              btnAllTxt, !g_viewEligible ? clrWhite : InpInfoColor,
+              "Show all symbols (eligible sorted on top, inactive pairs below)",
+              !g_viewEligible ? FONT_BOLD : FONT_NAME, g_fsS, 6);
+
+   // Row 2: status pills + scan time
+   int hy2 = hy1 + g_lineH;
+   int px  = x;
+   color listBg  = listsWarn ? Mix(cHead, InpTouchColor, 0.22) : (MissingText() != "" ? Mix(cHead, InpTouchColor, 0.14) : Mix(cHead, InpAccentColor, 0.14));
+   color listBd  = listsWarn ? InpTouchColor : Mix(cHead, InpAccentColor, 0.45);
+   color listTxt = listsWarn ? InpTouchColor : InpPairColor;
+   CreatePill(PREFIX + "st_list", PREFIX + "st_list_t", px, hy2, wListP, pillH, listBg, listBd, listPillTxt, listTxt, ListsTip(), FONT_NAME, g_fsS, 5);
+   px += wListP + 6;
+
    string infoTip = !InpPush ? "Phone notifications are off (input \"Push to your phone\")."
                     : (pushWarn ? "Phone notifications can't be sent: " + PushProblem() + ". " + PushHowTo()
                        : "BUY / SELL alerts also go to the MT5 app on your phone (MetaQuotes ID in Tools > Options > Notifications). "
@@ -3854,106 +4300,235 @@ void DrawPanel()
       infoTip += " On Mondays (London time) the grid still shows every signal, but nothing alerts or goes to the alert log, so Ledger doesn't record them.";
    if(InpLedgerLink)
       infoTip += LedgerTip();
-   string legend = StringFormat("+ strong ~ weak TL break | n candles ago | touch: SMA%d | D C F", InpMAPeriod);
-   string foot   = scroll ? StringFormat("Rows %d-%d of %d  |  mouse wheel or arrows to scroll", first + 1, first + visible, total) : "";
-   int    csmSt     = CsmState();
-   int    fmmSt     = FmmState();
-   int    immSt     = ImmState();
-   bool   listsWarn = (UsesCsm() && csmSt == LIST_OFF) || (UsesFmm() && fmmSt == LIST_OFF);
 
-   // width: the grid, or a wider text line
-   int  rowChars = COL_TF0 + g_nTf * TF_PITCH - 1;
-   int  textW    = CX(rowChars);
-   uint w = 0, h = 0;
-   string texts[5];
-   texts[0] = title; texts[1] = lists; texts[2] = info; texts[3] = legend; texts[4] = foot;
-   for(int i = 0; i < 5; i++)
-      if(texts[i] != "" && TextGetSize(texts[i], w, h))
-         textW = MathMax(textW, (int)w);
+   color winBg  = winOpen ? Mix(cHead, InpBuyOldColor, 0.18) : Mix(cHead, clrWhite, 0.04);
+   color winBd  = winOpen ? Mix(cHead, InpBuyOldColor, 0.45) : cBorder;
+   color winClr = winOpen ? InpBuyOldColor : InpDimColor;
+   CreatePill(PREFIX + "st_win", PREFIX + "st_win_t", px, hy2, wWinP, pillH, winBg, winBd, winTxt, winClr, infoTip, FONT_NAME, g_fsS, 5);
+   px += wWinP + 6;
 
-   int sbW    = scroll ? g_lineH : 0;
-   int width  = textW + pad * 2 + (scroll ? sbW + 6 : 0);
-   int lines  = fixed + visible + (scroll ? 1 : 0);
-   int height = lines * g_lineH + pad * 2;
-
-   g_px1 = InpX;
-   g_py1 = InpY;
-   g_px2 = InpX + width;
-   g_py2 = InpY + height;
-   CreateRect(PREFIX + "bg", InpX, InpY, width, height, InpBgColor, InpBorderColor, 0);
-
-   int x = InpX + pad;
-   int y = InpY + pad;
-   string hdrTip = "Direction: " + DirRuleText() + ". Trigger: CandleSetups' engulfing"
-                   + (InpOutsideTrigger ? " or outside bar" : "")
-                   + (InpCloseFib > 0.0 ? StringFormat(", closing at or beyond the %.1f%% fib level of its own range.", InpCloseFib) : ".")
-                   + (InpMaxMiddle > 0 ? StringFormat(" The engulfed candle may be up to %d pin bars / hanging men back.", InpMaxMiddle) : "")
-                   + (InpBandRule ? " Not if the trigger touches the middle and an outer Bollinger band." : "")
-                   + (InpEmaFilter ? " A BUY's trigger closes above the " + EmaName() + ", a SELL's below it." : "")
-                   + " Touch: the SMA" + TolText() + ".";
-   if(InpStochFilter)
+   if(pushTxt != "")
      {
-      hdrTip += StringFormat(" STO: StochDivergence's blue Sto Main line (%d,%d) at or below %.0f for a BUY / at or above %.0f"
-                             " for a SELL on the trigger candle or the %d before it", InpStochK, InpStochSlowing,
-                             InpStochLow, InpStochHigh, InpStochBars - 1);
-      hdrTip += InpStochSigSide ? StringFormat(", and below / above %.0f on the trigger candle itself.", InpStochMid) : ".";
+      color pBg  = pushWarn ? Mix(cHead, InpTouchColor, 0.22) : Mix(cHead, InpBuyOldColor, 0.16);
+      color pBd  = pushWarn ? InpTouchColor : Mix(cHead, InpBuyOldColor, 0.42);
+      color pClr = pushWarn ? InpTouchColor : InpBuyOldColor;
+      CreatePill(PREFIX + "st_push", PREFIX + "st_push_t", px, hy2, wPushP, pillH, pBg, pBd, pushTxt, pClr, infoTip, FONT_NAME, g_fsS, 5);
+      px += wPushP + 6;
      }
-   CreateLabel(PREFIX + "hdr", x, y, title, InpHeaderColor, hdrTip);
-   y += g_lineH;
-   CreateLabel(PREFIX + "lists", x, y, lists, listsWarn ? InpTouchColor : InpInfoColor, ListsTip());
-   y += g_lineH;
-   CreateLabel(PREFIX + "info", x, y, info, (pushWarn || ledgerWarn) ? InpTouchColor : InpInfoColor, infoTip);
-   y += g_lineH;
+   if(ledTxt != "")
+     {
+      color lBg  = ledgerWarn ? Mix(cHead, InpTouchColor, 0.22) : Mix(cHead, InpBuyOldColor, 0.16);
+      color lBd  = ledgerWarn ? InpTouchColor : Mix(cHead, InpBuyOldColor, 0.42);
+      color lClr = ledgerWarn ? InpTouchColor : InpBuyOldColor;
+      CreatePill(PREFIX + "st_led", PREFIX + "st_led_t", px, hy2, wLedP, pillH, lBg, lBd, ledTxt, lClr,
+                 InpLedgerLink ? LedgerTip() : "", FONT_NAME, g_fsS, 5);
+     }
+   CreateLabelEx(PREFIX + "scan", right, hy2 + 1, scanTxt, g_pending > 0 ? InpTouchColor : InpInfoColor,
+                 infoTip, g_fsS, FONT_NAME, ANCHOR_RIGHT_UPPER, 2);
 
-   // column headers
-   CreateLabel(PREFIX + "h_pair", x, y, "PAIR", InpInfoColor, "Click a timeframe cell to open that chart");
-   CreateLabel(PREFIX + "h_d", x + CX(COL_BIAS), y, "D", InpInfoColor,
-               "Daily bias now, DailyPivots' rule: price above (\x25B2) / below (\x25BC) today's PP");
-   CreateLabel(PREFIX + "h_c", x + CX(COL_CSM), y, "C", InpInfoColor, "CurrencyStrengthMatrix's POTENTIAL TRADES, built in"
-               + string(g_hasIndex ? "; on an index, IndexMomentumMatrix's TODAY" : ""));
-   CreateLabel(PREFIX + "h_f", x + CX(COL_FMM), y, "F", InpInfoColor, "FxMomentumMatrix_H1's UPTRENDS / DOWNTRENDS, built in"
-               + string(g_hasIndex ? "; on an index, IndexMomentumMatrix's momentum" : ""));
+   y += hdrH;
+   CreateRect(PREFIX + "div_h", InpX + 1, y, width - 2, 1, cDiv, cDiv, 1);
+   y += 1;
+
+   //--- Recent Alerts strip --------------------------------------------
+   bool recNew = (ObjectFind(0, PREFIX + "rec_bg") < 0);
+   CreateRect(PREFIX + "rec_bg", InpX + 1, y, width - 2, recH, cRecent, cRecent, 0);
+   int ry = y + 2;
+   if(g_recentN == 0)
+     {
+      if(recNew && ObjectFind(0, PREFIX + "rec_empty") >= 0)
+         ObjectDelete(0, PREFIX + "rec_empty");
+      CreateLabelEx(PREFIX + "rec_empty", x, ry + 1, "RECENT   waiting for alerts this session\x2026",
+                    InpDimColor, "The last 3 fired alerts appear here for quick one-click opening",
+                    g_fsS, FONT_NAME, ANCHOR_LEFT_UPPER, 2);
+     }
+   else
+     {
+      datetime nowLoc = TimeLocal();
+      for(int i = 0; i < g_recentN; i++)
+        {
+         RecentAlert ra = g_recent[i];
+         string rp = PREFIX + "rec_" + IntegerToString(i) + "_";
+         bool up   = (ra.dir > 0);
+         bool hot  = (nowLoc - ra.timeLocal <= 300);
+         color dc  = up ? (hot ? InpBuyColor : InpBuyOldColor) : (hot ? InpSellColor : InpSellOldColor);
+         color rbg = Mix(cRecent, dc, hot ? 0.14 : 0.06);
+         string srcTag = ra.isIndex ? (ra.csmOk && ra.fmmOk ? "IMM+TODAY" : "IMM")
+                                    : (ra.csmOk && ra.fmmOk ? "C+F" : (ra.csmOk ? "C" : (ra.fmmOk ? "F" : "-")));
+         string gapTag = ra.isIndex ? StringFormat("val %+.1f", ra.gap) : StringFormat("gap %+.1f", ra.gap);
+         string tlTag  = (ra.tlState == TL_STRONG ? "+" : (ra.tlState == TL_WEAK ? "~" : ""));
+         string line   = StringFormat("%s %s  %-7s %-4s %-5s  %s · R2 %.2f · %s",
+                                      (i == 0 ? "LAST" : "    "),
+                                      TimeToString(ra.timeLocal, TIME_MINUTES),
+                                      ra.pair, ra.tfName, (up ? "BUY" : "SELL") + tlTag,
+                                      srcTag, ra.r2, gapTag);
+         string rtip   = StringFormat("Click to open %s %s chart (%s at %s, %s, R2 %.2f, %s)",
+                                      ra.pair, ra.tfName, up ? "BUY" : "SELL",
+                                      TimeToString(ra.timeLocal, TIME_MINUTES), srcTag, ra.r2, gapTag);
+         bool newRbg = (ObjectFind(0, rp + "bg") < 0);
+         CreateRect(rp + "bg",  InpX + 1, ry, width - 2, g_lineH - 1, rbg, rbg, 1);
+         CreateRect(rp + "acc", InpX + 1, ry, 3,         g_lineH - 1, dc,  dc,  2);
+         ObjectSetString(0, rp + "bg",  OBJPROP_TOOLTIP, rtip);
+         ObjectSetString(0, rp + "acc", OBJPROP_TOOLTIP, rtip);
+         if(newRbg)
+           {
+            ObjectDelete(0, rp + "txt");
+            ObjectDelete(0, rp + "open");
+           }
+         CreateLabelEx(rp + "txt",  x,     ry + 1, line, up ? (hot ? clrWhite : InpPairColor) : (hot ? clrWhite : InpPairColor), rtip,
+                       g_fsS, hot ? FONT_BOLD : FONT_NAME, ANCHOR_LEFT_UPPER, 3);
+         CreateLabelEx(rp + "open", right, ry + 1, "OPEN \x203A", InpAccentColor, rtip,
+                       g_fsS, FONT_BOLD, ANCHOR_RIGHT_UPPER, 3);
+         ry += g_lineH;
+        }
+     }
+   y += recH;
+   CreateRect(PREFIX + "div_r", InpX + 1, y, width - 2, 1, cDiv, cDiv, 1);
+   y += 2;
+
+   //--- column headers -------------------------------------------------
+   CreateLabelEx(PREFIX + "h_pair", x, y + 1, "PAIR", InpInfoColor, "Click a timeframe cell to open that chart", g_fsS, FONT_BOLD, ANCHOR_LEFT_UPPER, 2);
+   CreateLabelEx(PREFIX + "h_d", x + CX(COL_BIAS), y + 1, "D", InpInfoColor,
+                 "Daily bias now, DailyPivots' rule: price above (\x25B2) / below (\x25BC) today's PP", g_fsS, FONT_BOLD, ANCHOR_LEFT_UPPER, 2);
+   CreateLabelEx(PREFIX + "h_c", x + CX(COL_CSM), y + 1, "C", InpInfoColor,
+                 "CurrencyStrengthMatrix's POTENTIAL TRADES, built in"
+                 + string(g_hasIndex ? "; on an index, IndexMomentumMatrix's TODAY" : ""), g_fsS, FONT_BOLD, ANCHOR_LEFT_UPPER, 2);
+   CreateLabelEx(PREFIX + "h_f", x + CX(COL_FMM), y + 1, "F", InpInfoColor,
+                 "FxMomentumMatrix_H1's UPTRENDS / DOWNTRENDS (M15+H1), built in"
+                 + string(g_hasIndex ? "; on an index, IndexMomentumMatrix's momentum" : ""), g_fsS, FONT_BOLD, ANCHOR_LEFT_UPPER, 2);
+   CreateLabelEx(PREFIX + "h_g", x + CX(COL_GAP + 4.8), y + 1, "GAP", InpInfoColor,
+                 "CSM strength spread (base minus quote); IMM momentum VALUE on indices & oil", g_fsS, FONT_BOLD, ANCHOR_RIGHT_UPPER, 2);
    for(int t = 0; t < g_nTf; t++)
-      CreateLabel(PREFIX + "h_t" + IntegerToString(t), x + CX(COL_TF0 + t * TF_PITCH), y, TfName(g_tfs[t]), InpInfoColor,
-                  (g_m3Index && g_tfs[t] == PERIOD_M3)       // 1.44
-                  ? "M3, scanned on the indices only (\"Scan M3 on the indices only\"). Click an index's cell to open it on M3"
-                  : "Click a cell to open that pair on " + TfName(g_tfs[t]));
+      CreateLabelEx(PREFIX + "h_t" + IntegerToString(t), x + CX(COL_TF0 + t * TF_PITCH), y + 1, TfName(g_tfs[t]), InpInfoColor,
+                    (g_m3Index && g_tfs[t] == PERIOD_M3)
+                    ? "M3, scanned on the indices only (\"Scan M3 on the indices only\"). Click an index's cell to open it on M3"
+                    : "Click a cell to open that pair on " + TfName(g_tfs[t]),
+                    g_fsS, FONT_BOLD, ANCHOR_LEFT_UPPER, 2);
    y += g_lineH;
+   CreateRect(PREFIX + "div_c", InpX + 1, y, width - 2, 1, cDiv, cDiv, 1);
+   y += 2;
 
-   // rows are named by screen slot, so scrolling only changes their text and colour
+   //--- grid rows (named by screen slot so scrolling doesn't flicker) --
    int listY = y;
+   int rowAreaW = (scroll ? (InpX + width - pad - sbW - 4) : (InpX + width - 1)) - (InpX + 1);
    ArrayResize(g_slotRow, visible);
    for(int s = 0; s < visible; s++)
      {
-      int    p    = first + s;
-      string slot = PREFIX + "r" + IntegerToString(s) + "_";
-      g_slotRow[s] = p;
+      int      di   = first + s;
+      DispItem item = g_disp[di];
+      string   slot = PREFIX + "r" + IntegerToString(s) + "_";
 
-      bool anyAllowed = Allowed(p, 1) || Allowed(p, -1);
-      color nameClr = (g_rows[p].ok && anyAllowed) ? InpPairColor : InpDimColor;
-      CreateLabel(slot + "n", x, y, StringFormat("%-7s", g_rows[p].name), nameClr, PairTip(p));
-      CreateLabel(slot + "d", x + CX(COL_BIAS), y, BiasMark(g_rows[p]), BiasColor(g_rows[p]), BiasTip(g_rows[p]));
-      if(g_rows[p].isIndex)                     // 1.42: no CSM list; F = IMM's momentum; C = IMM's TODAY (1.43)
+      if(item.kind == DISP_SEP)
         {
-         CreateLabel(slot + "c", x + CX(COL_CSM), y, TodayMark(p), TodayColor(p), TodayTip(p));
-         CreateLabel(slot + "f", x + CX(COL_FMM), y, ListMark(immSt, g_rows[p].imm),
-                     ListColor(immSt, g_rows[p].imm), ImmTip(p));
+         g_slotRow[s] = -1;
+         DelSlotContent(slot);
+         ObjectDelete(0, slot + "z");
+         CreateRect(slot + "sep_l", x, y + g_lineH - 2, textW - (scroll ? sbW + 4 : 0), 1, cDiv, cDiv, 1);
+         CreateLabelEx(slot + "sep_t", x, y + 1, item.label, InpAccentColor, item.label, g_fsS, FONT_BOLD, ANCHOR_LEFT_UPPER, 2);
+         y += g_lineH;
+         continue;
+        }
+      if(item.kind == DISP_MSG)
+        {
+         g_slotRow[s] = -1;
+         DelSlotContent(slot);
+         ObjectDelete(0, slot + "z");
+         CreateLabelEx(slot + "msg", x, y + 2, item.label, InpDimColor, "", InpFontSize, FONT_NAME, ANCHOR_LEFT_UPPER, 2);
+         y += g_lineH;
+         continue;
+        }
+
+      int p = item.rowIdx;
+      g_slotRow[s] = p;
+      bool odd = (s % 2 == 1);
+      if(odd)
+        {
+         bool newZ = (ObjectFind(0, slot + "z") < 0);
+         CreateRect(slot + "z", InpX + 1, y, rowAreaW, g_lineH, cZebra, cZebra, 0);
+         if(newZ)
+            DelSlotContent(slot);
+        }
+      else
+         ObjectDelete(0, slot + "z");
+
+      bool rowHot = false;
+      for(int t = 0; t < g_nTf; t++)
+        {
+         Cell cc = g_cells[p * g_nTf + t];
+         if((cc.state == CELL_SIGNAL && Notifies(p, cc)) || (cc.state == CELL_TOUCH && Allowed(p, cc.trend)))
+           { rowHot = true; break; }
+        }
+      bool anyAllowed = Allowed(p, 1) || Allowed(p, -1);
+      color nameClr   = (g_rows[p].ok && anyAllowed) ? (rowHot ? clrWhite : InpPairColor) : InpDimColor;
+      int   ryText    = y + 2;
+
+      CreateLabelEx(slot + "n", x, ryText, StringFormat("%-7s", g_rows[p].name), nameClr, PairTip(p),
+                    InpFontSize, rowHot ? FONT_BOLD : FONT_NAME, ANCHOR_LEFT_UPPER, 2);
+      CreateLabelEx(slot + "d", x + CX(COL_BIAS), ryText, BiasMark(g_rows[p]), BiasColor(g_rows[p]), BiasTip(g_rows[p]),
+                    InpFontSize, FONT_NAME, ANCHOR_LEFT_UPPER, 2);
+      if(g_rows[p].isIndex)
+        {
+         CreateLabelEx(slot + "c", x + CX(COL_CSM), ryText, TodayMark(p), TodayColor(p), TodayTip(p),
+                       InpFontSize, FONT_NAME, ANCHOR_LEFT_UPPER, 2);
+         CreateLabelEx(slot + "f", x + CX(COL_FMM), ryText, ListMark(immSt, g_rows[p].imm),
+                       ListColor(immSt, g_rows[p].imm), ImmTip(p), InpFontSize, FONT_NAME, ANCHOR_LEFT_UPPER, 2);
         }
       else
         {
-         CreateLabel(slot + "c", x + CX(COL_CSM), y, ListMark(csmSt, g_rows[p].csm),
-                     ListColor(csmSt, g_rows[p].csm), ListTip("CurrencyStrengthMatrix's POTENTIAL TRADES", csmSt, g_rows[p].csm, "buy", "sell"));
-         CreateLabel(slot + "f", x + CX(COL_FMM), y, ListMark(fmmSt, g_rows[p].fmm),
-                     ListColor(fmmSt, g_rows[p].fmm), ListTip("FxMomentumMatrix_H1", fmmSt, g_rows[p].fmm, "UPTRENDS", "DOWNTRENDS"));
+         CreateLabelEx(slot + "c", x + CX(COL_CSM), ryText, ListMark(csmSt, g_rows[p].csm),
+                       ListColor(csmSt, g_rows[p].csm), ListTip("CurrencyStrengthMatrix's POTENTIAL TRADES", csmSt, g_rows[p].csm, "buy", "sell"),
+                       InpFontSize, FONT_NAME, ANCHOR_LEFT_UPPER, 2);
+         CreateLabelEx(slot + "f", x + CX(COL_FMM), ryText, ListMark(fmmSt, g_rows[p].fmm),
+                       ListColor(fmmSt, g_rows[p].fmm), ListTip("FxMomentumMatrix_H1", fmmSt, g_rows[p].fmm, "UPTRENDS", "DOWNTRENDS"),
+                       InpFontSize, FONT_NAME, ANCHOR_LEFT_UPPER, 2);
         }
+
+      // GAP column (CSM spread for FX/Extras, IMM VALUE for Indices/Oil)
+      bool gOk = false;
+      double gapVal = PairGap(p, gOk);
+      string gapTxt = (gOk && MathAbs(gapVal) >= 0.05) ? StringFormat("%+.1f", gapVal) : "\x00B7";
+      color  gapClr = InpDimColor;
+      if(gOk && anyAllowed)
+         gapClr = (gapVal > 0.0 ? InpBuyOldColor : (gapVal < 0.0 ? InpSellOldColor : InpDimColor));
+      string gapTip = g_rows[p].isIndex ? ImmTip(p)
+                      : (SesCsm::PairWhy(g_rows[p].name) + " (CSM strength gap: base minus quote)");
+      CreateLabelEx(slot + "g", x + CX(COL_GAP + 4.8), ryText, gapTxt, gapClr, gapTip,
+                    InpFontSize, FONT_NAME, ANCHOR_RIGHT_UPPER, 2);
+
       for(int t = 0; t < g_nTf; t++)
         {
-         int k = p * g_nTf + t;
-         CreateLabel(slot + "t" + IntegerToString(t), x + CX(COL_TF0 + t * TF_PITCH), y,
-                     StringFormat("%-7s", CellText(g_cells[k])), CellColor(p, g_cells[k]), CellTip(p, t));
+         int   k     = p * g_nTf + t;
+         Cell  c     = g_cells[k];
+         int   cx    = x + CX(COL_TF0 + t * TF_PITCH);
+         string ctxt = CellText(c);
+         color  cclr = CellColor(p, c);
+         string ctip = CellTip(p, t);
+
+         bool isSigPill   = (c.state == CELL_SIGNAL && Notifies(p, c));
+         bool isTouchPill = (c.state == CELL_TOUCH && Allowed(p, c.trend));
+         if(isSigPill || isTouchPill)
+           {
+            bool fresh = (isSigPill && c.sigAge == 0);
+            color baseTint = isSigPill ? (c.sigDir > 0 ? InpBuyOldColor : InpSellOldColor) : InpTouchColor;
+            color pillBg   = Mix(InpBgColor, baseTint, fresh ? 0.28 : 0.14);
+            color pillBd   = fresh ? cclr : Mix(InpBgColor, baseTint, 0.35);
+            CreatePill(slot + "pt" + IntegerToString(t), slot + "t" + IntegerToString(t),
+                       cx - 2, y + 1, CX(CELL_CHARS) + 3, g_lineH - 2,
+                       pillBg, pillBd, ctxt, cclr, ctip, fresh ? FONT_BOLD : FONT_NAME, InpFontSize, 3);
+           }
+         else
+           {
+            CreateLabelEx(slot + "t" + IntegerToString(t), cx, ryText, StringFormat("%-7s", ctxt),
+                          cclr, ctip, InpFontSize, FONT_NAME, ANCHOR_LEFT_UPPER, 2);
+           }
         }
       y += g_lineH;
      }
+
+   //--- legend & footer ------------------------------------------------
+   y += 2;
+   CreateRect(PREFIX + "div_l", InpX + 1, y, width - 2, 1, cDiv, cDiv, 1);
+   y += 3;
 
    string legendTip = "BUY / SELL: ";
    legendTip += InpOutsideTrigger ? "engulfing or outside bar" : "engulfing";
@@ -3969,11 +4544,11 @@ void DrawPanel()
       legendTip += "\x25B2 / \x25BC / \x2500: direction up / down / none. ";
    legendTip += "D: daily bias. C / F: CurrencyStrengthMatrix's / FxMomentumMatrix_H1's list, built in"
                 + string(g_hasIndex ? "; on an index (after the pairs) C is IndexMomentumMatrix's TODAY and F its momentum" : "")
-                + ". Grey: not on the lists (no alert).";
-   CreateLabel(PREFIX + "legend", x, y, legend, InpInfoColor, legendTip);
+                + ". GAP: CSM spread (IMM VALUE on indices). Grey: not on the lists (no alert).";
+   CreateLabelEx(PREFIX + "legend", x, y, legend, InpInfoColor, legendTip, g_fsS, FONT_NAME, ANCHOR_LEFT_UPPER, 2);
    y += g_lineH;
    if(scroll)
-      CreateLabel(PREFIX + "foot", x, y, foot, InpInfoColor, "");
+      CreateLabelEx(PREFIX + "foot", x, y, foot, InpInfoColor, "", g_fsS, FONT_NAME, ANCHOR_LEFT_UPPER, 2);
 
    // scrollbar: up button, track with thumb, down button
    if(scroll)
@@ -3991,7 +4566,7 @@ void DrawPanel()
       CreateButton(PREFIX + "down", sbX, listY + listH - sbW, sbW, sbW, ShortToString(0x25BC));
      }
 
-   // remove objects not used in this layout (e.g. scrollbar when the chart got taller)
+   // remove objects not used in this layout (e.g. toggling Eligible/All or collapsing pills)
    for(int i = ObjectsTotal(0, -1, -1) - 1; i >= 0; i--)
      {
       string name = ObjectName(0, i, -1, -1);
@@ -4007,17 +4582,20 @@ void DrawPanel()
 // so the grid lines up at any font size and display scaling
 void MeasureFont()
   {
+   g_fsS = MathMax(7, InpFontSize - 1);
    TextSetFont(FONT_NAME, -InpFontSize * 10);
    uint w = 0, h = 0;
    if(TextGetSize("0000000000", w, h) && w > 0)
      {
       g_cw    = w / 10.0;
-      g_lineH = (int)h + 4;
+      g_fontH = (int)h;
+      g_lineH = g_fontH + 5;
      }
    else
      {
       g_cw    = InpFontSize * 0.8;
-      g_lineH = InpFontSize * 2 + 4;
+      g_fontH = InpFontSize * 2;
+      g_lineH = g_fontH + 5;
      }
   }
 
@@ -4089,22 +4667,45 @@ void CreateButton(const string name, int x, int y, int w, int h, const string te
   }
 
 //+------------------------------------------------------------------+
-void CreateLabel(const string name, int x, int y, const string text, const color clr, const string tooltip)
+void CreateLabelEx(const string name, int x, int y, const string text, const color clr, const string tooltip,
+                   const int fontSize, const string font, const ENUM_ANCHOR_POINT anchor, const int zorder)
   {
    EnsureObject(name, OBJ_LABEL);
    ObjectSetInteger(0, name, OBJPROP_CORNER, CORNER_LEFT_UPPER);
-   ObjectSetInteger(0, name, OBJPROP_ANCHOR, ANCHOR_LEFT_UPPER);
+   ObjectSetInteger(0, name, OBJPROP_ANCHOR, anchor);
    ObjectSetInteger(0, name, OBJPROP_XDISTANCE, x);
    ObjectSetInteger(0, name, OBJPROP_YDISTANCE, y);
    ObjectSetString(0, name, OBJPROP_TEXT, text);
-   ObjectSetString(0, name, OBJPROP_FONT, FONT_NAME);
-   ObjectSetInteger(0, name, OBJPROP_FONTSIZE, InpFontSize);
+   ObjectSetString(0, name, OBJPROP_FONT, font);
+   ObjectSetInteger(0, name, OBJPROP_FONTSIZE, fontSize);
    ObjectSetInteger(0, name, OBJPROP_COLOR, clr);
    ObjectSetInteger(0, name, OBJPROP_BACK, false);
    ObjectSetInteger(0, name, OBJPROP_SELECTABLE, false);
    ObjectSetInteger(0, name, OBJPROP_HIDDEN, true);
-   ObjectSetInteger(0, name, OBJPROP_ZORDER, 1);
+   ObjectSetInteger(0, name, OBJPROP_ZORDER, zorder);
    ObjectSetString(0, name, OBJPROP_TOOLTIP, tooltip == "" ? "\n" : tooltip);
+  }
+
+//+------------------------------------------------------------------+
+void CreateLabel(const string name, int x, int y, const string text, const color clr, const string tooltip)
+  {
+   CreateLabelEx(name, x, y, text, clr, tooltip, InpFontSize, FONT_NAME, ANCHOR_LEFT_UPPER, 2);
+  }
+
+//+------------------------------------------------------------------+
+void CreatePill(const string bgName, const string lblName, int x, int y, int w, int h,
+                const color bg, const color border, const string text, const color textClr,
+                const string tooltip, const string font = FONT_NAME, const int fontSize = 0,
+                const int padX = 5)
+  {
+   bool created = (ObjectFind(0, bgName) < 0);
+   CreateRect(bgName, x, y, MathMax(4, w), MathMax(4, h), bg, border, 1);
+   ObjectSetString(0, bgName, OBJPROP_TOOLTIP, tooltip == "" ? "\n" : tooltip);
+   if(created && ObjectFind(0, lblName) >= 0)
+      ObjectDelete(0, lblName);
+   int fs = (fontSize > 0) ? fontSize : InpFontSize;
+   int ty = y + MathMax(0, (h - (fs == g_fsS ? g_fontH - 1 : g_fontH)) / 2);
+   CreateLabelEx(lblName, x + padX, ty, text, textClr, tooltip, fs, font, ANCHOR_LEFT_UPPER, 2);
   }
 
 //+------------------------------------------------------------------+
@@ -4159,7 +4760,7 @@ bool CellOff(const int p, const int t)
 //+------------------------------------------------------------------+
 void ScrollBy(const int delta)
   {
-   int maxScroll = MathMax(0, g_nRows - g_visible);
+   int maxScroll = MathMax(0, g_dispN - g_visible);
    int s = MathMax(0, MathMin(maxScroll, g_scroll + delta));
    if(s == g_scroll)
       return;
@@ -4177,6 +4778,21 @@ void ScrollBy(const int delta)
 bool InPanel(const int x, const int y)
   {
    return(x >= g_px1 && x <= g_px2 && y >= g_py1 && y <= g_py2);
+  }
+
+//+------------------------------------------------------------------+
+string ViewGv()
+  {
+   return(GV_VIEW + IntegerToString(ChartID()));
+  }
+
+//+------------------------------------------------------------------+
+void SaveViewGv()
+  {
+   string gv = ViewGv();
+   if(!GlobalVariableCheck(gv))
+      GlobalVariableTemp(gv);
+   GlobalVariableSet(gv, g_viewEligible ? 1.0 : 0.0);
   }
 
 //+------------------------------------------------------------------+
@@ -4352,7 +4968,7 @@ string ListsTip()
           "Pairs it rules out have grey names. "
           "The scanner builds both lists itself (1.36) with CurrencyStrengthMatrix's and FxMomentumMatrix_H1's own code "
           "and default settings, so neither has to run. "
-          "ready = its H1 / H4 (CSM) or H1 / H2 (FMM) bars have loaded and the list is rebuilt every scan. "
+          "ready = its H1 / H4 (CSM) or M15 / H1 (FMM) bars have loaded and the list is rebuilt every scan. "
           "loading = those bars are still loading: its alerts wait. "
           "off = still loading after a minute. "
           "PAUSED = no list to go by, so no alerts." + IndexListText() + CheckText());

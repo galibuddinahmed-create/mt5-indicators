@@ -243,6 +243,14 @@ Versions match `#property version` in each `.mq5`.
 
 ## SmaEngulfScanner
 
+### 1.62 (2026-12-09)
+- **Redesigned dashboard (Galib's request):**
+  - **Smart auto-sorting (`InpSmartSort`, on) & `[Eligible]` / `[All]` header toggle (`InpEligibleOnly`, on):** active `BUY` / `SELL` signals float to the very top, followed by `touch` pullbacks, then eligible pairs sorted by strongest CSM gap, with labeled dividers separating FX/Extras, `INDICES & OIL (C = TODAY · F = IMM)`, and inactive rows (`NOT ON LIST`). Clicking `[Eligible n]` or `[All N]` switches views immediately (saved per chart via `SES_V_<ChartID>`).
+  - **Recent Alerts strip:** shows the last 3 alerts fired this session right under the header (`LAST` + timestamp, pair, TF, direction, `C+F` / `C` / `F` agreement, `R²`, `gap` / `val`) — click any row to jump straight to that chart and timeframe.
+  - **`GAP` column:** shows live CSM strength spread (`base - quote`) for FX/Extras or IMM `VALUE` for indices & oil, so you can pick the strongest pair at a glance during same-currency waves.
+  - **Modern visual chrome:** shaded header card + left accent bar (`InpAccentColor`), color-coded status pills (`CSM list`, window open/quiet, `Push`, `Ledger`), subtle zebra row shading, and soft tinted pill boxes around active `BUY` / `SELL` / `touch` cells. Fixed stale `H1 / H2` text in `ListsTip()`.
+- Zero signal rule, alert timing, CSV (`LogAlert`), or Ledger heartbeat changes.
+
 ### 1.61 (2026-12-09)
 - **Default list mode switched to `CSM only` (`SRC_CSM`, Galib's request):**
   - Renames `InpPairSource` to `InpListSource` defaulting to `SRC_CSM` (`CurrencyStrengthMatrix's POTENTIAL TRADES`), so existing charts switch automatically from `Both lists` (which stays an option). Indices and oil still use `IMM + TODAY`.
