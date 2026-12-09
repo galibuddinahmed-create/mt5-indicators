@@ -84,6 +84,8 @@
 //|  D) M30 EMA clearance >= 3.0 ATR.                                |
 //|  1.60: built-in CSM synced to 3.40 (InpMinRawSd 0.50 floor on    |
 //|  quiet days) and built-in FMM synced to 1.17 (M15 + H1).         |
+//|  1.61: default list mode switched to CSM only (SRC_CSM via       |
+//|  InpListSource, renamed from InpPairSource so charts switch).    |
 //|  Pivot stop (1.09): no signal once the day's high reached its    |
 //|  Fibonacci R3 or its low its S3 (DailyPivots' levels).           |
 //|  EMA filter (1.11): a BUY's trigger closes above the M30 EMA 200 |
@@ -129,8 +131,8 @@
 //|  Design notes: docs/SmaEngulfScanner.md.                         |
 //+------------------------------------------------------------------+
 #property copyright   "Galib"
-#property version     "1.60"
-#define   SES_VERSION   "1.60"   // keep equal to #property version: the heartbeat tells Ledger which copy runs
+#property version     "1.61"
+#define   SES_VERSION   "1.61"   // keep equal to #property version: the heartbeat tells Ledger which copy runs
 #property description "The 28 FX pairs, the SGD pairs, gold, silver, the MXN pairs and IMM's indices on the timeframes you pick: pullbacks to the SMA 20, then an engulfing or outside bar"
 #property description "in the daily bias' direction (CandleSetups' rules), with StochDivergence's blue line at or below 20 (BUY) /"
 #property description "at or above 80 (SELL), and below / above 50 on the signal candle. Alerts on a new one, optionally"
@@ -180,7 +182,8 @@ input bool   InpIndexCashOnly = true;         // Indices alert only in their cas
 input double InpIndexPipPct  = 0.01;          // Indices: a pip for the candle rules' tolerances, % of the close (1.48; 0 = CandleSetups' pip)
 input bool   InpSortPairs    = true;          // Pairs in alphabetical order (off = in the order listed)
 input string InpSymbolSuffix = "";            // Broker suffix, e.g. .a (common ones are found anyway)
-input ENUM_PAIR_SOURCE InpPairSource = SRC_BOTH;   // Alert only for pairs listed by
+// renamed from InpPairSource in 1.61 so existing charts switch from Both to CSM only
+input ENUM_PAIR_SOURCE InpListSource = SRC_CSM;   // Alert only for pairs listed by
 input bool   InpListCheck    = true;          // Compare the lists with CSM / FMM when they run (differences in the Experts log)
 
 input group "Timeframes"
@@ -1026,7 +1029,7 @@ string TemplateFor(const int p, const int t, string &source)
       source = "IMM";
       return(InpTemplateIndex);
      }
-   if(InpPairSource == SRC_ALL)
+   if(InpListSource == SRC_ALL)
       return(InpTemplate);
    int k   = p * g_nTf + t;
    int dir = g_rows[p].bias;
@@ -1851,13 +1854,13 @@ int ListValue(const string prefix, const string name)
 //+------------------------------------------------------------------+
 bool UsesCsm()
   {
-   return(InpPairSource == SRC_CSM || InpPairSource == SRC_EITHER || InpPairSource == SRC_BOTH);
+   return(InpListSource == SRC_CSM || InpListSource == SRC_EITHER || InpListSource == SRC_BOTH);
   }
 
 //+------------------------------------------------------------------+
 bool UsesFmm()
   {
-   return(InpPairSource == SRC_FMM || InpPairSource == SRC_EITHER || InpPairSource == SRC_BOTH);
+   return(InpListSource == SRC_FMM || InpListSource == SRC_EITHER || InpListSource == SRC_BOTH);
   }
 
 //+------------------------------------------------------------------+
@@ -1867,10 +1870,10 @@ bool UsesFmm()
 bool Allowed(const int p, const int dir)
   {
    if(g_rows[p].isIndex)
-      return(InpPairSource == SRC_ALL || (g_immLive && g_rows[p].imm == dir && g_rows[p].today == dir));
+      return(InpListSource == SRC_ALL || (g_immLive && g_rows[p].imm == dir && g_rows[p].today == dir));
    bool c = g_csmLive && g_rows[p].csm == dir;
    bool f = g_fmmLive && g_rows[p].fmm == dir;
-   switch(InpPairSource)
+   switch(InpListSource)
      {
       case SRC_CSM:    return(c);
       case SRC_FMM:    return(f);
@@ -1887,7 +1890,7 @@ bool ListsPaused()
   {
    bool c = (CsmState() == LIST_OFF);
    bool f = (FmmState() == LIST_OFF);
-   switch(InpPairSource)
+   switch(InpListSource)
      {
       case SRC_CSM:    return(c);
       case SRC_FMM:    return(f);
@@ -1900,7 +1903,7 @@ bool ListsPaused()
 //+------------------------------------------------------------------+
 string ModeText()
   {
-   switch(InpPairSource)
+   switch(InpListSource)
      {
       case SRC_CSM:    return("CSM list");
       case SRC_FMM:    return("FMM list");
@@ -2178,7 +2181,7 @@ string WindowState()
 // silent on a Monday that is off (1.25): a state that lasts is told on Tuesday
 void CheckPause()
   {
-   if(InpPairSource == SRC_ALL || (!InpAlerts && !InpPush) || MondayOff())
+   if(InpListSource == SRC_ALL || (!InpAlerts && !InpPush) || MondayOff())
       return;
    bool paused = ListsPaused();
    if(paused && !g_pauseShown)
@@ -3596,7 +3599,7 @@ string LogList(const bool live, const int v)
 // ", CSM+FMM": the lists that have the pair this way, for the phone
 string ListsShort(const int p, const int dir)
   {
-   if(InpPairSource == SRC_ALL)
+   if(InpListSource == SRC_ALL)
       return("");
    if(g_rows[p].isIndex)                       // 1.42; 1.43 with TODAY
       return(Allowed(p, dir) ? ", IMM+TODAY" : "");
@@ -3629,7 +3632,7 @@ string StochText(const Cell &c)
 // " | CSM buy, FMM up": the lists that list the pair this way
 string ListsAgree(const int p, const int dir)
   {
-   if(InpPairSource == SRC_ALL)
+   if(InpListSource == SRC_ALL)
       return("");
    if(g_rows[p].isIndex)                       // 1.42: " | IMM up +0.62"; 1.43: ", TODAY UP"
       return(Allowed(p, dir)
@@ -4273,7 +4276,7 @@ string BiasTip(const PairRow &r)
 // (built in)  |  ..." in 1.37-1.38, the count in the header in 1.38)
 string ListsLine()
   {
-   if(InpPairSource == SRC_ALL)
+   if(InpListSource == SRC_ALL)
       return("Alerts: all pairs" + (InpTlOnly ? " + TL" : "") + " (CSM / FMM lists ignored)");
    int    e = EligibleCount();
    string s = "Eligible: " + (e < 0 ? "?" : IntegerToString(e)) + "/" + IntegerToString(g_nRows)
@@ -4292,7 +4295,7 @@ string ListsLine()
 // the list mode in a few words, for the lists line (1.39)
 string RuleShort()
   {
-   switch(InpPairSource)
+   switch(InpListSource)
      {
       case SRC_CSM:    return("on the CSM list");
       case SRC_FMM:    return("on the FMM list");
@@ -4343,7 +4346,7 @@ string EligibleText()
 string ListsTip()
   {
    string tl = InpTlOnly ? " + TL: only signals whose pattern broke a trendline alert (\"Alert only when the pattern broke a trendline\")." : "";
-   if(InpPairSource == SRC_ALL)
+   if(InpListSource == SRC_ALL)
       return("Every pair alerts. Set \"Alert only for pairs listed by\" to use CurrencyStrengthMatrix's or FxMomentumMatrix_H1's list." + tl);
    return(EligibleText() + "A BUY alerts only when the " + ModeText() + " has the pair as a buy / uptrend, a SELL as a sell / downtrend." + tl + " "
           "Pairs it rules out have grey names. "
@@ -4584,13 +4587,13 @@ string CellTip(const int p, const int t)
            + ". " + TlTip(g_cells[k], g_rows[p].digits) + " Now " + now + ".";
       if(g_rows[p].isIndex)                     // 1.42
         {
-         if(InpPairSource != SRC_ALL)
+         if(InpListSource != SRC_ALL)
             s += Allowed(p, dir) ? " IMM's momentum and TODAY point this way."
                  : " IMM's momentum and TODAY don't both point this way (" + ImmTodayNow(p) + "): no alert.";   // 1.43
          if(InpIndexCashOnly && g_rows[p].ss.hasSess)
             s += " Alerts in its " + CashText(p) + ".";
         }
-      else if(InpPairSource != SRC_ALL)
+      else if(InpListSource != SRC_ALL)
          s += Allowed(p, dir) ? " On the " + ModeText() + "." : " Not on the " + ModeText() + ": no alert.";
       if(InpTlOnly && g_cells[k].tlState == TL_NONE)
          s += " Alerts are set to trendline breaks only: no alert.";

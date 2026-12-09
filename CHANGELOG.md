@@ -243,6 +243,11 @@ Versions match `#property version` in each `.mq5`.
 
 ## SmaEngulfScanner
 
+### 1.61 (2026-12-09)
+- **Default list mode switched to `CSM only` (`SRC_CSM`, Galib's request):**
+  - Renames `InpPairSource` to `InpListSource` defaulting to `SRC_CSM` (`CurrencyStrengthMatrix's POTENTIAL TRADES`), so existing charts switch automatically from `Both lists` (which stays an option). Indices and oil still use `IMM + TODAY`.
+  - **Why:** With v1.58 (`R²`), v1.59 (A–D), and CSM 3.40's `0.50` floor already filtering out chop and dead days, requiring faster `M15 + H1` FMM (`Both`) filtered out 54–62% of taken scanner trades — including 20 winning Nov 13+ pullback setups (`70%` WR, `+8.07R`) where M15 dipped during the pullback to the 20 SMA. Switching to `CSM only` keeps 61–68% of taken trades (`89/145` overall `+23.57R`; `61/90` Nov 13+ `+28.24R`) while still cutting `18W / 38L` (`-13.35R` overall) and lowering alert volume ~41–52% vs v1.57 (~`4.4–4.8` setups/day).
+
 ### 1.60 (2026-12-09)
 - **Built-in CSM and FMM synced (Galib's request):**
   - `SesCsm`: adds `InpMinRawSd = 0.50` matching CurrencyStrengthMatrix 3.40 (dampens flat/sideways days before z-scoring so CSM doesn't manufacture fake 1.0+ gaps on dead market hours).

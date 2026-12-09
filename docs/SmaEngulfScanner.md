@@ -2,7 +2,7 @@
 
 Everything needed to change this indicator safely: what it does, how each part works, why it works that way, and what to test. User-facing basics are in the [README](../README.md#smaengulfscanner). Version history is in [CHANGELOG.md](../CHANGELOG.md).
 
-Current version: **1.60** (`#property version` in `SmaEngulfScanner.mq5`). Object prefix `SES_`.
+Current version: **1.61** (`#property version` in `SmaEngulfScanner.mq5`). Object prefix `SES_`.
 ## Purpose
 
 Galib trades pullbacks in the direction of the bigger picture. On the BUY side (price above today's pivot point and the 20 SMA higher than 5 candles ago, since 1.26), price pulls back to the 20 SMA (or within a hair of it) and StochDivergence's blue line reaches 20 or below. Then a bullish engulfing closes at or beyond the 78.6% fib level of its own range, with the blue line still below 50 on that candle (1.33). The SELL side is the mirror case, with the blue line at 80 or above, and above 50 on the engulfing candle. The trigger also closes on the trade side of the M30 EMA 200: above it for a BUY, below for a SELL. Once the day has reached DailyPivots' R3 or S3, nothing more on that pair until the next day. The scanner watches for that on the 28 FX pairs, and since 1.40 the SGD pairs and gold:
@@ -40,7 +40,7 @@ Decisions Galib made (2026-10-23):
 | Trigger | CandleSetups' engulfing rule (GitHub `galibuddinahmed-create/CandleSetups`, 3.10) with its defaults. Its outside-bar rule is an option (1.02), off by default since 1.03. |
 | Engulfing that is also an outside bar | alerts too: `EB_SkipIfOutside` is off (CandleSetups' default is on) |
 | Engulfed candle the opposite colour (1.18, undone in 1.19) | 1.18 required it (`EB_PrevOppColor` on). It dropped his EURCAD M6 winner of 23 Oct, which no other timeframe would have alerted. So 1.19 turned it off again by default (CandleSetups' default). It stays an input. |
-| List mode default (1.12) | both lists: CSM has the pair as a buy / sell and FMM under UPTRENDS / DOWNTRENDS, in the alert's direction. Either list until 1.11. |
+| List mode default (1.61) | `CSM only` (`SRC_CSM` via `InpListSource`, renamed from `InpPairSource` so existing charts switch from `Both`). Either list 1.00–1.11; Both 1.12–1.60 (remains an option). |
 | Stochastic filter (1.01, 1.33) | StochDivergence's blue line (Sto Main, 5,3,3) at or below 20 for a BUY, at or above 80 for a SELL (strictly beyond until 1.32), on the trigger candle or one of the 2 before it. Since 1.33 (Galib's choice) the trigger candle's own line must also be below 50 for a BUY, above 50 for a SELL ([below](#at-or-beyond-and-the-signal-candle-past-50-133)). |
 | Triggers that fail only the stochastic (1.01) | hidden: the cell shows the touch / nothing as if there were none |
 
