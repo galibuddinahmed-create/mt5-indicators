@@ -243,6 +243,14 @@ Versions match `#property version` in each `.mq5`.
 
 ## SmaEngulfScanner
 
+### 1.59 (2026-12-09)
+- **Pullback & trend quality filters (Galib's request):** four independent, toggleable filters on top of 1.58's `R²` chop filter (`Pullback & trend quality filters (1.59)`):
+  - **A. Room to recent swing (`InpSwingRoomFilter`, `InpSwingRoomBars = 20`, `InpSwingRoomMinR = 0.80`):** requires at least `0.80R` (stop distances) of open room between the signal close and the prior 20-bar high (BUY) / low (SELL), avoiding double-top/bottom ceilings.
+  - **B. Max trigger candle size (`InpMaxTriggerFilter`, `InpMaxTriggerAtr = 1.50`):** skips oversized spike triggers wider than `1.50 × ATR(14)`.
+  - **C. Prior outer-band push (`InpOuterBandFilter`, `InpOuterBandBars = 15`, `InpOuterBandDev = 2.0`):** requires price to have reached the trend-side Bollinger Band (`≥ 2.0 SD` from the 20 SMA) within the 15 candles before the signal. Also gates `touch` cells.
+  - **D. M30 EMA 200 clearance (`InpEmaClearFilter`, `InpEmaClearAtr = 3.0`):** requires the signal close to be at least `3.0` entry-TF `ATR(14)` past the M30 EMA 200, avoiding whipsaw right around the line. Also gates `touch` cells.
+- **Tested on Galib's post-`R²` setups and Nov 13+ trades:** keeps `NZDCHF #1` M10 (`+1.01R`); across all 228 post-`R²` `SmaEngulfScanner` setups in Ledger (1:1 what-if rule), the 77 filtered setups averaged `-0.299R` (`35.1%` WR) vs `+0.219R` (`60.9%` WR) on the 151 kept (`5.0/day`); across his 78 matched Nov 13+ taken trades passing 1.58, cuts 15 trades (11 losers, 4 winners, `-6.40R` saved) and keeps 63 (`74.6%` WR, `+0.496R`).
+
 ### 1.58 (2026-12-09)
 - **Trend straightness filter (`R²`, Galib's request):** skips signals and `touch` states during choppy/sideways price action where candles oscillate back and forth across a flat SMA. Fits a straight line through the last `InpTrendR2Bars` (30) closes ending on the signal candle; the line must slope in the trade's direction with `R² >= InpTrendR2Min` (`0.30`, `InpTrendR2Filter` on by default). `TrendR2At` / `TrendR2Ok`, shown in the cell tooltip.
 - **Tested on Galib's trades and logged setups:**

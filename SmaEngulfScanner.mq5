@@ -79,6 +79,9 @@
 //|  1.58: trend straightness filter (InpTrendR2Filter, 30-bar       |
 //|  linear regression R^2 in the trade direction >= 0.30) to skip   |
 //|  choppy/sideways price action.                                   |
+//|  1.59: pullback & trend quality filters: A) swing room >= 0.80R, |
+//|  B) trigger size <= 1.50 ATR, C) prior outer-BB push >= 2.0 SD,  |
+//|  D) M30 EMA clearance >= 3.0 ATR.                                |
 //|  Pivot stop (1.09): no signal once the day's high reached its    |
 //|  Fibonacci R3 or its low its S3 (DailyPivots' levels).           |
 //|  EMA filter (1.11): a BUY's trigger closes above the M30 EMA 200 |
@@ -124,8 +127,8 @@
 //|  Design notes: docs/SmaEngulfScanner.md.                         |
 //+------------------------------------------------------------------+
 #property copyright   "Galib"
-#property version     "1.58"
-#define   SES_VERSION   "1.58"   // keep equal to #property version: the heartbeat tells Ledger which copy runs
+#property version     "1.59"
+#define   SES_VERSION   "1.59"   // keep equal to #property version: the heartbeat tells Ledger which copy runs
 #property description "The 28 FX pairs, the SGD pairs, gold, silver, the MXN pairs and IMM's indices on the timeframes you pick: pullbacks to the SMA 20, then an engulfing or outside bar"
 #property description "in the daily bias' direction (CandleSetups' rules), with StochDivergence's blue line at or below 20 (BUY) /"
 #property description "at or above 80 (SELL), and below / above 50 on the signal candle. Alerts on a new one, optionally"
@@ -268,6 +271,18 @@ input group "Trend straightness filter (chop filter, 1.58)"
 input bool   InpTrendR2Filter = true;      // Filter out choppy / sideways price action (R^2 of closes in trade direction)
 input int    InpTrendR2Bars   = 30;        // Candles for the trend straightness line (R^2)
 input double InpTrendR2Min    = 0.30;      // Minimum R^2 in trade direction (0.00-1.00; higher = cleaner trend)
+
+input group "Pullback & trend quality filters (1.59)"
+input bool   InpSwingRoomFilter   = true;   // A: require open room to the recent swing high/low (in stop distances)
+input int    InpSwingRoomBars     = 20;     // A: candles back to find the recent swing extreme
+input double InpSwingRoomMinR     = 0.80;   // A: minimum room to swing extreme, in stop distances (R)
+input bool   InpMaxTriggerFilter  = true;   // B: skip oversized trigger candles (chasing a giant spike)
+input double InpMaxTriggerAtr     = 1.50;   // B: maximum trigger candle range, in ATR(14)
+input bool   InpOuterBandFilter   = true;   // C: prior impulse must have reached the trend-side outer Bollinger Band
+input int    InpOuterBandBars     = 15;     // C: candles before the signal to look for the outer-band push
+input double InpOuterBandDev      = 2.0;    // C: outer-band distance in standard deviations (2.0 = Bollinger Band)
+input bool   InpEmaClearFilter    = true;   // D: require clearance from the M30 EMA (not tangled right on it)
+input double InpEmaClearAtr       = 3.0;    // D: minimum distance past the M30 EMA, in entry-TF ATR(14)
 
 input group "Trendline break (the line against the trade, as Galib draws it)"
 input bool   InpTlOnly       = false;    // Alert only when the pattern broke a trendline (weak or strong)
@@ -585,6 +600,8 @@ struct Cell
    double            sma;       // SMA on the last closed candle
    double            sto;       // stochastic main line on the last closed candle
    double            r2;        // signed R^2 on the last closed candle in trend's direction (1.58)
+   double            outerZ;    // max outer-BB push in SD before last closed candle (1.59)
+   double            emaDist;   // distance past M30 EMA in entry ATRs on last closed candle (1.59)
    int               sigDir;    // CELL_SIGNAL: +1 BUY, -1 SELL
    int               sigAge;    // candles closed since the signal candle
    datetime          sigTime;   // signal candle's open time
@@ -596,6 +613,10 @@ struct Cell
    int               sigMid;    // indecision candles between the engulfed candle and the engulfing (0-2)
    double            sigEma;    // the EMA filter's line when the signal closed, 0 = filter off
    double            sigR2;     // signed R^2 on the signal candle in sigDir's direction (1.58)
+   double            sigRoom;   // room to recent swing in stop distances (1.59)
+   double            sigRngAtr; // signal candle range in ATR(14) (1.59)
+   double            sigOuterZ; // prior outer-BB push in SD on signal candle (1.59)
+   double            sigEmaDist;// distance past M30 EMA in entry ATRs on signal candle (1.59)
    double            sigPx, sigHi, sigLo; // the signal candle's close, high and low
    int               tlState;   // trendline break in the pattern (1.24): TL_NONE / TL_WEAK / TL_STRONG
    int               tlBars;    // candles from the line's start to the break
@@ -743,6 +764,26 @@ int OnInit()
    if(InpTrendR2Filter && (InpTrendR2Bars < 5 || InpTrendR2Bars > 200 || InpTrendR2Min < 0.0 || InpTrendR2Min > 1.0))
      {
       Print("SmaEngulfScanner: trend straightness candles 5 to 200, and minimum R^2 0.00 to 1.00.");
+      return(INIT_PARAMETERS_INCORRECT);
+     }
+   if(InpSwingRoomFilter && (InpSwingRoomBars < 2 || InpSwingRoomBars > 200 || InpSwingRoomMinR < 0.0))
+     {
+      Print("SmaEngulfScanner: swing-room candles 2 to 200, and minimum room >= 0.");
+      return(INIT_PARAMETERS_INCORRECT);
+     }
+   if(InpMaxTriggerFilter && InpMaxTriggerAtr <= 0.0)
+     {
+      Print("SmaEngulfScanner: maximum trigger candle size (ATR) must be > 0.");
+      return(INIT_PARAMETERS_INCORRECT);
+     }
+   if(InpOuterBandFilter && (InpOuterBandBars < 1 || InpOuterBandBars > 100 || InpOuterBandDev <= 0.0))
+     {
+      Print("SmaEngulfScanner: outer-band lookback 1 to 100, and deviation > 0.");
+      return(INIT_PARAMETERS_INCORRECT);
+     }
+   if(InpEmaClearFilter && InpEmaClearAtr < 0.0)
+     {
+      Print("SmaEngulfScanner: EMA clearance (ATR) must be >= 0.");
       return(INIT_PARAMETERS_INCORRECT);
      }
    if(InpStochK < 1 || InpStochSlowing < 1 || InpStochBars < 1
@@ -2274,7 +2315,9 @@ int BarsNeeded()
    int ind   = InpShowBars + InpMaxMiddle + MathMax(PB_ClearBars, HM_MinTrendBars) + 2;
    int tl    = InpShowBars + InpMaxMiddle + InpTlMaxBars + 3;   // 1.24: the line's start and the 2 candles before it
    int r2    = InpTrendR2Filter ? (InpShowBars + InpTrendR2Bars + 1) : 0;
-   return(MathMax(MathMax(MathMax(sma, sto), MathMax(atr, ind)), MathMax(tl, r2)));
+   int sw    = InpSwingRoomFilter ? (InpShowBars + InpSwingRoomBars + 1) : 0;
+   int bb    = InpOuterBandFilter ? (InpShowBars + InpOuterBandBars + InpMAPeriod) : 0;
+   return(MathMax(MathMax(MathMax(sma, sto), MathMax(atr, ind)), MathMax(MathMax(tl, r2), MathMax(sw, bb))));
   }
 
 //+------------------------------------------------------------------+
@@ -2491,6 +2534,11 @@ void EvalCell(const PairRow &pr, const ENUM_TIMEFRAMES tf, const MqlRates &r[], 
    c.sma     = sma[last];
    c.sto     = sto[last];
    c.r2      = (c.trend != 0) ? TrendR2At(r, last, c.trend, InpTrendR2Bars) : 0.0;
+   c.outerZ  = (c.trend != 0) ? OuterBandAt(r, sma, last, c.trend, InpOuterBandBars) : 0.0;
+   double emaLast = 0.0;
+   if(InpEmaFilter && c.trend != 0 && pr.emaOk)
+      EmaAt(pr, r[last].time + PeriodSeconds(tf), r[last].close, emaLast);
+   c.emaDist = (InpEmaFilter && c.trend != 0 && emaLast > 0.0) ? EmaClearAtr(r[last].close, emaLast, atr[last], c.trend) : 0.0;
    c.sigDir  = 0;
    c.sigAge  = 0;
    c.sigTime = 0;
@@ -2502,6 +2550,10 @@ void EvalCell(const PairRow &pr, const ENUM_TIMEFRAMES tf, const MqlRates &r[], 
    c.sigMid  = 0;
    c.sigEma  = 0.0;
    c.sigR2   = 0.0;
+   c.sigRoom = 0.0;
+   c.sigRngAtr = 0.0;
+   c.sigOuterZ = 0.0;
+   c.sigEmaDist = 0.0;
    c.sigPx   = 0.0;
    c.sigHi   = 0.0;
    c.sigLo   = 0.0;
@@ -2518,7 +2570,7 @@ void EvalCell(const PairRow &pr, const ENUM_TIMEFRAMES tf, const MqlRates &r[], 
      {
       int    i = n - 1 - s;
       int    kind = 0, mid = 0;
-      double stoX = 0.0, emaX = 0.0, r2X = 0.0;
+      double stoX = 0.0, emaX = 0.0, r2X = 0.0, roomX = 0.0, rngX = 0.0, ozX = 0.0, edX = 0.0;
       int    dir = SignalAt(r, sma, sto, pp, atr, i, PatternPip(pr, r[i].close), kind, mid, stoX);
       if(dir != 0 && InpPivotStop && PivotExtremeHit(pr, tf, r[i].time, d1, nd))
          dir = 0;                            // the day had already reached R3 / S3 by this candle
@@ -2526,6 +2578,14 @@ void EvalCell(const PairRow &pr, const ENUM_TIMEFRAMES tf, const MqlRates &r[], 
          dir = 0;                            // closed on the wrong side of the M30 EMA 200
       if(dir != 0 && !TrendR2Ok(r, i, dir, r2X))
          dir = 0;                            // choppy / sideways price action (1.58)
+      if(dir != 0 && !SwingRoomOk(r, i, dir, roomX))
+         dir = 0;                            // not enough room to the recent swing (1.59)
+      if(dir != 0 && !TriggerSizeOk(r, atr, i, rngX))
+         dir = 0;                            // oversized trigger candle (1.59)
+      if(dir != 0 && !OuterBandOk(r, sma, i, dir, ozX))
+         dir = 0;                            // no prior outer-band push (1.59)
+      if(dir != 0 && !EmaClearOk(r[i].close, emaX, atr[i], dir, edX))
+         dir = 0;                            // too close to the M30 EMA 200 (1.59)
       if(dir != 0)
         {
          c.state   = CELL_SIGNAL;
@@ -2540,6 +2600,10 @@ void EvalCell(const PairRow &pr, const ENUM_TIMEFRAMES tf, const MqlRates &r[], 
          c.sigMid  = mid;
          c.sigEma  = emaX;
          c.sigR2   = r2X;
+         c.sigRoom = roomX;
+         c.sigRngAtr = rngX;
+         c.sigOuterZ = ozX;
+         c.sigEmaDist = edX;
          c.sigPx   = r[i].close;
          c.sigHi   = r[i].high;
          c.sigLo   = r[i].low;
@@ -2554,10 +2618,12 @@ void EvalCell(const PairRow &pr, const ENUM_TIMEFRAMES tf, const MqlRates &r[], 
    // touch: everything but the trigger is in place (direction, SMA
    // touched, the stochastic beyond its level, price on the trade side
    // of the EMA), so a trigger closing on the forming candle would count
-   double stoNow = 0.0, emaNow = 0.0, r2Now = 0.0;
+   double stoNow = 0.0, emaNow = 0.0, r2Now = 0.0, ozNow = 0.0, edNow = 0.0;
    if(c.trend != 0 && !(InpPivotStop && pr.extHit)
       && EmaSideOk(pr, r[n - 1].time + PeriodSeconds(tf), r[n - 1].close, c.trend, emaNow)
       && TrendR2Ok(r, n - 1, c.trend, r2Now)
+      && OuterBandOk(r, sma, n - 1, c.trend, ozNow)
+      && EmaClearOk(r[n - 1].close, emaNow, atr[last], c.trend, edNow)
       && StochReached(sto, n - 1, c.trend, InpStochBars, stoNow))
       for(int s = 0; s < InpTouchBars; s++)
          if(Touched(r, sma, atr, n - 1 - s, c.trend))
@@ -2866,6 +2932,108 @@ bool TrendR2Ok(const MqlRates &r[], const int i, const int dir, double &r2Val)
    if(!InpTrendR2Filter)
       return(true);
    return(r2Val >= InpTrendR2Min - 1e-9);
+  }
+
+//+------------------------------------------------------------------+
+//| Filter A (1.59): room from signal close to the recent swing      |
+//| high (BUY) / low (SELL) over `bars` prior candles, in stop       |
+//| distances (signal close -> low / high).                          |
+//+------------------------------------------------------------------+
+double SwingRoomAt(const MqlRates &r[], const int i, const int dir, const int bars)
+  {
+   if(dir == 0 || bars < 1 || i < bars)
+      return(0.0);
+   double stopDist = (dir > 0) ? (r[i].close - r[i].low) : (r[i].high - r[i].close);
+   if(stopDist <= 0.0)
+      return(0.0);
+   double ext = (dir > 0) ? r[i - 1].high : r[i - 1].low;
+   for(int k = i - bars; k < i; k++)
+      ext = (dir > 0) ? MathMax(ext, r[k].high) : MathMin(ext, r[k].low);
+   return(dir * (ext - r[i].close) / stopDist);
+  }
+
+//+------------------------------------------------------------------+
+// true when swing-room filter is off or room >= InpSwingRoomMinR
+bool SwingRoomOk(const MqlRates &r[], const int i, const int dir, double &roomR)
+  {
+   roomR = SwingRoomAt(r, i, dir, InpSwingRoomBars);
+   if(!InpSwingRoomFilter)
+      return(true);
+   return(roomR >= InpSwingRoomMinR - 1e-9);
+  }
+
+//+------------------------------------------------------------------+
+// Filter B (1.59): trigger candle high-low range in ATR(14)
+double TriggerSizeAtr(const MqlRates &r[], const double &atr[], const int i)
+  {
+   if(i < 0 || atr[i] <= 0.0)
+      return(0.0);
+   return((r[i].high - r[i].low) / atr[i]);
+  }
+
+//+------------------------------------------------------------------+
+// true when max-trigger filter is off or range <= InpMaxTriggerAtr
+bool TriggerSizeOk(const MqlRates &r[], const double &atr[], const int i, double &rngAtr)
+  {
+   rngAtr = TriggerSizeAtr(r, atr, i);
+   if(!InpMaxTriggerFilter || atr[i] <= 0.0)
+      return(true);
+   return(rngAtr <= InpMaxTriggerAtr + 1e-9);
+  }
+
+//+------------------------------------------------------------------+
+//| Filter C (1.59): furthest excursion to the trend-side outer      |
+//| Bollinger Band (in SD) across the `bars` candles before bar i.   |
+//+------------------------------------------------------------------+
+double OuterBandAt(const MqlRates &r[], const double &sma[], const int i, const int dir, const int bars)
+  {
+   if(dir == 0 || bars < 1 || i - bars < InpMAPeriod - 1)
+      return(0.0);
+   double maxZ = 0.0;
+   for(int k = i - bars; k < i; k++)
+     {
+      if(sma[k] <= 0.0)
+         continue;
+      double sum = 0.0;
+      for(int j = k - InpMAPeriod + 1; j <= k; j++)
+         sum += (r[j].close - sma[k]) * (r[j].close - sma[k]);
+      double sd = MathSqrt(sum / InpMAPeriod);
+      if(sd <= 0.0)
+         continue;
+      double z = (dir > 0) ? (r[k].high - sma[k]) / sd : (sma[k] - r[k].low) / sd;
+      if(z > maxZ)
+         maxZ = z;
+     }
+   return(maxZ);
+  }
+
+//+------------------------------------------------------------------+
+// true when outer-band filter is off or prior push >= InpOuterBandDev
+bool OuterBandOk(const MqlRates &r[], const double &sma[], const int i, const int dir, double &maxZ)
+  {
+   maxZ = OuterBandAt(r, sma, i, dir, InpOuterBandBars);
+   if(!InpOuterBandFilter)
+      return(true);
+   return(maxZ >= InpOuterBandDev - 1e-9);
+  }
+
+//+------------------------------------------------------------------+
+// Filter D (1.59): distance past the M30 EMA in entry-TF ATR(14)
+double EmaClearAtr(const double close, const double ema, const double atrVal, const int dir)
+  {
+   if(dir == 0 || ema <= 0.0 || atrVal <= 0.0)
+      return(0.0);
+   return(dir * (close - ema) / atrVal);
+  }
+
+//+------------------------------------------------------------------+
+// true when EMA clearance filter is off or distance >= InpEmaClearAtr
+bool EmaClearOk(const double close, const double ema, const double atrVal, const int dir, double &distAtr)
+  {
+   distAtr = EmaClearAtr(close, ema, atrVal, dir);
+   if(!InpEmaFilter || !InpEmaClearFilter || ema <= 0.0 || atrVal <= 0.0)
+      return(true);
+   return(distAtr >= InpEmaClearAtr - 1e-9);
   }
 
 //+------------------------------------------------------------------+
@@ -4401,6 +4569,14 @@ string CellTip(const int p, const int t)
                            DoubleToString(g_cells[k].sigEma, g_rows[p].digits));
       if(InpTrendR2Filter)
          s += StringFormat(", trend R2 %.2f", g_cells[k].sigR2);
+      if(InpSwingRoomFilter)
+         s += StringFormat(", room %.2fR", g_cells[k].sigRoom);
+      if(InpMaxTriggerFilter)
+         s += StringFormat(", bar %.2fx ATR", g_cells[k].sigRngAtr);
+      if(InpOuterBandFilter)
+         s += StringFormat(", outer BB %.2f SD", g_cells[k].sigOuterZ);
+      if(InpEmaFilter && InpEmaClearFilter)
+         s += StringFormat(", EMA %.1f ATR", g_cells[k].sigEmaDist);
       s += ", " + (age == 0 ? "the last closed candle" : IntegerToString(age) + " candle" + (age == 1 ? "" : "s") + " ago")
            + ". " + TlTip(g_cells[k], g_rows[p].digits) + " Now " + now + ".";
       if(g_rows[p].isIndex)                     // 1.42
@@ -4438,6 +4614,16 @@ string CellTip(const int p, const int t)
       return(pre + "direction " + (g_cells[k].trend > 0 ? "BUY" : "SELL")
              + StringFormat(", but choppy (trend R2 %.2f, need %.2f): no %s now. Now ",
                             g_cells[k].r2, InpTrendR2Min, g_cells[k].trend > 0 ? "BUYs" : "SELLs")
+             + now + click);
+   if(InpEmaFilter && InpEmaClearFilter && g_rows[p].emaOk && g_cells[k].emaDist < InpEmaClearAtr - 1e-9)
+      return(pre + "direction " + (g_cells[k].trend > 0 ? "BUY" : "SELL")
+             + StringFormat(", but too close to %s (%.1f ATR, need %.1f): no %s now. Now ",
+                            EmaName(), g_cells[k].emaDist, InpEmaClearAtr, g_cells[k].trend > 0 ? "BUYs" : "SELLs")
+             + now + click);
+   if(InpOuterBandFilter && g_cells[k].outerZ < InpOuterBandDev - 1e-9)
+      return(pre + "direction " + (g_cells[k].trend > 0 ? "BUY" : "SELL")
+             + StringFormat(", but no outer-band push yet (%.2f SD, need %.1f): no %s now. Now ",
+                            g_cells[k].outerZ, InpOuterBandDev, g_cells[k].trend > 0 ? "BUYs" : "SELLs")
              + now + click);
    return(pre + "direction " + (g_cells[k].trend > 0 ? "BUY" : "SELL") + ", no setup. Now " + now + click);
   }
