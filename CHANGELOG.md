@@ -115,6 +115,17 @@ Versions match `#property version` in each `.mq5`.
 
 ## FXVolIndex
 
+### 1.13 (2026-12-10)
+- **Redesigned dashboard & detail-box look:**
+  - **Header band:** shaded header with left accent stripe, version label (`v1.13`), live/status pill (`● LIVE`, `CLOSED`, `OPENING`, `LOADING`, `NO PAIRS`), and an amber `n/28` pill when pairs are missing.
+  - **Unified hero card:** combines the state chip (`↑ BUSY · heating up`, right-aligned ratio pill) with the insight line (`22/28 busy` pill) inside a single state-tinted card.
+  - **Recessed chart wells:** `Last 12h` and the `USUALLY` 24-hour chart sit inside recessed dark chart wells with a crisp `1.0x` reference line, and `Usually` sits in its own bordered card with a ratio pill.
+  - **Bordered market cards:** `low / normal / high` sits inside the `FX 28 · 8 ccy` header above bordered cards for `FX 28` and each group (`SGD · MXN`, `METALS`, `INDICES`, `OIL`) with live heat accent pips, header status/now pills, zebra row shading, recessed 3-zone gauge tracks with zone ticks and bright markers, and color-coded percentile pills.
+  - **Compact auto-fit:** tightened vertical rhythm and automatic height fitting (switches to compact spacing and steps font size down when needed so the panel never spills out of the chart at the bottom).
+  - **Detail boxes:** matching header divider, pill close button, and dark recessed tracks with `1.0x` markers on `WHO'S MOVING` bars.
+- **Removed Pivot Points (1.10):** removed the `Pivots` row from every section, the `Pivots` input group (`InpPivots`, `InpPivUsualDays`, `InpPivNarrowBelow`, `InpPivWideFrom`), pivot width calculations, and the `PIVOTS` detail box.
+- **Unchanged:** all volatility math, published terminal global variables (`FXV_TODAY`, `FXV_TIME`, `FXV_UPTO`, `FXV_HN`, `FXV_H<i>`, `FXV_HT<i>`), and Ledger's daily CSV (`<server>_daily.csv`).
+
 ### 1.12 (2026-12-04)
 - **Fix: empty Day gauges after a restart.** After MT5 restarted on 4 Dec, the Day rows of the four groups had no marker or rank (`Normal day 0.99x`): Indices and Oil for 10 minutes, SGD · MXN and Metals for 20. MT5 was still building those symbols' M15 bars when the panel asked for its 250-day yardstick, and a group that came up short was asked again only every 10 minutes (the SGD, MXN and metal `M15.hc` files were rebuilt at the second try, 16:40:05, and read at the third).
 - **Now:** a symbol with no M15 bars, or whose first bar comes more than 7 days after the first one asked for (or after the terminal's first date for it), marks its group as still loading. Loading or short groups are retried 30 s apart (in practice 5 s and 60 s into each M5 bar), each try loading only their own symbols, for 20 tries, then every 10 minutes as before. A retry never swaps a group's yardstick for a shorter one.

@@ -21,7 +21,7 @@ MetaTrader 5 indicators. Each `.mq5` is the source; the `.ex5` next to it is the
 | `FxMomentumMatrix_H1.mq5` | IndexMomentumMatrix for the 28 major FX pairs on H1 + H2, plus the SGD pairs and gold the broker has (since 1.12; they test the same as the 28) XAGUSD (since 1.15; not tested) and USDMXN and EURMXN (since 1.16; they tested the same as the 28 in 1.13), with thresholds tested on Fusion's and FTMO's FX data. Pairs moving up go under UPTRENDS and pairs moving down under DOWNTRENDS. Each shows its momentum value, move state and the furthest daily Fib pivot hit today (CurrencyStrengthMatrix's PIVOT), and a footer counts the pairs with no clear move. The panel sits top-left and scrolls when the pairs don't fit. Clicking a pair opens it with `regular currency pair ltf fx (clean)`. It publishes its UPTRENDS / DOWNTRENDS for SmaEngulfScanner. Need `Include/FxMomentumMatrix.mqh`, `Include/IndexMomentumCore.mqh`, `Include/IndexSessions.mqh` and `Include/DailyPivotHit.mqh`. See [FxMomentumMatrix](#fxmomentummatrix). |
 | `FxMomentumMatrix_HTF.mq5` | FxMomentumMatrix_H1 on H12 candles (a D1 blend is optional), for the higher-timeframe picture: the same panel without the PIVOT column (since 1.10), click-to-open and published list (`FMMHTF_L_*`), with thresholds from its own test (gate 0.75, ADX 23). Needs the same four include files. See [FxMomentumMatrix](#fxmomentummatrix). |
 | `FxMomentumPanel.mq5` | Compact top-right panel for the chart's own FX pair, PairStrengthSpread's design for FxMomentumMatrix_H1. It shows today's furthest daily pivot hit (R1–R3 / S1–S3), momentum on H1 and H2, and a status chip with the move state (↑ EARLY / RUN / PULL / EXT, RANGE, NO CLEAR MOVE) and the blended value. Same numbers as FxMomentumMatrix_H1. It's in `regular currency pair ltf fx (clean)`. Needs `Include/IndexMomentumCore.mqh` and `Include/DailyPivotHit.mqh`. |
-| `FXVolIndex.mq5` | FX volatility for the whole market, from the 28 major and minor pairs, as a panel in words. It shows the last hour against normal for this time of day (QUIET / NORMAL / BUSY … and heating up / cooling / settling / waking up), whether the move is broad or one currency's, the last 12 hours as small bars, what this hour is usually like, and Day / Week / Month gauges showing where FX volatility sits in its year (1.07). The same gauges follow for SmaEngulfScanner's other symbols in four groups (SGD · MXN, metals, indices, oil), each read against its own past (1.07; gauges since 1.08). Since 1.10 each section also says whether DailyPivots' S3 to R3 range is narrow or wide and expanding or contracting. Each row has its figure beside it, and a click opens its details under the panel (1.03). Its Today reading and hourly bars also tell SmaEngulfScanner when to keep alerting after London (1.01–1.02), and since 1.06 it writes its daily figures for Ledger, which tags each trade with the week's and month's volatility. See [FXVolIndex](#fxvolindex). |
+| `FXVolIndex.mq5` | FX volatility for the whole market, from the 28 major and minor pairs, as a panel in words. It shows the last hour against normal for this time of day (QUIET / NORMAL / BUSY … and heating up / cooling / settling / waking up), whether the move is broad or one currency's, the last 12 hours as small bars, what this hour is usually like, and Day / Week / Month gauges showing where FX volatility sits in its year (1.07). The same gauges follow for SmaEngulfScanner's other symbols in four groups (SGD · MXN, metals, indices, oil), each read against its own past (1.07; gauges since 1.08; card & pill redesign in 1.13). Each row has its figure beside it in a tinted pill, and a click opens its details under the panel (1.03). Its Today reading and hourly bars also tell SmaEngulfScanner when to keep alerting after London (1.01–1.02), and since 1.06 it writes its daily figures for Ledger, which tags each trade with the week's and month's volatility. See [FXVolIndex](#fxvolindex). |
 | `ZScoreReversion.mq5` | Compact top-right panel: how far price is from its 20 SMA as a z-score (±2 = the Bollinger Bands (20, 2)), and how often this symbol's past candles with a z like now's touched the SMA (the middle band) within 10 candles, with the number of cases, next to how often a random walk made from the same candles did. History, not a forecast. See [ZScoreReversion](#zscorereversion). |
 | `Scripts/RoundNumberAudit.mq5` | Script: writes the round-number spacing DailyPivots would use for every broker symbol to `MQL5\Files\RoundNumberAudit.csv`. |
 | `Scripts/OpenAllCharts.mq5` | Script: opens one chart per Market Watch symbol on a chosen timeframe (H4 by default) with a template on each, optionally closing every other chart first. See [OpenAllCharts](#openallcharts). |
@@ -494,37 +494,45 @@ Details: [docs/FxMomentumMatrix.md](docs/FxMomentumMatrix.md).
 How volatile the whole FX market is, in words. Attach it to any chart (the chart's symbol and timeframe don't matter); it sits top-right.
 
 ```
-▌FX VOLATILITY                                                  ›
+▌FX VOLATILITY  v1.13                      [● LIVE]          ›
 ┌──────────────────────────────────────────────────────────────┐
-│↑ BUSY · heating up                                    1.62x ›│
+│↑ BUSY · heating up                                  [1.62x] ›│
+├──────────────────────────────────────────────────────────────┤
+│ Narrow: mostly JPY pairs.                      [22/28 busy] ›│
 └──────────────────────────────────────────────────────────────┘
- Narrow: mostly JPY pairs.                       22/28 busy ›
- Last 12h   ▁▁▂▂▃▂▂▃▅▆▇█                                    ›
- Usually    Busy hour · peak 19:00 local, in 2h10      1.38x ›
- FX 28: WHERE IS IT?               low    normal    high
- Day        Lively day            ▕▁▁▁▁▁▁▁▁▁▁▁●▁▁▁▏    81st ›
- Week       Lively week           ▕▁▁▁▁▁▁▁▁▁▁●▁▁▁▁▏    78th ›
- Month      Average month         ▕▁▁▁▁▁▁●▁▁▁▁▁▁▁▁▏    52nd ›
- Pivots     Normal · contracting    ▃▂▃▅▅▄▄▆▂▄          0.99x ›
- SGD · MXN                         low    normal    high
- Day        Average day           ▕▁▁▁▁▁▁▁●▁▁▁▁▁▁▁▏    48th ›
- Week       Lively week           ▕▁▁▁▁▁▁▁▁▁▁▁●▁▁▁▏    80th ›
- Month      Lively month          ▕▁▁▁▁▁▁▁▁▁▁▁▁●▁▁▏    85th ›
- Pivots     Wide · expanding        ▃▃▄▄▅▄▅▆▆▇          1.41x ›
- METALS · INDICES · OIL: the same three gauges and Pivots row each
+ Last 12h   ┌──────────────────────────────────────────┐ 1.0x ›
+            │ ▁▁▂▂▃▂▂▃▅▆▇█                             │
+            └──────────────────────────────────────────┘
+┌──────────────────────────────────────────────────────────────┐
+│ Usually   Busy hour · peak 19:00 local, in 2h10     [1.38x] ›│
+└──────────────────────────────────────────────────────────────┘
+┌──────────────────────────────────────────────────────────────┐
+│▌FX 28 · 8 ccy                   low    normal    high       ›│
+├──────────────────────────────────────────────────────────────┤
+│ Day       Lively day           ▕▁▁▁▁▁▁▁▁▁▁▁●▁▁▁▏    [81st] › │
+│ Week      Lively week          ▕▁▁▁▁▁▁▁▁▁▁●▁▁▁▁▏    [78th] › │
+│ Month     Average month        ▕▁▁▁▁▁▁●▁▁▁▁▁▁▁▁▏    [52nd] › │
+└──────────────────────────────────────────────────────────────┘
+┌──────────────────────────────────────────────────────────────┐
+│▌SGD · MXN                                       [now 1.12x] ›│
+├──────────────────────────────────────────────────────────────┤
+│ Day       Average day          ▕▁▁▁▁▁▁▁●▁▁▁▁▁▁▁▏    [48th] › │
+│ Week      Lively week          ▕▁▁▁▁▁▁▁▁▁▁▁●▁▁▁▏    [80th] › │
+│ Month     Lively month         ▕▁▁▁▁▁▁▁▁▁▁▁▁●▁▁▏    [85th] › │
+└──────────────────────────────────────────────────────────────┘
+ METALS · INDICES · OIL: the same three-gauge card each
 ```
 
 | Row | |
 |---|---|
 | chip | The last hour against normal for this time of day, the median of the 28 pairs: VERY QUIET, QUIET, NORMAL, BUSY, VERY BUSY or EXTREME. Then where it's heading: **heating up** (above normal, rising, red), **cooling** (above, falling, amber), **settling** (below, falling, blue) or **waking up** (below, rising, teal). "Normal" is the same hour on the last 20 weekdays, so the London and New York opens don't read busy just because they always are. |
 | insight line | **Broad** when most pairs are busy (US data, risk-off). It names a currency when at least 5 of its pairs are busy (`Narrow: mostly JPY pairs.`). Otherwise it says whether most pairs are normal or quiet. |
-| Last 12h | the chip's reading at the end of each of the last 12 trading hours; taller = busier, the faint line is normal |
+| Last 12h | the chip's reading at the end of each of the last 12 trading hours; taller = busier, the faint line is normal (`1.0x`) |
 | Usually | what this hour is normally like (the same 20 weekdays as the chip) and when the day's usual peak comes, in your PC's time (`Busy hour · peak 19:00 local, in 2h10`). The rollover hour (00:00 MT5) reads `Rollover hour`: spreads widen then, so it isn't counted |
 | Day / Week / Month (1.07) | where FX 28's volatility sits in its own past year, as a bar from low to high with a marker and the percentile: today so far against the last 250 completed days (from 2 hours after server midnight), the last 5 days' volatility and the last 20 days' against their last 250 values. `Very calm` / `Calm` / `Average` / `Lively` / `Very lively` day, week or month. Until 1.06 these were the Today, This week and This year rows |
-| Other groups (1.07, gauges since 1.08) | SmaEngulfScanner's other symbols in four groups, each with FX 28's Day / Week / Month gauges. **SGD · MXN:** the 7 SGD pairs, USDMXN and EURMXN. **Metals:** gold (3 crosses, counted once) and silver. **Indices:** SES's 6 (8 until 1.10). **Oil:** XTIUSD, XBRUSD. Day is today so far ranked among the group's own last 250 days, `Closed` in its breaks. Week and Month are its 5-day and 20-day volatility's rank in its own year. Every symbol is read against its own past in its own hours, then the group's median, because their volatility runs from 5% to 45% a year. Click a group for each symbol (FX 28: click its header for each currency), its usual busiest hour and its breaks |
-| Pivots (1.10) | in every section: how wide today's S3 to R3 of [DailyPivots](#dailypivots) is (2 × yesterday's high − low) against its usual (the median of the 20 pivots before), **Narrow** (below 0.80x), **Normal** or **Wide** (from 1.25x), and whether the pivots are **expanding** or **contracting**: the last 3 pivots wider or narrower on average than the 3 before. The small bars are the last 10 pivots, today's on the right; the faint line is the usual width. Colours as the chip's: wide and expanding red, wide and contracting amber, narrow and contracting blue, narrow and expanding teal. From one day to the next the width rises about half the time, so it looks at 3 days, not 1. Each symbol against its own usual, then the section's median. "Show a Pivots row in each section" turns them off |
+| Other groups (1.07, gauges since 1.08) | SmaEngulfScanner's other symbols in four groups, each in its own card with FX 28's Day / Week / Month gauges and a header status/now pill. **SGD · MXN:** the 7 SGD pairs, USDMXN and EURMXN. **Metals:** gold (3 crosses, counted once) and silver. **Indices:** SES's 6 (8 until 1.10). **Oil:** XTIUSD, XBRUSD. Day is today so far ranked among the group's own last 250 days, `Closed` in its breaks. Week and Month are its 5-day and 20-day volatility's rank in its own year. Every symbol is read against its own past in its own hours, then the group's median, because their volatility runs from 5% to 45% a year. Click a group for each symbol (FX 28: click its header for each currency), its usual busiest hour and its breaks |
 
-- **Figures (1.03):** each row's key figure is at its right in small grey type: the hour's ratio, busy pairs, this hour's usual level, Today, 5-day ÷ 20-day vol and the percentile.
+- **Figures (1.03, pills since 1.13):** each row's key figure sits at its right in a compact tinted pill: the hour's ratio, busy pairs, this hour's usual level, Today, and the Day / Week / Month percentiles.
 - **Click for details (1.03):** click any row (the `›` marks them) and a box opens under the panel (above it in a bottom corner). Times are shown as `17:00 MT5 · 19:00 local`. Click another row to switch, or the same row or `×` to close.
 - **For Ledger (1.06):** once a day it writes This week and This year, day by day for about the last 2 years, to `FXVolIndex\<server>_daily.csv` in MT5's Common\Files folder. Ledger 1.18 tags each trade with the figures for the day it opened (5-day and 20-day volatility, `Busier than the month`, `Calmer than most of the year` …), past trades included. It needs FXVolIndex on a chart in one terminal; the input "Daily figures to ..." turns it off.
 
@@ -539,7 +547,6 @@ How volatile the whole FX market is, in words. Attach it to any chart (the chart
   | Week | its rank, 5-day and 20-day vol, and the last 5 days one by one |
   | Month | its rank, the year's low, high, a month and 3 months ago |
   | a group | each symbol (FX 28: each currency) now, today, week, month and 20-day vol; the usual busiest hour; when it's shut |
-  | Pivots | today's width and the trend, the last 10 pivots day by day, then each currency (FX 28) or symbol with its S3 to R3 width as % of price, against its usual, and its own trend |
 - **What it measures:** realized volatility from the pairs' bid bars (Rogers-Satchell), not implied volatility. It shows what the market is doing, not what comes next.
 - **Tested on Fusion's data** (Aug – Oct 2026, 57 weekdays):
   - normal days read about 1.0 at every hour;
