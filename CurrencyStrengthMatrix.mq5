@@ -28,11 +28,18 @@
 //|   v3.40  InpMinRawSd (0.50): soft floor on cross-currency SD      |
 //|            before z-scoring, shrinking scores toward 0 on quiet   |
 //|            sideways days so pairs drop off POTENTIAL TRADES.      |
+//|   v3.50  Visual redesign matching SmaEngulfScanner 1.62: dark     |
+//|            slate chrome, status & BUY/SELL/pivot pills, improved  |
+//|            diverging strength/weakness bar graph (recessed tracks,|
+//|            +/-50% grid ticks, zero axis, luminous bar tips, top/  |
+//|            bottom rank emphasis), clickable top signal card, mini |
+//|            market activity gauge, and click-anywhere trade rows.  |
 //|   Strength engine: Include\CurrencyStrengthCore.mqh (shared with |
 //|   PairStrengthSpread so both show the same numbers).             |
 //+------------------------------------------------------------------+
 #property copyright "Galib"
-#property version   "3.40"
+#property version   "3.50"
+#define   CSM_VERSION "3.50"
 #property indicator_chart_window
 #property indicator_plots 0
 
@@ -85,8 +92,8 @@ input string            InpSuffix         = "";          // Broker symbol suffix
 input int               InpPanelX         = 10;          // Panel left edge (px)
 input int               InpPanelY         = 22;          // Panel top edge (px)
 input int               InpFontSize       = 10;          // Font size
-input color             InpHeaderColor    = clrWhite;    // Header text color
-input color             InpBgColor        = C'17,19,26'; // Panel background
+input color             InpHeaderColor    = clrGold;     // Header text color
+input color             InpBgColor        = C'22,24,32'; // Panel background
 input color             InpAccentColor    = C'86,156,255'; // Accent (title bar)
 
 #include <CurrencyStrengthCore.mqh>
@@ -126,9 +133,11 @@ int     g_listTop    = 0;            // g_scan index of the first row shown
 int     g_listVis    = 0;            // rows shown
 bool    g_listScroll = false;        // longer than the rows shown
 int     g_listL = 0, g_listT = 0, g_listR = 0, g_listB = 0;   // list area, px
-string  g_slotSym[LIST_SLOTS];       // symbol drawn in each row, for its OPEN button
+string  g_slotSym[LIST_SLOTS];       // symbol drawn in each row, for click-to-open
+string  g_topSigSym      = "";       // broker symbol for the top signal card (clickable)
 bool    g_overList       = false;    // mouse over the list
 bool    g_chartScrollOff = false;    // CSM turned the chart's mouse scrolling off
+string  g_used[];                    // objects drawn on this pass (unused ones swept)
 
 //--- market activity output
 enum ENUM_ACT_STATE { ACT_LOADING, ACT_QUIET, ACT_NORMAL, ACT_ACTIVE, ACT_CLOSED };
@@ -257,9 +266,10 @@ void PublishList()
    GlobalVariableSet(hb, (double)TimeLocal());
   }
 //+------------------------------------------------------------------+
-//| OPEN buttons are named CSM_sr<shown row>_o; the page arrows       |
-//| CSM_sc_s_up / CSM_sc_s_dn. The wheel scrolls the list while the   |
-//| mouse is over it (3.01).                                          |
+//| Clicking any part of a POTENTIAL TRADES row (CSM_sr<row>_*) or    |
+//| the top signal card (CSM_sg_*) opens that pair's chart; page      |
+//| pills are CSM_sc_s_up[_t] / CSM_sc_s_dn[_t]. The wheel scrolls    |
+//| the list while the mouse is over it (3.01).                       |
 //+------------------------------------------------------------------+
 void OnChartEvent(const int id, const long &lparam, const double &dparam,
                   const string &sparam)
@@ -280,24 +290,29 @@ void OnChartEvent(const int id, const long &lparam, const double &dparam,
    if(id == CHARTEVENT_MOUSE_MOVE) { HoverList(OverList((int)lparam, (int)dparam)); return; }
    if(id != CHARTEVENT_OBJECT_CLICK) return;
 
-   if(sparam == g_prefix+"sc_s_up" || sparam == g_prefix+"sc_s_dn")
+   if(sparam == g_prefix+"sc_s_up" || sparam == g_prefix+"sc_s_up_t" ||
+      sparam == g_prefix+"sc_s_dn" || sparam == g_prefix+"sc_s_dn_t")
      {
-      ObjectSetInteger(0, sparam, OBJPROP_STATE, false);
       int page = MathMax(1, g_listVis - 1);
-      ScrollList((sparam == g_prefix+"sc_s_up") ? -page : page);
+      bool up = (sparam == g_prefix+"sc_s_up" || sparam == g_prefix+"sc_s_up_t");
+      ScrollList(up ? -page : page);
       ChartRedraw();
       return;
      }
 
-   string head = g_prefix + "sr";
-   int    tail = StringLen(sparam) - 2;
-   if(StringFind(sparam, head) != 0 || tail <= StringLen(head)) return;
-   if(StringSubstr(sparam, tail) != "_o") return;
+   if(StringFind(sparam, g_prefix + "sg_") == 0)
+     {
+      if(g_topSigSym != "") OpenPairChart(g_topSigSym);
+      return;
+     }
 
-   ObjectSetInteger(0, sparam, OBJPROP_STATE, false);   // un-press the button
-   int v = (int)StringToInteger(StringSubstr(sparam, StringLen(head), tail - StringLen(head)));
-   if(v >= 0 && v < g_listVis) OpenPairChart(g_slotSym[v]);
-   ChartRedraw();
+   string head = g_prefix + "sr";
+   if(StringFind(sparam, head) != 0) return;
+   int us = StringFind(sparam, "_", StringLen(head));
+   if(us <= StringLen(head)) return;
+
+   int v = (int)StringToInteger(StringSubstr(sparam, StringLen(head), us - StringLen(head)));
+   if(v >= 0 && v < g_listVis && g_slotSym[v] != "") OpenPairChart(g_slotSym[v]);
   }
 //+------------------------------------------------------------------+
 bool OverList(const int x, const int y)
@@ -588,24 +603,26 @@ void ComputeActivity()
   }
 //+------------------------------------------------------------------+
 //+------------------------------------------------------------------+
-//| Panel theme. Surfaces are derived from InpBgColor so a custom     |
-//| background keeps consistent zebra / track / divider shades.       |
+//| Panel theme (matched to SmaEngulfScanner 1.62). Surfaces are      |
+//| derived from InpBgColor so any custom background keeps consistent |
+//| zebra / track / pill / divider shades.                            |
 //+------------------------------------------------------------------+
 #define FONT_MONO   "Consolas"
 #define FONT_BOLD   "Consolas Bold"
 #define CLR_TEXT    C'226,229,237'
-#define CLR_MUTED   C'128,134,152'
-#define CLR_DIM     C'82,86,102'
-#define CLR_POS     C'38,208,124'
-#define CLR_NEG     C'240,84,84'
+#define CLR_MUTED   C'136,142,162'
+#define CLR_DIM     C'86,91,110'
+#define CLR_POS     C'46,214,132'
+#define CLR_NEG     C'242,88,88'
 #define CLR_NEUTRAL C'150,155,168'
-#define CLR_WARN    C'245,166,35'
-#define CLR_PULLC   C'64,196,220'
-#define CLR_PIV2    C'230,200,90'
+#define CLR_WARN    C'245,176,48'
+#define CLR_PULLC   C'68,200,228'
+#define CLR_PIV2    C'235,204,92'
 
 //--- font metrics, measured each draw so the layout fits any font
 //    size and any Windows display scaling
 double g_cw  = 8.0;   // char advance, main font (px)
+double g_cws = 6.5;   // char advance, small font (px)
 int    g_lh  = 15;    // line height, main font (px)
 int    g_lhs = 12;    // line height, small font (px)
 int    g_fsS = 8;     // small font size (pt)
@@ -623,11 +640,14 @@ void MeasureFont()
       g_cw = px * 0.55; g_lh = (int)MathRound(px * 1.25);
      }
    TextSetFont(FONT_MONO, -g_fsS * 10);
-   if(TextGetSize("0", w, h) && h > 0) g_lhs = (int)h;
-   else                                g_lhs = (int)MathRound(g_lh * 0.8);
+   if(TextGetSize("0000000000", w, h) && w > 0)
+     { g_cws = w / 10.0; g_lhs = (int)h; }
+   else
+     { g_cws = g_cw * 0.80; g_lhs = (int)MathRound(g_lh * 0.80); }
   }
 //+------------------------------------------------------------------+
-int CX(const double chars) { return((int)MathRound(chars * g_cw)); }
+int CX(const double chars)  { return((int)MathRound(chars * g_cw)); }
+int CXS(const double chars) { return((int)MathRound(chars * g_cws)); }
 //+------------------------------------------------------------------+
 color Mix(const color a, const color b, double t)
   {
@@ -650,13 +670,51 @@ color StrengthColor(const double v, const double maxAbs)
    return(Mix(CLR_NEUTRAL, (norm >= 0.0) ? CLR_POS : CLR_NEG, t));
   }
 //+------------------------------------------------------------------+
+//| Track objects drawn this pass so unused ones are swept cleanly    |
+//| without flickering existing objects on every timer tick.          |
+//+------------------------------------------------------------------+
+void EnsureObj(const string name, const ENUM_OBJECT type)
+  {
+   if(ObjectFind(0, name) < 0) ObjectCreate(0, name, type, 0, 0, 0);
+   int n = ArraySize(g_used);
+   ArrayResize(g_used, n + 1);
+   g_used[n] = name;
+  }
+//+------------------------------------------------------------------+
+bool IsUsed(const string name)
+  {
+   for(int i = ArraySize(g_used) - 1; i >= 0; i--)
+      if(g_used[i] == name) return(true);
+   return(false);
+  }
+//+------------------------------------------------------------------+
+void SweepUnused()
+  {
+   for(int i = ObjectsTotal(0, -1, -1) - 1; i >= 0; i--)
+     {
+      string name = ObjectName(0, i, -1, -1);
+      if(StringFind(name, g_prefix) == 0 && !IsUsed(name))
+         ObjectDelete(0, name);
+     }
+  }
+//+------------------------------------------------------------------+
+void DelSlotChildren(const string slotPrefix, const string keepName)
+  {
+   for(int i = ObjectsTotal(0, -1, -1) - 1; i >= 0; i--)
+     {
+      string name = ObjectName(0, i, -1, -1);
+      if(StringFind(name, slotPrefix) == 0 && name != keepName)
+         ObjectDelete(0, name);
+     }
+  }
+//+------------------------------------------------------------------+
 void MakeLabel(const string name,const int x,const int y,
                const string text,const color clr,const int fontSize,
                const string font = FONT_MONO,
                const ENUM_ANCHOR_POINT anchor = ANCHOR_LEFT_UPPER,
-               const string tip = "")
+               const string tip = "",const int zorder = 3)
   {
-   if(ObjectFind(0, name) < 0) ObjectCreate(0, name, OBJ_LABEL, 0, 0, 0);
+   EnsureObj(name, OBJ_LABEL);
    ObjectSetInteger(0, name, OBJPROP_CORNER, CORNER_LEFT_UPPER);
    ObjectSetInteger(0, name, OBJPROP_ANCHOR, anchor);
    ObjectSetInteger(0, name, OBJPROP_XDISTANCE, x);
@@ -669,13 +727,15 @@ void MakeLabel(const string name,const int x,const int y,
    ObjectSetInteger(0, name, OBJPROP_SELECTABLE, false);
    ObjectSetInteger(0, name, OBJPROP_HIDDEN, true);
    ObjectSetInteger(0, name, OBJPROP_BACK, false);
+   ObjectSetInteger(0, name, OBJPROP_ZORDER, zorder);
   }
 //+------------------------------------------------------------------+
 void MakeRect(const string name,const int x,const int y,
               const int w,const int h,const color bg,
-              const color border = clrNONE)
+              const color border = clrNONE,const int zorder = 1,
+              const string tip = "")
   {
-   if(ObjectFind(0, name) < 0) ObjectCreate(0, name, OBJ_RECTANGLE_LABEL, 0, 0, 0);
+   EnsureObj(name, OBJ_RECTANGLE_LABEL);
    ObjectSetInteger(0, name, OBJPROP_CORNER, CORNER_LEFT_UPPER);
    ObjectSetInteger(0, name, OBJPROP_XDISTANCE, x);
    ObjectSetInteger(0, name, OBJPROP_YDISTANCE, y);
@@ -684,33 +744,40 @@ void MakeRect(const string name,const int x,const int y,
    ObjectSetInteger(0, name, OBJPROP_BGCOLOR, bg);
    ObjectSetInteger(0, name, OBJPROP_BORDER_TYPE, BORDER_FLAT);
    ObjectSetInteger(0, name, OBJPROP_COLOR, (border == clrNONE) ? bg : border);
-   ObjectSetString(0, name, OBJPROP_TOOLTIP, "\n");
+   ObjectSetString(0, name, OBJPROP_TOOLTIP, (tip == "") ? "\n" : tip);
    ObjectSetInteger(0, name, OBJPROP_SELECTABLE, false);
    ObjectSetInteger(0, name, OBJPROP_HIDDEN, true);
    ObjectSetInteger(0, name, OBJPROP_BACK, false);
+   ObjectSetInteger(0, name, OBJPROP_ZORDER, zorder);
   }
 //+------------------------------------------------------------------+
-void MakeButton(const string name,const int x,const int y,const int w,const int h,
-                const string text,const string tip,const color bg,const color border)
+//| Tinted pill badge (SES 1.62 style): bordered rect + centered     |
+//| label. Recreates the label if the rect is newly created so the   |
+//| label always paints on top.                                       |
+//+------------------------------------------------------------------+
+void MakePill(const string bgName,const string lblName,
+              const int x,const int y,const int w,const int h,
+              const color bg,const color border,
+              const string text,const color textClr,
+              const string tip = "",const string font = FONT_BOLD,
+              const int fontSize = 0,const int zBase = 2)
   {
-   if(ObjectFind(0, name) < 0) ObjectCreate(0, name, OBJ_BUTTON, 0, 0, 0);
-   ObjectSetInteger(0, name, OBJPROP_CORNER, CORNER_LEFT_UPPER);
-   ObjectSetInteger(0, name, OBJPROP_XDISTANCE, x);
-   ObjectSetInteger(0, name, OBJPROP_YDISTANCE, y);
-   ObjectSetInteger(0, name, OBJPROP_XSIZE, MathMax(1, w));
-   ObjectSetInteger(0, name, OBJPROP_YSIZE, MathMax(1, h));
-   ObjectSetInteger(0, name, OBJPROP_BGCOLOR, bg);
-   ObjectSetInteger(0, name, OBJPROP_BORDER_COLOR, border);
-   ObjectSetInteger(0, name, OBJPROP_COLOR, CLR_TEXT);
-   ObjectSetString(0, name, OBJPROP_FONT, FONT_BOLD);
-   ObjectSetInteger(0, name, OBJPROP_FONTSIZE, MathMax(6, g_fsS - 1));
-   ObjectSetString(0, name, OBJPROP_TEXT, text);
-   ObjectSetString(0, name, OBJPROP_TOOLTIP, tip);
-   ObjectSetInteger(0, name, OBJPROP_STATE, false);
-   ObjectSetInteger(0, name, OBJPROP_SELECTABLE, false);
-   ObjectSetInteger(0, name, OBJPROP_HIDDEN, true);
-   ObjectSetInteger(0, name, OBJPROP_BACK, false);
-   ObjectSetInteger(0, name, OBJPROP_ZORDER, 10);   // win clicks over the chart
+   bool created = (ObjectFind(0, bgName) < 0);
+   MakeRect(bgName, x, y, MathMax(4, w), MathMax(4, h), bg, border, zBase, tip);
+   if(created && ObjectFind(0, lblName) >= 0)
+      ObjectDelete(0, lblName);
+   int    fs = (fontSize > 0) ? fontSize : g_fsS;
+   double cw = (fs == g_fsS) ? g_cws : g_cw;
+   int    lh = (fs == g_fsS) ? g_lhs : g_lh;
+   int    tw = (int)MathRound(StringLen(text) * cw);
+   int    tx = x + MathMax(2, (w - tw) / 2);
+   int    ty = y + MathMax(0, (h - lh) / 2);
+   MakeLabel(lblName, tx, ty, text, textClr, fs, font, ANCHOR_LEFT_UPPER, tip, zBase + 1);
+  }
+//+------------------------------------------------------------------+
+int SmallPillW(const string text, const double padChars = 1.6)
+  {
+   return(CXS(StringLen(text) + padChars));
   }
 //+------------------------------------------------------------------+
 string OpenTFName()
@@ -719,21 +786,19 @@ string OpenTFName()
    return(StringSubstr(EnumToString(tf), 7));
   }
 //+------------------------------------------------------------------+
-void DelPrefix(const string p) { ObjectsDeleteAll(0, g_prefix + p); }
-//+------------------------------------------------------------------+
 //| Two-column layout (in characters of the main font):               |
-//|   left  (strength, 24 wide): rank|1 ccy@2 value right@12          |
-//|                              bar track 13.5..24, signal strip,    |
-//|                              MARKET strip: label@0.5 state@6.5    |
-//|                              % right@23.5                         |
-//|   right (trades, 34 wide)  : marker@0 pair@1 arrow@8 pivot@10     |
-//|                              adx right@18 stretch right@23.5      |
-//|                              gap right@29 OPEN 30..34             |
-//|   Both columns share the header strip and the row grid, so the    |
-//|   trade list grows down beside the strength rows, not below them. |
+//|   left  (strength, 27 wide): rank@0..2.4 ccy@3.0 score right@12.6|
+//|                              diverging bar graph 13.5..27.0,     |
+//|                              clickable top signal card,          |
+//|                              MARKET activity card w/ mini gauge  |
+//|   right (trades, 37 wide)  : marker@0 pair@0.9 BUY/SELL pill@7.8 |
+//|                              PIVOT pill@13.6 ADX right@21.6      |
+//|                              STR right@26.6 GAP right@31.6       |
+//|                              OPEN pill 32.4..37.0                |
+//|   Both columns share the shaded header card and row grid.         |
 //+------------------------------------------------------------------+
-#define LEFT_CHARS   24.0
-#define RIGHT_CHARS  34.0
+#define LEFT_CHARS   27.0
+#define RIGHT_CHARS  37.0
 #define COL_GAP       1.5   // chars each side of the column divider
 
 void DrawPanel()
@@ -746,20 +811,25 @@ void DrawPanel()
       if(g_validAll[i]) maxAbs = MathMax(maxAbs, MathAbs(g_strAll[i]));
 
    MeasureFont();
+   ArrayResize(g_used, 0);
 
-   //--- surfaces ----------------------------------------------------
-   color cBg     = InpBgColor;
-   color cHead   = Mix(cBg, clrWhite, 0.06);
-   color cZebra  = Mix(cBg, clrWhite, 0.03);
-   color cTrack  = Mix(cBg, clrWhite, 0.07);
-   color cLine   = Mix(cBg, clrWhite, 0.13);
-   color cBorder = Mix(cBg, clrWhite, 0.16);
+   //--- surfaces (SES 1.62 dark slate language) ---------------------
+   color cBg      = InpBgColor;
+   color cHead    = Mix(cBg, clrWhite, 0.06);
+   color cZebra   = Mix(cBg, clrWhite, 0.03);
+   color cTrack   = Mix(cBg, clrWhite, 0.055);
+   color cTrackBd = Mix(cBg, clrWhite, 0.12);
+   color cTick    = Mix(cBg, clrWhite, 0.10);
+   color cAxis    = Mix(cBg, clrWhite, 0.28);
+   color cDiv     = Mix(cBg, clrWhite, 0.14);
+   color cBorder  = Mix(cBg, clrWhite, 0.18);
 
    //--- geometry ----------------------------------------------------
-   int pad   = MathMax(8, CX(1.3));
-   int vpad  = MathMax(5, g_lh / 2);
+   int pad   = MathMax(8, CX(1.2));
+   int vpad  = MathMax(6, g_lh / 2);
    int gap   = MathMax(6, (g_lh * 2) / 3);
-   int rowH  = g_lh + MathMax(3, g_lh / 4);
+   int rowH  = g_lh + MathMax(6, (g_lh * 2) / 5);
+   int pillH = g_lhs + 6;
    int x0    = InpPanelX;
    int y0    = InpPanelY;
 
@@ -772,111 +842,168 @@ void DrawPanel()
    int rightR = cxR + WR;
    int pw     = (InpShowScanner ? rightR : rightL) + pad - x0;
 
-   // objects draw in creation order: if the background has to be
+   // objects paint in creation order: if the background has to be
    // (re)created, rebuild everything so text never ends up beneath it
    if(ObjectFind(0, g_prefix+"bg") < 0) ObjectsDeleteAll(0, g_prefix);
-   MakeRect(g_prefix+"bg", x0, y0, pw, 10, cBg, cBorder);   // height set at end
+   MakeRect(g_prefix+"bg", x0, y0, pw, 10, cBg, cBorder, 0);   // height set at end
 
-   //--- header strip (both column titles) ---------------------------
+   //--- header card (SES 1.62 style: shaded band + left accent) -----
    string tfName = StringSubstr(EnumToString(g_tfPrim), 7);
    string tfMode = CS_TFLabel() + (g_chartTF ? " chart" : "");
-   string norm = InpVolNormalize ? " \x00B7 volN" : "";
+   string norm   = InpVolNormalize ? " \x00B7 volN" : "";
    int titleY = y0 + vpad;
-   int subY   = titleY + g_lh + 1;
-   int hdrH   = subY + g_lhs + vpad - y0;
+   int subY   = titleY + g_lh + 4;
+   int hdrH   = subY + pillH + vpad - y0;
 
-   MakeRect(g_prefix+"hd_strip", x0+1, y0+1, pw-2, hdrH-1, cHead);
-   MakeRect(g_prefix+"hd_acc",   x0+1, y0+1, 3,    hdrH-1, InpAccentColor);
+   MakeRect(g_prefix+"hd_strip", x0+1, y0+1, pw-2, hdrH-1, cHead, cHead, 0);
+   MakeRect(g_prefix+"hd_acc",   x0+1, y0+1, 3,    hdrH-1, InpAccentColor, InpAccentColor, 1);
+   MakeRect(g_prefix+"hd_div",   x0+1, y0+hdrH, pw-2, 1,   cDiv, cDiv, 1);
+
    MakeLabel(g_prefix+"hd_title", cxL, titleY, "CURRENCY STRENGTH",
-             InpHeaderColor, InpFontSize, FONT_BOLD);
-   MakeLabel(g_prefix+"hd_sub", cxL, subY,
-             StringFormat("%s \x00B7 LR%d%s", tfMode, InpROCPeriod, norm),
-             CLR_MUTED, g_fsS, FONT_MONO, ANCHOR_LEFT_UPPER,
-             StringFormat("%s %s, %d-bar log-return%s",
-                          g_chartTF ? "Chart timeframe" : "Timeframes", CS_TFLabel(), InpROCPeriod,
-                          InpVolNormalize ? ", ATR-normalized" : ""));
+             InpHeaderColor, InpFontSize, FONT_BOLD, ANCHOR_LEFT_UPPER, "", 2);
+   MakeLabel(g_prefix+"hd_ver", rightL, titleY + MathMax(0, (g_lh - g_lhs) / 2),
+             "v" + CSM_VERSION, CLR_DIM, g_fsS, FONT_MONO, ANCHOR_RIGHT_UPPER,
+             "CurrencyStrengthMatrix v" + CSM_VERSION, 2);
+
+   string tfPillTxt = StringFormat("%s \x00B7 LR%d%s", tfMode, InpROCPeriod, norm);
+   string tfPillTip = StringFormat("%s %s, %d-bar log-return%s",
+                                   g_chartTF ? "Chart timeframe" : "Timeframes", CS_TFLabel(), InpROCPeriod,
+                                   InpVolNormalize ? ", ATR-normalized" : "");
+   int tfPillW = MathMin(WL - SmallPillW("41/41", 1.8) - 6, SmallPillW(tfPillTxt, 1.6));
+   MakePill(g_prefix+"hd_tf_bg", g_prefix+"hd_tf_t", cxL, subY, tfPillW, pillH,
+            Mix(cHead, InpAccentColor, 0.14), Mix(cHead, InpAccentColor, 0.42),
+            tfPillTxt, CLR_TEXT, tfPillTip, FONT_MONO, g_fsS, 2);
+
    int  readyN   = g_readyPairs + g_xReadyPairs;
    int  foundN   = g_resolvedPairs + g_xResolvedPairs;
    bool allReady = (foundN > 0 && readyN == foundN);
-   MakeLabel(g_prefix+"hd_cnt", rightL, subY,
-             StringFormat("%d/%d", readyN, foundN),
-             allReady ? Mix(CLR_POS, CLR_MUTED, 0.35) : CLR_WARN, g_fsS,
-             FONT_MONO, ANCHOR_RIGHT_UPPER,
-             g_xOn ? StringFormat("Pairs with data / pairs found on this broker: %d/%d of the 28, "
-                                  "%d/%d with SGD, gold, silver or MXN", g_readyPairs, g_resolvedPairs,
-                                  g_xReadyPairs, g_xResolvedPairs)
-                   : "Pairs with data / pairs found on this broker");
+   string cntTxt = StringFormat("%d/%d", readyN, foundN);
+   string cntTip = g_xOn ? StringFormat("Pairs with data / pairs found on this broker: %d/%d of the 28, "
+                                        "%d/%d with SGD, gold, silver or MXN", g_readyPairs, g_resolvedPairs,
+                                        g_xReadyPairs, g_xResolvedPairs)
+                         : "Pairs with data / pairs found on this broker";
+   int   cntW    = SmallPillW(cntTxt, 1.6);
+   color cntBase = allReady ? CLR_POS : CLR_WARN;
+   MakePill(g_prefix+"hd_cnt_bg", g_prefix+"hd_cnt_t", rightL - cntW, subY, cntW, pillH,
+            Mix(cHead, cntBase, 0.15), Mix(cHead, cntBase, 0.44),
+            cntTxt, allReady ? Mix(CLR_POS, clrWhite, 0.18) : CLR_WARN, cntTip, FONT_BOLD, g_fsS, 2);
 
    if(InpShowScanner)
      {
       MakeLabel(g_prefix+"sc_title", cxR, titleY, "POTENTIAL TRADES", InpHeaderColor,
                 InpFontSize, FONT_BOLD, ANCHOR_LEFT_UPPER,
                 StringFormat("Every pair where the strong currency is > 0, the weak currency is < 0 "
-                             "and the gap is >= %.2f. Sorted by gap.", InpMinSpread));
-      MakeLabel(g_prefix+"sc_tf", cxR, subY,
-                StringFormat("%d pairs \x00B7 gap>=%.2f \x00B7 %s", g_scanN, InpMinSpread, tfName),
-                CLR_MUTED, g_fsS, FONT_MONO, ANCHOR_LEFT_UPPER,
-                StringFormat("%d pairs listed; ADX and STR measured on %s, PIVOT on today's daily pivots; min gap %.2f",
-                             g_scanN, tfName, InpMinSpread));
-     }
-   else
-     {
-      DelPrefix("sc_");
-      DelPrefix("sr");
+                             "and the gap is >= %.2f. Sorted by gap.", InpMinSpread), 2);
+
+      // directional summary pills on row 1 right
+      int nBuy = 0, nSell = 0;
+      for(int i = 0; i < g_scanN; i++)
+        {
+         if(g_scan[i].dir >= 0) nBuy++;
+         else                   nSell++;
+        }
+      int sumY = titleY + MathMax(0, (g_lh - pillH) / 2);
+      if(g_scanN == 0)
+        {
+         string zTxt = "0 pairs";
+         int    zW   = SmallPillW(zTxt, 1.6);
+         MakePill(g_prefix+"sc_z_bg", g_prefix+"sc_z_t", rightR - zW, sumY, zW, pillH,
+                  Mix(cHead, clrWhite, 0.04), cBorder, zTxt, CLR_DIM,
+                  StringFormat("No pairs currently have gap >= %.2f", InpMinSpread), FONT_MONO, g_fsS, 2);
+        }
+      else
+        {
+         int rx = rightR;
+         if(nSell > 0)
+           {
+            string sTxt = StringFormat("%d SELL", nSell);
+            int    sW   = SmallPillW(sTxt, 1.6);
+            rx -= sW;
+            MakePill(g_prefix+"sc_ns_bg", g_prefix+"sc_ns_t", rx, sumY, sW, pillH,
+                     Mix(cHead, CLR_NEG, 0.18), Mix(cHead, CLR_NEG, 0.48),
+                     sTxt, CLR_NEG, StringFormat("%d bearish setups listed", nSell), FONT_BOLD, g_fsS, 2);
+            rx -= 5;
+           }
+         if(nBuy > 0)
+           {
+            string bTxt = StringFormat("%d BUY", nBuy);
+            int    bW   = SmallPillW(bTxt, 1.6);
+            rx -= bW;
+            MakePill(g_prefix+"sc_nb_bg", g_prefix+"sc_nb_t", rx, sumY, bW, pillH,
+                     Mix(cHead, CLR_POS, 0.18), Mix(cHead, CLR_POS, 0.48),
+                     bTxt, CLR_POS, StringFormat("%d bullish setups listed", nBuy), FONT_BOLD, g_fsS, 2);
+           }
+        }
+
+      string scPillTxt = StringFormat("gap>=%.2f \x00B7 %s", InpMinSpread, tfName);
+      string scPillTip = StringFormat("%d pairs listed; ADX and STR measured on %s, PIVOT on today's daily pivots; min gap %.2f",
+                                      g_scanN, tfName, InpMinSpread);
+      int scPillW = SmallPillW(scPillTxt, 1.6);
+      MakePill(g_prefix+"sc_tf_bg", g_prefix+"sc_tf_t", cxR, subY, scPillW, pillH,
+               Mix(cHead, clrWhite, 0.05), cBorder, scPillTxt, CLR_MUTED, scPillTip, FONT_MONO, g_fsS, 2);
+
+      string hintTxt = "click row \x203A " + OpenTFName();
+      MakeLabel(g_prefix+"sc_hint", rightR, subY + MathMax(0, (pillH - g_lhs) / 2),
+                hintTxt, CLR_DIM, g_fsS, FONT_MONO, ANCHOR_RIGHT_UPPER,
+                "Click anywhere on a row to bring up or open its " + OpenTFName() + " chart", 2);
      }
 
-   int y = y0 + hdrH + gap;
+   int y = y0 + hdrH + 1 + gap;
 
    //--- loading -----------------------------------------------------
    if(validCount == 0)
      {
       MakeLabel(g_prefix+"load", cxL, y,
                 StringFormat("loading data\x2026 %d/%d pairs", g_readyPairs, g_resolvedPairs),
-                CLR_MUTED, InpFontSize);
-      DelPrefix("r"); DelPrefix("axis"); DelPrefix("sg_"); DelPrefix("lh_");
-      DelPrefix("div"); DelPrefix("sc_h"); DelPrefix("sc_empty"); DelPrefix("sr");
-      DelPrefix("mk_"); DelPrefix("sc_s");
+                CLR_MUTED, InpFontSize, FONT_MONO, ANCHOR_LEFT_UPPER, "", 2);
       g_listScroll = false;
       g_listVis    = 0;
+      g_topSigSym  = "";
       ObjectSetInteger(0, g_prefix+"bg", OBJPROP_YSIZE, y + g_lh + pad - y0);
+      SweepUnused();
       ChartRedraw();
       return;
      }
-   ObjectDelete(0, g_prefix+"load");
 
    // column divider (height set at end)
-   if(InpShowScanner) MakeRect(g_prefix+"div", divX, y0 + hdrH, 1, 10, cLine);
-   else               ObjectDelete(0, g_prefix+"div");
+   if(InpShowScanner) MakeRect(g_prefix+"div", divX, y0 + hdrH + 1, 1, 10, cDiv, cDiv, 1);
 
-   //--- column headers (small font, aligned to the main-font grid) --
+   //--- column headers (small bold, aligned to the main-font grid) --
    int trackX = cxL + CX(13.5);
    int trackW = rightL - trackX;
-   MakeLabel(g_prefix+"lh_c", cxL+CX(2),  y, "CCY",    CLR_DIM, g_fsS);
-   MakeLabel(g_prefix+"lh_v", cxL+CX(12), y, "VALUE",  CLR_DIM, g_fsS, FONT_MONO, ANCHOR_RIGHT_UPPER,
+   int midX   = trackX + trackW / 2;
+
+   MakeLabel(g_prefix+"lh_c", cxL+CX(3.0),  y, "CCY",    CLR_MUTED, g_fsS, FONT_BOLD, ANCHOR_LEFT_UPPER, "", 2);
+   MakeLabel(g_prefix+"lh_v", cxL+CX(12.6), y, "SCORE",  CLR_MUTED, g_fsS, FONT_BOLD, ANCHOR_RIGHT_UPPER,
              (InpZScoreScale && InpMinRawSd > 0.0)
              ? StringFormat("Strength z-score (> 0 strong, < 0 weak); dampened toward 0 when cross-currency SD < %.2f", InpMinRawSd)
-             : "Strength z-score: > 0 strong, < 0 weak");
-   MakeLabel(g_prefix+"lh_w", trackX,     y, "WEAK",   CLR_DIM, g_fsS);
-   MakeLabel(g_prefix+"lh_s", rightL,     y, "STRONG", CLR_DIM, g_fsS, FONT_MONO, ANCHOR_RIGHT_UPPER);
+             : "Strength z-score: > 0 strong, < 0 weak", 2);
+   MakeLabel(g_prefix+"lh_w", trackX,       y, "WEAK",   Mix(CLR_MUTED, CLR_NEG, 0.42), g_fsS, FONT_BOLD, ANCHOR_LEFT_UPPER, "", 2);
+   MakeLabel(g_prefix+"lh_0", midX - (int)MathRound(g_cws / 2.0), y, "0", CLR_DIM, g_fsS, FONT_BOLD, ANCHOR_LEFT_UPPER, "Neutral zero line", 2);
+   MakeLabel(g_prefix+"lh_s", rightL,       y, "STRONG", Mix(CLR_MUTED, CLR_POS, 0.42), g_fsS, FONT_BOLD, ANCHOR_RIGHT_UPPER, "", 2);
 
    if(InpShowScanner)
      {
-      MakeLabel(g_prefix+"sc_h1", cxR+CX(1),  y, "PAIR",  CLR_DIM, g_fsS);
-      MakeLabel(g_prefix+"sc_h2", cxR+CX(10), y, "PIVOT", CLR_DIM, g_fsS, FONT_MONO, ANCHOR_LEFT_UPPER,
-                PivotLegend());
-      MakeLabel(g_prefix+"sc_h3", cxR+CX(18), y, "ADX", CLR_DIM, g_fsS, FONT_MONO, ANCHOR_RIGHT_UPPER,
-                StringFormat("ADX(%d) on %s; trending at >= %.0f", InpADXPeriod, tfName, InpADXTrend));
-      MakeLabel(g_prefix+"sc_h4", cxR+CX(23.5), y, "STR", CLR_DIM, g_fsS, FONT_MONO, ANCHOR_RIGHT_UPPER,
-                StringFormat("Distance from EMA%d in ATRs, in the trade direction", InpExtEMA));
-      MakeLabel(g_prefix+"sc_h5", cxR+CX(29), y, "GAP", CLR_DIM, g_fsS, FONT_MONO, ANCHOR_RIGHT_UPPER,
-                "Strength gap: strong currency minus weak currency");
+      MakeLabel(g_prefix+"sc_h1", cxR+CX(0.9),  y, "PAIR",  CLR_MUTED, g_fsS, FONT_BOLD, ANCHOR_LEFT_UPPER, "Click any row to open its chart", 2);
+      MakeLabel(g_prefix+"sc_h2", cxR+CX(7.8),  y, "BIAS",  CLR_MUTED, g_fsS, FONT_BOLD, ANCHOR_LEFT_UPPER, "Trade direction (strong currency vs weak currency)", 2);
+      MakeLabel(g_prefix+"sc_h3", cxR+CX(13.6), y, "PIVOT", CLR_MUTED, g_fsS, FONT_BOLD, ANCHOR_LEFT_UPPER, PivotLegend(), 2);
+      MakeLabel(g_prefix+"sc_h4", cxR+CX(21.6), y, "ADX",   CLR_MUTED, g_fsS, FONT_BOLD, ANCHOR_RIGHT_UPPER,
+                StringFormat("ADX(%d) on %s; trending at >= %.0f", InpADXPeriod, tfName, InpADXTrend), 2);
+      MakeLabel(g_prefix+"sc_h5", cxR+CX(26.6), y, "STR",   CLR_MUTED, g_fsS, FONT_BOLD, ANCHOR_RIGHT_UPPER,
+                StringFormat("Distance from EMA%d in ATRs, in the trade direction", InpExtEMA), 2);
+      MakeLabel(g_prefix+"sc_h6", cxR+CX(31.6), y, "GAP",   CLR_MUTED, g_fsS, FONT_BOLD, ANCHOR_RIGHT_UPPER,
+                "Strength gap: strong currency minus weak currency", 2);
+      MakeLabel(g_prefix+"sc_h7", rightR,       y, "CHART", CLR_MUTED, g_fsS, FONT_BOLD, ANCHOR_RIGHT_UPPER,
+                "Open or focus the " + OpenTFName() + " chart", 2);
      }
-   int rowsTop = y + g_lhs + 3;
+   int colDivY = y + g_lhs + 3;
+   MakeRect(g_prefix+"col_div", x0+1, colDivY, pw-2, 1, cDiv, cDiv, 1);
+   int rowsTop = colDivY + 3;
 
-   //--- left: strength rows -----------------------------------------
-   int barH    = MathMax(4, (g_lh * 11) / 20);
-   int midX    = trackX + trackW / 2;
-   int barHalf = trackW / 2 - 1;
+   //--- left: strength & weakness diverging bar graph ---------------
+   int barH    = MathMax(7, (g_lh * 13) / 20);
+   int barHalf = MathMax(2, trackW / 2 - 2);
+   int qOff    = MathMax(2, barHalf / 2);
    int zebraLW = (InpShowScanner ? divX : x0 + pw - 1) - (x0 + 1);
 
    for(int rank = 0; rank < shownN; rank++)
@@ -885,93 +1012,161 @@ void DrawPanel()
       int ry = rowsTop + rank * rowH;
       int ty = ry + (rowH - g_lh) / 2;
       int by = ry + (rowH - barH) / 2;
-      string p = g_prefix + "r" + (string)rank + "_";
+      string p   = g_prefix + "r" + (string)rank + "_";
       string how = (ci >= CCY_COUNT) ? "\n" + CSX_Tip(ci - CCY_COUNT) : "";
 
-      if(rank % 2 == 1) MakeRect(p+"z", x0+1, ry, zebraLW, rowH, cZebra);
-      else              ObjectDelete(0, p+"z");
-      MakeRect(p+"t", trackX, by, trackW, barH, cTrack);
+      bool  valid = g_validAll[ci];
+      bool  top1  = (valid && validCount >= 2 && rank == 0);
+      bool  bot1  = (valid && validCount >= 2 && rank == validCount - 1);
+      bool  edge  = (top1 || bot1);
+      color rowBg = top1 ? Mix(cBg, CLR_POS, 0.08)
+                  : bot1 ? Mix(cBg, CLR_NEG, 0.08)
+                  : (rank % 2 == 1 ? cZebra : cBg);
 
-      if(!g_validAll[ci])
+      bool newRowBg = (ObjectFind(0, p+"z") < 0);
+      MakeRect(p+"z", x0+1, ry, zebraLW, rowH, rowBg, rowBg, 0);
+      if(newRowBg) DelSlotChildren(p, p+"z");
+
+      if(edge)
+         MakeRect(p+"e", x0+1, ry+2, 3, rowH-4, top1 ? CLR_POS : CLR_NEG, top1 ? CLR_POS : CLR_NEG, 1);
+
+      // recessed bar track + subtle +/-50% ticks + continuous zero axis
+      bool newTrk = (ObjectFind(0, p+"t") < 0);
+      MakeRect(p+"t", trackX, by, trackW, barH, cTrack, cTrackBd, 1);
+      if(newTrk)
         {
-         MakeLabel(p+"n", cxL+CX(1), ty, "-",          CLR_DIM, InpFontSize, FONT_MONO, ANCHOR_RIGHT_UPPER);
-         MakeLabel(p+"c", cxL+CX(2), ty, g_ccyAll[ci], CLR_DIM, InpFontSize);
-         MakeLabel(p+"v", cxL+CX(12), ty, "--",        CLR_DIM, InpFontSize, FONT_MONO, ANCHOR_RIGHT_UPPER,
-                   g_ccyAll[ci] + ": no data yet" + how);
-         ObjectDelete(0, p+"b");
+         ObjectDelete(0, p+"q1"); ObjectDelete(0, p+"q2");
+         ObjectDelete(0, p+"b");  ObjectDelete(0, p+"bh");
+         ObjectDelete(0, p+"cap"); ObjectDelete(0, p+"z0");
+        }
+      MakeRect(p+"q1", midX - qOff, by + 2, 1, MathMax(2, barH - 4), cTick, cTick, 1);
+      MakeRect(p+"q2", midX + qOff, by + 2, 1, MathMax(2, barH - 4), cTick, cTick, 1);
+
+      if(!valid)
+        {
+         MakeRect(p+"z0", midX, ry, 1, rowH, cAxis, cAxis, 2);
+         MakeLabel(p+"n", cxL+CX(2.0),  ty, "-",          CLR_DIM, InpFontSize, FONT_MONO, ANCHOR_RIGHT_UPPER, "", 3);
+         MakeLabel(p+"c", cxL+CX(3.0),  ty, g_ccyAll[ci], CLR_DIM, InpFontSize, FONT_MONO, ANCHOR_LEFT_UPPER, "", 3);
+         MakeLabel(p+"v", cxL+CX(12.6), ty, "--",         CLR_DIM, InpFontSize, FONT_MONO, ANCHOR_RIGHT_UPPER,
+                   g_ccyAll[ci] + ": no data yet" + how, 3);
          continue;
         }
 
       double v   = g_strAll[ci];
       color  clr = StrengthColor(v, maxAbs);
-      bool   edge= (rank == 0 || rank == validCount-1);
       string tip = StringFormat("%s  rank %d/%d  strength %+.2f (z-score)",
                                 g_ccyAll[ci], rank+1, validCount, v) + how;
 
-      MakeLabel(p+"n", cxL+CX(1), ty, (string)(rank+1), CLR_MUTED, InpFontSize,
-                FONT_MONO, ANCHOR_RIGHT_UPPER);
-      MakeLabel(p+"c", cxL+CX(2), ty, g_ccyAll[ci], edge ? clr : CLR_TEXT, InpFontSize,
-                edge ? FONT_BOLD : FONT_MONO, ANCHOR_LEFT_UPPER, tip);
-      MakeLabel(p+"v", cxL+CX(12), ty, StringFormat("%+.2f", v), clr, InpFontSize,
-                FONT_MONO, ANCHOR_RIGHT_UPPER, tip);
-
-      int len = (maxAbs > 0.0) ? (int)MathRound(barHalf * MathAbs(v) / maxAbs) : 0;
-      if(len < 1 && MathAbs(v) > 0.0001) len = 1;
-      if(len > 0)
+      // rank badge (pill on #1 strongest and #N weakest, clean number on others)
+      if(edge)
         {
-         if(v >= 0.0) MakeRect(p+"b", midX+1,   by, len, barH, clr);
-         else         MakeRect(p+"b", midX-len, by, len, barH, clr);
+         int rbh = MathMax(g_lhs + 4, rowH - 6);
+         MakePill(p+"nb", p+"nt", cxL, ry + (rowH - rbh) / 2, CX(2.2), rbh,
+                  Mix(cBg, clr, 0.22), Mix(cBg, clr, 0.52),
+                  (string)(rank + 1), clr, tip, FONT_BOLD, g_fsS, 2);
         }
       else
-         ObjectDelete(0, p+"b");
-     }
-   for(int rank = shownN; rank < CCY_ALL; rank++) DelPrefix("r" + (string)rank + "_");
-   MakeRect(g_prefix+"axis", midX, rowsTop+2, 1, shownN*rowH-4, cLine);
-   int yL = rowsTop + shownN * rowH + gap;
+         MakeLabel(p+"n", cxL+CX(2.0), ty, (string)(rank+1), CLR_MUTED, InpFontSize,
+                   FONT_MONO, ANCHOR_RIGHT_UPPER, tip, 3);
 
-   //--- left: signal strip (strongest vs weakest) -------------------
-   int sigH = rowH + 4;
+      color ccyCol = edge ? clr : (ci < CCY_COUNT ? CLR_TEXT : Mix(CLR_TEXT, CLR_MUTED, 0.25));
+      MakeLabel(p+"c", cxL+CX(3.0), ty, g_ccyAll[ci], ccyCol, InpFontSize,
+                edge ? FONT_BOLD : FONT_MONO, ANCHOR_LEFT_UPPER, tip, 3);
+      MakeLabel(p+"v", cxL+CX(12.6), ty, StringFormat("%+.2f", v), clr, InpFontSize,
+                (edge || MathAbs(v) >= 1.0) ? FONT_BOLD : FONT_MONO, ANCHOR_RIGHT_UPPER, tip, 3);
+
+      // diverging bar with subtle top sheen and luminous leading-edge cap
+      int len = (maxAbs > 0.0) ? (int)MathRound(barHalf * MathAbs(v) / maxAbs) : 0;
+      if(len < 2 && MathAbs(v) > 0.0001) len = 2;
+      if(len > barHalf) len = barHalf;
+      if(len > 0)
+        {
+         int   bx      = (v >= 0.0) ? (midX + 1) : (midX - len);
+         int   innerH  = MathMax(2, barH - 2);
+         int   capW    = MathMin(2, len);
+         int   capX    = (v >= 0.0) ? (bx + len - capW) : bx;
+         color barBody = Mix(cBg, clr, 0.82);
+         color barTop  = Mix(clr, clrWhite, 0.22);
+         color barTip  = Mix(clr, clrWhite, 0.48);
+
+         bool newBar = (ObjectFind(0, p+"b") < 0);
+         MakeRect(p+"b", bx, by + 1, len, innerH, barBody, barBody, 2, tip);
+         if(newBar) { ObjectDelete(0, p+"bh"); ObjectDelete(0, p+"cap"); }
+         if(innerH >= 4)
+            MakeRect(p+"bh", bx, by + 1, len, 1, barTop, barTop, 2, tip);
+         MakeRect(p+"cap", capX, by + 1, capW, innerH, barTip, barTip, 2, tip);
+        }
+      MakeRect(p+"z0", midX, ry, 1, rowH, cAxis, cAxis, 2);
+     }
+
+   int yL = rowsTop + shownN * rowH + MathMax(4, gap / 2);
+   MakeRect(g_prefix+"l_div", cxL, yL, WL, 1, cDiv, cDiv, 1);
+   yL += MathMax(5, gap / 2) + 1;
+
+   //--- left: clickable top signal card (strongest vs weakest) ------
+   int cardH = rowH + 4;
+   g_topSigSym = "";
    if(validCount >= 2)
      {
       int    strongest = order[0];
       int    weakest   = order[validCount-1];
       double spread    = g_strAll[strongest] - g_strAll[weakest];
-      string action, pair;
-      SuggestTrade(g_ccyAll[strongest], g_ccyAll[weakest], action, pair);
+      string action, pair, sigSym;
+      SuggestTrade(g_ccyAll[strongest], g_ccyAll[weakest], action, pair, sigSym);
+      g_topSigSym = sigSym;
+
       color  dirCol = (action == "BUY") ? CLR_POS : (action == "SELL") ? CLR_NEG : CLR_MUTED;
-      string tip = StringFormat("Strongest %s (%+.2f) vs weakest %s (%+.2f)",
-                                g_ccyAll[strongest], g_strAll[strongest],
-                                g_ccyAll[weakest],   g_strAll[weakest]);
-      int ty = yL + (sigH - g_lh) / 2;
+      string tip    = StringFormat("Strongest %s (%+.2f) vs weakest %s (%+.2f) — gap %.2f",
+                                   g_ccyAll[strongest], g_strAll[strongest],
+                                   g_ccyAll[weakest],   g_strAll[weakest], spread);
+      if(sigSym != "")
+         tip += StringFormat("\nClick to open %s %s chart", pair, OpenTFName());
+
+      bool newSg = (ObjectFind(0, g_prefix+"sg_bg") < 0);
+      MakeRect(g_prefix+"sg_bg", cxL, yL, WL, cardH,
+               Mix(cBg, dirCol, 0.11), Mix(cBg, dirCol, 0.42), 1, tip);
+      if(newSg) DelSlotChildren(g_prefix+"sg_", g_prefix+"sg_bg");
+      MakeRect(g_prefix+"sg_bar", cxL, yL, 3, cardH, dirCol, dirCol, 2, tip);
+
+      int dpH = MathMax(g_lhs + 4, cardH - 8);
+      int dpY = yL + (cardH - dpH) / 2;
+      int dpW = CX(4.2);
+      MakePill(g_prefix+"sg_db", g_prefix+"sg_dt", cxL + 6, dpY, dpW, dpH,
+               Mix(cBg, dirCol, 0.24), Mix(cBg, dirCol, 0.60),
+               action, dirCol, tip, FONT_BOLD, g_fsS, 2);
+
+      int ty = yL + (cardH - g_lh) / 2;
+      MakeLabel(g_prefix+"sg_pair", cxL + 6 + dpW + CX(0.5), ty, pair,
+                clrWhite, InpFontSize, FONT_BOLD, ANCHOR_LEFT_UPPER, tip, 3);
+
       string val = StringFormat("%.2f", spread);
-
-      MakeRect(g_prefix+"sg_bg",  cxL-CX(0.5), yL, WL+CX(1.0), sigH, Mix(cBg, dirCol, 0.16));
-      MakeRect(g_prefix+"sg_bar", cxL-CX(0.5), yL, 3, sigH, dirCol);
-      MakeLabel(g_prefix+"sg_act",  cxL+CX(0.5), ty, action, dirCol, InpFontSize,
-                FONT_BOLD, ANCHOR_LEFT_UPPER, tip);
-      MakeLabel(g_prefix+"sg_pair", cxL+CX(0.5 + StringLen(action) + 1), ty, pair,
-                CLR_TEXT, InpFontSize, FONT_BOLD, ANCHOR_LEFT_UPPER, tip);
-      MakeLabel(g_prefix+"sg_val",  rightL-CX(0.5), ty, val, CLR_TEXT, InpFontSize,
-                FONT_MONO, ANCHOR_RIGHT_UPPER, tip);
-      MakeLabel(g_prefix+"sg_lbl",  rightL-CX(0.5 + StringLen(val) + 0.6),
-                ty + (g_lh - g_lhs) * 3 / 4, "spread", CLR_MUTED, g_fsS,
-                FONT_MONO, ANCHOR_RIGHT_UPPER, tip);
-      yL += sigH;
-     }
-   else
-     {
-      DelPrefix("sg_");
-      yL -= gap;
+      int valRight = rightL - 6;
+      if(sigSym != "")
+        {
+         int opW = SmallPillW("OPEN", 1.4);
+         int opX = rightL - 5 - opW;
+         MakePill(g_prefix+"sg_ob", g_prefix+"sg_ot", opX, dpY, opW, dpH,
+                  Mix(cBg, InpAccentColor, 0.16), Mix(cBg, InpAccentColor, 0.48),
+                  "OPEN", Mix(InpAccentColor, clrWhite, 0.22), tip, FONT_BOLD, g_fsS, 2);
+         valRight = opX - CX(0.7);
+        }
+      MakeLabel(g_prefix+"sg_val", valRight, ty, val, CLR_TEXT, InpFontSize,
+                FONT_BOLD, ANCHOR_RIGHT_UPPER, tip, 3);
+      MakeLabel(g_prefix+"sg_lbl", valRight - CX(StringLen(val) + 0.5),
+                yL + (cardH - g_lhs) / 2 + 1, "gap", CLR_MUTED, g_fsS,
+                FONT_MONO, ANCHOR_RIGHT_UPPER, tip, 3);
+      yL += cardH;
      }
 
-   //--- left: market activity strip ---------------------------------
+   //--- left: market activity card w/ mini gauge --------------------
    if(InpShowActivity)
      {
-      yL += (validCount >= 2) ? MathMax(3, gap / 3) : gap;
+      yL += (validCount >= 2) ? MathMax(4, gap / 2) : 0;
       string actTf = StringSubstr(EnumToString(InpActTF == PERIOD_CURRENT ? (ENUM_TIMEFRAMES)_Period : InpActTF), 7);
       string st = "--", val = " ";   // an empty OBJ_LABEL would show "Label"
       color  col = CLR_DIM;
       string tip = StringFormat("Loading %s history: %d/%d pairs measured", actTf, g_actPairs, g_actFound);
+      bool   hasPct = false;
       if(g_actState == ACT_CLOSED)
         {
          st  = "CLOSED"; col = CLR_MUTED;
@@ -979,8 +1174,9 @@ void DrawPanel()
         }
       else if(g_actState != ACT_LOADING)
         {
+         hasPct = true;
          st  = (g_actState == ACT_QUIET) ? "QUIET" : (g_actState == ACT_ACTIVE) ? "ACTIVE" : "NORMAL";
-         col = (g_actState == ACT_QUIET) ? CLR_MUTED : (g_actState == ACT_ACTIVE) ? CLR_WARN : CLR_TEXT;
+         col = (g_actState == ACT_QUIET) ? CLR_MUTED : (g_actState == ACT_ACTIVE) ? CLR_WARN : CLR_POS;
          val = StringFormat("%.0f%%", g_actPct);
          tip = StringFormat("Candle size of the last %d closed %s bars vs the average of the last %d: "
                             "%.0f%% of usual over %d pairs, %d of them above usual. "
@@ -991,20 +1187,54 @@ void DrawPanel()
             tip += StringFormat(" Bars in the first %d min after server midnight (rollover spreads) are left out.",
                                 InpActRollover);
         }
-      int ty = yL + (sigH - g_lh) / 2;
 
-      MakeRect(g_prefix+"mk_bg",  cxL-CX(0.5), yL, WL+CX(1.0), sigH, Mix(cBg, col, 0.16));
-      MakeRect(g_prefix+"mk_bar", cxL-CX(0.5), yL, 3, sigH, col);
-      MakeLabel(g_prefix+"mk_lbl", cxL+CX(0.5), ty + (g_lh - g_lhs) * 3 / 4, "MARKET",
-                CLR_MUTED, g_fsS, FONT_MONO, ANCHOR_LEFT_UPPER, tip);
-      MakeLabel(g_prefix+"mk_st",  cxL+CX(6.5), ty, st, col, InpFontSize,
-                FONT_BOLD, ANCHOR_LEFT_UPPER, tip);
-      MakeLabel(g_prefix+"mk_val", rightL-CX(0.5), ty, val, CLR_TEXT, InpFontSize,
-                FONT_MONO, ANCHOR_RIGHT_UPPER, tip);
-      yL += sigH;
+      int mkH = rowH + 2;
+      bool newMk = (ObjectFind(0, g_prefix+"mk_bg") < 0);
+      MakeRect(g_prefix+"mk_bg", cxL, yL, WL, mkH,
+               Mix(cBg, col, 0.08), Mix(cBg, col, 0.30), 1, tip);
+      if(newMk) DelSlotChildren(g_prefix+"mk_", g_prefix+"mk_bg");
+      MakeRect(g_prefix+"mk_bar", cxL, yL, 3, mkH, col, col, 2, tip);
+
+      MakeLabel(g_prefix+"mk_lbl", cxL + 8, yL + (mkH - g_lhs) / 2, "MARKET",
+                CLR_MUTED, g_fsS, FONT_BOLD, ANCHOR_LEFT_UPPER, tip, 3);
+
+      int mpH = MathMax(g_lhs + 4, mkH - 8);
+      int mpY = yL + (mkH - mpH) / 2;
+      int mpX = cxL + CX(7.2);
+      int mpW = CX(6.8);
+      MakePill(g_prefix+"mk_sb", g_prefix+"mk_st", mpX, mpY, mpW, mpH,
+               Mix(cBg, col, 0.20), Mix(cBg, col, 0.50),
+               st, col, tip, FONT_BOLD, g_fsS, 2);
+
+      // compact activity meter (0..150% scale with 100% usual marker)
+      if(hasPct)
+        {
+         int gX = mpX + mpW + CX(0.9);
+         int gR = rightL - CX(5.2);
+         int gW = gR - gX;
+         if(gW >= 18)
+           {
+            int gH   = 6;
+            int gY   = yL + (mkH - gH) / 2;
+            int gLen = (int)MathRound((gW - 2) * MathMin(150.0, MathMax(0.0, g_actPct)) / 150.0);
+            int uX   = gX + 1 + (int)MathRound((gW - 2) * (100.0 / 150.0));
+            bool newGt = (ObjectFind(0, g_prefix+"mk_gt") < 0);
+            MakeRect(g_prefix+"mk_gt", gX, gY, gW, gH, cTrack, cTrackBd, 2, tip);
+            if(newGt) { ObjectDelete(0, g_prefix+"mk_gf"); ObjectDelete(0, g_prefix+"mk_gu"); }
+            if(gLen > 0)
+              {
+               bool newGf = (ObjectFind(0, g_prefix+"mk_gf") < 0);
+               MakeRect(g_prefix+"mk_gf", gX + 1, gY + 1, gLen, gH - 2, col, col, 2, tip);
+               if(newGf) ObjectDelete(0, g_prefix+"mk_gu");
+              }
+            MakeRect(g_prefix+"mk_gu", uX, gY - 2, 1, gH + 4, cAxis, cAxis, 3, tip);
+           }
+        }
+
+      MakeLabel(g_prefix+"mk_val", rightL - 6, yL + (mkH - g_lh) / 2, val,
+                CLR_TEXT, InpFontSize, FONT_BOLD, ANCHOR_RIGHT_UPPER, tip, 3);
+      yL += mkH;
      }
-   else
-      DelPrefix("mk_");
 
    //--- right: potential trades -------------------------------------
    int yR = rowsTop;
@@ -1016,16 +1246,15 @@ void DrawPanel()
       bool scroll = false;
       if(g_scanN == 0)
         {
-         MakeLabel(g_prefix+"sc_empty", cxR+CX(1), rowsTop + (rowH - g_lh)/2,
-                   StringFormat("none with gap >= %.2f", InpMinSpread), CLR_MUTED, InpFontSize);
-         DelPrefix("sr");
+         MakeLabel(g_prefix+"sc_empty", cxR+CX(0.9), rowsTop + (rowH - g_lh)/2,
+                   StringFormat("No pairs with gap >= %.2f right now", InpMinSpread),
+                   CLR_MUTED, InpFontSize, FONT_MONO, ANCHOR_LEFT_UPPER, "", 2);
          g_listVis = 0;
          g_listTop = 0;
          yR += rowH;
         }
       else
         {
-         ObjectDelete(0, g_prefix+"sc_empty");
          // rows shown: InpListRows, or as many as fit beside the strength
          // column (the scroll line then takes one of them); the rest scroll
          int fit = (InpListRows > 0) ? InpListRows : MathMax(5, (yL - rowsTop) / rowH);
@@ -1035,75 +1264,115 @@ void DrawPanel()
          g_listVis = vis;
          g_listTop = MathMax(0, MathMin(g_listTop, g_scanN - vis));
 
+         int rpH = MathMax(g_lhs + 4, rowH - 6);
+         int opX = cxR + CX(32.4);
+         int opW = rightR - opX;
+
          for(int v = 0; v < vis; v++)
            {
             int r  = g_listTop + v;
             int ry = rowsTop + v * rowH;
             int ty = ry + (rowH - g_lh) / 2;
-            string p = g_prefix + "sr" + (string)v + "_";
-            ScanRes s = g_scan[r];
-            string tip = ScanTip(s);
+            int py = ry + (rowH - rpH) / 2;
+            string  p   = g_prefix + "sr" + (string)v + "_";
+            ScanRes s   = g_scan[r];
+            string  tip = ScanTip(s) + StringFormat("\nClick anywhere on this row to open %s %s chart",
+                                                    CSX_PairName(s.pidx), OpenTFName());
             g_slotSym[v] = s.sym;
 
-            color stCol = PivotColor(s.pivLevel);
-            color axCol = (s.adx >= InpADXTrend) ? CLR_TEXT : CLR_MUTED;
-            color sxCol = (s.stretch > InpStretchMax) ? CLR_WARN
-                        : (s.stretch < -0.3)          ? CLR_PULLC : CLR_TEXT;
-            color gpCol = StrengthColor(s.spread, maxAbs * 2.0);
+            color dirCol = (s.dir >= 0) ? CLR_POS : CLR_NEG;
+            color stCol  = PivotColor(s.pivLevel);
+            color axCol  = (s.adx >= InpADXTrend) ? CLR_TEXT : CLR_MUTED;
+            color sxCol  = (s.stretch > InpStretchMax) ? CLR_WARN
+                         : (s.stretch < -0.3)          ? CLR_PULLC : CLR_TEXT;
+            color gpCol  = StrengthColor(s.spread, maxAbs * 2.0);
+            color rowBg  = (v % 2 == 1) ? cZebra : cBg;
 
-            // stripes stay with the shown row, so scrolling never creates a
-            // stripe after (and so above) a row's text
-            if(v % 2 == 1) MakeRect(p+"z", zebraRX, ry, zebraRW, rowH, cZebra);
-            else           ObjectDelete(0, p+"z");
-            MakeRect(p+"m", cxR, ry + 3, 3, rowH - 6, stCol);
-            MakeLabel(p+"p", cxR+CX(1),  ty, CSX_PairName(s.pidx), CLR_TEXT, InpFontSize,
-                      FONT_MONO, ANCHOR_LEFT_UPPER, tip);
-            MakeLabel(p+"a", cxR+CX(8),  ty, (s.dir >= 0) ? "\x2191" : "\x2193",
-                      (s.dir >= 0) ? CLR_POS : CLR_NEG, InpFontSize,
-                      FONT_BOLD, ANCHOR_LEFT_UPPER, tip);
-            MakeLabel(p+"s", cxR+CX(10), ty, PivotText(s), stCol, InpFontSize,
-                      FONT_BOLD, ANCHOR_LEFT_UPPER, tip);
-            MakeLabel(p+"x", cxR+CX(18), ty, s.ready ? StringFormat("%.0f", s.adx) : "--",
-                      s.ready ? axCol : CLR_DIM, InpFontSize, FONT_MONO, ANCHOR_RIGHT_UPPER, tip);
-            MakeLabel(p+"t", cxR+CX(23.5), ty, s.ready ? StringFormat("%+.1f", s.stretch) : "--",
-                      s.ready ? sxCol : CLR_DIM, InpFontSize, FONT_MONO, ANCHOR_RIGHT_UPPER, tip);
-            MakeLabel(p+"g", cxR+CX(29),  ty, StringFormat("%.2f", s.spread), gpCol, InpFontSize,
-                      FONT_MONO, ANCHOR_RIGHT_UPPER, tip);
-            MakeButton(p+"o", cxR+CX(30), ry + 2, rightR - (cxR+CX(30)), rowH - 4, "OPEN",
-                       StringFormat("Open %s %s chart", CSX_PairName(s.pidx), OpenTFName()),
-                       Mix(cBg, clrWhite, 0.10), cLine);
+            // full-row hitbox rect: always present so paint order never shifts
+            bool newZ = (ObjectFind(0, p+"z") < 0);
+            MakeRect(p+"z", zebraRX, ry, zebraRW, rowH, rowBg, rowBg, 1, tip);
+            if(newZ) DelSlotChildren(p, p+"z");
+
+            // left pivot status accent strip
+            MakeRect(p+"m", cxR, ry + 4, 3, rowH - 8, stCol, stCol, 2, tip);
+
+            // pair name
+            MakeLabel(p+"p", cxR+CX(0.9), ty, CSX_PairName(s.pidx),
+                      (s.pivLevel <= 1) ? clrWhite : CLR_TEXT, InpFontSize,
+                      FONT_BOLD, ANCHOR_LEFT_UPPER, tip, 3);
+
+            // BUY / SELL direction pill (SES 1.62 style)
+            MakePill(p+"db", p+"dt", cxR+CX(7.8), py, CX(4.8), rpH,
+                     Mix(cBg, dirCol, 0.18), Mix(cBg, dirCol, 0.48),
+                     (s.dir >= 0) ? "BUY" : "SELL", dirCol, tip, FONT_BOLD, g_fsS, 2);
+
+            // PIVOT pill (R1/R2/R3/S1/S2/S3) or subtle dash when none
+            if(s.pivLevel >= 1)
+              {
+               MakePill(p+"pb", p+"pt", cxR+CX(13.6), py, CX(3.4), rpH,
+                        Mix(cBg, stCol, 0.18), Mix(cBg, stCol, 0.48),
+                        PivotText(s), stCol, tip, FONT_BOLD, g_fsS, 2);
+              }
+            else
+              {
+               MakeLabel(p+"s", cxR+CX(14.8), ty, PivotText(s), CLR_DIM, InpFontSize,
+                         FONT_MONO, ANCHOR_LEFT_UPPER, tip, 3);
+              }
+
+            // ADX, STR, GAP
+            MakeLabel(p+"x", cxR+CX(21.6), ty, s.ready ? StringFormat("%.0f", s.adx) : "--",
+                      s.ready ? axCol : CLR_DIM, InpFontSize, FONT_MONO, ANCHOR_RIGHT_UPPER, tip, 3);
+            MakeLabel(p+"t", cxR+CX(26.6), ty, s.ready ? StringFormat("%+.1f", s.stretch) : "--",
+                      s.ready ? sxCol : CLR_DIM, InpFontSize, FONT_MONO, ANCHOR_RIGHT_UPPER, tip, 3);
+            MakeLabel(p+"g", cxR+CX(31.6), ty, StringFormat("%.2f", s.spread), gpCol, InpFontSize,
+                      (s.spread >= 2.0) ? FONT_BOLD : FONT_MONO, ANCHOR_RIGHT_UPPER, tip, 3);
+
+            // sleek OPEN pill (replaces boxy OBJ_BUTTON)
+            MakePill(p+"ob", p+"ot", opX, py, opW, rpH,
+                     Mix(cBg, InpAccentColor, 0.14), Mix(cBg, InpAccentColor, 0.44),
+                     "OPEN", Mix(InpAccentColor, clrWhite, 0.20),
+                     StringFormat("Open %s %s chart", CSX_PairName(s.pidx), OpenTFName()),
+                     FONT_BOLD, g_fsS, 2);
            }
-         for(int v = vis; v < LIST_SLOTS; v++) DelPrefix("sr" + (string)v + "_");
          yR += vis * rowH;
 
          if(scroll)
            {
-            //--- scroll line: position, page arrows; position bar in the margin
-            int  fy    = yR;
+            //--- scroll footer: position + sleek page pills + margin scrollbar
+            int  fy    = yR + 2;
             bool atTop = (g_listTop == 0);
             bool atEnd = (g_listTop + vis >= g_scanN);
-            color bBg  = Mix(cBg, clrWhite, 0.10);
-            MakeLabel(g_prefix+"sc_s_pos", cxR+CX(1), fy + (rowH - g_lhs) / 2,
-                      StringFormat("%d-%d of %d", g_listTop + 1, g_listTop + vis, g_scanN),
-                      CLR_MUTED, g_fsS, FONT_MONO, ANCHOR_LEFT_UPPER,
-                      "Scroll the list with the mouse wheel over it, or page with the arrows");
-            MakeButton(g_prefix+"sc_s_up", cxR+CX(25.5), fy + 2, CX(4), rowH - 4, "\x25B2",
-                       "Page up", bBg, cLine);
-            ObjectSetInteger(0, g_prefix+"sc_s_up", OBJPROP_COLOR, atTop ? CLR_DIM : CLR_TEXT);
-            MakeButton(g_prefix+"sc_s_dn", cxR+CX(30), fy + 2, rightR - (cxR+CX(30)), rowH - 4, "\x25BC",
-                       "Page down", bBg, cLine);
-            ObjectSetInteger(0, g_prefix+"sc_s_dn", OBJPROP_COLOR, atEnd ? CLR_DIM : CLR_TEXT);
+            MakeRect(g_prefix+"sc_s_div", cxR, yR, WR, 1, cDiv, cDiv, 1);
 
-            int trkX = rightR + MathMax(2, (pad - 3) / 2);
+            MakeLabel(g_prefix+"sc_s_pos", cxR+CX(0.9), fy + (rowH - g_lhs) / 2,
+                      StringFormat("%d-%d of %d \x00B7 wheel to scroll", g_listTop + 1, g_listTop + vis, g_scanN),
+                      CLR_MUTED, g_fsS, FONT_MONO, ANCHOR_LEFT_UPPER,
+                      "Scroll the list with the mouse wheel over it, or page with the arrows", 2);
+
+            int pgH = MathMax(g_lhs + 4, rowH - 6);
+            int pgY = fy + (rowH - pgH) / 2;
+            int pgW = CX(3.8);
+            int dnX = rightR - pgW;
+            int upX = dnX - 5 - pgW;
+
+            MakePill(g_prefix+"sc_s_up", g_prefix+"sc_s_up_t", upX, pgY, pgW, pgH,
+                     atTop ? Mix(cBg, clrWhite, 0.03) : Mix(cBg, InpAccentColor, 0.14),
+                     atTop ? cDiv : Mix(cBg, InpAccentColor, 0.44),
+                     "\x25B2", atTop ? CLR_DIM : CLR_TEXT, "Page up", FONT_BOLD, g_fsS, 2);
+            MakePill(g_prefix+"sc_s_dn", g_prefix+"sc_s_dn_t", dnX, pgY, pgW, pgH,
+                     atEnd ? Mix(cBg, clrWhite, 0.03) : Mix(cBg, InpAccentColor, 0.14),
+                     atEnd ? cDiv : Mix(cBg, InpAccentColor, 0.44),
+                     "\x25BC", atEnd ? CLR_DIM : CLR_TEXT, "Page down", FONT_BOLD, g_fsS, 2);
+
+            int trkX = rightR + MathMax(2, (pad - 4) / 2);
             int trkH = vis * rowH;
             int thmH = MathMax(rowH / 2, trkH * vis / g_scanN);
             int thmY = rowsTop + (trkH - thmH) * g_listTop / MathMax(1, g_scanN - vis);
-            MakeRect(g_prefix+"sc_s_trk", trkX, rowsTop, 3, trkH, cTrack);
-            MakeRect(g_prefix+"sc_s_thm", trkX, thmY, 3, thmH, Mix(cBg, clrWhite, 0.35));
-            yR += rowH;
+            MakeRect(g_prefix+"sc_s_trk", trkX, rowsTop, 4, trkH, cTrack, cTrack, 1);
+            MakeRect(g_prefix+"sc_s_thm", trkX, thmY,    4, thmH, Mix(cBg, InpAccentColor, 0.60), Mix(cBg, InpAccentColor, 0.60), 2);
+            yR += rowH + 2;
            }
         }
-      if(!scroll) DelPrefix("sc_s");
       g_listScroll = scroll;
       g_listL = divX;
       g_listT = rowsTop;
@@ -1113,8 +1382,9 @@ void DrawPanel()
 
    int bottom = MathMax(yL, yR) + pad;
    if(InpShowScanner)
-      ObjectSetInteger(0, g_prefix+"div", OBJPROP_YSIZE, bottom - (y0 + hdrH) - 1);
+      ObjectSetInteger(0, g_prefix+"div", OBJPROP_YSIZE, bottom - (y0 + hdrH + 1) - 1);
    ObjectSetInteger(0, g_prefix+"bg", OBJPROP_YSIZE, bottom - y0);
+   SweepUnused();
    ChartRedraw();
   }
 //+------------------------------------------------------------------+
@@ -1202,9 +1472,10 @@ int RankOrderAll(int &order[], int &validCount)
    return(n);
   }
 //+------------------------------------------------------------------+
-void SuggestTrade(const string strong, const string weak, string &action, string &pair)
+void SuggestTrade(const string strong, const string weak,
+                  string &action, string &pair, string &sym)
   {
-   string sym;
+   sym = "";
    if(ResolveSymbol(strong+weak, sym)) { action = "BUY";  pair = strong+weak; return; }
    if(ResolveSymbol(weak+strong, sym)) { action = "SELL"; pair = weak+strong; return; }
    action = "LONG"; pair = strong+"/"+weak;

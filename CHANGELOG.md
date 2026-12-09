@@ -1107,6 +1107,13 @@ Removed in IndexMomentumMatrix 2.09 / IndexMomentumPanel 1.40 (Galib dropped NOI
 
 ## CurrencyStrengthMatrix
 
+### 3.50 (2026-12-10)
+- **Visual redesign matching SmaEngulfScanner 1.62 (Galib's request):**
+  - **Header & status pills:** dark slate header card (`C'22,24,32'`, gold titles, left blue accent bar) with tinted status pills (`TF · LR · volN`, pair-readiness count, directional `N BUY` / `N SELL` summary pills, and `gap >= …` badge).
+  - **Upgraded strength & weakness bar graph:** wider recessed bordered tracks with subtle ±50% reference ticks, continuous zero axis, rich diverging emerald/coral fills with a subtle top highlight and luminous leading-edge caps, plus tinted row glow and rank badges on the #1 strongest and weakest currencies.
+  - **Sleek cards & click-to-open UX:** boxy `OBJ_BUTTON` controls (`OPEN` and pagination arrows) replaced with tinted pills; clicking anywhere on a POTENTIAL TRADES row (or on the strongest-vs-weakest signal card) opens or focuses its chart. `BUY` / `SELL` and `R1`–`S3` pivot cells now render as color-coded pills, and the MARKET card adds a compact 0–150% activity gauge with a 100% usual marker.
+- Zero strength-math, scanner-filtering, or `CSM_L_*` publishing changes.
+
 ### 3.40 (2026-12-09)
 - **Dead-day z-score dampening (`InpMinRawSd = 0.50`, Galib's request):** floors the z-score standard deviation denominator in `Include/CurrencyStrengthCore.mqh` and `Include/CurrencyStrengthExtra.mqh` at `InpMinRawSd` (`0.50` expected moves; `0` disables it). On Fusion's 2025–2026 bars (`H1` n=7,348, median raw cross-currency SD `0.416`, p75 `0.517`; `H4` n=1,867, median `0.426`, p75 `0.506`), active days (`SD >= 0.50`) remain unchanged while quiet sideways days shrink smoothly toward `0` so currencies don't inflate into fake `gap >= 1.0` pairs.
 - **Visual scaling:** `DrawPanel()` now floors `maxAbs` at `1.5` when `InpMinRawSd > 0`, so flat days visibly shrink bars and muted colours toward zero instead of stretching small scores to full bar width.
