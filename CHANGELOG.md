@@ -243,6 +243,11 @@ Versions match `#property version` in each `.mq5`.
 
 ## SmaEngulfScanner
 
+### 1.63 (2026-12-10)
+- **Exclude R3/S3-hit and wrong-side M30 EMA symbols from Eligible (Galib's request):**
+  - Symbols that have already reached today's Fibonacci **R3 or S3** (`InpPivotStop`) or whose current price is on the **wrong side of the M30 200 EMA** (`InpEmaFilter`) for their allowed direction are excluded from `EligibleDir()` — so they drop out of the `[Eligible n]` count, tooltip list, and Eligible-only view, move under `INELIGIBLE (list / R3-S3 / EMA)` in `[All]`, and appear greyed out (with the reason in the pair tooltip).
+- Zero signal rule, alert timing, CSV (`LogAlert`), or Ledger heartbeat changes.
+
 ### 1.62 (2026-12-09)
 - **Redesigned dashboard (Galib's request):**
   - **Smart auto-sorting (`InpSmartSort`, on) & `[Eligible]` / `[All]` header toggle (`InpEligibleOnly`, on):** active `BUY` / `SELL` signals float to the very top, followed by `touch` pullbacks, then eligible pairs sorted by strongest CSM gap, with labeled dividers separating FX/Extras, `INDICES & OIL (C = TODAY · F = IMM)`, and inactive rows (`NOT ON LIST`). Clicking `[Eligible n]` or `[All N]` switches views immediately (saved per chart via `SES_V_<ChartID>`).

@@ -89,6 +89,8 @@
 //|  1.62: redesigned dashboard: active-first smart sorting,         |
 //|  [Eligible] / [All] toggle, Recent Alerts click-to-open strip,   |
 //|  GAP column (CSM spread / IMM VALUE), and CSM-style pills/zebra. |
+//|  1.63: Eligible excludes symbols that already hit R3/S3 today    |
+//|  (InpPivotStop) or are on the wrong side of M30 EMA (InpEmaFilter).|
 //|  Pivot stop (1.09): no signal once the day's high reached its    |
 //|  Fibonacci R3 or its low its S3 (DailyPivots' levels).           |
 //|  EMA filter (1.11): a BUY's trigger closes above the M30 EMA 200 |
@@ -134,8 +136,8 @@
 //|  Design notes: docs/SmaEngulfScanner.md.                         |
 //+------------------------------------------------------------------+
 #property copyright   "Galib"
-#property version     "1.62"
-#define   SES_VERSION   "1.62"   // keep equal to #property version: the heartbeat tells Ledger which copy runs
+#property version     "1.63"
+#define   SES_VERSION   "1.63"   // keep equal to #property version: the heartbeat tells Ledger which copy runs
 #property description "The 28 FX pairs, the SGD pairs, gold, silver, the MXN pairs and IMM's indices on the timeframes you pick: pullbacks to the SMA 20, then an engulfing or outside bar"
 #property description "in the daily bias' direction (CandleSetups' rules), with StochDivergence's blue line at or below 20 (BUY) /"
 #property description "at or above 80 (SELL), and below / above 50 on the signal candle. Alerts on a new one, optionally"
@@ -1986,6 +1988,21 @@ bool Allowed(const int p, const int dir)
       case SRC_BOTH:   return(c && f);
       default:         return(true);
      }
+  }
+
+//+------------------------------------------------------------------+
+// 1.63: eligible right now in direction dir: on the list, today hasn't
+// hit R3 / S3 (InpPivotStop), and price is on the trade side of the
+// M30 EMA (InpEmaFilter)
+bool EligibleDir(const int p, const int dir)
+  {
+   if(!g_rows[p].ok || !Allowed(p, dir))
+      return(false);
+   if(InpPivotStop && g_rows[p].extHit)
+      return(false);
+   if(InpEmaFilter && g_rows[p].emaOk && g_rows[p].emaNow > 0.0 && g_rows[p].emaSide != dir)
+      return(false);
+   return(true);
   }
 
 //+------------------------------------------------------------------+
@@ -3965,7 +3982,7 @@ int RowPriority(const int p, int &bestAge, double &absGap)
       int k = p * g_nTf + t;
       if(g_cells[k].state == CELL_SIGNAL)
         {
-         if(Notifies(p, g_cells[k]))
+         if(Notifies(p, g_cells[k]) && EligibleDir(p, g_cells[k].sigDir))
            {
             hasSigAllowed = true;
             if(g_cells[k].sigAge < bestAge)
@@ -3976,7 +3993,7 @@ int RowPriority(const int p, int &bestAge, double &absGap)
         }
       else if(g_cells[k].state == CELL_TOUCH)
         {
-         if(Allowed(p, g_cells[k].trend))
+         if(EligibleDir(p, g_cells[k].trend))
             hasTouchAllowed = true;
          else
             hasOtherSetup = true;
@@ -3986,7 +4003,7 @@ int RowPriority(const int p, int &bestAge, double &absGap)
       return(4);
    if(hasTouchAllowed)
       return(3);
-   if(g_rows[p].ok && (Allowed(p, 1) || Allowed(p, -1)))
+   if(EligibleDir(p, 1) || EligibleDir(p, -1))
       return(2);
    if(hasOtherSetup)
       return(1);
@@ -4077,7 +4094,7 @@ void BuildDisplayList()
 
    if(!g_viewEligible && ArraySize(grpOff) > 0)
      {
-      AddDispItem(DISP_SEP, -1, "NOT ON LIST  (inactive)");
+      AddDispItem(DISP_SEP, -1, "INELIGIBLE  (list / R3-S3 / EMA)");
       for(int i = 0; i < ArraySize(grpOff); i++)
          AddDispItem(DISP_ROW, grpOff[i], "");
      }
@@ -4455,11 +4472,11 @@ void DrawPanel()
       for(int t = 0; t < g_nTf; t++)
         {
          Cell cc = g_cells[p * g_nTf + t];
-         if((cc.state == CELL_SIGNAL && Notifies(p, cc)) || (cc.state == CELL_TOUCH && Allowed(p, cc.trend)))
+         if((cc.state == CELL_SIGNAL && Notifies(p, cc) && EligibleDir(p, cc.sigDir)) || (cc.state == CELL_TOUCH && EligibleDir(p, cc.trend)))
            { rowHot = true; break; }
         }
-      bool anyAllowed = Allowed(p, 1) || Allowed(p, -1);
-      color nameClr   = (g_rows[p].ok && anyAllowed) ? (rowHot ? clrWhite : InpPairColor) : InpDimColor;
+      bool anyEligible = EligibleDir(p, 1) || EligibleDir(p, -1);
+      color nameClr    = anyEligible ? (rowHot ? clrWhite : InpPairColor) : InpDimColor;
       int   ryText    = y + 2;
 
       CreateLabelEx(slot + "n", x, ryText, StringFormat("%-7s", g_rows[p].name), nameClr, PairTip(p),
@@ -4488,7 +4505,7 @@ void DrawPanel()
       double gapVal = PairGap(p, gOk);
       string gapTxt = (gOk && MathAbs(gapVal) >= 0.05) ? StringFormat("%+.1f", gapVal) : "\x00B7";
       color  gapClr = InpDimColor;
-      if(gOk && anyAllowed)
+      if(gOk && anyEligible)
          gapClr = (gapVal > 0.0 ? InpBuyOldColor : (gapVal < 0.0 ? InpSellOldColor : InpDimColor));
       string gapTip = g_rows[p].isIndex ? ImmTip(p)
                       : (SesCsm::PairWhy(g_rows[p].name) + " (CSM strength gap: base minus quote)");
@@ -4504,8 +4521,8 @@ void DrawPanel()
          color  cclr = CellColor(p, c);
          string ctip = CellTip(p, t);
 
-         bool isSigPill   = (c.state == CELL_SIGNAL && Notifies(p, c));
-         bool isTouchPill = (c.state == CELL_TOUCH && Allowed(p, c.trend));
+         bool isSigPill   = (c.state == CELL_SIGNAL && Notifies(p, c) && EligibleDir(p, c.sigDir));
+         bool isTouchPill = (c.state == CELL_TOUCH && EligibleDir(p, c.trend));
          if(isSigPill || isTouchPill)
            {
             bool fresh = (isSigPill && c.sigAge == 0);
@@ -4931,7 +4948,7 @@ int EligibleCount()
       return(-1);
    int n = 0;
    for(int p = 0; p < g_nRows; p++)
-      if(g_rows[p].ok && (Allowed(p, 1) || Allowed(p, -1)))
+      if(EligibleDir(p, 1) || EligibleDir(p, -1))
          n++;
    return(n);
   }
@@ -4949,7 +4966,7 @@ string EligibleText()
      {
       if(!g_rows[p].ok)
          continue;
-      bool buy = Allowed(p, 1), sell = Allowed(p, -1);
+      bool buy = EligibleDir(p, 1), sell = EligibleDir(p, -1);
       if(!buy && !sell)
          continue;
       names += (names == "" ? "" : ", ") + g_rows[p].name
@@ -4966,6 +4983,7 @@ string ListsTip()
       return("Every pair alerts. Set \"Alert only for pairs listed by\" to use CurrencyStrengthMatrix's or FxMomentumMatrix_H1's list." + tl);
    return(EligibleText() + "A BUY alerts only when the " + ModeText() + " has the pair as a buy / uptrend, a SELL as a sell / downtrend." + tl + " "
           "Pairs it rules out have grey names. "
+          "Symbols that already hit R3/S3 today or are on the wrong side of " + EmaName() + " are excluded from Eligible. "
           "The scanner builds both lists itself (1.36) with CurrencyStrengthMatrix's and FxMomentumMatrix_H1's own code "
           "and default settings, so neither has to run. "
           "ready = its H1 / H4 (CSM) or M15 / H1 (FMM) bars have loaded and the list is rebuilt every scan. "
@@ -5100,10 +5118,19 @@ string PairTip(const int p)
    if(!g_rows[p].ok)
       return(g_rows[p].name + ": not found at this broker. Tried " + g_rows[p].tried
              + ". Add NAME=BROKERSYMBOL to the pair list.");
+   string why = "";
+   if((Allowed(p, 1) || Allowed(p, -1)) && !(EligibleDir(p, 1) || EligibleDir(p, -1)))
+     {
+      if(InpPivotStop && g_rows[p].extHit)
+         why = ", ineligible: R3/S3 hit today";
+      else if(InpEmaFilter && g_rows[p].emaOk && g_rows[p].emaNow > 0.0)
+         why = ", ineligible: wrong side of " + EmaName();
+     }
    return(g_rows[p].name + (g_rows[p].sym != g_rows[p].name ? " (" + g_rows[p].sym + ")" : "")
           + (g_rows[p].isIndex ? (IsOilRow(p) ? ", oil, read as IndexMomentumMatrix's indices: "   // 1.50
                                               : ", one of IndexMomentumMatrix's indices: ") + CashText(p) : "")   // 1.42
           + (IsMxnRow(p) && InpAlertWindow ? ", alerts from " + MxnStartText() + ", not before" : "")   // 1.54
+          + why
           + ". Click a timeframe cell to open that chart.");
   }
 
@@ -5139,15 +5166,15 @@ color CellColor(const int p, const Cell &c)
       case CELL_OFF:
          return(InpDimColor);
       case CELL_SIGNAL:
-         if(!Notifies(p, c))
+         if(!Notifies(p, c) || !EligibleDir(p, c.sigDir))
             return(InpDimColor);
          if(c.sigDir > 0)
             return(c.sigAge == 0 ? InpBuyColor : InpBuyOldColor);
          return(c.sigAge == 0 ? InpSellColor : InpSellOldColor);
       case CELL_TOUCH:
-         return(Allowed(p, c.trend) ? InpTouchColor : InpDimColor);
+         return(EligibleDir(p, c.trend) ? InpTouchColor : InpDimColor);
      }
-   if(InpDirFrom == DIR_BIAS || c.trend == 0 || !Allowed(p, c.trend))
+   if(InpDirFrom == DIR_BIAS || c.trend == 0 || !EligibleDir(p, c.trend))
       return(InpDimColor);
    return(c.trend > 0 ? InpUpColor : InpDownColor);
   }

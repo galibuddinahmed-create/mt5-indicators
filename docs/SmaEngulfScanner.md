@@ -2,7 +2,7 @@
 
 Everything needed to change this indicator safely: what it does, how each part works, why it works that way, and what to test. User-facing basics are in the [README](../README.md#smaengulfscanner). Version history is in [CHANGELOG.md](../CHANGELOG.md).
 
-Current version: **1.62** (`#property version` in `SmaEngulfScanner.mq5`). Object prefix `SES_`.
+Current version: **1.63** (`#property version` in `SmaEngulfScanner.mq5`). Object prefix `SES_`.
 ## Purpose
 
 Galib trades pullbacks in the direction of the bigger picture. On the BUY side (price above today's pivot point and the 20 SMA higher than 5 candles ago, since 1.26), price pulls back to the 20 SMA (or within a hair of it) and StochDivergence's blue line reaches 20 or below. Then a bullish engulfing closes at or beyond the 78.6% fib level of its own range, with the blue line still below 50 on that candle (1.33). The SELL side is the mirror case, with the blue line at 80 or above, and above 50 on the engulfing candle. The trigger also closes on the trade side of the M30 EMA 200: above it for a BUY, below for a SELL. Once the day has reached DailyPivots' R3 or S3, nothing more on that pair until the next day. The scanner watches for that on the 28 FX pairs, and since 1.40 the SGD pairs and gold:
@@ -35,6 +35,7 @@ Decisions Galib made (2026-10-23):
 | Pullback & trend quality filters (1.59) | four toggleable filters (all on by default, Galib's request): A) room to prior 20-bar swing ≥ `0.80R` (`InpSwingRoomFilter`), B) trigger candle range ≤ `1.50 × ATR(14)` (`InpMaxTriggerFilter`), C) prior 15 bars reached ≥ `2.0 SD` trend-side Bollinger Band (`InpOuterBandFilter`), D) close ≥ `3.0` entry ATRs past M30 EMA 200 (`InpEmaClearFilter`). |
 | Built-in CSM & FMM synced (1.60) | synced `SesCsm` (`InpMinRawSd = 0.50`, dampening quiet days) to CSM 3.40 and `SesFmm` (`M15 + H1`, reducing CSM overlap) to FxMomentumMatrix_H1 1.17. |
 | Dashboard redesign (1.62) | smart active-first row sorting (`InpSmartSort`), clickable `[Eligible]` / `[All]` header toggle (`InpEligibleOnly`), Recent Alerts strip (last 3 session alerts, click-to-open), `GAP` column (CSM spread / IMM VALUE), shaded header + accent bar, zebra rows, status pills, and tinted `BUY`/`SELL`/`touch` cell pills. |
+| Stricter Eligible list (1.63) | `EligibleDir` excludes symbols that already hit R3/S3 today (`InpPivotStop`) or whose live price is on the wrong side of M30 EMA 200 (`InpEmaFilter`) from the Eligible count, tooltip, and Eligible-only view (Galib's request). |
 | Trendline break (1.24) | the panel and every alert say whether the pattern closed through a trendline, weak or strong. "Alert only when the pattern broke a trendline" is off by default, so the same signals alert as before and the forward test stays comparable. |
 | Panel | grid of all 28 pairs × the timeframes turned on |
 | Default timeframes | every MT5 timeframe from M5 to M30: M5, M6, M10, M12, M15, M20, M30 (1.44–1.48 also M3 on the indices only) |
