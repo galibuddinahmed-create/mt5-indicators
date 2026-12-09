@@ -1,10 +1,10 @@
 # FxMomentumMatrix: design and maintenance notes
 
-Current version: **1.16**, two versions with one body and one version number:
-- `FxMomentumMatrix_H1.mq5`, object prefix `FMMH1_`;
+Current version: **1.17**, two versions with one body and one version number:
+- `FxMomentumMatrix_H1.mq5` (since 1.17 running **M15 + H1** with panel title `FX MOMENTUM M15`, keeping filename and object prefix `FMMH1_` so charts and SmaEngulfScanner stay linked);
 - `FxMomentumMatrix_HTF.mq5` (since 1.08), the same matrix on H12 candles, prefix `FMMHTF_`. 1.08 blended in D1; since 1.09 that's an option.
 
-The one-pair companion [FxMomentumPanel](#fxmomentumpanel-companion-panel) is 1.00 (prefix `FMP_`), with the H1 version's numbers.
+The one-pair companion [FxMomentumPanel](#fxmomentumpanel-companion-panel) is **1.01** (prefix `FMP_`), with `M15 + H1` matching `FxMomentumMatrix_H1` 1.17.
 
 1.00–1.05 also had an M30 version (`FxMomentumMatrix_M30.mq5`, prefix `FMM30_`). It was removed in 1.06 because Galib uses only H1. Its test results stay below for the record.
 
@@ -33,11 +33,11 @@ It gives insight, not prediction. It has no signals, no alerts, and it never tra
 
 ## Settings
 
-| | FxMomentumMatrix_H1 | FxMomentumMatrix_HTF (1.09) |
+| | FxMomentumMatrix_H1 (1.17: M15+H1) | FxMomentumMatrix_HTF (1.09) |
 |---|---|---|
-| VALUE | 65% H1 + 35% H2 | H12 alone (blend off; on = 65% H12 + 35% D1, 1.08's default) |
-| 14 bars | 14 h on H1, 28 h on H2 | 7 trading days on H12 |
-| MOVE, ADX, STR | on H1 | on H12 |
+| VALUE | **65% M15 + 35% H1** (1.00–1.16: 65% H1 + 35% H2) | H12 alone (blend off; on = 65% H12 + 35% D1, 1.08's default) |
+| 14 bars | 3.5 h on M15, 14 h on H1 | 7 trading days on H12 |
+| MOVE, ADX, STR | on M15 (1.00–1.16: H1) | on H12 |
 | Gate / ADX trending | 0.5 / 23 | 0.75 / 23 (1.08: 0.75 / 20) |
 | EARLY up to / EXT above | 3.0 / 5.5 ATR | 3.0 / 5.0 ATR (1.08: 3.0 / 5.5) |
 | Rows with a state, typically | about 1 in 3 pairs | about 4 of 28 pairs |
@@ -178,9 +178,9 @@ The input names are IMM's, because the core reads them. The defaults are FMM's o
 | | Add the SGD pairs, gold, XAGUSD, USDMXN and EURMXN (`InpExtraPairs`, 1.12; XAGUSD 1.15; MXN 1.16; also ZAR in 1.13) | on | AUDSGD, CHFSGD, EURSGD, GBPSGD, NZDSGD, SGDJPY, USDSGD, XAUUSD, XAUEUR, XAUAUD, XAGUSD, USDMXN, EURMXN (`FMM_EXTRA`, = CurrencyStrengthExtra's `g_pairsX` and SmaEngulfScanner's `SES_EXTRA`) after the list, those the broker has; the others are left out, not shown as without data |
 | | Broker suffix (`InpSymbolSuffix`) | "" | tried first; common suffixes are found anyway (IMM's `SuffixOk` rule) |
 | Momentum | Return lookback (`InpROCPeriod`) | 14 | |
-| | Primary timeframe (`InpTimeframe`) | H1 | also the move state's |
+| | Primary timeframe (`InpPrimTF`, 1.17; `InpTimeframe` in HTF / <=1.16) | **M15** | also the move state's (1.00–1.16: H1; renamed in 1.17 so existing charts switch) |
 | | Blend a confirmation timeframe (`InpUseMTF`) | on | |
-| | Confirmation timeframe (`InpConfirmTF`) | **H2** | 1.00: H4 |
+| | Confirmation timeframe (`InpConfTF`, 1.17; `InpConfirmTF` in HTF / <=1.16) | **H1** | 1.00: H4, 1.01–1.16: H2 |
 | | Weight on primary (`InpPrimaryWeight`) | 0.65 | |
 | | ATR period / EMA smoothing | 14 / 3 | |
 | Move state | Gate (`InpMinValue`) | 0.5 | sections, arrow and MOVE start here |
@@ -544,11 +544,11 @@ Run on 14 Nov 2026, the same way as the SGD / gold test, on FxHistoryExport 1.30
 
 ## FxMomentumPanel (companion panel)
 
-`FxMomentumPanel.mq5` (1.00) is a compact top-right panel for the chart's own pair. It is PairStrengthSpread's design, as IndexMomentumPanel is for IMM, with FxMomentumMatrix_H1's numbers. The matrix shows every pair; the panel shows the one you're looking at.
+`FxMomentumPanel.mq5` (**1.01**) is a compact top-right panel for the chart's own pair. It is PairStrengthSpread's design, as IndexMomentumPanel is for IMM, with `FxMomentumMatrix_H1`'s `M15 + H1` numbers (since 1.01 / 1.17). The matrix shows every pair; the panel shows the one you're looking at.
 
 ```
 EURUSD          pivot R2
-H1    +1.40   H2    +0.85
+M15   +1.40   H1    +0.85
 ↑ RUN               +1.21
 ```
 
@@ -557,14 +557,14 @@ H1    +1.40   H2    +0.85
   - The same rule and colours as the matrix's PIVOT column (`PivotHit` from `Include/DailyPivotHit.mqh`).
   - Its tooltip gives today's high or low, PP and the levels.
   - Long broker names drop the word "pivot".
-- **Timeframes row** (PairStrengthSpread's base / quote row): momentum on H1 and H2. With blending off, ADX replaces the H2 value.
+- **Timeframes row** (PairStrengthSpread's base / quote row): momentum on M15 and H1 (since 1.01; 1.00: H1 and H2). With blending off, ADX replaces the H1 value.
 - **Status chip:**
   - left: the move state (`↑ EARLY` / `RUN` / `PULL` / `EXT`, `RANGE`, or `NO CLEAR MOVE` below the gate);
   - right: the blended VALUE;
   - its tooltip gives the reason, ADX, +DI / −DI, the stretch and the blend.
 - **Same numbers as FxMomentumMatrix_H1:**
   - it uses `Include/IndexMomentumCore.mqh`;
-  - its momentum and move-state inputs have FxMomentumMatrix_H1's names and defaults (H1 + H2, gate 0.5, ADX 23, EARLY 3.0, EXT 5.5);
+  - its momentum and move-state inputs have FxMomentumMatrix_H1's names and defaults (`InpPrimTF` / `InpConfTF` M15 + H1 since 1.01, gate 0.5, ADX 23, EARLY 3.0, EXT 5.5; Fusion 2026 M15+H1 stretch median `2.94` / p95 `5.36` ATR);
   - timeframes are fixed, as in the matrix.
 
   Keep the inputs equal to see the same numbers.
@@ -649,6 +649,7 @@ Each `.mq5` names all three includes directly. `deploy.ps1` only recompiles a so
 | Keep the panel although the null test shows no trend structure | It still answers "which pairs have moved most, which way, and how stretched" at a glance, which is what Galib uses it for. The docs and the title tooltip say plainly that it doesn't predict. |
 | ZAR and MXN removed (1.14, Galib's request) | His choice, in CurrencyStrengthMatrix 3.11 and SmaEngulfScanner 1.46 too, so `FMM_EXTRA`, `g_pairsX` and `SES_EXTRA` stay one list. They had tested the same as the 28, so this isn't a test result. Each pair is its own measure: no other row changes. `MAX_ROWS` stays 48. |
 | XAGUSD added (1.15, Galib's request) | With CurrencyStrengthMatrix 3.20 and SmaEngulfScanner 1.47, so `FMM_EXTRA`, `g_pairsX` and `SES_EXTRA` stay one list. Only XAGUSD, as asked (Fusion also has XAGEUR). Each pair is its own measure: no other row changes. Not tested on exports as the SGD / gold pairs were. |
+| M15+H1 switch (`FxMomentumMatrix_H1` 1.17 & `FxMomentumPanel` 1.01, Galib's request) | Switched `FxMomentumMatrix_H1` and `FxMomentumPanel` from `H1 + H2` to `M15 + H1` (matching IMM's timeframes while CSM stays on `H1 + H4`), cutting CSM/FMM agreement redundancy from `67.9%` to `43.6%` on Fusion's 2026 data (`9.7/28` avg London/NY list size; M15 stretch median `2.94`, p95 `5.36` ATR). Renamed `InpTimeframe` / `InpConfirmTF` to `InpPrimTF` / `InpConfTF` (with `#define` mapping into `IndexMomentumCore.mqh`) so existing charts and templates switch automatically, while keeping filename, `FMMH1_` prefix, and `FMMH1_L_*` globals intact. |
 | USDMXN and EURMXN again (1.16, Galib's request) | With CurrencyStrengthMatrix 3.30 and SmaEngulfScanner 1.53, so `FMM_EXTRA`, `g_pairsX` and `SES_EXTRA` stay one list. Only the MXN pairs; the ZAR pairs stay out. They tested the same as the 28 in 1.13 ([Tested: the ZAR and MXN pairs](#tested-the-zar-and-mxn-pairs-113)). Each pair is its own measure: no other row changes. |
 
 ## Testing a change

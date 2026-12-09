@@ -444,7 +444,8 @@ int CSX_OnTF(const ENUM_TIMEFRAMES tf, const bool conf,
             double mu  = s1 / (nCcy + 1);
             double var = s2 / (nCcy + 1) - mu*mu;
             double sdv = (var > 0.0) ? MathSqrt(var) : 0.0;
-            row = (sdv > 0.0) ? (row - mu) / sdv : 0.0;
+            double denom = (InpMinRawSd > 0.0) ? MathMax(sdv, InpMinRawSd) : sdv;
+            row = (denom > 0.0) ? (row - mu) / denom : 0.0;
             if(row >  InpScaleCap) row =  InpScaleCap;
             if(row < -InpScaleCap) row = -InpScaleCap;
            }

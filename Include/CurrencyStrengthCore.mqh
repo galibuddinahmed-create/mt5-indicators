@@ -6,7 +6,8 @@
 //|   The including file must declare these inputs before including:  |
 //|   InpROCPeriod, InpTimeframe, InpUseMTF, InpConfirmTF,            |
 //|   InpPrimaryWeight, InpVolNormalize, InpATRPeriod,                |
-//|   InpZScoreScale, InpScaleCap, InpSmoothPeriod, InpSuffix.        |
+//|   InpZScoreScale, InpScaleCap, InpMinRawSd, InpSmoothPeriod,      |
+//|   InpSuffix.                                                      |
 //|                                                                   |
 //|   Strength is a pure function of bar data: the EMA smoothing runs |
 //|   across bars (not across timer ticks), and nothing is published  |
@@ -204,12 +205,13 @@ void ZScoreSubset(double &v[], const bool &has[], const double cap)
    for(int i = 0; i < CCY_COUNT; i++) if(has[i]) var += (v[i]-mean)*(v[i]-mean);
    var /= n;
    double sd = MathSqrt(var);
-   if(sd <= 0.0) { for(int i = 0; i < CCY_COUNT; i++) if(has[i]) v[i] = 0.0; return; }
+   double denom = (InpMinRawSd > 0.0) ? MathMax(sd, InpMinRawSd) : sd;
+   if(denom <= 0.0) { for(int i = 0; i < CCY_COUNT; i++) if(has[i]) v[i] = 0.0; return; }
 
    for(int i = 0; i < CCY_COUNT; i++)
       if(has[i])
         {
-         double z = (v[i]-mean)/sd;
+         double z = (v[i]-mean)/denom;
          if(z >  cap) z =  cap;
          if(z < -cap) z = -cap;
          v[i] = z;

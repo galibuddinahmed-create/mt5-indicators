@@ -82,6 +82,8 @@
 //|  1.59: pullback & trend quality filters: A) swing room >= 0.80R, |
 //|  B) trigger size <= 1.50 ATR, C) prior outer-BB push >= 2.0 SD,  |
 //|  D) M30 EMA clearance >= 3.0 ATR.                                |
+//|  1.60: built-in CSM synced to 3.40 (InpMinRawSd 0.50 floor on    |
+//|  quiet days) and built-in FMM synced to 1.17 (M15 + H1).         |
 //|  Pivot stop (1.09): no signal once the day's high reached its    |
 //|  Fibonacci R3 or its low its S3 (DailyPivots' levels).           |
 //|  EMA filter (1.11): a BUY's trigger closes above the M30 EMA 200 |
@@ -127,8 +129,8 @@
 //|  Design notes: docs/SmaEngulfScanner.md.                         |
 //+------------------------------------------------------------------+
 #property copyright   "Galib"
-#property version     "1.59"
-#define   SES_VERSION   "1.59"   // keep equal to #property version: the heartbeat tells Ledger which copy runs
+#property version     "1.60"
+#define   SES_VERSION   "1.60"   // keep equal to #property version: the heartbeat tells Ledger which copy runs
 #property description "The 28 FX pairs, the SGD pairs, gold, silver, the MXN pairs and IMM's indices on the timeframes you pick: pullbacks to the SMA 20, then an engulfing or outside bar"
 #property description "in the daily bias' direction (CandleSetups' rules), with StochDivergence's blue line at or below 20 (BUY) /"
 #property description "at or above 80 (SELL), and below / above 50 on the signal candle. Alerts on a new one, optionally"
@@ -349,10 +351,9 @@ input string InpTemplateIndex = "regular index template (clean)";     // Click: 
 //| FxMomentumMatrix_H1's own math files, included unchanged, each in |
 //| its own namespace (the two use the same global names, so they     |
 //| can't share one). The "inputs" those files read are constants     |
-//| here, equal to CSM 2.93's and FMM_H1 1.11's defaults, which are   |
-//| also the settings on Galib's FTMO charts (checked 10 Nov 2026).   |
-//| A change to either file changes these lists too, as it changes    |
-//| the indicators'. The list rules on top are copied from            |
+//| here, equal to CSM 3.40's and FMM_H1 1.17's defaults. A change to |
+//| either file changes these lists too, as it changes the           |
+//| indicators'. The list rules on top are copied from               |
 //| CurrencyStrengthMatrix.mq5 (ComputeScanner) and                   |
 //| FxMomentumMatrix.mqh (SectionOf, Recalc's loading rule).          |
 //| 1.40: also CurrencyStrengthExtra.mqh (SGD and XAU, CSM 3.00's     |
@@ -363,6 +364,7 @@ input string InpTemplateIndex = "regular index template (clean)";     // Click: 
 //| alone, so removing them (1.46) changed no other pair's list.      |
 //| 1.47: XAG (silver, CSM 3.20) the same way; no other list changes. |
 //| 1.53: MXN again (CSM 3.30), the same way.                         |
+//| 1.60: CSM InpMinRawSd 0.50 (CSM 3.40) and FMM M15+H1 (FMM 1.17).  |
 //+------------------------------------------------------------------+
 #define SES_EXTRA "AUDSGD,CHFSGD,EURSGD,GBPSGD,NZDSGD,SGDJPY,USDSGD,XAUUSD,XAUEUR,XAUAUD,XAGUSD,USDMXN,EURMXN"   // FxMomentumMatrix.mqh's FMM_EXTRA (= CSX's g_pairsX)
 #define SES_MXN   "USDMXN,EURMXN"   // 1.54: these start alerting InpMxnStartMinutes before the London open; SesCompanion copies it
@@ -378,6 +380,7 @@ namespace SesCsm
    const int             InpATRPeriod     = 14;         // ATR period for normalization
    const bool            InpZScoreScale   = true;       // Scale output to bounded z-score
    const double          InpScaleCap      = 10.0;       // Output clamp (+/-)
+   const double          InpMinRawSd      = 0.50;       // Min raw cross-currency SD before z-scoring (matches CSM 3.40)
    const int             InpSmoothPeriod  = 3;          // EMA smoothing on strength (bars)
    const string          InpSuffix        = "";         // Broker symbol suffix
    const double          InpMinSpread     = 1.0;        // Potential trade: min strength gap (strong - weak)
@@ -440,9 +443,9 @@ namespace SesFmm
      };
    const ENUM_IMM_TF_MODE InpTFMode        = IMM_TF_FIXED;
    const int              InpROCPeriod     = 14;          // Return lookback (bars)
-   const ENUM_TIMEFRAMES  InpTimeframe     = PERIOD_H1;   // Primary timeframe
+   const ENUM_TIMEFRAMES  InpTimeframe     = PERIOD_M15;  // Primary timeframe (FMM 1.17)
    const bool             InpUseMTF        = true;        // Blend a confirmation timeframe
-   const ENUM_TIMEFRAMES  InpConfirmTF     = PERIOD_H2;   // Confirmation timeframe
+   const ENUM_TIMEFRAMES  InpConfirmTF     = PERIOD_H1;   // Confirmation timeframe (FMM 1.17)
    const double           InpPrimaryWeight = 0.65;        // Weight on primary TF
    const int              InpATRPeriod     = 14;          // ATR period for normalization
    const int              InpSmoothPeriod  = 3;           // EMA smoothing on momentum (bars)
@@ -460,10 +463,10 @@ namespace SesFmm
 //+------------------------------------------------------------------+
 //| Index rows (1.42): IndexMomentumMatrix 2.10's indices and its     |
 //| momentum, the same IndexMomentumCore.mqh math with IMM's defaults.|
-//| They equal SesFmm's constants but for the timeframes (IMM M15 +   |
-//| H1, FMM H1 + H2), and MQL5 includes a file only once, so an index |
-//| row is worked out by SesFmm with g_tfPrim / g_tfConf switched to  |
-//| these (ImmCalc). If IMM's defaults change, change these too.      |
+//| They equal SesFmm's constants and timeframes (both IMM and FMM   |
+//| 1.17 use M15 + H1), while MQL5 includes a file only once; ImmCalc |
+//| still keeps explicit g_tfPrim / g_tfConf switching for IMM in     |
+//| case their defaults ever diverge again.                           |
 //+------------------------------------------------------------------+
 #define SES_INDICES "US500,NAS100,US30,US2000,GER40,UK100"   // IndexMomentumMatrix's InpIndexList default (12 in 1.42-1.44, 8 in 1.45-1.55)
 #define SES_OIL     "XTIUSD,XBRUSD"   // 1.50: oil, read as index rows (IndexSessions.mqh's oil entries); SesCompanion copies it
@@ -1432,7 +1435,7 @@ void ParseSymbols()
 //+------------------------------------------------------------------+
 //| The built-in lists (1.36), set up as the indicators do: CSM's 28  |
 //| pairs and ATR handles (CS_Init, as CurrencyStrengthMatrix's       |
-//| OnInit), and for FMM each row's ATR on H1 and H2 (IMC_Setup, then |
+//| OnInit), and for FMM each row's ATR on M15 and H1 (IMC_Setup, then|
 //| IMC_CreateHandles' calls without the ADX / EMA its move state     |
 //| uses; the list doesn't need them). FxMomentumMatrix_H1's pair     |
 //| list is the same 28 pairs as CurrencyStrengthCore's g_pairs, plus |
@@ -1599,9 +1602,9 @@ void UpdateLists()
 
 //+------------------------------------------------------------------+
 //| IMM's momentum for index row p (1.42): IndexMomentumCore's        |
-//| IMC_CalcMomentum through SesFmm, whose settings equal IMM 2.09's  |
-//| defaults but for the timeframes, switched to IMM's M15 + H1 for   |
-//| the call. The row's ATR handles are on M15 / H1 (InitLists).      |
+//| IMC_CalcMomentum through SesFmm, with explicit IMM timeframes     |
+//| M15 + H1 (matching FMM 1.17 since 1.60). The row's ATR handles    |
+//| are on M15 / H1 (InitLists).                                      |
 //+------------------------------------------------------------------+
 void ImmCalc(const int p)
   {

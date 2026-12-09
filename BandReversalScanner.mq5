@@ -225,6 +225,7 @@ namespace BrsCsm
    const int             InpATRPeriod     = 14;         // ATR period for normalization
    const bool            InpZScoreScale   = true;       // Scale output to bounded z-score
    const double          InpScaleCap      = 10.0;       // Output clamp (+/-)
+   const double          InpMinRawSd      = 0.0;        // 0 = off: keep BRS's original un-dampened CSM rules
    const int             InpSmoothPeriod  = 3;          // EMA smoothing on strength (bars)
    const string          InpSuffix        = "";         // Broker symbol suffix
    const double          InpMinSpread     = 1.0;        // Potential trade: min strength gap (strong - weak)

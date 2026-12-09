@@ -243,6 +243,14 @@ Versions match `#property version` in each `.mq5`.
 
 ## SmaEngulfScanner
 
+### 1.60 (2026-12-09)
+- **Built-in CSM and FMM synced (Galib's request):**
+  - `SesCsm`: adds `InpMinRawSd = 0.50` matching CurrencyStrengthMatrix 3.40 (dampens flat/sideways days before z-scoring so CSM doesn't manufacture fake 1.0+ gaps on dead market hours).
+  - `SesFmm`: switches from `H1 + H2` to **`M15 + H1`** (`0.65 M15 + 0.35 H1`, matching FxMomentumMatrix_H1 1.17 and IMM's timeframe speed), cutting CSM/FMM agreement redundancy from 67.9% to 43.6% on Fusion's 2026 data.
+- **Tested on Galib's Nov 13+ Core-28 trades and logged setups (with `SRC_BOTH`):**
+  - Keeps 32 of 67 Nov 13+ FX trades (`65.6%` WR, `+0.317R` avg), catching **9/9** of the visually-verified choppy Tier A trades (`54.3%` WR, `+0.089R` avg on the 35 filtered) while keeping 7 of 12 clean Tier C trades.
+  - Across all 242 Core-28 setups in Ledger (1:1 what-if), reduces "Didn't like the chart" rejections on kept setups (`29.7%` -> `27.6%`, dropped setups `34.3%` DL and `-0.066R`), at the trade-off of roughly half as many FX alerts per day. BandReversalScanner remains on its original `H1 + H2` and un-dampened CSM rules (`1.06`).
+
 ### 1.59 (2026-12-09)
 - **Pullback & trend quality filters (Galib's request):** four independent, toggleable filters on top of 1.58's `R²` chop filter (`Pullback & trend quality filters (1.59)`):
   - **A. Room to recent swing (`InpSwingRoomFilter`, `InpSwingRoomBars = 20`, `InpSwingRoomMinR = 0.80`):** requires at least `0.80R` (stop distances) of open room between the signal close and the prior 20-bar high (BUY) / low (SELL), avoiding double-top/bottom ceilings.
@@ -717,6 +725,12 @@ Versions match `#property version` in each `.mq5`.
 
 `FxMomentumMatrix_H1.mq5` and, since 1.08, `FxMomentumMatrix_HTF.mq5`, with their code in `Include/FxMomentumMatrix.mqh` and one version number. 1.00–1.05 also had `FxMomentumMatrix_M30.mq5`, which shared that include and the version number.
 
+### 1.17 (2026-12-09)
+- **`FxMomentumMatrix_H1.mq5` switched to `M15 + H1` (Galib's request):** changes the default blend from `65% H1 + 35% H2` to **`65% M15 + 35% H1`** (matching IMM's faster intraday timeframe speed while CSM stays on `H1 + H4`). Cuts CSM/FMM agreement overlap from `67.9%` to `43.6%` on Fusion's 2026 bars while keeping London/NY average list size at `9.7/28`.
+- **Panel title & preserved links:** `FMM_VERSION` changed from `"H1"` to `"M15"` so the panel reads `FX MOMENTUM M15` (`M15+H1 · LR14 · ATR14`). The filename (`FxMomentumMatrix_H1.mq5`), object prefix (`FMMH1_`), and published globals (`FMMH1_L_<PAIR>`, `FMMH1_L_TIME`) stay unchanged so saved charts and SmaEngulfScanner stay linked.
+- **Inputs renamed (`InpPrimTF`, `InpConfTF`):** replacing `InpTimeframe` / `InpConfirmTF` lets attached charts automatically pick up `M15 + H1` instead of keeping saved `H1 + H2`.
+- **Stretch thresholds checked on Fusion 2026 M15+H1 (`|VALUE| >= 0.5`, `ADX >= 23`, `n = 44,980`):** M15 stretch median is `2.94` ATR and p95 is `5.36` ATR, matching the existing `InpStretchEarly = 3.0` and `InpStretchMax = 5.5`.
+
 ### 1.16 (2026-11-19)
 - **USDMXN and EURMXN again** (Galib's request), after XAGUSD in `FMM_EXTRA` (= CurrencyStrengthExtra's `g_pairsX` = SmaEngulfScanner's `SES_EXTRA`), the ones the broker has: 41 rows on Fusion, 34 on FTMO (no EURMXN). They tested the same as the 28 in 1.13. No other row changes.
 
@@ -864,6 +878,9 @@ Versions match `#property version` in each `.mq5`.
 - Object prefixes `FMM30_` and `FMMH1_`, so both versions can run on one chart.
 
 ## FxMomentumPanel
+
+### 1.01 (2026-12-09)
+- **Switched to `M15 + H1` (Galib's request):** matches FxMomentumMatrix_H1 1.17 (`65% M15 + 35% H1`). Inputs renamed to `InpPrimTF` / `InpConfTF` so attached charts and `regular currency pair ltf fx (clean).tpl` pick up `M15 + H1` automatically.
 
 ### 1.00 (2026-10-22)
 - New: PairStrengthSpread's top-right panel for the chart's own FX pair, with FxMomentumMatrix_H1's numbers. It is IndexMomentumPanel without the cash session.
@@ -1072,6 +1089,11 @@ Removed in IndexMomentumMatrix 2.09 / IndexMomentumPanel 1.40 (Galib dropped NOI
 
 ## CurrencyStrengthMatrix
 
+### 3.40 (2026-12-09)
+- **Dead-day z-score dampening (`InpMinRawSd = 0.50`, Galib's request):** floors the z-score standard deviation denominator in `Include/CurrencyStrengthCore.mqh` and `Include/CurrencyStrengthExtra.mqh` at `InpMinRawSd` (`0.50` expected moves; `0` disables it). On Fusion's 2025–2026 bars (`H1` n=7,348, median raw cross-currency SD `0.416`, p75 `0.517`; `H4` n=1,867, median `0.426`, p75 `0.506`), active days (`SD >= 0.50`) remain unchanged while quiet sideways days shrink smoothly toward `0` so currencies don't inflate into fake `gap >= 1.0` pairs.
+- **Visual scaling:** `DrawPanel()` now floors `maxAbs` at `1.5` when `InpMinRawSd > 0`, so flat days visibly shrink bars and muted colours toward zero instead of stretching small scores to full bar width.
+- **Sync:** PairStrengthSpread 1.45 and SmaEngulfScanner 1.60 use `InpMinRawSd = 0.50`; BandReversalScanner 1.06 sets `InpMinRawSd = 0.0` to keep its original reversal rules unchanged.
+
 ### 3.30 (2026-11-19)
 - **MXN again** (Galib's request), as in 3.10 but without ZAR: from USDMXN and EURMXN, its other 6 comparisons filled through USD. USDMXN and EURMXN can appear in POTENTIAL TRADES. The input reads "Add SGD, gold, silver and MXN".
 - `Include/CurrencyStrengthExtra.mqh`: MXN as a 4th extra currency (12 in all, 41 unified pairs). No other value changes: each extra currency is measured against the 8 alone.
@@ -1141,6 +1163,9 @@ Removed in IndexMomentumMatrix 2.09 / IndexMomentumPanel 1.40 (Galib dropped NOI
 - Earlier, outside the repo: POTENTIAL TRADES moved to a column beside the strength rows (2.50); template-load fixes: stale saved objects cleared on load, panel rebuilt if its background is missing (2.41); OPEN button per row (brings an open chart of that pair to the front, else opens one, optional template), strength engine moved to `Include/CurrencyStrengthCore.mqh` with bar-based smoothing so values no longer shift on a chart timeframe change (2.40); POTENTIAL TRADES list: every strong (> 0) vs weak (< 0) pair with gap >= "Potential trade: min strength gap" (2.30); redesigned panel, DPI-aware layout, tooltips (2.20); original strength matrix + move scanner (2.10). Object prefix `CSM_`.
 
 ## PairStrengthSpread
+
+### 1.45 (2026-12-09)
+- **Adds `InpMinRawSd = 0.50`**, matching CurrencyStrengthMatrix 3.40 so chart panels show identical dampened strengths on quiet days.
 
 ### 1.44 (2026-11-19)
 - **USDMXN and EURMXN again**, with CurrencyStrengthMatrix 3.30's numbers.

@@ -2,8 +2,9 @@
 //|                                              FxMomentumPanel.mq5  |
 //|   Top-right chart panel for the chart's own FX pair, the          |
 //|   PairStrengthSpread / IndexMomentumPanel design for              |
-//|   FxMomentumMatrix's H1 version:                                  |
-//|    - momentum on the primary and confirmation timeframe (H1, H2)  |
+//|   FxMomentumMatrix's M15+H1 version (originally H1+H2; 1.01 M15+  |
+//|   H1 to match FxMomentumMatrix_H1 1.17):                          |
+//|    - momentum on the primary and confirmation timeframe (M15, H1) |
 //|    - a status chip with the move state (EARLY / RUN / PULL / EXT /|
 //|      RANGE, or NO CLEAR MOVE) and the blended momentum value      |
 //|    - in the title strip, the furthest daily Fibonacci pivot hit   |
@@ -15,7 +16,7 @@
 //|   values. Insight only: it never trades. Object prefix FMP_.      |
 //+------------------------------------------------------------------+
 #property copyright "Galib"
-#property version   "1.00"
+#property version   "1.01"
 #property indicator_chart_window
 #property indicator_plots 0
 
@@ -26,11 +27,12 @@ enum ENUM_IMM_TF_MODE
    IMM_TF_CHART = 1    // Chart timeframe (follows the chart)
   };
 
-//--- momentum inputs (same names and defaults as FxMomentumMatrix_H1)
+//--- momentum inputs (same names and defaults as FxMomentumMatrix_H1 1.17)
 input int              InpROCPeriod     = 14;           // Return lookback (bars)
-input ENUM_TIMEFRAMES  InpTimeframe     = PERIOD_H1;    // Primary timeframe (also the move state's)
+// renamed from InpTimeframe / InpConfirmTF in 1.01 so charts and templates switch to M15+H1
+input ENUM_TIMEFRAMES  InpPrimTF        = PERIOD_M15;   // Primary timeframe (also the move state's)
 input bool             InpUseMTF        = true;         // Blend a confirmation timeframe
-input ENUM_TIMEFRAMES  InpConfirmTF     = PERIOD_H2;    // Confirmation timeframe
+input ENUM_TIMEFRAMES  InpConfTF        = PERIOD_H1;    // Confirmation timeframe
 input double           InpPrimaryWeight = 0.65;         // Weight on primary TF (0..1)
 input int              InpATRPeriod     = 14;           // ATR period for normalization
 input int              InpSmoothPeriod  = 3;            // EMA smoothing on momentum (bars)
@@ -52,6 +54,8 @@ input color            InpAccentColor   = C'86,156,255'; // Accent (title bar)
 
 ENUM_IMM_TF_MODE InpTFMode = IMM_TF_FIXED;   // fixed timeframes (read by IndexMomentumCore.mqh)
 
+#define InpTimeframe InpPrimTF
+#define InpConfirmTF InpConfTF
 #include <IndexMomentumCore.mqh>   // momentum and move state, shared with FxMomentumMatrix and IMM
 #include <DailyPivotHit.mqh>       // today's pivot level, shared with FxMomentumMatrix
 

@@ -14,9 +14,10 @@
 //|   v1.42  ZAR and MXN removed again (CurrencyStrengthMatrix 3.11). |
 //|   v1.43  XAGUSD (silver) too (CurrencyStrengthMatrix 3.20).       |
 //|   v1.44  USDMXN, EURMXN again (CurrencyStrengthMatrix 3.30).      |
+//|   v1.45  InpMinRawSd (0.50), matching CurrencyStrengthMatrix 3.40.|
 //+------------------------------------------------------------------+
 #property copyright "Galib"
-#property version   "1.44"
+#property version   "1.45"
 #property indicator_chart_window
 #property indicator_plots 0
 
@@ -38,6 +39,7 @@ input bool              InpVolNormalize   = true;        // ATR-normalize return
 input int               InpATRPeriod      = 14;          // ATR period for normalization
 input bool              InpZScoreScale    = true;        // Scale output to bounded z-score
 input double            InpScaleCap       = 10.0;        // Output clamp (+/-)
+input double            InpMinRawSd       = 0.50;        // Min raw cross-currency SD before z-scoring (0 = off; dampens quiet days)
 input int               InpSmoothPeriod   = 3;           // EMA smoothing on strength (bars)
 input bool              InpExtraCcy       = true;        // Add SGD, gold, silver and MXN (missing pairs filled from crosses)
 input double            InpMinSpread      = 1.0;         // Potential trade: min strength gap

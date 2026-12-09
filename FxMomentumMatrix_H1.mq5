@@ -1,9 +1,10 @@
 //+------------------------------------------------------------------+
 //|                                        FxMomentumMatrix_H1.mq5    |
-//|   FX Momentum Matrix, H1 version: IndexMomentumMatrix for the 28  |
-//|   major FX pairs (since 1.12 also SGD / gold, 1.15 XAGUSD, 1.16   |
-//|   USDMXN / EURMXN), for                                           |
-//|   picking pairs before M15-M5 entries. Pairs                      |
+//|   FX Momentum Matrix, M15+H1 version (originally H1+H2, file and  |
+//|   FMMH1_ prefix kept so charts and SmaEngulfScanner stay linked): |
+//|   IndexMomentumMatrix for the 28 major FX pairs (since 1.12 also  |
+//|   SGD / gold, 1.15 XAGUSD, 1.16 USDMXN / EURMXN, 1.17 M15+H1),    |
+//|   for picking pairs before M15-M5 entries. Pairs                  |
 //|   moving up are listed under UPTRENDS, pairs moving down under    |
 //|   DOWNTRENDS, each with its momentum value, move state (EARLY /   |
 //|   RUN / PULL / EXT / RANGE) and the furthest daily Fib pivot hit  |
@@ -17,14 +18,14 @@
 //|   .md.                                                            |
 //+------------------------------------------------------------------+
 #property copyright   "Galib"
-#property version     "1.16"
-#property description "FX Momentum Matrix, H1 version: the 28 major pairs (plus the SGD pairs and gold since 1.12, XAGUSD since 1.15, USDMXN and EURMXN since 1.16) split into uptrends and downtrends, with momentum value and move state (EARLY / RUN / PULL / EXT / RANGE). IndexMomentumMatrix's math. Insight only."
+#property version     "1.17"
+#property description "FX Momentum Matrix, M15+H1 version: the 28 major pairs (plus the SGD pairs and gold since 1.12, XAGUSD since 1.15, USDMXN and EURMXN since 1.16) split into uptrends and downtrends, with momentum value and move state (EARLY / RUN / PULL / EXT / RANGE). IndexMomentumMatrix's math. Insight only."
 #property indicator_chart_window
 #property indicator_plots 0
 
-#define FMM_VERSION   "H1"
+#define FMM_VERSION   "M15"
 #define PREFIX        "FMMH1_"
-#define FMM_TEST_NOTE "on Fusion's 2022-2026 data, price moved slightly against the arrow in the 1-2 h after a row turned EARLY / RUN. Thresholds tested there"
+#define FMM_TEST_NOTE "M15 + H1 momentum (IMM's timeframes, since 1.17); on Fusion's 2022-2026 H1 data, price moved slightly against the arrow in the 1-2 h after a row turned EARLY / RUN. Thresholds tested there"
 #define FMM_PIVOT     true          // PIVOT column (daily Fib pivot hit today)
 
 enum ENUM_IMM_TF_MODE
@@ -45,9 +46,10 @@ input string InpSymbolSuffix = "";          // Broker suffix, e.g. .a (common on
 
 input group "Momentum (IndexMomentumMatrix's math)"
 input int             InpROCPeriod     = 14;          // Return lookback (bars)
-input ENUM_TIMEFRAMES InpTimeframe     = PERIOD_H1;   // Primary timeframe (also the move state's)
+// renamed from InpTimeframe / InpConfirmTF in 1.17 so existing charts switch to M15+H1
+input ENUM_TIMEFRAMES InpPrimTF        = PERIOD_M15;  // Primary timeframe (also the move state's)
 input bool            InpUseMTF        = true;        // Blend a confirmation timeframe
-input ENUM_TIMEFRAMES InpConfirmTF     = PERIOD_H2;   // Confirmation timeframe
+input ENUM_TIMEFRAMES InpConfTF        = PERIOD_H1;   // Confirmation timeframe
 input double          InpPrimaryWeight = 0.65;        // Weight on primary TF (0..1)
 input int             InpATRPeriod     = 14;          // ATR period for normalization
 input int             InpSmoothPeriod  = 3;           // EMA smoothing on momentum (bars)
@@ -78,6 +80,8 @@ input bool   InpDebugLog     = false;       // Experts log: one line per pair pe
 
 ENUM_IMM_TF_MODE InpTFMode = IMM_TF_FIXED;  // each version has fixed timeframes (read by IndexMomentumCore.mqh)
 
+#define InpTimeframe InpPrimTF
+#define InpConfirmTF InpConfTF
 #include <IndexMomentumCore.mqh>   // momentum and move state, shared with IMM and IndexMomentumPanel
 #include <IndexSessions.mqh>       // Trim, Upper, SuffixOk, server GMT offset
 #include <DailyPivotHit.mqh>       // PIVOT, shared with FxMomentumPanel

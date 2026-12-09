@@ -25,11 +25,14 @@
 //|            USD), the same way as SGD / XAU.                      |
 //|   v3.30  MXN again (USDMXN, EURMXN; the rest filled through       |
 //|            USD), as in 3.10, without ZAR (Galib's request).       |
+//|   v3.40  InpMinRawSd (0.50): soft floor on cross-currency SD      |
+//|            before z-scoring, shrinking scores toward 0 on quiet   |
+//|            sideways days so pairs drop off POTENTIAL TRADES.      |
 //|   Strength engine: Include\CurrencyStrengthCore.mqh (shared with |
 //|   PairStrengthSpread so both show the same numbers).             |
 //+------------------------------------------------------------------+
 #property copyright "Galib"
-#property version   "3.30"
+#property version   "3.40"
 #property indicator_chart_window
 #property indicator_plots 0
 
@@ -51,6 +54,7 @@ input bool              InpVolNormalize   = true;        // ATR-normalize return
 input int               InpATRPeriod      = 14;          // ATR period for normalization
 input bool              InpZScoreScale    = true;        // Scale output to bounded z-score
 input double            InpScaleCap       = 10.0;        // Output clamp (+/-)
+input double            InpMinRawSd       = 0.50;        // Min raw cross-currency SD before z-scoring (0 = off; dampens quiet days)
 input int               InpSmoothPeriod   = 3;           // EMA smoothing on strength (bars)
 input bool              InpExtraCcy       = true;        // Add SGD, gold, silver and MXN (missing pairs filled from crosses)
 //--- move scanner inputs
@@ -737,7 +741,7 @@ void DrawPanel()
    int order[]; int validCount;
    int shownN = RankOrderAll(order, validCount);
 
-   double maxAbs = 0.0;
+   double maxAbs = (InpZScoreScale && InpMinRawSd > 0.0) ? 1.5 : 0.0;
    for(int i = 0; i < CCY_ALL; i++)
       if(g_validAll[i]) maxAbs = MathMax(maxAbs, MathAbs(g_strAll[i]));
 
@@ -849,7 +853,9 @@ void DrawPanel()
    int trackW = rightL - trackX;
    MakeLabel(g_prefix+"lh_c", cxL+CX(2),  y, "CCY",    CLR_DIM, g_fsS);
    MakeLabel(g_prefix+"lh_v", cxL+CX(12), y, "VALUE",  CLR_DIM, g_fsS, FONT_MONO, ANCHOR_RIGHT_UPPER,
-             "Strength z-score: > 0 strong, < 0 weak");
+             (InpZScoreScale && InpMinRawSd > 0.0)
+             ? StringFormat("Strength z-score (> 0 strong, < 0 weak); dampened toward 0 when cross-currency SD < %.2f", InpMinRawSd)
+             : "Strength z-score: > 0 strong, < 0 weak");
    MakeLabel(g_prefix+"lh_w", trackX,     y, "WEAK",   CLR_DIM, g_fsS);
    MakeLabel(g_prefix+"lh_s", rightL,     y, "STRONG", CLR_DIM, g_fsS, FONT_MONO, ANCHOR_RIGHT_UPPER);
 
