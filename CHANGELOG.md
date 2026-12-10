@@ -254,6 +254,11 @@ Versions match `#property version` in each `.mq5`.
 
 ## SmaEngulfScanner
 
+### 1.64 (2026-12-10)
+- **M30 scanning off by default (`InpScanM30 = false`, Galib's request):**
+  - Renamed `InpM30` to `InpScanM30` defaulting to `false`, so open/saved charts switch off M30 automatically (scanning `M5, M6, M10, M12, M15, M20`).
+  - **Why:** Across full 2026 Fusion history on the new SES rules (`v1.63`), blind 1R M30 alerts hit only `35.1%` (`20W / 37L`, `-0.30R`, `n = 57`) and lost in every quarter, and Galib had `0` M30 trend-continuation trades since 13 Nov (`3` total since 16 Oct). The M30 200 EMA filter (`InpEmaFilter`, `InpEmaClearFilter`) still uses M30 unchanged.
+
 ### 1.63 (2026-12-10)
 - **Exclude R3/S3-hit and wrong-side M30 EMA symbols from Eligible (Galib's request):**
   - Symbols that have already reached today's Fibonacci **R3 or S3** (`InpPivotStop`) or whose current price is on the **wrong side of the M30 200 EMA** (`InpEmaFilter`) for their allowed direction are excluded from `EligibleDir()` — so they drop out of the `[Eligible n]` count, tooltip list, and Eligible-only view, move under `INELIGIBLE (list / R3-S3 / EMA)` in `[All]`, and appear greyed out (with the reason in the pair tooltip).
