@@ -254,6 +254,11 @@ Versions match `#property version` in each `.mq5`.
 
 ## SmaEngulfScanner
 
+### 1.65 (2026-12-10)
+- **M15 and M20 scanning off by default (`InpScanM15 = false`, `InpScanM20 = false`, Galib's request):**
+  - Renamed `InpM15` → `InpScanM15` and `InpM20` → `InpScanM20`, defaulting both to `false` so existing/saved charts switch off M15 and M20 automatically.
+  - Default scanned timeframes are now **`M5, M6, M10, M12`** (`M5–M12` accounted for `+26.21R` of the `+26.23R` kept forward-test profit since 13 Nov at `76.0%` WR / `3.18` PF, and `69.6%` blind over `24 Nov–8 Dec`). The M30 200 EMA filter remains unchanged.
+
 ### 1.64 (2026-12-10)
 - **M30 scanning off by default (`InpScanM30 = false`, Galib's request):**
   - Renamed `InpM30` to `InpScanM30` defaulting to `false`, so open/saved charts switch off M30 automatically (scanning `M5, M6, M10, M12, M15, M20`).

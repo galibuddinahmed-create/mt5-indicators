@@ -93,6 +93,9 @@
 //|  (InpPivotStop) or are on the wrong side of M30 EMA (InpEmaFilter).|
 //|  1.64: M30 scanning off by default (InpScanM30, renamed from     |
 //|  InpM30 so saved charts auto-switch; M30 EMA filter unchanged).  |
+//|  1.65: M15 and M20 scanning off by default (InpScanM15 and       |
+//|  InpScanM20, renamed from InpM15 / InpM20 so saved charts        |
+//|  auto-switch; default scanned timeframes: M5, M6, M10, M12).     |
 //|  Pivot stop (1.09): no signal once the day's high reached its    |
 //|  Fibonacci R3 or its low its S3 (DailyPivots' levels).           |
 //|  EMA filter (1.11): a BUY's trigger closes above the M30 EMA 200 |
@@ -138,8 +141,8 @@
 //|  Design notes: docs/SmaEngulfScanner.md.                         |
 //+------------------------------------------------------------------+
 #property copyright   "Galib"
-#property version     "1.64"
-#define   SES_VERSION   "1.64"   // keep equal to #property version: the heartbeat tells Ledger which copy runs
+#property version     "1.65"
+#define   SES_VERSION   "1.65"   // keep equal to #property version: the heartbeat tells Ledger which copy runs
 #property description "The 28 FX pairs, the SGD pairs, gold, silver, the MXN pairs and IMM's indices on the timeframes you pick: pullbacks to the SMA 20, then an engulfing or outside bar"
 #property description "in the daily bias' direction (CandleSetups' rules), with StochDivergence's blue line at or below 20 (BUY) /"
 #property description "at or above 80 (SELL), and below / above 50 on the signal candle. Alerts on a new one, optionally"
@@ -203,8 +206,8 @@ input bool  InpM5  = true;                 // Scan M5
 input bool  InpM6  = true;                 // Scan M6
 input bool  InpM10 = true;                 // Scan M10
 input bool  InpM12 = true;                 // Scan M12
-input bool  InpM15 = true;                 // Scan M15
-input bool  InpM20 = true;                 // Scan M20
+input bool  InpScanM15 = false;            // Scan M15 (off by default since 1.65; renamed from InpM15 so saved charts switch)
+input bool  InpScanM20 = false;            // Scan M20 (off by default since 1.65; renamed from InpM20 so saved charts switch)
 input bool  InpScanM30 = false;            // Scan M30 (off by default since 1.64; renamed from InpM30 so saved charts switch)
 input bool  InpH1  = false;                // Scan H1
 input bool  InpH2  = false;                // Scan H2
@@ -4752,9 +4755,9 @@ void BuildTfs(const bool m3)
    AddTf(InpM5,  PERIOD_M5);
    AddTf(InpM6,  PERIOD_M6);
    AddTf(InpM10, PERIOD_M10);
-   AddTf(InpM12, PERIOD_M12);
-   AddTf(InpM15, PERIOD_M15);
-   AddTf(InpM20,     PERIOD_M20);
+   AddTf(InpM12,     PERIOD_M12);
+   AddTf(InpScanM15, PERIOD_M15);
+   AddTf(InpScanM20, PERIOD_M20);
    AddTf(InpScanM30, PERIOD_M30);
    AddTf(InpH1,      PERIOD_H1);
    AddTf(InpH2,  PERIOD_H2);
