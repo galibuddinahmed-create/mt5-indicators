@@ -96,6 +96,7 @@
 //|  1.65: M15 and M20 scanning off by default (InpScanM15 and       |
 //|  InpScanM20, renamed from InpM15 / InpM20 so saved charts        |
 //|  auto-switch; default scanned timeframes: M5, M6, M10, M12).     |
+//|  1.67: session, history, logging and alert expiry fixes.          |
 //|  1.66: M20 scanning back on by default (InpM20 = true, renamed   |
 //|  from InpScanM20 so 1.65 charts switch; M5, M6, M10, M12, M20).  |
 //|  Pivot stop (1.09): no signal once the day's high reached its    |
@@ -136,15 +137,14 @@
 //|  1.14: scans every second as candles close and decides once CSM  |
 //|  / FMM (2.93 / 1.11: they recalc then too) have updated.          |
 //|  1.15: no popup / push more than 60 s (15 s since 1.16) after the |
-//|  candle close (a pair that joined the lists late); logged as      |
-//|  "late" instead.                                                  |
+//|  candle close (expired setups are silently dropped).            |
 //|  Phone (1.04): pushes to the MT5 app through the MetaQuotes ID   |
 //|  set in Tools > Options > Notifications, queued to MT5's limit.  |
 //|  Design notes: docs/SmaEngulfScanner.md.                         |
 //+------------------------------------------------------------------+
 #property copyright   "Galib"
-#property version     "1.66"
-#define   SES_VERSION   "1.66"   // keep equal to #property version: the heartbeat tells Ledger which copy runs
+#property version     "1.67"
+#define   SES_VERSION   "1.67"   // keep equal to #property version: the heartbeat tells Ledger which copy runs
 #property description "The 28 FX pairs, the SGD pairs, gold, silver, the MXN pairs and IMM's indices on the timeframes you pick: pullbacks to the SMA 20, then an engulfing or outside bar"
 #property description "in the daily bias' direction (CandleSetups' rules), with StochDivergence's blue line at or below 20 (BUY) /"
 #property description "at or above 80 (SELL), and below / above 50 on the signal candle. Alerts on a new one, optionally"
@@ -332,7 +332,7 @@ input bool   InpBusyDays       = false;    // Busy days: after that, carry on wh
 input double InpVolAbove       = 1.0;      // ...busier: FXVolIndex's Today above this (1.0 = normal); an hour at or below it ends the day
 input string InpNyClose        = "17:00";  // ...until the New York close, New York time
 input int    InpNyStopBefore   = 120;      // ...less this many minutes
-input int    InpAlertWithin    = 15;       // Alert only within N seconds of the candle close; later ones are logged as late (0 = no limit)
+input int    InpAlertWithin    = 15;       // Alert only within N seconds of the candle close; expired signals are discarded (0 = no limit)
 
 input group "Panel"
 input int   InpX            = 10;          // Panel X offset (pixels)
@@ -721,8 +721,12 @@ datetime        g_chkSince     = 0;      // start of the current hourly count
 datetime        g_chkWarned[];           // per list and row: when a difference was last logged
 bool            g_pauseShown   = false;
 string          g_lastLog      = "";
-string          g_newMsgs[];
-string          g_pushQueue[];           // phone messages waiting to be sent, oldest first
+struct TimedMessage { string text; datetime expires; };
+TimedMessage    g_newMsgs[];
+struct QueuedCsv { string name,line,id,remaining; datetime sent; };
+QueuedCsv g_csv[];
+bool g_csvWarned=false;
+TimedMessage    g_pushQueue[];           // phone messages waiting to be sent, oldest first
 datetime        g_lastPush     = 0;      // local time of the last push attempt
 int             g_pushState    = PUSH_OK; // PUSH_*, checked every scan while push is on
 bool            g_pushWarned   = false;  // the "not set up" popup has been shown
@@ -931,6 +935,8 @@ int OnInit()
 void OnDeinit(const int reason)
   {
    EventKillTimer();
+   FlushAlertLog();
+   if(ArraySize(g_csv)>0) PrintFormat("SES: %d unsaved CSV alerts on shutdown",ArraySize(g_csv));
    ChartSetInteger(0, CHART_MOUSE_SCROLL, g_origMouseScroll);
    ChartSetInteger(0, CHART_KEYBOARD_CONTROL, g_origKeyboard);
    ChartSetInteger(0, CHART_EVENT_MOUSE_MOVE, g_origMouseMove);
@@ -972,6 +978,7 @@ void OnTimer()
    // a 1-second timer (1.14): scan every second in the first seconds of
    // each minute, when candles close, otherwise every InpRescanSeconds
    // (at most 5 s while history for some pairs is still downloading)
+   FlushAlertLog();
    LinkTick();
    TCK_Check();                               // 1.57: charts opened from the grid
    int  normal  = MathMax(InpRescanSeconds, 2);
@@ -2164,6 +2171,8 @@ bool ClosedAtWindowEnd(const int p, const datetime closeSrv)
       return(false);
    UpdateServerOffset();
    datetime closeGmt = (datetime)((long)closeSrv - g_srvOff), o, c, e;
+   if(IsMxnRow(p) && !MxnStarted())
+      return(false);
    if(!NextWindow(closeGmt - 1, o, c, e))      // the window still open a second before the close
       return(false);
    return(closeGmt - 1 >= o && closeGmt <= c);  // the candle closed in it, at its end at the latest
@@ -2335,6 +2344,12 @@ void CheckPause()
 //+------------------------------------------------------------------+
 //| Scanning                                                         |
 //+------------------------------------------------------------------+
+void InvalidateCell(Cell &c)
+  {
+   ZeroMemory(c);
+   c.state = CELL_LOADING;
+  }
+
 void Scan()
   {
    ArrayResize(g_newMsgs, 0);
@@ -2356,6 +2371,9 @@ void Scan()
       g_rows[p].pp     = 0.0;
       g_rows[p].bias   = 0;
       g_rows[p].extHit = false;
+      g_rows[p].emaOk = false;
+      g_rows[p].emaNow = 0.0;
+      g_rows[p].emaSide = 0;
       if(nd >= 2)
         {
          g_rows[p].pp = DayPP(d1[nd - 2]);
@@ -2367,8 +2385,10 @@ void Scan()
       else
         {
          nd = 0;
-         if(InpDirFrom != DIR_SMA)
+         if(InpDirFrom != DIR_SMA || InpPivotStop)
            {
+            for(int t = 0; t < g_nTf; t++)
+               if(!CellOff(p,t)) InvalidateCell(g_cells[p*g_nTf+t]);
             g_pending++;     // no daily bars yet: no direction, retried on the next timer
             continue;
            }
@@ -2392,8 +2412,9 @@ void Scan()
          if(CellOff(p, t))                     // 1.44: M3 on a pair with "M3 on the indices only"
             continue;
          // shift 0 (forming) back to the oldest bar the SMA needs; r[need-1] is the forming candle
-         if(CopyRates(g_rows[p].sym, g_tfs[t], 0, need, r) != need)
+         if(!g_rows[p].emaOk || CopyRates(g_rows[p].sym, g_tfs[t], 0, need, r) != need)
            {
+            InvalidateCell(g_cells[p*g_nTf+t]);
             g_pending++;     // history not ready yet, retried on the next timer
             continue;
            }
@@ -2481,25 +2502,32 @@ void DayR3S3(const MqlRates &prevDay, const int digits, double &r3, double &s3)
 //| the whole day so far hasn't, else read the timeframe's bars of    |
 //| that day. false when the day's bars aren't there.                 |
 //+------------------------------------------------------------------+
-bool PivotExtremeHit(const PairRow &pr, const ENUM_TIMEFRAMES tf, const datetime barTime,
+int PivotExtremeHit(const PairRow &pr, const ENUM_TIMEFRAMES tf, const datetime barTime,
                      const MqlRates &d1[], const int nd)
   {
    int d = nd - 1;
    while(d >= 0 && d1[d].time > barTime)
       d--;
    if(d < 1)
-      return(false);
+      return(-1);
    double r3, s3;
    DayR3S3(d1[d - 1], pr.digits, r3, s3);
    if(d1[d].high < r3 && d1[d].low > s3)
-      return(false);                         // not even by now
+      return(0);                         // not even by now
 
-   double hi[], lo[];
-   int nh = CopyHigh(pr.sym, tf, d1[d].time, barTime, hi);
-   int nl = CopyLow(pr.sym, tf, d1[d].time, barTime, lo);
-   if(nh <= 0 || nl <= 0)
-      return(false);
-   return(hi[ArrayMaximum(hi, 0, nh)] >= r3 || lo[ArrayMinimum(lo, 0, nl)] <= s3);
+   // One snapshot for both extremes. Missing history is not a pass.
+   MqlRates bars[];
+   int count = CopyRates(pr.sym, tf, d1[d].time, barTime, bars);
+   if(count <= 0 || bars[count-1].time != barTime ||
+      !SeriesInfoInteger(pr.sym,tf,SERIES_SYNCHRONIZED))
+      return(-1);
+   for(int k=0; k<count; k++)
+      if(bars[k].high >= r3 || bars[k].low <= s3)
+         return(1);
+   // If the candle series starts mid-session, the earlier hit is unknown.
+   if(bars[0].time > d1[d].time && iBarShift(pr.sym,tf,d1[d].time,false) < 0)
+      return(-1);
+   return(0);
   }
 
 //+------------------------------------------------------------------+
@@ -2707,8 +2735,17 @@ void EvalCell(const PairRow &pr, const ENUM_TIMEFRAMES tf, const MqlRates &r[], 
       int    kind = 0, mid = 0;
       double stoX = 0.0, emaX = 0.0, r2X = 0.0, roomX = 0.0, rngX = 0.0, ozX = 0.0, edX = 0.0;
       int    dir = SignalAt(r, sma, sto, pp, atr, i, PatternPip(pr, r[i].close), kind, mid, stoX);
-      if(dir != 0 && InpPivotStop && PivotExtremeHit(pr, tf, r[i].time, d1, nd))
-         dir = 0;                            // the day had already reached R3 / S3 by this candle
+      if(dir != 0 && InpPivotStop)
+        {
+         int hit = PivotExtremeHit(pr,tf,r[i].time,d1,nd);
+         if(hit < 0)
+           {
+            InvalidateCell(c);
+            g_pending++;
+            return;
+           }
+         if(hit > 0) dir = 0;
+        }                            // the day had already reached R3 / S3 by this candle
       if(dir != 0 && !EmaSideOk(pr, r[i].time + PeriodSeconds(tf), r[i].close, dir, emaX))
          dir = 0;                            // closed on the wrong side of the M30 EMA 200
       if(dir != 0 && !TrendR2Ok(r, i, dir, r2X))
@@ -3407,7 +3444,7 @@ string DirText(const int dir, const string pp = "")
 //| Alerts: a terminal global variable per symbol/TF remembers the    |
 //| last candle alerted, so reloading or switching charts never       |
 //| repeats an alert. Returns what became of a new signal: "alert"    |
-//| (then logged, LogAlert), "quiet hours", "late", "start-up" or     |
+//| (then logged, LogAlert), "quiet hours", "start-up" or     |
 //| "alerts off"; "" when there is nothing new (old candle, handled   |
 //| before).                                                          |
 //+------------------------------------------------------------------+
@@ -3508,12 +3545,14 @@ string CheckNew(const int p, const int t)
    // too long after the close to be taken at the next candle's open (1.15): a pair
    // that joined the lists minutes later, or a scanner that just started
    if(InpAlertWithin > 0 && TimeTradeServer() - (bt + PeriodSeconds(tf)) > InpAlertWithin)
-      return("late");
+      return("");
 
    int dir = g_cells[k].sigDir;
    int n   = ArraySize(g_newMsgs);
    ArrayResize(g_newMsgs, n + 1);
-   g_newMsgs[n] = StringFormat("%s %s %s | %s after SMA%d touch, %s%s | %s%s",
+   datetime expires = InpAlertWithin > 0 ? bt + PeriodSeconds(tf) + InpAlertWithin : 0;
+   g_newMsgs[n].expires = expires;
+   g_newMsgs[n].text = StringFormat("%s %s %s | %s after SMA%d touch, %s%s | %s%s",
                                TfName(tf), g_rows[p].name, dir > 0 ? "BUY" : "SELL",
                                TriggerText(g_cells[k].sigKind, g_cells[k].sigMid), InpMAPeriod, DirText(dir),
                                StochText(g_cells[k]), TlText(g_cells[k]), ListsAgree(p, dir));
@@ -3522,7 +3561,7 @@ string CheckNew(const int p, const int t)
    if(InpPush)
       QueuePush(StringFormat("%s %s %s (%s%s, %s%s)", g_rows[p].name, TfName(tf), dir > 0 ? "BUY" : "SELL",
                              DirText(dir), InpStochFilter ? StringFormat(", sto %.0f", g_cells[k].sigSto) : "",
-                             TlShort(g_cells[k]), ListsShort(p, dir)));
+                             TlShort(g_cells[k]), ListsShort(p, dir)),expires);
    RecordRecent(p, t);
    return("alert");
   }
@@ -3531,7 +3570,7 @@ string CheckNew(const int p, const int t)
 //| Alert log (1.13; alerts only since 1.20): one CSV line per alert  |
 //| (popup / push sent) in Common\Files\LOG_DIR\<trade server>_alerts |
 //| .csv, for Ledger to record as accepted or rejected trades.        |
-//| alert_id = PAIR-TF-<candle open, UTC, yyyymmddhhmm> is unique: an |
+//| alert_id = PAIR-TF-<UTC candle open>-<server> since v1.67:    an |
 //| alert goes out once per pair, timeframe and candle (CheckNew).    |
 //| Times are UTC (as Ledger's) plus the PC's clock.                  |
 //+------------------------------------------------------------------+
@@ -3546,23 +3585,17 @@ void LogAlert(const int p, const int t)
    TimeToStruct(btUtc, o);
    string id = StringFormat("%s-%s-%04d%02d%02d%02d%02d", g_rows[p].name, TfName(g_tfs[t]), o.year, o.mon, o.day, o.hour, o.min);
 
-   string name = LOG_DIR + "\\" + LogServer() + "_alerts.csv";
-   ResetLastError();
-   int h = FileOpen(name, FILE_READ | FILE_WRITE | FILE_TXT | FILE_ANSI | FILE_COMMON | FILE_SHARE_READ);
-   if(h == INVALID_HANDLE)
-     {
-      PrintFormat("SmaEngulfScanner: can't write the alert log %s (error %d)", name, GetLastError());
-      return;
-     }
-   FileSeek(h, 0, SEEK_END);
-   if(FileSize(h) == 0)
-      FileWriteString(h, "alert_id,alert_utc,alert_pc,candle_open_utc,pair,symbol,tf,side,trigger,close,high,low,"
-                         "close_pct,sma,ema,stoch,pp,csm,fmm,list_mode\r\n");
+   string server = LogServer();
+   string suffix = server;
+   StringReplace(suffix,"%","%25");
+   StringReplace(suffix,",","%2C");
+   id += "-" + suffix;
+   string name = LOG_DIR + "\\" + server + "_alerts.csv";
    int      dg   = g_rows[p].digits;
    int      dir  = g_cells[k].sigDir;
    datetime sent = TimeGMT();
    bool     ix   = g_rows[p].isIndex;              // 1.42: csm 0, fmm = IMM's; list_mode "IMM + TODAY" (1.43; "IMM list" in 1.42)
-   FileWriteString(h, StringFormat("%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%.0f,%s,%s,%.1f,%s,%s,%s,%s\r\n",
+   string line = StringFormat("%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%.0f,%s,%s,%.1f,%s,%s,%s,%s\r\n",
                                    id, IsoTime(sent), IsoTime(TimeLocal()), IsoTime(btUtc),
                                    g_rows[p].name, g_rows[p].sym, TfName(g_tfs[t]), dir > 0 ? "BUY" : "SELL",
                                    TriggerText(g_cells[k].sigKind, g_cells[k].sigMid),
@@ -3571,10 +3604,63 @@ void LogAlert(const int p, const int t)
                                    InpEmaFilter ? DoubleToString(g_cells[k].sigEma, dg) : "", g_cells[k].sigSto,
                                    DoubleToString(g_cells[k].sigPP, dg), ix ? "0" : LogList(g_csmLive, g_rows[p].csm),
                                    ix ? LogList(g_immLive, g_rows[p].imm) : LogList(g_fmmLive, g_rows[p].fmm),
-                                   ix ? "IMM + TODAY" : ModeText()));
-   FileClose(h);
+                                   ix ? "IMM + TODAY" : ModeText());
+   int n = ArraySize(g_csv);
+   if(ArrayResize(g_csv,n+1) != n+1)
+     {
+      Print("SES: cannot queue alert ",id);
+      return;
+     }
+   g_csv[n].name=name;
+   g_csv[n].line=line;
+   g_csv[n].id=id;
+   g_csv[n].sent=sent;
+   FlushAlertLog();
+  }
 
-   // tell Ledger at once (1.21), so the panel can show whether it got this one
+// Keep the original alert timestamp and payload. Retry only the CSV write.
+bool AppendAlert(QueuedCsv &item)
+  {
+   int h=FileOpen(item.name, FILE_READ|FILE_WRITE|FILE_TXT|FILE_ANSI|FILE_COMMON|FILE_SHARE_READ);
+   if(h==INVALID_HANDLE) return(false);
+   string header = "alert_id,alert_utc,alert_pc,candle_open_utc,pair,symbol,tf,side,trigger,close,high,low,"
+                         "close_pct,sma,ema,stoch,pp,csm,fmm,list_mode\r\n";
+   bool ok=FileSeek(h,0,SEEK_END);
+   if(ok && item.remaining=="")
+      item.remaining=(FileSize(h)==0 ? header : "") + item.line;
+   if(ok)
+     {
+      uint written=FileWriteString(h,item.remaining);
+      if(written>0) item.remaining=StringSubstr(item.remaining,(int)written);
+      ok=(item.remaining=="");
+      FileFlush(h);
+     }
+   FileClose(h);
+   return(ok);
+  }
+
+void FlushAlertLog()
+  {
+   while(ArraySize(g_csv)>0)
+     {
+      ResetLastError();
+      if(!AppendAlert(g_csv[0]))
+        {
+         if(!g_csvWarned)
+            PrintFormat("SES: CSV write pending for %s, retrying (error %d)",g_csv[0].id,GetLastError());
+         g_csvWarned=true;
+         return;
+        }
+      g_csvWarned=false;
+      string id=g_csv[0].id;
+      datetime sent=g_csv[0].sent;
+      ArrayRemove(g_csv,0,1);
+      AlertLogged(id,sent);
+     }
+  }
+
+void AlertLogged(const string id,const datetime sent)
+  {
    g_lastAlertId  = id;
    g_lastAlertUtc = sent;
    CountToday();
@@ -3851,7 +3937,8 @@ void SendAlerts()
 
    if(InpAlerts)
       for(int i = 0; i < n; i++)
-         Alert("SMA engulf: ", g_newMsgs[i]);
+         if(g_newMsgs[i].expires == 0 || TimeTradeServer() <= g_newMsgs[i].expires)
+            Alert("SMA engulf: ", g_newMsgs[i].text);
   }
 
 //+------------------------------------------------------------------+
@@ -3860,11 +3947,12 @@ void SendAlerts()
 //| out as fast as MT5 allows (10 a minute, PUSH_GAP apart), as many  |
 //| per push as fit in PUSH_MAX characters.                           |
 //+------------------------------------------------------------------+
-void QueuePush(const string msg)
+void QueuePush(const string msg, const datetime expires=0)
   {
    int n = ArraySize(g_pushQueue);
    ArrayResize(g_pushQueue, n + 1);
-   g_pushQueue[n] = msg;
+   g_pushQueue[n].text = msg;
+   g_pushQueue[n].expires = expires;
   }
 
 //+------------------------------------------------------------------+
@@ -3911,15 +3999,20 @@ void SendPushes()
    g_pushWarned = false;
 
    int n = ArraySize(g_pushQueue);
+   datetime now = TimeTradeServer();
+   for(int k=n-1; k>=0; k--)
+      if(g_pushQueue[k].expires != 0 && now > g_pushQueue[k].expires)
+         ArrayRemove(g_pushQueue,k,1);
+   n = ArraySize(g_pushQueue);
    if(n == 0 || TimeLocal() - g_lastPush < PUSH_GAP)
       return;
 
    // as many queued lines as fit in one push
-   string msg  = "SMA engulf: " + g_pushQueue[0];
+   string msg  = "SMA engulf: " + g_pushQueue[0].text;
    int    used = 1;
-   while(used < n && StringLen(msg) + 2 + StringLen(g_pushQueue[used]) <= PUSH_MAX)
+   while(used < n && StringLen(msg) + 2 + StringLen(g_pushQueue[used].text) <= PUSH_MAX)
      {
-      msg += "; " + g_pushQueue[used];
+      msg += "; " + g_pushQueue[used].text;
       used++;
      }
    if(StringLen(msg) > PUSH_MAX)

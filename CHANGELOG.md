@@ -254,6 +254,11 @@ Versions match `#property version` in each `.mq5`.
 
 ## SmaEngulfScanner
 
+### 1.67 (2026-12-12)
+- Enforce the MXN opening time and drop expired popups and queued phone alerts silently. The default deadline remains 15 seconds after candle close.
+- Clear stale cells and defer signals when required price or pivot history is unavailable.
+- Retry alert CSV writes in memory while SES runs. New alert IDs include the server to distinguish brokers. Existing log rows are unchanged.
+
 ### 1.66 (2026-12-10)
 - **M20 scanning restored by default (`InpM20 = true`, Galib's request):**
   - Renamed `InpScanM20` back to `InpM20` defaulting to `true`, so any charts saved on v1.65 switch M20 back on automatically.
