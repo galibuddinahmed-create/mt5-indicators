@@ -96,6 +96,9 @@
 //|  1.65: M15 and M20 scanning off by default (InpScanM15 and       |
 //|  InpScanM20, renamed from InpM15 / InpM20 so saved charts        |
 //|  auto-switch; default scanned timeframes: M5, M6, M10, M12).     |
+//|  1.70: persist pending Ledger rows and replay by alert ID.        |
+//|  1.69: use the closing candle's own London window for MXN.       |
+//|  1.68: retry alert writes by byte offset; report the failed step. |
 //|  1.67: session, history, logging and alert expiry fixes.          |
 //|  1.66: M20 scanning back on by default (InpM20 = true, renamed   |
 //|  from InpScanM20 so 1.65 charts switch; M5, M6, M10, M12, M20).  |
@@ -143,8 +146,8 @@
 //|  Design notes: docs/SmaEngulfScanner.md.                         |
 //+------------------------------------------------------------------+
 #property copyright   "Galib"
-#property version     "1.67"
-#define   SES_VERSION   "1.67"   // keep equal to #property version: the heartbeat tells Ledger which copy runs
+#property version     "1.70"
+#define   SES_VERSION   "1.70"   // keep equal to #property version: the heartbeat tells Ledger which copy runs
 #property description "The 28 FX pairs, the SGD pairs, gold, silver, the MXN pairs and IMM's indices on the timeframes you pick: pullbacks to the SMA 20, then an engulfing or outside bar"
 #property description "in the daily bias' direction (CandleSetups' rules), with StochDivergence's blue line at or below 20 (BUY) /"
 #property description "at or above 80 (SELL), and below / above 50 on the signal candle. Alerts on a new one, optionally"
@@ -723,7 +726,8 @@ bool            g_pauseShown   = false;
 string          g_lastLog      = "";
 struct TimedMessage { string text; datetime expires; };
 TimedMessage    g_newMsgs[];
-struct QueuedCsv { string name,line,id,remaining; datetime sent; };
+#define SES_OUTBOX "SmaEngulfScanner\\pending\\"
+struct QueuedCsv { string name,line,id,receipt; datetime sent; bool durable; };
 QueuedCsv g_csv[];
 bool g_csvWarned=false;
 TimedMessage    g_pushQueue[];           // phone messages waiting to be sent, oldest first
@@ -936,7 +940,7 @@ void OnDeinit(const int reason)
   {
    EventKillTimer();
    FlushAlertLog();
-   if(ArraySize(g_csv)>0) PrintFormat("SES: %d unsaved CSV alerts on shutdown",ArraySize(g_csv));
+   if(ArraySize(g_csv)>0) PrintFormat("SES: %d CSV alerts awaiting retry on shutdown",ArraySize(g_csv));
    ChartSetInteger(0, CHART_MOUSE_SCROLL, g_origMouseScroll);
    ChartSetInteger(0, CHART_KEYBOARD_CONTROL, g_origKeyboard);
    ChartSetInteger(0, CHART_EVENT_MOUSE_MOVE, g_origMouseMove);
@@ -2171,11 +2175,9 @@ bool ClosedAtWindowEnd(const int p, const datetime closeSrv)
       return(false);
    UpdateServerOffset();
    datetime closeGmt = (datetime)((long)closeSrv - g_srvOff), o, c, e;
-   if(IsMxnRow(p) && !MxnStarted())
-      return(false);
    if(!NextWindow(closeGmt - 1, o, c, e))      // the window still open a second before the close
       return(false);
-   return(closeGmt - 1 >= o && closeGmt <= c);  // the candle closed in it, at its end at the latest
+   return(closeGmt - 1 >= o && closeGmt <= c && (!IsMxnRow(p) || closeGmt >= MxnStart(o)));  // the candle closed in it, at its end at the latest
   }
 
 //+------------------------------------------------------------------+
@@ -2237,8 +2239,13 @@ bool MxnStarted()
    datetime now = TimeGMT(), o, c, e;
    if(!NextWindow(now, o, c, e))
       return(false);
+   return(now >= MxnStart(o));
+  }
+
+datetime MxnStart(const datetime windowOpen)
+  {
    int late = InpStartMinutes - InpMxnStartMinutes;
-   return(now >= (datetime)((long)o + (long)(late > 0 ? late : 0) * 60));
+   return((datetime)((long)windowOpen + (long)(late > 0 ? late : 0) * 60));
   }
 
 //+------------------------------------------------------------------+
@@ -3613,50 +3620,145 @@ void LogAlert(const int p, const int t)
      }
    g_csv[n].name=name;
    g_csv[n].line=line;
+   g_csv[n].receipt=SES_OUTBOX+IntegerToString((long)sent)+"-"+id+".pending";
+   g_csv[n].durable=false;
    g_csv[n].id=id;
    g_csv[n].sent=sent;
    FlushAlertLog();
   }
 
-// Keep the original alert timestamp and payload. Retry only the CSV write.
-bool AppendAlert(QueuedCsv &item)
+// A terminal-local receipt survives a restart even when the shared CSV is locked.
+// Publish by rename so recovery never consumes a half-written receipt.
+bool SaveReceipt(QueuedCsv &item)
   {
-   int h=FileOpen(item.name, FILE_READ|FILE_WRITE|FILE_TXT|FILE_ANSI|FILE_COMMON|FILE_SHARE_READ);
+   string staging=item.receipt+"."+IntegerToString(ChartID())+".tmp";
+   int h=FileOpen(staging,FILE_WRITE|FILE_BIN);
    if(h==INVALID_HANDLE) return(false);
-   string header = "alert_id,alert_utc,alert_pc,candle_open_utc,pair,symbol,tf,side,trigger,close,high,low,"
-                         "close_pct,sma,ema,stoch,pp,csm,fmm,list_mode\r\n";
-   bool ok=FileSeek(h,0,SEEK_END);
-   if(ok && item.remaining=="")
-      item.remaining=(FileSize(h)==0 ? header : "") + item.line;
-   if(ok)
-     {
-      uint written=FileWriteString(h,item.remaining);
-      if(written>0) item.remaining=StringSubstr(item.remaining,(int)written);
-      ok=(item.remaining=="");
-      FileFlush(h);
-     }
+   string data=item.name+"\r\n"+IntegerToString((long)item.sent)+"\r\n"+item.line;
+   uchar bytes[];
+   int n=StringToCharArray(data,bytes,0,WHOLE_ARRAY,CP_UTF8)-1;
+   bool ok=n>0 && (int)FileWriteArray(h,bytes,0,n)==n;
+   ResetLastError();
+   FileFlush(h);
+   int err=GetLastError();
    FileClose(h);
-   return(ok);
+   return(ok && err==0 && FileMove(staging,0,item.receipt,FILE_REWRITE));
+  }
+
+void RestoreAlertLog()
+  {
+   string file;
+   long search=FileFindFirst(SES_OUTBOX+"*.pending",file);
+   if(search==INVALID_HANDLE) return;
+   do
+     {
+      string path=SES_OUTBOX+file;
+      bool known=false;
+      for(int j=0;j<ArraySize(g_csv);j++)
+         if(g_csv[j].receipt==path) { known=true; break; }
+      if(known) continue;
+      int h=FileOpen(path,FILE_READ|FILE_TXT|FILE_ANSI|FILE_SHARE_READ,0,CP_UTF8);
+      if(h==INVALID_HANDLE) continue;
+      QueuedCsv item;
+      item.name=FileReadString(h);
+      item.sent=(datetime)StringToInteger(FileReadString(h));
+      string row=FileReadString(h);
+      FileClose(h);
+      int comma=StringFind(row,",");
+      if(comma<=0 || item.sent<=0 || StringFind(item.name,LOG_DIR+"\\")!=0) continue;
+      item.id=StringSubstr(row,0,comma);
+      item.line=row+"\r\n";
+      item.receipt=path;
+      item.durable=true;
+      int n=ArraySize(g_csv);
+      if(ArrayResize(g_csv,n+1)==n+1) g_csv[n]=item;
+     }
+   while(FileFindNext(search,file));
+   FileFindClose(search);
+  }
+
+// Hold the CSV writer lock across lookup, tail repair and append. A receipt
+// may remain after a successful append if the process stopped before deletion.
+bool CommitRow(const int h,const QueuedCsv &item,bool &added)
+  {
+   const string header="alert_id,alert_utc,alert_pc,candle_open_utc,pair,symbol,tf,side,trigger,close,high,low,"
+                       "close_pct,sma,ema,stoch,pp,csm,fmm,list_mode\r\n";
+   uchar prefix[],chunk[];
+   int width=StringToCharArray(item.id+",",prefix,0,WHOLE_ARRAY,CP_ACP)-1;
+   ulong end=FileSize(h), rowStart=0, pos=0;
+   bool matches=true,found=false;
+   while(pos<end)
+     {
+      int want=(int)MathMin(32768,(double)(end-pos));
+      if((int)FileReadArray(h,chunk,0,want)!=want) return(false);
+      for(int i=0;i<want;i++,pos++)
+        {
+         ulong col=pos-rowStart;
+         if(chunk[i]==10)
+           {
+            if(matches && col>=(ulong)width) found=true;
+            matches=true;
+            rowStart=pos+1;
+           }
+         else if(col<(ulong)width && chunk[i]!=prefix[(int)col]) matches=false;
+        }
+     }
+   if(found) return(true);
+   string payload=(rowStart==0 ? header : "")+item.line;
+   uchar bytes[];
+   int length=StringToCharArray(payload,bytes,0,WHOLE_ARRAY,CP_ACP)-1;
+   ulong partial=end-rowStart;
+   if(length<=0 || partial>=(ulong)length) return(false);
+   if(partial>0)
+     {
+      if(!FileSeek(h,(long)rowStart,SEEK_SET) ||
+         FileReadArray(h,chunk,0,(int)partial)!=(uint)partial) return(false);
+      for(int i=0;i<(int)partial;i++) if(chunk[i]!=bytes[i]) return(false);
+     }
+   int count=length-(int)partial;
+   if((int)FileWriteArray(h,bytes,(int)partial,count)!=count) return(false);
+   added=true;
+   return(true);
+  }
+
+bool AppendAlert(QueuedCsv &item,bool &added)
+  {
+   int h=FileOpen(item.name,FILE_READ|FILE_WRITE|FILE_BIN|FILE_COMMON|FILE_SHARE_READ);
+   if(h==INVALID_HANDLE) return(false);
+   bool ok=CommitRow(h,item,added);
+   ResetLastError();
+   FileFlush(h);
+   int err=GetLastError();
+   FileClose(h);
+   return(ok && err==0);
   }
 
 void FlushAlertLog()
   {
-   while(ArraySize(g_csv)>0)
+   static datetime nextRecovery=0;
+   if(TimeLocal()>=nextRecovery)
      {
-      ResetLastError();
-      if(!AppendAlert(g_csv[0]))
-        {
-         if(!g_csvWarned)
-            PrintFormat("SES: CSV write pending for %s, retrying (error %d)",g_csv[0].id,GetLastError());
-         g_csvWarned=true;
-         return;
-        }
-      g_csvWarned=false;
-      string id=g_csv[0].id;
-      datetime sent=g_csv[0].sent;
-      ArrayRemove(g_csv,0,1);
-      AlertLogged(id,sent);
+      RestoreAlertLog();
+      nextRecovery=TimeLocal()+60;
      }
+   for(int i=0;i<ArraySize(g_csv);)
+     {
+      bool added=false;
+      if(!g_csv[i].durable) g_csv[i].durable=SaveReceipt(g_csv[i]);
+      if(!AppendAlert(g_csv[i],added))
+        {
+         if(!g_csvWarned) PrintFormat("SES: retrying %s (saved to disk: %s, error %d)",g_csv[i].id,
+                                      g_csv[i].durable ? "yes" : "no",GetLastError());
+         g_csvWarned=true;
+         i++;
+         continue;
+        }
+      if(added && g_csv[i].name==LOG_DIR+"\\"+LogServer()+"_alerts.csv")
+         AlertLogged(g_csv[i].id,g_csv[i].sent);
+      if(g_csv[i].durable && !FileDelete(g_csv[i].receipt) && FileIsExist(g_csv[i].receipt)) { i++; continue; }
+      ArrayRemove(g_csv,i,1);
+     }
+   if(ArraySize(g_csv)==0) g_csvWarned=false;
   }
 
 void AlertLogged(const string id,const datetime sent)

@@ -254,6 +254,15 @@ Versions match `#property version` in each `.mq5`.
 
 ## SmaEngulfScanner
 
+### 1.70 (2026-12-15)
+- Persist pending Ledger rows locally and replay them after restart. Match completed rows by alert ID and finish matching partial rows without appending duplicates.
+
+### 1.69 (2026-12-15)
+- Evaluate USDMXN and EURMXN candles closing at the London cutoff against their own trading window, including the existing alert grace period.
+
+### 1.68 (2026-12-14)
+- Retry short writes to the Ledger alert CSV by byte offset and report which write step failed.
+
 ### 1.67 (2026-12-12)
 - Enforce the MXN opening time and drop expired popups and queued phone alerts silently. The default deadline remains 15 seconds after candle close.
 - Clear stale cells and defer signals when required price or pivot history is unavailable.
