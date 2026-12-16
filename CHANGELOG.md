@@ -2,6 +2,15 @@
 
 Versions match `#property version` in each `.mq5`.
 
+## SesChart
+
+### 1.00 (2026-12-16)
+- **New** (Galib's request): unified, lightweight main-window chart indicator replacing `CandleCountdown`, `DailyPivots`, `PairStrengthSpread`, `FxMomentumPanel`, `IndexMomentumPanel`, and `AlertStopLine` across all SES templates, with `CandleFib` removed altogether.
+- **Performance architecture:** single `EventSetTimer(1)`, deferred first heavy draw (candles paint immediately on open), single dirty-flag `ChartRedraw(0)` budget (max 1/sec), pooled chart objects (`SCH_` prefix, hidden instead of deleted), and instant 0-ms CSM reads from `SmaEngulfScanner` globals (eliminating 28-pair recalculation per open chart).
+- **Unified UI:** top-right dark slate card with `PANEL_AUTO` (auto CSM on FX, IMM on Indices/Oil, clickable mode switch + collapse `[−]`), live candle countdown in header and next to bar, Fibonacci Daily Pivots + Bias + Round Numbers + Close chart button, and 2-candle `AlertStopLine` on M5/M6/M10 alert candles only.
+- **Templates:** collapsed 4 templates into one universal `Templates/SES Chart (clean).tpl` (Bollinger Bands, Moving Average, `SesChart`, `StochDivergence`). Old templates archived under `Templates/legacy/` for instant rollback.
+- **SmaEngulfScanner 1.73:** publishes the live CSM currency strength scores (`CSM_SC_<CCY>`, `CSM_SC_TIME`) so `SesChart` reads strength instantly, and defaults click-to-open templates to `SES Chart (clean)`.
+
 ## AlertStopLine
 
 ### 1.00 (2026-12-16)

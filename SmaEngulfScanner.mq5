@@ -150,8 +150,8 @@
 //|  Design notes: docs/SmaEngulfScanner.md.                         |
 //+------------------------------------------------------------------+
 #property copyright   "Galib"
-#property version     "1.72"
-#define   SES_VERSION   "1.72"   // keep equal to #property version: the heartbeat tells Ledger which copy runs
+#property version     "1.73"
+#define   SES_VERSION   "1.73"   // keep equal to #property version: the heartbeat tells Ledger which copy runs
 #property description "The 28 FX pairs, the SGD pairs, gold, silver, the MXN pairs and IMM's indices on the timeframes you pick: pullbacks to the SMA 20, then an engulfing or outside bar"
 #property description "in the daily bias' direction (CandleSetups' rules), with StochDivergence's blue line at or below 20 (BUY) /"
 #property description "at or above 80 (SELL), and below / above 50 on the signal candle. Alerts on a new one, optionally"
@@ -363,10 +363,10 @@ input color InpDownColor    = C'170,85,85';  // Downtrend arrow
 input color InpDimColor     = C'105,105,120'; // No trend, not on the lists, loading
 input color InpTrackColor   = C'40,42,55'; // Scrollbar track
 input color InpThumbColor   = C'110,110,140'; // Scrollbar thumb
-input string InpTemplateCsm = "regular currency pair ltf (clean)";    // Click: template when CSM lists the pair that way (also when FMM does)
-input string InpTemplateFmm = "regular currency pair ltf fx (clean)"; // Click: template when only FMM lists it
-input string InpTemplate    = "regular currency pair ltf fx (clean)"; // Click: template when no list has it ("" = none)
-input string InpTemplateIndex = "regular index template (clean)";     // Click: template for an index (IMM's)
+input string InpTemplateCsm = "SES Chart (clean)";                   // Click: template when CSM lists the pair that way (also when FMM does)
+input string InpTemplateFmm = "SES Chart (clean)";                   // Click: template when only FMM lists it
+input string InpTemplate    = "SES Chart (clean)";                   // Click: template when no list has it ("" = none)
+input string InpTemplateIndex = "SES Chart (clean)";                 // Click: template for an index (IMM's)
 
 #include <IndexSessions.mqh>       // Trim, Upper, SuffixOk (broker names, as FxMomentumMatrix)
 #include <ChartTemplateCheck.mqh>  // 1.57: TCK_Add / TCK_Check, a second look at charts opened from the grid
@@ -1649,6 +1649,11 @@ void UpdateLists()
      {
       SesCsm::BuildList();
       g_csmBeat = now;
+      // 1.73: publish currency strength scores for SesChart (instant 0ms reads, no 28-pair reload per chart)
+      int nCcy = ArraySize(SesCsm::g_ccyAll);
+      for(int c = 0; c < nCcy; c++)
+         GlobalVariableSet("CSM_SC_" + SesCsm::g_ccyAll[c], SesCsm::g_strAll[c]);
+      GlobalVariableSet("CSM_SC_TIME", (double)now);
      }
 
    int found = 0, ready = 0;
