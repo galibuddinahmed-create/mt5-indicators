@@ -256,46 +256,118 @@ color SchPvColor(const int k)
 //+------------------------------------------------------------------+
 void SchPvDrawTopLeftUI()
   {
-   int x = 10;
-   int y = 22;
+   bool hasBias  = (g_pvShowBias && g_pvTodayPP > 0.0);
+   bool hasYest  = (hasBias && g_pvShowYest && g_pvYestH > 0.0);
+   bool hasRound = (g_pvShowRound && g_pvShowRnBox);
+   bool hasClose = g_pvShowClose;
 
-   if(g_pvShowBias && g_pvTodayPP > 0.0)
+   if(!hasBias && !hasRound && !hasClose)
+     {
+      SchHideObj("SCH_PV_BG");
+      SchHideObj("SCH_PV_ACC");
+      SchHideObj("SCH_PV_BIAS");
+      SchHideObj("SCH_PV_YEST");
+      SchHideObj("SCH_PV_RN_CAP");
+      SchHideObj("SCH_PV_RN_ED");
+      SchHideObj("SCH_PV_CLOSE");
+      return;
+     }
+
+   double cw = 7.0;
+   int    lh = 14;
+   SchMeasureFont(g_pvFontSize, cw, lh);
+
+   int x0   = 10;
+   int y0   = 20;
+   int padX = 10;
+   int padY = 7;
+   int rowH = lh + 5;
+   int btnH = lh + 6;
+
+   string bTxt = "";
+   color  bClr = g_pvPPClr;
+   if(hasBias)
      {
       double bid = SymbolInfoDouble(_Symbol, SYMBOL_BID);
       int dir = (bid > g_pvTodayPP) ? 1 : (bid < g_pvTodayPP ? -1 : 0);
       g_pvBiasDir = dir;
-      string bTxt = (dir > 0) ? "Daily Bias: BULLISH (above PP)" :
-                    (dir < 0) ? "Daily Bias: BEARISH (below PP)" : "Daily Bias: AT PP";
-      color bClr = (dir > 0) ? g_pvSClr : (dir < 0 ? g_pvRClr : g_pvPPClr);
-      SchSetLabel("SCH_PV_BIAS", CORNER_LEFT_UPPER, ANCHOR_LEFT_UPPER, x, y,
-                  bTxt, bClr, g_pvFontSize, "Consolas Bold");
-      y += 16;
-
-      if(g_pvShowYest && g_pvYestH > 0.0)
-        {
-         string yTxt = StringFormat("Prev D1  H %s  L %s  C %s",
-                                    DoubleToString(g_pvYestH, _Digits),
-                                    DoubleToString(g_pvYestL, _Digits),
-                                    DoubleToString(g_pvYestC, _Digits));
-         SchSetLabel("SCH_PV_YEST", CORNER_LEFT_UPPER, ANCHOR_LEFT_UPPER, x, y,
-                     yTxt, SCH_CLR_MUTED, g_pvFontSize, "Consolas");
-         y += 16;
-        }
-      else
-         SchHideObj("SCH_PV_YEST");
-     }
-   else
-     {
-      SchHideObj("SCH_PV_BIAS");
-      SchHideObj("SCH_PV_YEST");
+      bTxt = (dir > 0) ? "BULLISH  above PP" :
+             (dir < 0) ? "BEARISH  below PP" : "NEUTRAL  at PP";
+      bClr = (dir > 0) ? g_pvSClr : (dir < 0 ? g_pvRClr : g_pvPPClr);
      }
 
-   if(g_pvShowRound && g_pvShowRnBox)
+   string yTxt = "";
+   if(hasYest)
      {
-      double step = SchPvRoundStep();
+      yTxt = StringFormat("Prev D1  H %s  L %s  C %s",
+                          DoubleToString(g_pvYestH, _Digits),
+                          DoubleToString(g_pvYestL, _Digits),
+                          DoubleToString(g_pvYestC, _Digits));
+     }
+
+   string rnCap = "Round:";
+   string rnFmt = "";
+   if(hasRound)
+     {
+      double step  = SchPvRoundStep();
       double shown = g_pvShowHalf ? step * 0.5 : step;
-      SchSetLabel("SCH_PV_RN_CAP", CORNER_LEFT_UPPER, ANCHOR_LEFT_UPPER, x, y + 3,
-                  "Round:", SCH_CLR_MUTED, g_pvFontSize, "Consolas");
+      rnFmt = DoubleToString(shown, _Digits);
+     }
+
+   string closeTxt = "Close chart";
+   int closeW = (int)MathCeil((StringLen(closeTxt) + 2) * cw) + 10;
+   int rnCapW = (int)MathCeil((StringLen(rnCap) + 1) * cw);
+   int rnEdW  = (int)MathCeil((MathMax(StringLen(rnFmt), 7) + 2) * cw) + 8;
+
+   int wRow1 = (hasBias ? (int)MathCeil((StringLen(bTxt) + 1) * cw) : 0) + (hasClose ? closeW + 14 : 0);
+   int wRow2 = hasYest ? (int)MathCeil((StringLen(yTxt) + 1) * cw) : 0;
+   int wRow3 = hasRound ? (rnCapW + 6 + rnEdW) : 0;
+
+   int innerW = MathMax(wRow1, MathMax(wRow2, wRow3));
+   int cardW  = innerW + padX * 2 + 4;
+
+   int yCur = y0 + padY;
+   int yBias = yCur;
+   if(hasBias || hasClose)
+      yCur += MathMax(rowH, btnH) + 2;
+   int yYest = yCur;
+   if(hasYest)
+      yCur += rowH;
+   int yRound = yCur;
+   if(hasRound)
+      yCur += btnH + 2;
+
+   int cardH = (yCur - y0) + padY - 2;
+
+   // Dark slate card + left bias accent stripe
+   SchSetRect("SCH_PV_BG",  CORNER_LEFT_UPPER, x0, y0, cardW, cardH, SCH_CLR_BG, SCH_CLR_CARD_BD, 1);
+   SchSetRect("SCH_PV_ACC", CORNER_LEFT_UPPER, x0, y0, 3, cardH, bClr, bClr, 0);
+
+   int ix = x0 + padX + 3;
+
+   if(hasBias)
+      SchSetLabel("SCH_PV_BIAS", CORNER_LEFT_UPPER, ANCHOR_LEFT_UPPER, ix, yBias + 2,
+                  bTxt, bClr, g_pvFontSize, "Consolas Bold");
+   else
+      SchHideObj("SCH_PV_BIAS");
+
+   if(hasClose)
+      SchSetButton("SCH_PV_CLOSE", CORNER_LEFT_UPPER, x0 + cardW - padX - closeW, yBias,
+                   closeW, btnH, closeTxt, SCH_CLR_TEXT, C'74,32,38', C'138,58,66',
+                   g_pvFontSize, "Consolas", "Close this chart");
+   else
+      SchHideObj("SCH_PV_CLOSE");
+
+   if(hasYest)
+      SchSetLabel("SCH_PV_YEST", CORNER_LEFT_UPPER, ANCHOR_LEFT_UPPER, ix, yYest,
+                  yTxt, SCH_CLR_MUTED, g_pvFontSize, "Consolas");
+   else
+      SchHideObj("SCH_PV_YEST");
+
+   if(hasRound)
+     {
+      SchSetLabel("SCH_PV_RN_CAP", CORNER_LEFT_UPPER, ANCHOR_LEFT_UPPER, ix, yRound + 3,
+                  rnCap, SCH_CLR_MUTED, g_pvFontSize, "Consolas");
       string edName = "SCH_PV_RN_ED";
       if(ObjectFind(0, edName) < 0)
         {
@@ -312,35 +384,17 @@ void SchPvDrawTopLeftUI()
          ObjectSetInteger(0, edName, OBJPROP_ZORDER,       10);
         }
       ObjectSetInteger(0, edName, OBJPROP_TIMEFRAMES, OBJ_ALL_PERIODS);
-      ObjectSetInteger(0, edName, OBJPROP_XDISTANCE,  x + 48);
-      ObjectSetInteger(0, edName, OBJPROP_YDISTANCE,  y);
-      ObjectSetInteger(0, edName, OBJPROP_XSIZE,      66);
-      ObjectSetInteger(0, edName, OBJPROP_YSIZE,      18);
-      string fmt = DoubleToString(shown, _Digits);
-      if(ObjectGetString(0, edName, OBJPROP_TEXT) != fmt)
-         ObjectSetString(0, edName, OBJPROP_TEXT, fmt);
-
-      if(g_pvShowClose)
-        {
-         SchSetButton("SCH_PV_CLOSE", CORNER_LEFT_UPPER, x + 120, y, 78, 18,
-                      "Close chart", SCH_CLR_TEXT, C'78,34,40', C'140,60,68',
-                      g_pvFontSize, "Consolas", "Close this chart");
-        }
-      else
-         SchHideObj("SCH_PV_CLOSE");
+      ObjectSetInteger(0, edName, OBJPROP_XDISTANCE,  ix + rnCapW + 6);
+      ObjectSetInteger(0, edName, OBJPROP_YDISTANCE,  yRound);
+      ObjectSetInteger(0, edName, OBJPROP_XSIZE,      rnEdW);
+      ObjectSetInteger(0, edName, OBJPROP_YSIZE,      btnH);
+      if(ObjectGetString(0, edName, OBJPROP_TEXT) != rnFmt)
+         ObjectSetString(0, edName, OBJPROP_TEXT, rnFmt);
      }
    else
      {
       SchHideObj("SCH_PV_RN_CAP");
       SchHideObj("SCH_PV_RN_ED");
-      if(g_pvShowClose)
-        {
-         SchSetButton("SCH_PV_CLOSE", CORNER_LEFT_UPPER, x, y, 78, 18,
-                      "Close chart", SCH_CLR_TEXT, C'78,34,40', C'140,60,68',
-                      g_pvFontSize, "Consolas", "Close this chart");
-        }
-      else
-         SchHideObj("SCH_PV_CLOSE");
      }
   }
 

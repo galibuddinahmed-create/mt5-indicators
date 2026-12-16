@@ -21,6 +21,29 @@ const color SCH_CLR_BEAR     = C'240,84,84';
 const color SCH_CLR_WARN     = C'255,176,59';
 const color SCH_CLR_BTN_BG   = C'32,37,50';
 const color SCH_CLR_BTN_BD   = C'64,72,94';
+const color SCH_CLR_DIV      = C'36,41,56';
+
+//+------------------------------------------------------------------+
+//| DPI-safe monospace font metrics (matches SesCompanion / SES)     |
+//+------------------------------------------------------------------+
+void SchMeasureFont(const int fontSize, double &cw, int &lh)
+  {
+   uint w = 0, h = 0;
+   double dpi = (double)TerminalInfoInteger(TERMINAL_SCREEN_DPI);
+   if(dpi <= 0.0) dpi = 96.0;
+   double px = fontSize * dpi / 72.0;
+   TextSetFont("Consolas", -fontSize * 10);
+   if(TextGetSize("0000000000", w, h) && w > 0 && h > 0)
+     {
+      cw = w / 10.0;
+      lh = (int)h;
+     }
+   else
+     {
+      cw = px * 0.56;
+      lh = (int)MathRound(px * 1.30);
+     }
+  }
 
 //+------------------------------------------------------------------+
 int SchTfFlag(const ENUM_TIMEFRAMES tf)
