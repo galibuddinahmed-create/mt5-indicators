@@ -25,7 +25,7 @@ enum ENUM_SCH_PIVOT_VIEW
 
 #define SCH_PV_MAX_DAYS  10
 #define SCH_PV_MAX_RN    40
-#define SCH_PV_DIST_FILE "DailyPivots\\distances.txt"
+#define SCH_PV_DIST_FILE "DailyPivots_RoundLines.csv"
 
 // Config
 ENUM_SCH_PIVOT_MODE g_pvMode        = SCH_PIVOT_FIBONACCI;
@@ -107,25 +107,29 @@ void SchPvInit(const ENUM_SCH_PIVOT_MODE mode, const ENUM_SCH_PIVOT_VIEW view,
 void SchPvLoadUserDist()
   {
    g_pvUserDist = 0.0;
-   int h = FileOpen(SCH_PV_DIST_FILE, FILE_READ | FILE_TXT | FILE_COMMON | FILE_ANSI);
+   if(!FileIsExist(SCH_PV_DIST_FILE, FILE_COMMON))
+      return;
+   int h = FileOpen(SCH_PV_DIST_FILE, FILE_READ | FILE_CSV | FILE_ANSI | FILE_COMMON | FILE_SHARE_READ | FILE_SHARE_WRITE, ',');
    if(h == INVALID_HANDLE)
       return;
-   string key = _Symbol;
-   StringToUpper(key);
+   string myKey = _Symbol;
+   StringToUpper(myKey);
    while(!FileIsEnding(h))
      {
-      string line = FileReadString(h);
-      StringTrimLeft(line);
-      StringTrimRight(line);
-      int eq = StringFind(line, "=");
-      if(eq <= 0) continue;
-      string k = StringSubstr(line, 0, eq);
-      StringTrimRight(k);
+      string sym  = FileReadString(h);
+      string dist = FileIsLineEnding(h) ? "" : FileReadString(h);
+      while(!FileIsLineEnding(h) && !FileIsEnding(h))
+         FileReadString(h);
+      StringTrimLeft(sym);
+      StringTrimRight(sym);
+      double v = StringToDouble(dist);
+      if(sym == "" || v <= 0.0)
+         continue;
+      string k = sym;
       StringToUpper(k);
-      if(k == key)
+      if(k == myKey)
         {
-         double v = StringToDouble(StringSubstr(line, eq + 1));
-         if(v > 0.0) g_pvUserDist = v;
+         g_pvUserDist = v;
          break;
         }
      }
@@ -139,30 +143,30 @@ bool SchPvSaveUserDist(const double dist)
    double vals[];
    int n = 0;
 
-   int h = FileOpen(SCH_PV_DIST_FILE, FILE_READ | FILE_TXT | FILE_COMMON | FILE_ANSI);
-   if(h != INVALID_HANDLE)
+   if(FileIsExist(SCH_PV_DIST_FILE, FILE_COMMON))
      {
-      while(!FileIsEnding(h))
+      int h = FileOpen(SCH_PV_DIST_FILE, FILE_READ | FILE_CSV | FILE_ANSI | FILE_COMMON | FILE_SHARE_READ | FILE_SHARE_WRITE, ',');
+      if(h != INVALID_HANDLE)
         {
-         string line = FileReadString(h);
-         StringTrimLeft(line);
-         StringTrimRight(line);
-         int eq = StringFind(line, "=");
-         if(eq <= 0) continue;
-         string k = StringSubstr(line, 0, eq);
-         StringTrimRight(k);
-         StringToUpper(k);
-         double v = StringToDouble(StringSubstr(line, eq + 1));
-         if(v > 0.0)
+         while(!FileIsEnding(h))
            {
+            string sym = FileReadString(h);
+            string ds  = FileIsLineEnding(h) ? "" : FileReadString(h);
+            while(!FileIsLineEnding(h) && !FileIsEnding(h))
+               FileReadString(h);
+            StringTrimLeft(sym);
+            StringTrimRight(sym);
+            double v = StringToDouble(ds);
+            if(sym == "" || v <= 0.0)
+               continue;
             ArrayResize(keys, n + 1);
             ArrayResize(vals, n + 1);
-            keys[n] = k;
+            keys[n] = sym;
             vals[n] = v;
             n++;
            }
+         FileClose(h);
         }
-      FileClose(h);
      }
 
    string myKey = _Symbol;
@@ -170,7 +174,9 @@ bool SchPvSaveUserDist(const double dist)
    bool found = false;
    for(int i = 0; i < n; i++)
      {
-      if(keys[i] == myKey)
+      string k = keys[i];
+      StringToUpper(k);
+      if(k == myKey)
         {
          vals[i] = dist;
          found = true;
@@ -181,18 +187,19 @@ bool SchPvSaveUserDist(const double dist)
      {
       ArrayResize(keys, n + 1);
       ArrayResize(vals, n + 1);
-      keys[n] = myKey;
+      keys[n] = _Symbol;
       vals[n] = dist;
       n++;
      }
 
-   int hw = FileOpen(SCH_PV_DIST_FILE, FILE_WRITE | FILE_TXT | FILE_COMMON | FILE_ANSI);
+   int hw = FileOpen(SCH_PV_DIST_FILE, FILE_WRITE | FILE_CSV | FILE_ANSI | FILE_COMMON, ',');
    if(hw == INVALID_HANDLE)
       return(false);
+   FileWrite(hw, "symbol", "distance between round lines");
    for(int i = 0; i < n; i++)
      {
       if(vals[i] > 0.0)
-         FileWriteString(hw, keys[i] + "=" + DoubleToString(vals[i], 6) + "\r\n");
+         FileWrite(hw, keys[i], DoubleToString(vals[i], 6));
      }
    FileClose(hw);
    g_pvUserDist = dist;
