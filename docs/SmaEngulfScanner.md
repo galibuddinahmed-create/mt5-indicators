@@ -32,7 +32,7 @@ Decisions Galib made (2026-10-23):
 | Pivot stop (1.09) | no signal on a pair once its day's high has reached DailyPivots' Fibonacci R3 or its low S3, in either direction, until the next day (Galib's rule) |
 | EMA filter (1.11) | a BUY only if the trigger closes above the 200 EMA of the M30 chart, a SELL only below it (Galib's filter). The templates' white Moving Average is that line: 200, Exponential, Close. |
 | Trend straightness filter (1.58) | linear regression `R²` of the last 30 candle closes (`InpTrendR2Bars`) must slope in the trade direction with `R² >= 0.30` (`InpTrendR2Min`) to filter choppy/sideways price action (`InpTrendR2Filter`, on). |
-| Pullback & trend quality filters (1.59) | four toggleable filters (all on by default, Galib's request): A) room to prior 20-bar swing ≥ `0.80R` (`InpSwingRoomFilter`), B) trigger candle range ≤ `1.50 × ATR(14)` (`InpMaxTriggerFilter`), C) prior 15 bars reached ≥ `2.0 SD` trend-side Bollinger Band (`InpOuterBandFilter`), D) close ≥ `3.0` entry ATRs past M30 EMA 200 (`InpEmaClearFilter`). |
+| Pullback & trend quality filters (1.59) | four toggleable filters (only B on by default since 1.71; A, C, D off by default, Galib's request): A) room to prior 20-bar swing ≥ `0.80R` (`InpFilterSwingRoom`, off), B) trigger candle range ≤ `1.50 × ATR(14)` (`InpMaxTriggerFilter`, on), C) prior 15 bars reached ≥ `2.0 SD` trend-side Bollinger Band (`InpFilterOuterBand`, off), D) close ≥ `3.0` entry ATRs past M30 EMA 200 (`InpFilterEmaClear`, off). |
 | Built-in CSM & FMM synced (1.60) | synced `SesCsm` (`InpMinRawSd = 0.50`, dampening quiet days) to CSM 3.40 and `SesFmm` (`M15 + H1`, reducing CSM overlap) to FxMomentumMatrix_H1 1.17. |
 | Dashboard redesign (1.62) | smart active-first row sorting (`InpSmartSort`), clickable `[Eligible]` / `[All]` header toggle (`InpEligibleOnly`), Recent Alerts strip (last 3 session alerts, click-to-open), `GAP` column (CSM spread / IMM VALUE), shaded header + accent bar, zebra rows, status pills, and tinted `BUY`/`SELL`/`touch` cell pills. |
 | Stricter Eligible list (1.63) | `EligibleDir` excludes symbols that already hit R3/S3 today (`InpPivotStop`) or whose live price is on the wrong side of M30 EMA 200 (`InpEmaFilter`) from the Eligible count, tooltip, and Eligible-only view (Galib's request). |
@@ -749,10 +749,10 @@ CSM and FMM open charts with different templates, and the scanner follows the li
 | | EMA period / EMA timeframe | 200 / M30 | MT5's Moving Average, Exponential, Close; period 2–1000 |
 | Trend straightness filter (1.58) | Filter out choppy / sideways price action (`InpTrendR2Filter`) | on | `R²` of closes in trade direction |
 | | Candles for the trend straightness line / Minimum `R²` | 30 / 0.30 | `InpTrendR2Bars` (5–200), `InpTrendR2Min` (0.00–1.00) |
-| Pullback & trend quality filters (1.59) | A: require open room to the recent swing (`InpSwingRoomFilter`) | on | `InpSwingRoomBars` (20), `InpSwingRoomMinR` (0.80R) |
+| Pullback & trend quality filters (1.59) | A: require open room to the recent swing (`InpFilterSwingRoom`) | off (1.71) | `InpSwingRoomBars` (20), `InpSwingRoomMinR` (0.80R) |
 | | B: skip oversized trigger candles (`InpMaxTriggerFilter`) | on | `InpMaxTriggerAtr` (1.50 ATR) |
-| | C: prior impulse reached outer BB (`InpOuterBandFilter`) | on | `InpOuterBandBars` (15), `InpOuterBandDev` (2.0 SD) |
-| | D: clearance from M30 EMA (`InpEmaClearFilter`) | on | `InpEmaClearAtr` (3.0 entry ATRs) |
+| | C: prior impulse reached outer BB (`InpFilterOuterBand`) | off (1.71) | `InpOuterBandBars` (15), `InpOuterBandDev` (2.0 SD) |
+| | D: clearance from M30 EMA (`InpFilterEmaClear`) | off (1.71) | `InpEmaClearAtr` (3.0 entry ATRs) |
 | Trendline break (1.24) | Alert only when the pattern broke a trendline | off | weak or strong; `InpTlOnly` |
 | | The line starts at least / at most this many candles before the break | 3 / 11 | `InpTlMinBars`, `InpTlMaxBars` |
 | | Wicks that may go through the line before the break | 2 | `InpTlMaxPierce` |

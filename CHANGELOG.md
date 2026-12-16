@@ -254,6 +254,11 @@ Versions match `#property version` in each `.mq5`.
 
 ## SmaEngulfScanner
 
+### 1.71 (2026-12-16)
+- **Filters A, C, and D turned off by default (Galib's request):**
+  - Renamed `InpSwingRoomFilter` → `InpFilterSwingRoom` (A: open room to recent swing), `InpOuterBandFilter` → `InpFilterOuterBand` (C: prior outer Bollinger Band push), and `InpEmaClearFilter` → `InpFilterEmaClear` (D: extra M30 EMA clearance) and changed all three defaults to `false`, so existing saved MT5 charts switch them off automatically.
+  - Kept `InpTrendR2Filter` (`R² >= 0.30`), Filter B (`InpMaxTriggerFilter`, `<= 1.50 ATR`), core M30 200 EMA side (`InpEmaFilter`), daily R3/S3 (`InpPivotStop`), `SRC_CSM`, and `M5, M6, M10, M12, M20` on by default.
+
 ### 1.70 (2026-12-15)
 - Persist pending Ledger rows locally and replay them after restart. Match completed rows by alert ID and finish matching partial rows without appending duplicates.
 
