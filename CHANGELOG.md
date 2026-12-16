@@ -2,6 +2,13 @@
 
 Versions match `#property version` in each `.mq5`.
 
+## AlertStopLine
+
+### 1.00 (2026-12-16)
+- **New** (Galib's request): lightweight chart indicator added to all four `(clean)` SES templates. Draws a small horizontal stop-loss line on the latest SES alert candle only: the exact 2-candle high on SELL alerts (`clrOrangeRed`) and exact 2-candle low on BUY alerts (`clrDodgerBlue`).
+- **Timeframes:** active on **M5, M6, and M10** by default (where multi-year testing showed 2-candle stops help); inactive on M12+ unless toggled on in inputs.
+- **SmaEngulfScanner 1.72** publishes the latest alert candle open time (`SES_LT_<sym>_<tf>`) and direction (`SES_LD_<sym>_<tf>`) via MT5 Global Variables whenever an alert fires.
+
 ## SessionSpreads (script)
 
 ### 1.00 (2026-11-14)

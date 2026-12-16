@@ -150,8 +150,8 @@
 //|  Design notes: docs/SmaEngulfScanner.md.                         |
 //+------------------------------------------------------------------+
 #property copyright   "Galib"
-#property version     "1.71"
-#define   SES_VERSION   "1.71"   // keep equal to #property version: the heartbeat tells Ledger which copy runs
+#property version     "1.72"
+#define   SES_VERSION   "1.72"   // keep equal to #property version: the heartbeat tells Ledger which copy runs
 #property description "The 28 FX pairs, the SGD pairs, gold, silver, the MXN pairs and IMM's indices on the timeframes you pick: pullbacks to the SMA 20, then an engulfing or outside bar"
 #property description "in the daily bias' direction (CandleSetups' rules), with StochDivergence's blue line at or below 20 (BUY) /"
 #property description "at or above 80 (SELL), and below / above 50 on the signal candle. Alerts on a new one, optionally"
@@ -3573,6 +3573,11 @@ string CheckNew(const int p, const int t)
       QueuePush(StringFormat("%s %s %s (%s%s, %s%s)", g_rows[p].name, TfName(tf), dir > 0 ? "BUY" : "SELL",
                              DirText(dir), InpStochFilter ? StringFormat(", sto %.0f", g_cells[k].sigSto) : "",
                              TlShort(g_cells[k]), ListsShort(p, dir)),expires);
+   // publish latest alert candle + direction for AlertStopLine (1.72)
+   string gvKey = g_rows[p].sym + "_" + IntegerToString((int)tf);
+   GlobalVariableSet("SES_LT_" + gvKey, (double)bt);
+   GlobalVariableSet("SES_LD_" + gvKey, (double)dir);
+
    RecordRecent(p, t);
    return("alert");
   }
