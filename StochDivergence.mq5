@@ -14,7 +14,7 @@
 //|   - signals use closed bars only, so they never repaint          |
 //+------------------------------------------------------------------+
 #property copyright "StochDivergence"
-#property version   "2.11"
+#property version   "2.12"
 #property description "Stochastic with regular and hidden divergence (no repaint, light on resources)"
 
 #property indicator_separate_window
@@ -258,6 +258,8 @@ int OnCalculate(const int rates_total,
 
    if(full && DeleteStaleLines())
       changed = true;
+   else if(rolledOne && g_calcStart < rates_total && PruneOldLines(time[g_calcStart]))
+      changed = true;
 
    if(changed)
       ChartRedraw();
@@ -312,25 +314,40 @@ void LogRebuild(const string why)
   }
 
 //+------------------------------------------------------------------+
+//| On 1-bar roll-off at MaxBars cap: prune lines older than window  |
+//+------------------------------------------------------------------+
+bool PruneOldLines(const datetime cutoff)
+  {
+   bool deleted = false;
+   for(int i = ObjectsTotal(0, -1, OBJ_TREND) - 1; i >= 0; i--)
+     {
+      string name = ObjectName(0, i, -1, OBJ_TREND);
+      if(StringFind(name, g_prefix) != 0)
+         continue;
+      if((datetime)ObjectGetInteger(0, name, OBJPROP_TIME, 0) < cutoff)
+        {
+         ObjectDelete(0, name);
+         deleted = true;
+        }
+     }
+   return(deleted);
+  }
+
+//+------------------------------------------------------------------+
 void ResetState(const int rates_total, const bool clearAll = true)
   {
+   ArrayInitialize(BullBuf,   EMPTY_VALUE);
+   ArrayInitialize(BearBuf,   EMPTY_VALUE);
+   ArrayInitialize(MainBuf,   EMPTY_VALUE);
+   ArrayInitialize(SignalBuf, EMPTY_VALUE);
+   ArrayInitialize(HHBuf,     0.0);
+   ArrayInitialize(LLBuf,     0.0);
+
    g_calcStart   = (MaxBars > 0) ? MathMax(0, rates_total - MaxBars) : 0;
    g_hhStart     = MathMax(g_calcStart, g_K - 1);
    g_mainStart   = g_hhStart + g_S - 1;
    g_sigStart    = g_mainStart + g_D - 1;
    g_lastChecked = g_mainStart + 1;   // first candidate needs two valid bars on its left
-
-   int fillFrom  = clearAll ? 0 : g_calcStart;
-   int fillCount = rates_total - fillFrom;
-   if(fillCount > 0)
-     {
-      ArrayFill(BullBuf,   fillFrom, fillCount, EMPTY_VALUE);
-      ArrayFill(BearBuf,   fillFrom, fillCount, EMPTY_VALUE);
-      ArrayFill(MainBuf,   fillFrom, fillCount, EMPTY_VALUE);
-      ArrayFill(SignalBuf, fillFrom, fillCount, EMPTY_VALUE);
-      ArrayFill(HHBuf,     fillFrom, fillCount, 0.0);
-      ArrayFill(LLBuf,     fillFrom, fillCount, 0.0);
-     }
 
    //--- lines are not deleted here: the rebuild redraws them in place and
    //--- DeleteStaleLines() removes only the ones that no longer apply

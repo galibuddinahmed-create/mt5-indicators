@@ -104,8 +104,17 @@ bool SchSlUpdate()
 
    int idx = iBarShift(_Symbol, _Period, alertTime, true);
    int totalBars = iBars(_Symbol, _Period);
-   if(idx < 0 || idx + g_slLookback - 1 >= totalBars)
+   // Expire stale stop lines once the alert candle is older than 12 bars of the chart TF
+   if(idx < 0 || idx > 12 || idx + g_slLookback - 1 >= totalBars)
+     {
+      if(g_slDrawnTime != 0)
+        {
+         SchHideObj(SCH_SL_OBJ);
+         g_slDrawnTime = 0;
+         return(true);
+        }
       return(false);
+     }
 
    double price = 0.0;
    if(alertDir < 0)

@@ -288,8 +288,9 @@ void SchPvDrawTopLeftUI()
    color  bClr = g_pvPPClr;
    if(hasBias)
      {
-      double bid = SymbolInfoDouble(_Symbol, SYMBOL_BID);
-      int dir = (bid > g_pvTodayPP) ? 1 : (bid < g_pvTodayPP ? -1 : 0);
+      double px = SymbolInfoDouble(_Symbol, SYMBOL_BID);
+      if(px <= 0.0) px = iClose(_Symbol, _Period, 0);
+      int dir = (px > g_pvTodayPP) ? 1 : (px < g_pvTodayPP ? -1 : 0);
       g_pvBiasDir = dir;
       bTxt = (dir > 0) ? "BULLISH  above PP" :
              (dir < 0) ? "BEARISH  below PP" : "NEUTRAL  at PP";
@@ -564,11 +565,12 @@ bool SchPvUpdate(const bool force = false)
       dirty = true;
      }
 
-   // Update bias text only if price crossed PP
+   // Update bias text only if price crossed PP (fallback to close when Bid == 0 on weekends)
    if(g_pvShowBias && g_pvTodayPP > 0.0)
      {
-      double bid = SymbolInfoDouble(_Symbol, SYMBOL_BID);
-      int dir = (bid > g_pvTodayPP) ? 1 : (bid < g_pvTodayPP ? -1 : 0);
+      double px = SymbolInfoDouble(_Symbol, SYMBOL_BID);
+      if(px <= 0.0) px = iClose(_Symbol, _Period, 0);
+      int dir = (px > g_pvTodayPP) ? 1 : (px < g_pvTodayPP ? -1 : 0);
       if(dir != g_pvBiasDir)
         {
          SchPvDrawTopLeftUI();

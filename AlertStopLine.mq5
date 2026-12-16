@@ -114,8 +114,11 @@ void UpdateLine()
    int idx = iBarShift(_Symbol, _Period, alertTime, true);
    int lookback = MathMax(1, InpLookbackBars);
    int totalBars = iBars(_Symbol, _Period);
-   if(idx < 0 || idx + lookback - 1 >= totalBars)
+   if(idx < 0 || idx > 12 || idx + lookback - 1 >= totalBars)
+     {
+      ClearLine();
       return;
+     }
 
    double price = 0.0;
    if(alertDir < 0)

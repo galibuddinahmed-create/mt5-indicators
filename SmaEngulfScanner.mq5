@@ -150,8 +150,8 @@
 //|  Design notes: docs/SmaEngulfScanner.md.                         |
 //+------------------------------------------------------------------+
 #property copyright   "Galib"
-#property version     "1.75"
-#define   SES_VERSION   "1.75"   // keep equal to #property version: the heartbeat tells Ledger which copy runs
+#property version     "1.76"
+#define   SES_VERSION   "1.76"   // keep equal to #property version: the heartbeat tells Ledger which copy runs
 #property description "The 28 FX pairs, the SGD pairs, gold, silver, the MXN pairs and IMM's indices on the timeframes you pick: pullbacks to the SMA 20, then an engulfing or outside bar"
 #property description "in the daily bias' direction (CandleSetups' rules), with StochDivergence's blue line at or below 20 (BUY) /"
 #property description "at or above 80 (SELL), and below / above 50 on the signal candle. Alerts on a new one, optionally"
@@ -1649,10 +1649,16 @@ void UpdateLists()
      {
       SesCsm::BuildList();
       g_csmBeat = now;
-      // 1.73: publish currency strength scores for SesChart (instant 0ms reads, no 28-pair reload per chart)
+      // 1.73/1.76: publish only valid currency strength scores for SesChart (clear invalid extras)
       int nCcy = ArraySize(SesCsm::g_ccyAll);
       for(int c = 0; c < nCcy; c++)
-         GlobalVariableSet("CSM_SC_" + SesCsm::g_ccyAll[c], SesCsm::g_strAll[c]);
+        {
+         string gvn = "CSM_SC_" + SesCsm::g_ccyAll[c];
+         if(SesCsm::g_validAll[c])
+            GlobalVariableSet(gvn, SesCsm::g_strAll[c]);
+         else if(GlobalVariableCheck(gvn))
+            GlobalVariableDel(gvn);
+        }
       GlobalVariableSet("CSM_SC_TIME", (double)now);
      }
 
