@@ -150,8 +150,8 @@
 //|  Design notes: docs/SmaEngulfScanner.md.                         |
 //+------------------------------------------------------------------+
 #property copyright   "Galib"
-#property version     "1.76"
-#define   SES_VERSION   "1.76"   // keep equal to #property version: the heartbeat tells Ledger which copy runs
+#property version     "1.77"
+#define   SES_VERSION   "1.77"   // keep equal to #property version: the heartbeat tells Ledger which copy runs
 #property description "The 28 FX pairs, the SGD pairs, gold, silver, the MXN pairs and IMM's indices on the timeframes you pick: pullbacks to the SMA 20, then an engulfing or outside bar"
 #property description "in the daily bias' direction (CandleSetups' rules), with StochDivergence's blue line at or below 20 (BUY) /"
 #property description "at or above 80 (SELL), and below / above 50 on the signal candle. Alerts on a new one, optionally"
@@ -2569,12 +2569,47 @@ bool UpdateEma(PairRow &pr)
    if(newest == pr.emaLast)
       return(true);
 
+   double a = 2.0 / (InpEmaPeriod + 1.0);
+
+   // Fast incremental update when already seeded (1.77): avoids copying 1,000 M30 bars at :00/:30
+   if(pr.emaN > 0 && pr.emaLast > 0 && newest > pr.emaLast)
+     {
+      MqlRates inc[];
+      ArraySetAsSeries(inc, false);
+      int cnt = CopyRates(pr.sym, InpEmaTf, pr.emaLast + 1, newest, inc);
+      if(cnt > 0 && cnt <= 20 && inc[cnt - 1].time == newest)
+        {
+         double e = pr.emaVal[pr.emaN - 1];
+         for(int j = 0; j < cnt; j++)
+           {
+            e += a * (inc[j].close - e);
+            if(pr.emaN < EMA_KEEP)
+              {
+               pr.emaVal[pr.emaN]  = e;
+               pr.emaTime[pr.emaN] = inc[j].time;
+               pr.emaN++;
+              }
+            else
+              {
+               for(int k = 0; k < EMA_KEEP - 1; k++)
+                 {
+                  pr.emaVal[k]  = pr.emaVal[k + 1];
+                  pr.emaTime[k] = pr.emaTime[k + 1];
+                 }
+               pr.emaVal[EMA_KEEP - 1]  = e;
+               pr.emaTime[EMA_KEEP - 1] = inc[j].time;
+              }
+           }
+         pr.emaLast = newest;
+         return(true);
+        }
+     }
+
    int      want = 5 * InpEmaPeriod;
    MqlRates m[];
    ArraySetAsSeries(m, false);
    if(CopyRates(pr.sym, InpEmaTf, 1, want, m) != want)
       return(false);
-   double a    = 2.0 / (InpEmaPeriod + 1.0);
    double e    = m[0].close;
    int    keep = MathMin(want, EMA_KEEP);
    int    from = want - keep;
@@ -4641,9 +4676,13 @@ void DrawPanel()
    CreateLabelEx(PREFIX + "h_c", x + CX(COL_CSM), y + 1, "C", InpInfoColor,
                  "CurrencyStrengthMatrix's POTENTIAL TRADES, built in"
                  + string(g_hasIndex ? "; on an index, IndexMomentumMatrix's TODAY" : ""), g_fsS, FONT_BOLD, ANCHOR_LEFT_UPPER, 2);
-   CreateLabelEx(PREFIX + "h_f", x + CX(COL_FMM), y + 1, "F", InpInfoColor,
-                 "FxMomentumMatrix_H1's UPTRENDS / DOWNTRENDS (M15+H1), built in"
-                 + string(g_hasIndex ? "; on an index, IndexMomentumMatrix's momentum" : ""), g_fsS, FONT_BOLD, ANCHOR_LEFT_UPPER, 2);
+   if(UsesFmm() || g_hasIndex)
+      CreateLabelEx(PREFIX + "h_f", x + CX(COL_FMM), y + 1, UsesFmm() ? "F" : "I", InpInfoColor,
+                    UsesFmm()
+                    ? ("FxMomentumMatrix_H1's UPTRENDS / DOWNTRENDS (M15+H1), built in"
+                       + string(g_hasIndex ? "; on an index, IndexMomentumMatrix's momentum" : ""))
+                    : "IndexMomentumMatrix (IMM) on indices & oil (FMM is off for FX)",
+                    g_fsS, FONT_BOLD, ANCHOR_LEFT_UPPER, 2);
    CreateLabelEx(PREFIX + "h_g", x + CX(COL_GAP + 4.8), y + 1, "GAP", InpInfoColor,
                  "CSM strength spread (base minus quote); IMM momentum VALUE on indices & oil", g_fsS, FONT_BOLD, ANCHOR_RIGHT_UPPER, 2);
    int tfAreaX = x + CX(COL_TF0);
@@ -4731,9 +4770,12 @@ void DrawPanel()
          CreateLabelEx(slot + "c", x + CX(COL_CSM), ryText, ListMark(csmSt, g_rows[p].csm),
                        ListColor(csmSt, g_rows[p].csm), ListTip("CurrencyStrengthMatrix's POTENTIAL TRADES", csmSt, g_rows[p].csm, "buy", "sell"),
                        InpFontSize, FONT_NAME, ANCHOR_LEFT_UPPER, 2);
-         CreateLabelEx(slot + "f", x + CX(COL_FMM), ryText, ListMark(fmmSt, g_rows[p].fmm),
-                       ListColor(fmmSt, g_rows[p].fmm), ListTip("FxMomentumMatrix_H1", fmmSt, g_rows[p].fmm, "UPTRENDS", "DOWNTRENDS"),
-                       InpFontSize, FONT_NAME, ANCHOR_LEFT_UPPER, 2);
+         if(UsesFmm())
+            CreateLabelEx(slot + "f", x + CX(COL_FMM), ryText, ListMark(fmmSt, g_rows[p].fmm),
+                          ListColor(fmmSt, g_rows[p].fmm), ListTip("FxMomentumMatrix_H1", fmmSt, g_rows[p].fmm, "UPTRENDS", "DOWNTRENDS"),
+                          InpFontSize, FONT_NAME, ANCHOR_LEFT_UPPER, 2);
+         else if(ObjectFind(0, slot + "f") >= 0)
+            ObjectDelete(0, slot + "f");
         }
 
       // GAP column (CSM spread for FX/Extras, IMM VALUE for Indices/Oil)
@@ -4923,20 +4965,25 @@ void CreateButton(const string name, int x, int y, int w, int h, const string te
 void CreateLabelEx(const string name, int x, int y, const string text, const color clr, const string tooltip,
                    const int fontSize, const string font, const ENUM_ANCHOR_POINT anchor, const int zorder)
   {
+   bool isNew = (ObjectFind(0, name) < 0);
    EnsureObject(name, OBJ_LABEL);
-   ObjectSetInteger(0, name, OBJPROP_CORNER, CORNER_LEFT_UPPER);
-   ObjectSetInteger(0, name, OBJPROP_ANCHOR, anchor);
-   ObjectSetInteger(0, name, OBJPROP_XDISTANCE, x);
-   ObjectSetInteger(0, name, OBJPROP_YDISTANCE, y);
-   ObjectSetString(0, name, OBJPROP_TEXT, text);
-   ObjectSetString(0, name, OBJPROP_FONT, font);
-   ObjectSetInteger(0, name, OBJPROP_FONTSIZE, fontSize);
-   ObjectSetInteger(0, name, OBJPROP_COLOR, clr);
-   ObjectSetInteger(0, name, OBJPROP_BACK, false);
-   ObjectSetInteger(0, name, OBJPROP_SELECTABLE, false);
-   ObjectSetInteger(0, name, OBJPROP_HIDDEN, true);
-   ObjectSetInteger(0, name, OBJPROP_ZORDER, zorder);
-   ObjectSetString(0, name, OBJPROP_TOOLTIP, tooltip == "" ? "\n" : tooltip);
+   if(isNew)
+     {
+      ObjectSetInteger(0, name, OBJPROP_CORNER,     CORNER_LEFT_UPPER);
+      ObjectSetInteger(0, name, OBJPROP_BACK,       false);
+      ObjectSetInteger(0, name, OBJPROP_SELECTABLE, false);
+      ObjectSetInteger(0, name, OBJPROP_HIDDEN,     true);
+     }
+   if(isNew || ObjectGetInteger(0, name, OBJPROP_ANCHOR)    != anchor)   ObjectSetInteger(0, name, OBJPROP_ANCHOR,    anchor);
+   if(isNew || ObjectGetInteger(0, name, OBJPROP_XDISTANCE) != x)        ObjectSetInteger(0, name, OBJPROP_XDISTANCE, x);
+   if(isNew || ObjectGetInteger(0, name, OBJPROP_YDISTANCE) != y)        ObjectSetInteger(0, name, OBJPROP_YDISTANCE, y);
+   if(isNew || ObjectGetInteger(0, name, OBJPROP_FONTSIZE)  != fontSize) ObjectSetInteger(0, name, OBJPROP_FONTSIZE,  fontSize);
+   if(isNew || ObjectGetInteger(0, name, OBJPROP_COLOR)     != clr)      ObjectSetInteger(0, name, OBJPROP_COLOR,     clr);
+   if(isNew || ObjectGetInteger(0, name, OBJPROP_ZORDER)    != zorder)   ObjectSetInteger(0, name, OBJPROP_ZORDER,    zorder);
+   if(isNew || ObjectGetString(0,  name, OBJPROP_FONT)      != font)     ObjectSetString(0,  name, OBJPROP_FONT,      font);
+   if(isNew || ObjectGetString(0,  name, OBJPROP_TEXT)      != text)     ObjectSetString(0,  name, OBJPROP_TEXT,      text);
+   string tipVal = (tooltip == "" ? "\n" : tooltip);
+   if(isNew || ObjectGetString(0,  name, OBJPROP_TOOLTIP)   != tipVal)   ObjectSetString(0,  name, OBJPROP_TOOLTIP,   tipVal);
   }
 
 //+------------------------------------------------------------------+

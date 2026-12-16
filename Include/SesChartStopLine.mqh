@@ -27,6 +27,16 @@ int             g_slWidth    = 2;
 datetime g_slDrawnTime  = 0;
 int      g_slDrawnDir   = 0;
 double   g_slDrawnPrice = 0.0;
+double   g_slEntryRef   = 0.0;
+datetime g_slLastBar0   = 0;
+datetime g_slLastGvT    = 0;
+int      g_slLastGvD    = 0;
+
+//+------------------------------------------------------------------+
+bool   SchSlActive() { return(g_slDrawnTime > 0 && g_slDrawnPrice > 0.0); }
+int    SchSlDir()    { return(g_slDrawnDir);   }
+double SchSlPrice()  { return(g_slDrawnPrice); }
+double SchSlDist()   { return(g_slEntryRef > 0.0 ? MathAbs(g_slEntryRef - g_slDrawnPrice) : 0.0); }
 
 //+------------------------------------------------------------------+
 void SchSlInit(const bool m5, const bool m6, const bool m10, const bool allTf,
@@ -48,6 +58,10 @@ void SchSlInit(const bool m5, const bool m6, const bool m10, const bool allTf,
    g_slDrawnTime  = 0;
    g_slDrawnDir   = 0;
    g_slDrawnPrice = 0.0;
+   g_slEntryRef   = 0.0;
+   g_slLastBar0   = 0;
+   g_slLastGvT    = 0;
+   g_slLastGvD    = 0;
   }
 
 //+------------------------------------------------------------------+
@@ -96,11 +110,20 @@ bool SchSlUpdate()
       if(g_slDrawnTime != 0)
         {
          SchHideObj(SCH_SL_OBJ);
-         g_slDrawnTime = 0;
+         g_slDrawnTime  = 0;
+         g_slDrawnPrice = 0.0;
          return(true);
         }
       return(false);
      }
+
+   // Fast idle skip: if neither the alert global nor the current chart bar changed, do zero bar lookups
+   datetime curBar0 = iTime(_Symbol, _Period, 0);
+   if(alertTime == g_slLastGvT && alertDir == g_slLastGvD && curBar0 == g_slLastBar0)
+      return(false);
+   g_slLastGvT  = alertTime;
+   g_slLastGvD  = alertDir;
+   g_slLastBar0 = curBar0;
 
    int idx = iBarShift(_Symbol, _Period, alertTime, true);
    int totalBars = iBars(_Symbol, _Period);
@@ -110,7 +133,8 @@ bool SchSlUpdate()
       if(g_slDrawnTime != 0)
         {
          SchHideObj(SCH_SL_OBJ);
-         g_slDrawnTime = 0;
+         g_slDrawnTime  = 0;
+         g_slDrawnPrice = 0.0;
          return(true);
         }
       return(false);
@@ -129,6 +153,8 @@ bool SchSlUpdate()
       if(loIdx < 0) return(false);
       price = iLow(_Symbol, _Period, loIdx) - g_slBuffer * _Point;
      }
+
+   g_slEntryRef = iClose(_Symbol, _Period, idx);
 
    if(alertTime == g_slDrawnTime && alertDir == g_slDrawnDir &&
       MathAbs(price - g_slDrawnPrice) < _Point * 0.1 &&

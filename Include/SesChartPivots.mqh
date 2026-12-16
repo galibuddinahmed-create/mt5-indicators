@@ -485,19 +485,23 @@ bool SchPvDrawRoundNumbers(const bool force)
 //+------------------------------------------------------------------+
 bool SchPvUpdate(const bool force = false)
   {
-   MqlRates d1[];
-   ArraySetAsSeries(d1, true);
-   int days = (g_pvView == SCH_VIEW_TODAY) ? 1 : g_pvDays;
-   if(CopyRates(_Symbol, PERIOD_D1, 0, days + 1, d1) < days + 1)
+   datetime curD1  = iTime(_Symbol, PERIOD_D1, 0);
+   datetime curBar = iTime(_Symbol, _Period, 0);
+   if(curD1 <= 0)
       return(false);
 
-   datetime curD1  = d1[0].time;
-   datetime curBar = iTime(_Symbol, _Period, 0);
    bool dirty = false;
 
+   // Only copy D1 history on boot or when a new D1 candle actually starts
    if(force || curD1 != g_pvLastD1)
      {
-      g_pvLastD1 = curD1;
+      MqlRates d1[];
+      ArraySetAsSeries(d1, true);
+      int days = (g_pvView == SCH_VIEW_TODAY) ? 1 : g_pvDays;
+      if(CopyRates(_Symbol, PERIOD_D1, 0, days + 1, d1) < days + 1)
+         return(false);
+
+      g_pvLastD1 = d1[0].time;
       g_pvYestH  = d1[1].high;
       g_pvYestL  = d1[1].low;
       g_pvYestC  = d1[1].close;

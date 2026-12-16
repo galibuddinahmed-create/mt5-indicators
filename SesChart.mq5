@@ -9,7 +9,7 @@
 //|  Display-only: zero signal math, zero alerts, zero CSV writes.   |
 //+------------------------------------------------------------------+
 #property copyright   "Galib"
-#property version     "1.04"
+#property version     "1.05"
 #property description "Unified fast SES chart overlay: Auto CSM/FMM/IMM panel + countdown + Daily Pivots + Round Numbers + 2-bar AlertStopLine."
 #property indicator_chart_window
 #property indicator_plots 0
@@ -99,10 +99,11 @@ void OnTimer()
    g_booted   = true;
 
    bool dirty = false;
-   if(SchCdUpdate())          dirty = true;
-   if(SchSlUpdate())          dirty = true;
-   if(SchPvUpdate(force))     dirty = true;
-   if(SchPnUpdate(force))     dirty = true;
+   bool slChg = SchSlUpdate();
+   if(SchCdUpdate())             dirty = true;
+   if(slChg)                     dirty = true;
+   if(SchPvUpdate(force))        dirty = true;
+   if(SchPnUpdate(force || slChg)) dirty = true;
 
    if(dirty)
       ChartRedraw(0);

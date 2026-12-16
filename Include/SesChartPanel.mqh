@@ -11,6 +11,7 @@
 
 #include "SesChartCore.mqh"
 #include "SesChartCountdown.mqh"
+#include "SesChartStopLine.mqh"
 #include <IndexSessions.mqh>
 #include <DailyPivotHit.mqh>
 
@@ -45,7 +46,7 @@ enum ENUM_SCH_PANEL_MODE
    SCH_PANEL_NONE  = 4   // Off
   };
 
-#define SCH_PN_ROWS 4
+#define SCH_PN_ROWS 5
 
 // Config
 ENUM_SCH_PANEL_MODE g_pnActiveMode = SCH_PANEL_CSM;
@@ -346,6 +347,24 @@ bool SchPnUpdate(const bool force = false)
                nRows = 4;
               }
            }
+        }
+
+      // Active 2-candle Alert SL row (when an SES alert is live on this chart/TF)
+      if(SchSlActive() && nRows < SCH_PN_ROWS)
+        {
+         double dist = SchSlDist();
+         string distTxt = "";
+         if(dist > 0.0)
+           {
+            if(!g_pnIsIndex && (_Digits == 5 || _Digits == 3))
+               distTxt = StringFormat(" (%.1fp)", dist / (_Point * 10.0));
+            else
+               distTxt = StringFormat(" (%.1f)", dist);
+           }
+         kTxt[nRows] = (SchSlDir() < 0) ? "SL (SELL)" : "SL (BUY)";
+         vTxt[nRows] = DoubleToString(SchSlPrice(), _Digits) + distTxt;
+         vClr[nRows] = (SchSlDir() < 0) ? clrOrangeRed : clrDodgerBlue;
+         nRows++;
         }
      }
 
