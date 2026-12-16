@@ -9,7 +9,7 @@
 //|  Display-only: zero signal math, zero alerts, zero CSV writes.   |
 //+------------------------------------------------------------------+
 #property copyright   "Galib"
-#property version     "1.02"
+#property version     "1.03"
 #property description "Unified fast SES chart overlay: Auto CSM/FMM/IMM panel + countdown + Daily Pivots + Round Numbers + 2-bar AlertStopLine."
 #property indicator_chart_window
 #property indicator_plots 0
@@ -52,7 +52,7 @@ input group "=== Alert Stop Line ==="
 input bool                InpSlM5          = true;                // Show on M5
 input bool                InpSlM6          = true;                // Show on M6
 input bool                InpSlM10         = true;                // Show on M10
-input bool                InpSlAllTf       = false;               // Show on all timeframes
+input bool                InpSlAllTf       = true;                // Show on all timeframes
 input int                 InpSlLookback    = 2;                   // Candles in swing stop (2 = alert + prev)
 input int                 InpSlBufferPts   = 0;                   // Extra buffer in points (0 = exact wick)
 input int                 InpSlBarsSpan    = 1;                   // Line width in bars across alert candle
