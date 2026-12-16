@@ -150,8 +150,8 @@
 //|  Design notes: docs/SmaEngulfScanner.md.                         |
 //+------------------------------------------------------------------+
 #property copyright   "Galib"
-#property version     "1.74"
-#define   SES_VERSION   "1.74"   // keep equal to #property version: the heartbeat tells Ledger which copy runs
+#property version     "1.75"
+#define   SES_VERSION   "1.75"   // keep equal to #property version: the heartbeat tells Ledger which copy runs
 #property description "The 28 FX pairs, the SGD pairs, gold, silver, the MXN pairs and IMM's indices on the timeframes you pick: pullbacks to the SMA 20, then an engulfing or outside bar"
 #property description "in the daily bias' direction (CandleSetups' rules), with StochDivergence's blue line at or below 20 (BUY) /"
 #property description "at or above 80 (SELL), and below / above 50 on the signal candle. Alerts on a new one, optionally"
@@ -216,7 +216,7 @@ input bool  InpM6  = true;                 // Scan M6
 input bool  InpM10 = true;                 // Scan M10
 input bool  InpM12 = true;                 // Scan M12
 input bool  InpScanM15 = false;            // Scan M15 (off by default since 1.65; renamed from InpM15 so saved charts switch)
-input bool  InpM20 = true;                 // Scan M20 (back on by default since 1.66; renamed from InpScanM20 so 1.65 charts switch)
+input bool  InpUseM20 = false;             // Scan M20 (off by default since 1.75; renamed from InpM20 so saved charts switch)
 input bool  InpScanM30 = false;            // Scan M30 (off by default since 1.64; renamed from InpM30 so saved charts switch)
 input bool  InpH1  = false;                // Scan H1
 input bool  InpH2  = false;                // Scan H2
@@ -4446,7 +4446,7 @@ void DrawPanel()
 
    int row1W  = CX(StringLen(titleStr) + StringLen(sigStr) + 4) + btnEligW + 6 + btnAllW;
    int row2W  = pillsW + CX(StringLen(scanTxt) + 2);
-   string legend = StringFormat("+ strong ~ weak TL | n bars ago | touch: SMA%d | GAP: CSM spread (IMM on idx)", InpMAPeriod);
+   string legend = StringFormat("+ strong  ~ weak TL  |  touch SMA%d  |  GAP = CSM/IMM", InpMAPeriod);
    string foot   = scroll ? StringFormat("Rows %d-%d of %d  |  mouse wheel or arrows to scroll", first + 1, first + visible, total) : "";
 
    int rowChars = COL_TF0 + g_nTf * TF_PITCH - 1;
@@ -4640,8 +4640,13 @@ void DrawPanel()
                  + string(g_hasIndex ? "; on an index, IndexMomentumMatrix's momentum" : ""), g_fsS, FONT_BOLD, ANCHOR_LEFT_UPPER, 2);
    CreateLabelEx(PREFIX + "h_g", x + CX(COL_GAP + 4.8), y + 1, "GAP", InpInfoColor,
                  "CSM strength spread (base minus quote); IMM momentum VALUE on indices & oil", g_fsS, FONT_BOLD, ANCHOR_RIGHT_UPPER, 2);
+   int tfAreaX = x + CX(COL_TF0);
+   int tfAreaW = (right - (scroll ? sbW + 6 : 0)) - tfAreaX;
+   int tfPitch = (g_nTf > 0) ? MathMax(CX(TF_PITCH), tfAreaW / g_nTf) : CX(TF_PITCH);
+   int tfPillW = MathMax(CX(CELL_CHARS) + 3, MathMin(tfPitch - 6, CX(CELL_CHARS + 3)));
+
    for(int t = 0; t < g_nTf; t++)
-      CreateLabelEx(PREFIX + "h_t" + IntegerToString(t), x + CX(COL_TF0 + t * TF_PITCH), y + 1, TfName(g_tfs[t]), InpInfoColor,
+      CreateLabelEx(PREFIX + "h_t" + IntegerToString(t), tfAreaX + t * tfPitch, y + 1, TfName(g_tfs[t]), InpInfoColor,
                     (g_m3Index && g_tfs[t] == PERIOD_M3)
                     ? "M3, scanned on the indices only (\"Scan M3 on the indices only\"). Click an index's cell to open it on M3"
                     : "Click a cell to open that pair on " + TfName(g_tfs[t]),
@@ -4741,7 +4746,7 @@ void DrawPanel()
         {
          int   k     = p * g_nTf + t;
          Cell  c     = g_cells[k];
-         int   cx    = x + CX(COL_TF0 + t * TF_PITCH);
+         int   cx    = tfAreaX + t * tfPitch;
          string ctxt = CellText(c);
          color  cclr = CellColor(p, c);
          string ctip = CellTip(p, t);
@@ -4755,7 +4760,7 @@ void DrawPanel()
             color pillBg   = Mix(InpBgColor, baseTint, fresh ? 0.28 : 0.14);
             color pillBd   = fresh ? cclr : Mix(InpBgColor, baseTint, 0.35);
             CreatePill(slot + "pt" + IntegerToString(t), slot + "t" + IntegerToString(t),
-                       cx - 2, y + 1, CX(CELL_CHARS) + 3, g_lineH - 2,
+                       cx - 2, y + 1, tfPillW, g_lineH - 2,
                        pillBg, pillBd, ctxt, cclr, ctip, fresh ? FONT_BOLD : FONT_NAME, InpFontSize, 3);
            }
          else
@@ -4977,7 +4982,7 @@ void BuildTfs(const bool m3)
    AddTf(InpM10, PERIOD_M10);
    AddTf(InpM12,     PERIOD_M12);
    AddTf(InpScanM15, PERIOD_M15);
-   AddTf(InpM20,     PERIOD_M20);
+   AddTf(InpUseM20,  PERIOD_M20);
    AddTf(InpScanM30, PERIOD_M30);
    AddTf(InpH1,      PERIOD_H1);
    AddTf(InpH2,  PERIOD_H2);

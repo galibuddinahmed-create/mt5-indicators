@@ -5,6 +5,7 @@ Versions match `#property version` in each `.mq5`.
 ## SesChart
 
 ### 1.00 (2026-12-16)
+- **SmaEngulfScanner 1.75 (2026-12-16):** M20 scanning off by default (`InpUseM20 = false`, leaving `M5, M6, M10, M12`); tightened the dashboard legend and spread the active timeframe columns proportionally across the full panel width so there is no empty dead space on the right.
 - **Performance pass (2026-12-16):**
   - **StochDivergence 2.11:** handles 1-bar roll-off at MT5's `Max bars in chart` cap without triggering full 2,000-bar rebuilds, and uses `ArrayFill` on the active window instead of `ArrayInitialize` over the whole chart buffer.
   - **ChartTemplateCheck:** repairs crossed candle outline colours in-place without re-applying the full template 3 seconds after chart open.
