@@ -18,22 +18,43 @@
 bool PivotHit(const string sym, const int dir,
               int &level, double &pp, double &lv[], double &extreme)
   {
-   MqlRates d[];
-   ArraySetAsSeries(d, true);
-   if(CopyRates(sym, PERIOD_D1, 0, 2, d) < 2)
+   static string   s_sym   = "";
+   static datetime s_day   = 0;
+   static double   s_pp    = 0.0;
+   static double   s_r[3]  = {0.0, 0.0, 0.0};
+   static double   s_s[3]  = {0.0, 0.0, 0.0};
+
+   datetime curDay = iTime(sym, PERIOD_D1, 0);
+   if(curDay <= 0)
       return(false);
 
-   int    digits = (int)SymbolInfoInteger(sym, SYMBOL_DIGITS);
-   double rawPP  = (d[1].high + d[1].low + d[1].close) / 3.0;
-   double range  = d[1].high - d[1].low;
-   double fib[3] = {0.382, 0.618, 1.000};
-   pp      = NormalizeDouble(rawPP, digits);
-   extreme = (dir >= 0) ? d[0].high : d[0].low;
+   if(sym != s_sym || curDay != s_day)
+     {
+      MqlRates d[];
+      ArraySetAsSeries(d, true);
+      if(CopyRates(sym, PERIOD_D1, 0, 2, d) < 2)
+         return(false);
+
+      int    digits = (int)SymbolInfoInteger(sym, SYMBOL_DIGITS);
+      double rawPP  = (d[1].high + d[1].low + d[1].close) / 3.0;
+      double range  = d[1].high - d[1].low;
+      double fib[3] = {0.382, 0.618, 1.000};
+      s_sym = sym;
+      s_day = d[0].time;
+      s_pp  = NormalizeDouble(rawPP, digits);
+      for(int i = 0; i < 3; i++)
+        {
+         s_r[i] = NormalizeDouble(rawPP + fib[i] * range, digits);
+         s_s[i] = NormalizeDouble(rawPP - fib[i] * range, digits);
+        }
+     }
+
+   pp      = s_pp;
+   extreme = (dir >= 0) ? iHigh(sym, PERIOD_D1, 0) : iLow(sym, PERIOD_D1, 0);
    level   = 0;
    for(int i = 0; i < 3; i++)
      {
-      // rounded like DailyPivots' price labels, so a high that touches the shown level counts
-      lv[i] = NormalizeDouble(rawPP + ((dir >= 0) ? fib[i] : -fib[i]) * range, digits);
+      lv[i] = (dir >= 0) ? s_r[i] : s_s[i];
       if((dir >= 0) ? (extreme >= lv[i]) : (extreme <= lv[i]))
          level = i + 1;
      }

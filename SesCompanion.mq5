@@ -26,8 +26,8 @@
 //|  1.18: JP225 and AUS200 gone with SES 1.56 (6 indices).          |
 //+------------------------------------------------------------------+
 #property copyright   "Galib"
-#property version     "1.18"
-#define   SCP_VERSION "1.18"   // keep equal to #property version
+#property version     "1.19"
+#define   SCP_VERSION "1.19"   // keep equal to #property version
 #property description "SmaEngulfScanner's alert hours (the pairs' window and each index's cash session) and today's"
 #property description "economic news for its currencies (MT5's calendar, high and medium impact). Click a row for details."
 #property indicator_chart_window
@@ -163,6 +163,20 @@ datetime g_lastWritten = 0;      // local time the file was last written
 string   g_lastEvents  = "";     // the events part of the last file written
 bool     g_expLogged   = false;
 
+bool     g_booted      = false;
+string   g_lastDrawSig = "";
+
+//+------------------------------------------------------------------+
+string DrawSig()
+  {
+   long now = (long)TimeLocal();
+   return(StringFormat("%I64d|%d|%I64d|%d|%d|%I64u|%I64d|%I64d",
+                       now / 60, g_nNews, (long)g_lastFetch,
+                       g_detail, g_detIdx, g_detId,
+                       ChartGetInteger(0, CHART_WIDTH_IN_PIXELS),
+                       ChartGetInteger(0, CHART_HEIGHT_IN_PIXELS)));
+  }
+
 //+------------------------------------------------------------------+
 int OnInit()
   {
@@ -177,11 +191,9 @@ int OnInit()
    UpdateServerOffset();
    if(!BuildRows())
       return(INIT_PARAMETERS_INCORRECT);
-   FetchNews();
-   if(InpPhoneExport)
-      ExportCalendar();
+   g_booted      = false;
+   g_lastDrawSig = "";
    EventSetTimer(1);
-   DrawPanel();
    return(INIT_SUCCEEDED);
   }
 
@@ -202,11 +214,27 @@ int OnCalculate(const int rates_total, const int prev_calculated, const int begi
 //+------------------------------------------------------------------+
 void OnTimer()
   {
-   if(NeedFetch())
+   bool force = !g_booted;
+   if(!g_booted)
+     {
+      g_booted = true;
       FetchNews();
-   if(InpPhoneExport && (long)TimeLocal() - (long)g_lastExport >= EXPORT_EVERY)
-      ExportCalendar();
-   DrawPanel();
+      if(InpPhoneExport)
+         ExportCalendar();
+     }
+   else
+     {
+      if(NeedFetch())
+         FetchNews();
+      if(InpPhoneExport && (long)TimeLocal() - (long)g_lastExport >= EXPORT_EVERY)
+         ExportCalendar();
+     }
+   string sig = DrawSig();
+   if(force || sig != g_lastDrawSig)
+     {
+      g_lastDrawSig = sig;
+      DrawPanel();
+     }
   }
 
 //+------------------------------------------------------------------+

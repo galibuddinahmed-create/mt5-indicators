@@ -150,8 +150,8 @@
 //|  Design notes: docs/SmaEngulfScanner.md.                         |
 //+------------------------------------------------------------------+
 #property copyright   "Galib"
-#property version     "1.73"
-#define   SES_VERSION   "1.73"   // keep equal to #property version: the heartbeat tells Ledger which copy runs
+#property version     "1.74"
+#define   SES_VERSION   "1.74"   // keep equal to #property version: the heartbeat tells Ledger which copy runs
 #property description "The 28 FX pairs, the SGD pairs, gold, silver, the MXN pairs and IMM's indices on the timeframes you pick: pullbacks to the SMA 20, then an engulfing or outside bar"
 #property description "in the daily bias' direction (CandleSetups' rules), with StochDivergence's blue line at or below 20 (BUY) /"
 #property description "at or above 80 (SELL), and below / above 50 on the signal candle. Alerts on a new one, optionally"
@@ -3144,9 +3144,12 @@ double SwingRoomAt(const MqlRates &r[], const int i, const int dir, const int ba
 // true when swing-room filter is off or room >= InpSwingRoomMinR
 bool SwingRoomOk(const MqlRates &r[], const int i, const int dir, double &roomR)
   {
-   roomR = SwingRoomAt(r, i, dir, InpSwingRoomBars);
    if(!InpFilterSwingRoom)
+     {
+      roomR = 0.0;
       return(true);
+     }
+   roomR = SwingRoomAt(r, i, dir, InpSwingRoomBars);
    return(roomR >= InpSwingRoomMinR - 1e-9);
   }
 
@@ -3199,9 +3202,12 @@ double OuterBandAt(const MqlRates &r[], const double &sma[], const int i, const 
 // true when outer-band filter is off or prior push >= InpOuterBandDev
 bool OuterBandOk(const MqlRates &r[], const double &sma[], const int i, const int dir, double &maxZ)
   {
-   maxZ = OuterBandAt(r, sma, i, dir, InpOuterBandBars);
    if(!InpFilterOuterBand)
+     {
+      maxZ = 0.0;
       return(true);
+     }
+   maxZ = OuterBandAt(r, sma, i, dir, InpOuterBandBars);
    return(maxZ >= InpOuterBandDev - 1e-9);
   }
 
@@ -3218,9 +3224,12 @@ double EmaClearAtr(const double close, const double ema, const double atrVal, co
 // true when EMA clearance filter is off or distance >= InpEmaClearAtr
 bool EmaClearOk(const double close, const double ema, const double atrVal, const int dir, double &distAtr)
   {
-   distAtr = EmaClearAtr(close, ema, atrVal, dir);
    if(!InpEmaFilter || !InpFilterEmaClear || ema <= 0.0 || atrVal <= 0.0)
+     {
+      distAtr = 0.0;
       return(true);
+     }
+   distAtr = EmaClearAtr(close, ema, atrVal, dir);
    return(distAtr >= InpEmaClearAtr - 1e-9);
   }
 

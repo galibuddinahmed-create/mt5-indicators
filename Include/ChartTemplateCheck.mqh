@@ -82,6 +82,23 @@ void TCK_Check()
          TCK_Remove(i);
          continue;
         }
+      if(g_tckTries[i] == 0)
+        {
+         // Fast in-place repair: align outline colours to candle bodies without tearing down indicators
+         long bull = ChartGetInteger(id, CHART_COLOR_CANDLE_BULL);
+         long bear = ChartGetInteger(id, CHART_COLOR_CANDLE_BEAR);
+         if(bull != bear)
+           {
+            ChartSetInteger(id, CHART_COLOR_CHART_UP,   bull);
+            ChartSetInteger(id, CHART_COLOR_CHART_DOWN, bear);
+            ChartRedraw(id);
+            if(TCK_ColoursOk(id))
+              {
+               TCK_Remove(i);
+               continue;
+              }
+           }
+        }
       if(g_tckTries[i] < TCK_RETRIES)
         {
          PrintFormat("%s: the %s %s chart's candle colours came out crossed; applying %s again",

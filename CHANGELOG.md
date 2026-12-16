@@ -5,6 +5,12 @@ Versions match `#property version` in each `.mq5`.
 ## SesChart
 
 ### 1.00 (2026-12-16)
+- **Performance pass (2026-12-16):**
+  - **StochDivergence 2.11:** handles 1-bar roll-off at MT5's `Max bars in chart` cap without triggering full 2,000-bar rebuilds, and uses `ArrayFill` on the active window instead of `ArrayInitialize` over the whole chart buffer.
+  - **ChartTemplateCheck:** repairs crossed candle outline colours in-place without re-applying the full template 3 seconds after chart open.
+  - **SesCompanion 1.19:** defers initial calendar fetch/export off `OnInit` to the first timer tick and skips `DrawPanel()` when nothing changed (~60 redraws/min → ~1–2/min).
+  - **SmaEngulfScanner 1.74:** short-circuits disabled filters (`SwingRoom`, `OuterBand`, `EmaClear`) before computing them; **DailyPivotHit** caches today's pivot levels per `(symbol, D1 bar)`.
+  - **Templates:** cleaned `scale_fix=0`, `LogRebuilds=false`, and `objects=0` across `SES Chart (clean).tpl` and compatibility templates.
 - **New** (Galib's request): unified, lightweight main-window chart indicator replacing `CandleCountdown`, `DailyPivots`, `PairStrengthSpread`, `FxMomentumPanel`, `IndexMomentumPanel`, and `AlertStopLine` across all SES templates, with `CandleFib` removed altogether.
 - **Performance architecture:** single `EventSetTimer(1)`, deferred first heavy draw (candles paint immediately on open), single dirty-flag `ChartRedraw(0)` budget (max 1/sec), pooled chart objects (`SCH_` prefix, hidden instead of deleted), and instant 0-ms CSM reads from `SmaEngulfScanner` globals (eliminating 28-pair recalculation per open chart).
 - **Unified UI:** top-right dark slate card with `PANEL_AUTO` (auto CSM on FX, IMM on Indices/Oil, clickable mode switch + collapse `[−]`), live candle countdown in header and next to bar, Fibonacci Daily Pivots + Bias + Round Numbers + Close chart button, and 2-candle `AlertStopLine` on M5/M6/M10 alert candles only.

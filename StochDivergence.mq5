@@ -14,7 +14,7 @@
 //|   - signals use closed bars only, so they never repaint          |
 //+------------------------------------------------------------------+
 #property copyright "StochDivergence"
-#property version   "2.10"
+#property version   "2.11"
 #property description "Stochastic with regular and hidden divergence (no repaint, light on resources)"
 
 #property indicator_separate_window
@@ -147,8 +147,10 @@ int OnCalculate(const int rates_total,
       return(0);
 
    //--- full rebuild on first run, history reload, gap of more than one bar,
-   //--- or when the oldest bar was dropped ("Max bars in chart" reached), which shifts every index
+   //--- or when the oldest bar was dropped ("Max bars in chart" reached)
+   static datetime s_prevBarTime = 0;
    string why = "";
+   bool   rolledOne = false;
    if(prev_calculated <= 0)
       why = "history reset (prev_calculated = 0)";
    else if(prev_calculated > rates_total)
@@ -156,16 +158,31 @@ int OnCalculate(const int rates_total,
    else if(rates_total - prev_calculated > 1)
       why = StringFormat("%d bars arrived at once", rates_total - prev_calculated);
    else if(time[0] != g_firstTime)
-      why = "oldest bar dropped (Max bars in chart reached)";
+     {
+      // Normal 1-bar roll-off at "Max bars in chart" cap: MT5 shifted buffers left by 1
+      if(rates_total == prev_calculated && s_prevBarTime > 0 && time[rates_total - 2] == s_prevBarTime)
+         rolledOne = true;
+      else
+         why = "oldest bar dropped (Max bars in chart reached)";
+     }
    bool full = (why != "");
-   g_firstTime = time[0];
+   g_firstTime   = time[0];
+   s_prevBarTime = time[rates_total - 1];
 
    int start;
    if(full)
      {
       LogRebuild(why);
-      ResetState(rates_total);
+      ResetState(rates_total, prev_calculated <= 0);
       start = g_calcStart;
+     }
+   else if(rolledOne)
+     {
+      if(g_lastChecked > g_mainStart + 1)
+         g_lastChecked--;
+      start = MathMax(g_calcStart, rates_total - 2);
+      BullBuf[rates_total - 1] = EMPTY_VALUE;
+      BearBuf[rates_total - 1] = EMPTY_VALUE;
      }
    else
       start = prev_calculated - 1;
@@ -295,14 +312,25 @@ void LogRebuild(const string why)
   }
 
 //+------------------------------------------------------------------+
-void ResetState(const int rates_total)
+void ResetState(const int rates_total, const bool clearAll = true)
   {
-   ArrayInitialize(BullBuf,   EMPTY_VALUE);
-   ArrayInitialize(BearBuf,   EMPTY_VALUE);
-   ArrayInitialize(MainBuf,   EMPTY_VALUE);
-   ArrayInitialize(SignalBuf, EMPTY_VALUE);
-   ArrayInitialize(HHBuf, 0.0);
-   ArrayInitialize(LLBuf, 0.0);
+   g_calcStart   = (MaxBars > 0) ? MathMax(0, rates_total - MaxBars) : 0;
+   g_hhStart     = MathMax(g_calcStart, g_K - 1);
+   g_mainStart   = g_hhStart + g_S - 1;
+   g_sigStart    = g_mainStart + g_D - 1;
+   g_lastChecked = g_mainStart + 1;   // first candidate needs two valid bars on its left
+
+   int fillFrom  = clearAll ? 0 : g_calcStart;
+   int fillCount = rates_total - fillFrom;
+   if(fillCount > 0)
+     {
+      ArrayFill(BullBuf,   fillFrom, fillCount, EMPTY_VALUE);
+      ArrayFill(BearBuf,   fillFrom, fillCount, EMPTY_VALUE);
+      ArrayFill(MainBuf,   fillFrom, fillCount, EMPTY_VALUE);
+      ArrayFill(SignalBuf, fillFrom, fillCount, EMPTY_VALUE);
+      ArrayFill(HHBuf,     fillFrom, fillCount, 0.0);
+      ArrayFill(LLBuf,     fillFrom, fillCount, 0.0);
+     }
 
    //--- lines are not deleted here: the rebuild redraws them in place and
    //--- DeleteStaleLines() removes only the ones that no longer apply
@@ -310,12 +338,6 @@ void ResetState(const int rates_total)
    g_keepCount  = 0;
    ArrayResize(g_keep, 0, 512);
    g_subwin = ChartWindowFind();
-
-   g_calcStart   = (MaxBars > 0) ? MathMax(0, rates_total - MaxBars) : 0;
-   g_hhStart     = MathMax(g_calcStart, g_K - 1);
-   g_mainStart   = g_hhStart + g_S - 1;
-   g_sigStart    = g_mainStart + g_D - 1;
-   g_lastChecked = g_mainStart + 1;   // first candidate needs two valid bars on its left
   }
 
 //+------------------------------------------------------------------+
