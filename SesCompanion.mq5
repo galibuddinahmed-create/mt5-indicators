@@ -26,8 +26,8 @@
 //|  1.18: JP225 and AUS200 gone with SES 1.56 (6 indices).          |
 //+------------------------------------------------------------------+
 #property copyright   "Galib"
-#property version     "1.19"
-#define   SCP_VERSION "1.19"   // keep equal to #property version
+#property version     "1.20"
+#define   SCP_VERSION "1.20"   // keep equal to #property version
 #property description "SmaEngulfScanner's alert hours (the pairs' window and each index's cash session) and today's"
 #property description "economic news for its currencies (MT5's calendar, high and medium impact). Click a row for details."
 #property indicator_chart_window
@@ -165,14 +165,21 @@ bool     g_expLogged   = false;
 
 bool     g_booted      = false;
 string   g_lastDrawSig = "";
+bool     g_collapsed   = false;  // 1.20: header-only collapse toggle
+bool     g_openOnly    = false;  // 1.20: show only PAIRS + OPEN sessions
+bool     g_highOnly    = false;  // 1.20: 1-click high-impact-only news filter
+ulong    g_bannerId    = 0;      // 1.20: event id of the imminent high-impact banner
+int      g_visH[];               // 1.20: visible hour row indices
+int      g_lastHShown  = 0;
 
 //+------------------------------------------------------------------+
 string DrawSig()
   {
    long now = (long)TimeLocal();
-   return(StringFormat("%I64d|%d|%I64d|%d|%d|%I64u|%I64d|%I64d",
+   return(StringFormat("%I64d|%d|%I64d|%d|%d|%I64u|%d|%d|%d|%d|%I64d|%I64d",
                        now / 60, g_nNews, (long)g_lastFetch,
                        g_detail, g_detIdx, g_detId,
+                       g_collapsed ? 1 : 0, g_openOnly ? 1 : 0, g_highOnly ? 1 : 0, g_newsScroll,
                        ChartGetInteger(0, CHART_WIDTH_IN_PIXELS),
                        ChartGetInteger(0, CHART_HEIGHT_IN_PIXELS)));
   }
@@ -906,6 +913,40 @@ void OnPanelClick(const string name)
      }
    if(StringFind(s, "d_") == 0)
       return;
+   if(s == "min")
+     {
+      g_collapsed = !g_collapsed;
+      if(g_collapsed) g_detail = DET_NONE;
+      ObjectsDeleteAll(0, g_prefix);
+      DrawPanel();
+      return;
+     }
+   if(s == "s1_f")
+     {
+      g_openOnly = !g_openOnly;
+      DrawPanel();
+      return;
+     }
+   if(s == "s2_imp")
+     {
+      g_highOnly = !g_highOnly;
+      g_newsScroll = 0;
+      DrawPanel();
+      return;
+     }
+   if(StringFind(s, "bn_") == 0 && g_bannerId > 0)
+     {
+      if(g_detail == DET_NEWS && g_detId == g_bannerId)
+         g_detail = DET_NONE;
+      else
+        {
+         g_detail = DET_NEWS;
+         g_detIdx = -1;
+         g_detId  = g_bannerId;
+        }
+      DrawPanel();
+      return;
+     }
    if(s == "up" || s == "dn")
      {
       g_newsScroll += (s == "up") ? -3 : 3;
@@ -922,10 +963,10 @@ void OnPanelClick(const string name)
       if(us > 1)
         {
          int k = (int)StringToInteger(StringSubstr(s, 1, us - 1));
-         if(StringGetCharacter(s, 0) == 'h' && k >= 0 && k < g_nRows)
+         if(StringGetCharacter(s, 0) == 'h' && k >= 0 && k < ArraySize(g_visH))
            {
             det = DET_HOURS;
-            idx = k;
+            idx = g_visH[k];
            }
          if(StringGetCharacter(s, 0) == 'n' && k >= 0 && k < ArraySize(g_visId))
            {
@@ -1049,6 +1090,25 @@ void Mark(const string name, const int cx, const int y, const bool open)
   }
 
 //+------------------------------------------------------------------+
+//| 1.20: find next upcoming HIGH-impact news within 2 hours (-1=none)|
+//+------------------------------------------------------------------+
+int NextImminentHigh()
+  {
+   if(!InpNews || !g_calOk || g_nNews <= 0)
+      return(-1);
+   datetime srv = TimeTradeServer();
+   for(int i = 0; i < g_nNews; i++)
+     {
+      if(g_news[i].imp < 3 || g_news[i].timeMode != CALENDAR_TIMEMODE_DATETIME)
+         continue;
+      long left = (long)g_news[i].t - (long)srv;
+      if(left > 0 && left <= 7200)
+         return(i);
+     }
+   return(-1);
+  }
+
+//+------------------------------------------------------------------+
 void DrawPanel()
   {
    MeasureFont();
@@ -1056,9 +1116,10 @@ void DrawPanel()
    color cBg     = InpBgColor;
    color cHead   = Mix(cBg, clrWhite, 0.06);
    color cBorder = Mix(cBg, clrWhite, 0.16);
+   color cDiv    = Mix(cBg, clrWhite, 0.10);
    int   pad     = MathMax(5, CX(0.8));
-   int   vpad    = MathMax(2, g_lh / 4);
-   int   gap     = MathMax(3, g_lh / 3);
+   int   vpad    = MathMax(3, g_lh / 4);
+   int   gap     = MathMax(4, g_lh / 3);
    int   W       = CX(CONTENT_CHARS);
    int   pw      = W + 2 * pad;
    int   hdrH    = g_lh + 2 * vpad;
@@ -1067,22 +1128,88 @@ void DrawPanel()
    int chartH = (int)ChartGetInteger(0, CHART_HEIGHT_IN_PIXELS, 0);
    if(chartW <= 0 || chartH <= 0)
       return;                                 // chart not laid out yet
-   // 1.17: only the news rows that fit between InpY from the top and InpY from the bottom (the rest scroll)
-   int   fixed   = hdrH + gap + g_lh + g_nRows * g_lh + (InpNews ? gap + g_lh : 0) + pad;
-   g_newsFit     = MathMax(1, MathMin(InpNewsRows, (chartH - 2 * InpY - fixed) / g_lh));
-   int   nNewsRows = InpNews ? MathMin(g_newsFit, MathMax(1, g_nNews)) : 0;
-   int   ph      = fixed + nNewsRows * g_lh;
-   bool right  = (InpCorner == CORNER_RIGHT_UPPER || InpCorner == CORNER_RIGHT_LOWER);
-   bool bottom = (InpCorner == CORNER_LEFT_LOWER || InpCorner == CORNER_RIGHT_LOWER);
-   int  x0 = right ? MathMax(0, chartW - InpX - pw) : InpX;
-   int  y0 = bottom ? MathMax(0, chartH - InpY - ph) : InpY;
-   int  cx = x0 + pad;
+
    string P   = g_prefix;
    string tip = "Click for details";
+   bool right  = (InpCorner == CORNER_RIGHT_UPPER || InpCorner == CORNER_RIGHT_LOWER);
+   bool bottom = (InpCorner == CORNER_LEFT_LOWER || InpCorner == CORNER_RIGHT_LOWER);
+
+   // Collapsed 1-line mode (1.20)
+   if(g_collapsed)
+     {
+      int ph = hdrH + 2;
+      int x0 = right ? MathMax(0, chartW - InpX - pw) : InpX;
+      int y0 = bottom ? MathMax(0, chartH - InpY - ph) : InpY;
+      int cx = x0 + pad;
+      if(ObjectFind(0, P + "bg") < 0)
+         ObjectsDeleteAll(0, P);
+      MakeRect(P + "bg", x0, y0, pw, ph, cBg, cBorder);
+      MakeRect(P + "hd_strip", x0 + 1, y0 + 1, pw - 2, hdrH, cHead, clrNONE, tip, 1);
+      MakeRect(P + "hd_acc", x0 + 1, y0 + 1, 3, hdrH, InpAccentColor, clrNONE, tip, 1);
+      int titleY = y0 + vpad + 1;
+      datetime o0 = 0, c0 = 0;
+      bool pOpen = (g_nRows > 0 && (g_rows[0].always || RowOpen(0, o0, c0)));
+      MakeLabel(P + "hd_t", cx, titleY, "SES HOURS + NEWS", clrWhite, InpFontSize, FONT_BOLD, ANCHOR_LEFT_UPPER, tip);
+      MakeLabel(P + "hd_st", cx + CX(18), titleY, pOpen ? "PAIRS OPEN" : "PAIRS closed",
+                pOpen ? CLR_OPEN : CLR_DIM, g_fsS, pOpen ? FONT_BOLD : FONT_MONO, ANCHOR_LEFT_UPPER, tip);
+      datetime lt = TimeLocal();
+      Fig(P + "hd_f", cx - CX(2.0), titleY, TimeToString(lt, TIME_MINUTES), CLR_MUTED);
+      MakeLabel(P + "min", cx + CX(MARK_AT), titleY, "+", clrWhite, InpFontSize, FONT_BOLD, ANCHOR_LEFT_UPPER, "Expand panel", 4);
+      ChartRedraw();
+      return;
+     }
+
+   // Build visible hour rows (1.20: All vs Open-only filter)
+   ArrayResize(g_visH, 0);
+   int nOpen = 0;
+   for(int i = 0; i < g_nRows; i++)
+     {
+      datetime o = 0, c = 0;
+      bool isOpen = (g_rows[i].always || RowOpen(i, o, c));
+      if(isOpen) nOpen++;
+      if(!g_openOnly || g_rows[i].pairs || isOpen)
+        {
+         int nh = ArraySize(g_visH);
+         ArrayResize(g_visH, nh + 1);
+         g_visH[nh] = i;
+        }
+     }
+   int nVisH = ArraySize(g_visH);
+
+   // Build filtered news indices (1.20: 1-click High-only filter)
+   int filtNews[];
+   ArrayResize(filtNews, 0);
+   if(InpNews)
+     {
+      for(int i = 0; i < g_nNews; i++)
+        {
+         if(g_highOnly && g_news[i].imp < 3)
+            continue;
+         int nf = ArraySize(filtNews);
+         ArrayResize(filtNews, nf + 1);
+         filtNews[nf] = i;
+        }
+     }
+   int nFiltNews = ArraySize(filtNews);
+
+   // Imminent high-impact news banner (within 2h)
+   int bnIdx = NextImminentHigh();
+   g_bannerId = (bnIdx >= 0 ? g_news[bnIdx].id : 0);
+   int bnH = (bnIdx >= 0) ? (g_lh + vpad * 2 + 2) : 0;
+
+   int fixed = hdrH + (bnH > 0 ? bnH + gap : 0) + gap + g_lh + 3 + nVisH * g_lh
+               + (InpNews ? gap + 4 + g_lh + 3 : 0) + pad;
+   g_newsFit = MathMax(1, MathMin(InpNewsRows, (chartH - 2 * InpY - fixed) / g_lh));
+   int nNewsRows = InpNews ? MathMin(g_newsFit, MathMax(1, nFiltNews)) : 0;
+   int ph = fixed + nNewsRows * g_lh;
+   int x0 = right ? MathMax(0, chartW - InpX - pw) : InpX;
+   int y0 = bottom ? MathMax(0, chartH - InpY - ph) : InpY;
+   int cx = x0 + pad;
 
    // objects draw in creation order: a new background means rebuilding the rest on top
    if(ObjectFind(0, P + "bg") < 0)
       ObjectsDeleteAll(0, P);
+   ObjectDelete(0, P + "hd_st");
    MakeRect(P + "bg", x0, y0, pw, ph, cBg, cBorder);
 
    //--- title
@@ -1091,38 +1218,88 @@ void DrawPanel()
    int titleY = y0 + vpad;
    MakeLabel(P + "hd_t", cx, titleY, "SES HOURS + NEWS", clrWhite, InpFontSize, FONT_BOLD, ANCHOR_LEFT_UPPER, tip);
    datetime lt = TimeLocal();
-   Fig(P + "hd_f", cx, titleY, DateText(lt) + " " + TimeToString(lt, TIME_MINUTES), CLR_MUTED);
-   Mark(P + "hd_c", cx, titleY, g_detail == DET_ABOUT);
-   int y = y0 + hdrH + gap;
+   Fig(P + "hd_f", cx - CX(2.2), titleY, DateText(lt) + " " + TimeToString(lt, TIME_MINUTES), CLR_MUTED);
+   Mark(P + "hd_c", cx - CX(1.8), titleY, g_detail == DET_ABOUT);
+   MakeLabel(P + "min", cx + CX(MARK_AT), titleY, "\x2212", CLR_MUTED, InpFontSize, FONT_BOLD, ANCHOR_LEFT_UPPER, "Collapse panel", 4);
+   int y = y0 + hdrH;
+   MakeRect(P + "div0", x0 + 1, y, pw - 2, 1, cDiv, clrNONE, "", 1);
+   y += gap;
+
+   //--- 1.20: imminent HIGH-impact news alert banner (0px when none within 2h)
+   if(bnIdx >= 0)
+     {
+      long leftSec = (long)g_news[bnIdx].t - (long)TimeTradeServer();
+      bool urgent  = (leftSec <= 900);
+      color bnBase = urgent ? CLR_HIGH : CLR_WARN;
+      color bnBg   = Mix(cBg, bnBase, urgent ? 0.24 : 0.14);
+      color bnBd   = Mix(cBg, bnBase, urgent ? 0.65 : 0.45);
+      string bnTip = "Upcoming high-impact news — click for details";
+      MakeRect(P + "bn_bg", cx - CX(0.4), y, W + CX(0.8), bnH - 2, bnBg, bnBd, bnTip, 1);
+      MakeRect(P + "bn_acc", cx - CX(0.4), y, 3, bnH - 2, bnBase, clrNONE, bnTip, 2);
+      string bnTitle = "\x25CF NEXT HIGH: " + g_news[bnIdx].ccy + " " + Cut(g_news[bnIdx].name, 22);
+      string bnRight = "in " + Left(leftSec);
+      MakeLabel(P + "bn_t", cx + 4, y + vpad, bnTitle, urgent ? clrWhite : bnBase, g_fsS, FONT_BOLD, ANCHOR_LEFT_UPPER, bnTip, 3);
+      MakeLabel(P + "bn_f", cx + CX(FIG_RIGHT), y + vpad, bnRight, urgent ? clrWhite : bnBase, g_fsS, FONT_BOLD, ANCHOR_RIGHT_UPPER, bnTip, 3);
+      y += bnH + gap;
+     }
+   else
+     {
+      ObjectsDeleteAll(0, P + "bn_");
+     }
 
    //--- alert hours
-   MakeLabel(P + "s1", cx, y, "WHEN SES ALERTS", CLR_MUTED, g_fsS, FONT_MONO, ANCHOR_LEFT_UPPER,
+   MakeLabel(P + "s1", cx, y, "WHEN SES ALERTS", CLR_MUTED, g_fsS, FONT_BOLD, ANCHOR_LEFT_UPPER,
              "The pairs' alert window and each index's cash session, as SmaEngulfScanner's inputs set them. Times on this PC's clock.");
-   y += g_lh;
-   for(int i = 0; i < g_nRows; i++)
+   string fTxt = g_openOnly ? StringFormat("[Open %d/%d]", nOpen, g_nRows) : StringFormat("[All %d]", g_nRows);
+   MakeLabel(P + "s1_f", cx + CX(MARK_AT + 1.0), y, fTxt, g_openOnly ? InpAccentColor : CLR_MUTED, g_fsS,
+             g_openOnly ? FONT_BOLD : FONT_MONO, ANCHOR_RIGHT_UPPER, "Click to toggle All / Open-only sessions", 4);
+   y += g_lh + 2;
+   for(int vi = 0; vi < nVisH; vi++)
      {
-      DrawHourRow(i, cx, y, W);
+      DrawHourRow(vi, g_visH[vi], cx, y, W);
       y += g_lh;
      }
+   for(int vi = nVisH; vi < g_lastHShown; vi++)
+      ObjectsDeleteAll(0, P + "h" + (string)vi + "_");
+   g_lastHShown = nVisH;
 
    //--- news
    ArrayResize(g_visId, 0);
    if(InpNews)
      {
       y += gap;
-      string imp = (InpMinImportance == SCP_NEWS_HIGH) ? "high" : (InpMinImportance == SCP_NEWS_ALL ? "all" : "high + medium");
-      MakeLabel(P + "s2", cx, y, "NEWS today, " + imp, CLR_MUTED, g_fsS, FONT_MONO, ANCHOR_LEFT_UPPER,
+      MakeRect(P + "div1", x0 + 1, y, pw - 2, 1, cDiv, clrNONE, "", 1);
+      y += 4;
+      string impLabel = g_highOnly ? "[HIGH]" : (InpMinImportance == SCP_NEWS_HIGH ? "[HIGH]" : (InpMinImportance == SCP_NEWS_ALL ? "[ALL]" : "[H+M]"));
+      MakeLabel(P + "s2", cx, y, "NEWS today", CLR_MUTED, g_fsS, FONT_BOLD, ANCHOR_LEFT_UPPER,
                 "MT5's economic calendar for SES's currencies (USD EUR GBP JPY AUD NZD CAD CHF SGD MXN), today on this PC's clock.");
-      bool scroll = (g_nNews > g_newsFit);
-      int  first  = NewsFirst();
-      string cnt  = !g_calOk ? "calendar loading" : (g_nNews == 0 ? "none" : StringFormat("%d", g_nNews)
+      MakeLabel(P + "s2_imp", cx + CX(11.5), y, impLabel, g_highOnly ? CLR_HIGH : InpAccentColor, g_fsS,
+                FONT_BOLD, ANCHOR_LEFT_UPPER, "Click to toggle High-impact only / default impact", 4);
+
+      bool scroll = (nFiltNews > g_newsFit);
+      // Compute first visible index inside filtNews
+      int first = 0;
+      if(scroll)
+        {
+         datetime srv = TimeTradeServer();
+         int next = nFiltNews;
+         for(int i = 0; i < nFiltNews; i++)
+            if(g_news[filtNews[i]].t > srv) { next = i; break; }
+         int base = next - InpNewsPast;
+         first = MathMax(0, MathMin(nFiltNews - g_newsFit, base + g_newsScroll));
+         g_newsScroll = first - base;
+        }
+      else
+         g_newsScroll = 0;
+
+      string cnt = !g_calOk ? "calendar loading" : (nFiltNews == 0 ? "none" : StringFormat("%d", nFiltNews)
                     + (scroll ? StringFormat(" (%d-%d)", first + 1, first + g_newsFit) : ""));
       Fig(P + "s2_f", cx - (scroll ? CX(3.5) : 0), y, cnt, g_calOk ? CLR_MUTED : CLR_WARN);
       if(scroll)
         {
          MakeLabel(P + "up", cx + CX(FIG_RIGHT - 2.4), y, "\x25B2", first > 0 ? CLR_TEXT : CLR_DIM, g_fsS, FONT_MONO,
                    ANCHOR_LEFT_UPPER, "Earlier news", 3);
-         MakeLabel(P + "dn", cx + CX(FIG_RIGHT - 0.9), y, "\x25BC", first + g_newsFit < g_nNews ? CLR_TEXT : CLR_DIM, g_fsS,
+         MakeLabel(P + "dn", cx + CX(FIG_RIGHT - 0.9), y, "\x25BC", first + g_newsFit < nFiltNews ? CLR_TEXT : CLR_DIM, g_fsS,
                    FONT_MONO, ANCHOR_LEFT_UPPER, "Later news", 3);
         }
       else
@@ -1130,10 +1307,11 @@ void DrawPanel()
          ObjectDelete(0, P + "up");
          ObjectDelete(0, P + "dn");
         }
-      y += g_lh;
+      y += g_lh + 2;
       int shown = 0;
-      for(int k = first; k < g_nNews && shown < g_newsFit; k++, shown++)
+      for(int fi = first; fi < nFiltNews && shown < g_newsFit; fi++, shown++)
         {
+         int k = filtNews[fi];
          ArrayResize(g_visId, shown + 1);
          g_visId[shown] = g_news[k].id;
          DrawNewsRow(shown, k, cx, y, W);
@@ -1142,7 +1320,7 @@ void DrawPanel()
       if(shown == 0)
         {
          ObjectsDeleteAll(0, P + "n0_");
-         MakeLabel(P + "n0_v", cx, y, g_calOk ? "No news at this impact today for these currencies"
+         MakeLabel(P + "n0_v", cx, y, g_calOk ? (g_highOnly ? "No high-impact news today for these currencies" : "No news at this impact today for these currencies")
                    : "Waiting for MT5's calendar (Toolbox > Calendar)", CLR_DIM, InpFontSize);
          shown = 1;
         }
@@ -1159,12 +1337,13 @@ void DrawPanel()
   }
 
 //+------------------------------------------------------------------+
-void DrawHourRow(const int i, const int cx, const int y, const int W)
+void DrawHourRow(const int slot, const int i, const int cx, const int y, const int W)
   {
-   string P = g_prefix + "h" + (string)i;
+   string P = g_prefix + "h" + (string)slot;
    string tip = "Click for details";
    datetime o = 0, c = 0;
    bool   open = g_rows[i].always ? true : RowOpen(i, o, c);
+   bool   sel  = (g_detail == DET_HOURS && g_detIdx == i);
    string word, fig;
    color  wc, fc = CLR_MUTED;
    if(g_rows[i].always)
@@ -1176,7 +1355,7 @@ void DrawHourRow(const int i, const int cx, const int y, const int W)
    else if(open)
      {
       bool stale = NoQuotes(i);
-      word = stale ? "OPEN, no quotes" : "OPEN";
+      word = stale ? "NO QUOTES" : "OPEN";
       wc   = stale ? CLR_WARN : CLR_OPEN;
       fig  = "closes " + Left((long)c - (long)g_now);
       fc   = ((long)c - (long)g_now <= 1800) ? CLR_WARN : CLR_MUTED;
@@ -1188,12 +1367,20 @@ void DrawHourRow(const int i, const int cx, const int y, const int W)
       fig  = (o == 0) ? "" : ((long)o - (long)g_now < 12 * 3600 ? "opens " + Left((long)o - (long)g_now) : "opens " + LocalWhen(o));
      }
    string sess = g_rows[i].always ? "" : "  " + SessText(g_rows[i].ss);
-   MakeRect(P + "_hit", cx - CX(0.4), y, W + CX(0.8), g_lh, InpBgColor, clrNONE, tip, 1);
-   MakeLabel(P + "_l", cx, y, g_rows[i].name, g_rows[i].pairs ? CLR_TEXT : CLR_MUTED, InpFontSize, FONT_MONO, ANCHOR_LEFT_UPPER, tip);
+
+   // Subtle row background: selected highlight > live open tint > alternating zebra
+   color rowBg = sel ? Mix(InpBgColor, InpAccentColor, 0.22)
+                     : (open ? Mix(InpBgColor, CLR_OPEN, 0.06)
+                             : ((slot % 2 == 1) ? Mix(InpBgColor, clrWhite, 0.025) : InpBgColor));
+   color rowBd = sel ? InpAccentColor : clrNONE;
+
+   MakeRect(P + "_hit", cx - CX(0.4), y, W + CX(0.8), g_lh, rowBg, rowBd, tip, 1);
+   MakeLabel(P + "_l", cx, y, g_rows[i].name, (g_rows[i].pairs || open) ? CLR_TEXT : CLR_MUTED, InpFontSize,
+             (g_rows[i].pairs || open) ? FONT_BOLD : FONT_MONO, ANCHOR_LEFT_UPPER, tip);
    MakeLabel(P + "_v", cx + CX(LABEL_CHARS), y, word, wc, InpFontSize, open ? FONT_BOLD : FONT_MONO, ANCHOR_LEFT_UPPER, tip);
    MakeLabel(P + "_s", cx + CX(LABEL_CHARS + StringLen(word)), y, sess, CLR_DIM, g_fsS, FONT_MONO, ANCHOR_LEFT_UPPER, tip);
    Fig(P + "_f", cx, y, fig, fc);
-   Mark(P + "_c", cx, y, g_detail == DET_HOURS && g_detIdx == i);
+   Mark(P + "_c", cx, y, sel);
   }
 
 //+------------------------------------------------------------------+
@@ -1203,11 +1390,21 @@ void DrawNewsRow(const int row, const int k, const int cx, const int y, const in
    string tip = "Click for details";
    color  fc;
    string fig  = NewsFig(g_news[k], fc);
-   bool   past = (g_news[k].t <= TimeTradeServer() && g_news[k].timeMode == CALENDAR_TIMEMODE_DATETIME);
+   datetime srv = TimeTradeServer();
+   bool   past = (g_news[k].t <= srv && g_news[k].timeMode == CALENDAR_TIMEMODE_DATETIME);
+   long   left = (long)g_news[k].t - (long)srv;
+   bool   soonHigh = (!past && g_news[k].imp >= 3 && left > 0 && left <= 1800);
+   bool   sel  = (g_detail == DET_NEWS && g_detId == g_news[k].id);
    color  nc   = past ? CLR_MUTED : (g_news[k].imp >= 3 ? CLR_TEXT : Mix(CLR_TEXT, CLR_MUTED, 0.35));
    int    nameAt = 13;                                         // "17:30 * USD  " then the name
    int    room   = (int)FIG_RIGHT - nameAt - (int)MathCeil(StringLen(fig) * 0.9) - 1;
-   MakeRect(P + "_hit", cx - CX(0.4), y, W + CX(0.8), g_lh, InpBgColor, clrNONE, tip, 1);
+
+   color rowBg = sel ? Mix(InpBgColor, InpAccentColor, 0.22)
+                     : (soonHigh ? Mix(InpBgColor, CLR_HIGH, 0.14)
+                                 : ((row % 2 == 1) ? Mix(InpBgColor, clrWhite, 0.025) : InpBgColor));
+   color rowBd = sel ? InpAccentColor : clrNONE;
+
+   MakeRect(P + "_hit", cx - CX(0.4), y, W + CX(0.8), g_lh, rowBg, rowBd, tip, 1);
    MakeLabel(P + "_t", cx, y, NewsTime(g_news[k]), past ? CLR_DIM : CLR_MUTED, InpFontSize, FONT_MONO, ANCHOR_LEFT_UPPER, tip);
    MakeLabel(P + "_m", cx + CX(6), y, g_news[k].imp >= 3 ? "\x25CF" : (g_news[k].imp == 2 ? "\x00B7" : ""),
              g_news[k].imp >= 3 ? CLR_HIGH : CLR_MUTED, InpFontSize, FONT_MONO, ANCHOR_LEFT_UPPER, tip);

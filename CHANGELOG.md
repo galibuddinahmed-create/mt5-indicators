@@ -46,6 +46,13 @@ Versions match `#property version` in each `.mq5`.
 
 ## SesCompanion
 
+### 1.20 (2026-12-17)
+- **Design & usability upgrade:**
+  - Added an **imminent HIGH-impact news banner** right under the header whenever a high-impact event is within 2 hours (amber within 2h, red-tinted within 15m; clickable to open full details; takes 0 px when none is near).
+  - Added 1-click **`[−]` / `[+]` collapse toggle** in the header (collapses to a sleek 1-line bar showing `PAIRS OPEN/closed` + time).
+  - Added 1-click **`[All | Open]`** session filter on `WHEN SES ALERTS` (frees vertical space for more news rows) and 1-click **`[H+M | HIGH]`** impact filter on `NEWS today`.
+  - Added section dividers, alternating zebra shading, subtle live-open green row tint, imminent high-impact news tint, and selected-row highlight matching `SmaEngulfScanner` 1.77 and `SesChart` 1.05.
+
 ### 1.18 (2026-12-01)
 - **JP225 and AUS200 gone**, with SmaEngulfScanner 1.56: `SES_INDICES` is US500, NAS100, US30, US2000, GER40 and UK100.
 
