@@ -46,6 +46,12 @@ Versions match `#property version` in each `.mq5`.
 
 ## SesCompanion
 
+### 1.21 (2026-12-17)
+- **Visual & UX polish:**
+  - **Compact session grouping (default):** groups the 4 identical NY-session US indices into `US IDX` and the 2 identical oil rows into `OIL` (5 clean rows instead of 9, freeing 4 full rows for today's news). Click the pill to cycle **Compact → Open → Full**.
+  - **Real pill buttons & badges:** replaced bracketed text with bordered slate pill buttons (`Compact/Open/Full`, `H+M/HIGH`, `▲/▼`, `−/+`) and green `OPEN` pill badges matching `SmaEngulfScanner` 1.77 and `SesChart` 1.05.
+  - **NOW divider line** in the news list separating already-released events from upcoming events, plus airier row padding (`+4 px` per row).
+
 ### 1.20 (2026-12-17)
 - **Design & usability upgrade:**
   - Added an **imminent HIGH-impact news banner** right under the header whenever a high-impact event is within 2 hours (amber within 2h, red-tinted within 15m; clickable to open full details; takes 0 px when none is near).
