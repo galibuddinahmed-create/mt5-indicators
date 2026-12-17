@@ -1,7 +1,7 @@
 # SmaEngulfScanner v2.0 — Post-January Cleanup Plan
 
 > **Timing:** Execute **after** the January 2027 forward test completes (do not modify scanner core during the frozen forward test).
-> **Goal:** Strip ~1,300+ lines of dead/legacy code and trim ~156 inputs down to ~25 active inputs while keeping **100% bit-identical signal logic** to `v1.77` (`M5, M6, M10, M12`, CSM-only for FX, IMM + Today for Indices/Oil, `R² >= 0.30`, `B <= 1.50 ATR`, M30 EMA200, R3/S3 stop).
+> **Goal:** Strip ~1,200+ lines of dead/legacy code and trim ~156 inputs down to ~25 active inputs while keeping **100% bit-identical signal logic** to `v1.77` (`M5, M6, M10, M12`, CSM-only for FX, IMM + Today for Indices/Oil, `R² >= 0.30`, `B <= 1.50 ATR`, M30 EMA200, R3/S3 stop, **and the trendline break `+` / `~` marker** used daily for discretionary decisions).
 
 ---
 
@@ -11,7 +11,9 @@
 
 ---
 
-## 2. Subsystems to Remove in `SES 2.0` (~1,300+ lines)
+## 2. Subsystems to Remove in `SES 2.0` (~1,200+ lines)
+
+> **Explicitly KEEP:** Trendline break detector (`+` strong / `~` weak TL, `TlText` / `TlShort`) — used daily for live trade selection.
 
 | Subsystem | Approx. Lines | Why Safe to Remove |
 |---|---:|---|
@@ -19,7 +21,6 @@
 | **`FXVolIndex` / Busy Days (`FXV_*`, `InpBusyDays`)** | ~200 | Permanently off since v1.35 (Nov 7) after OOS replay showed post-15:00 London alerts lost −0.27R to −0.33R. |
 | **Built-in FX FMM (`SesFmm` namespace + FMM list mode)** | ~220 | FX runs CSM-only; Indices/Oil use IMM (`IndexMomentumCore.mqh`) separately. |
 | **Disabled Quality Filters A, C, D** | ~135 | SwingRoom, OuterBand, and EmaClear permanently off since v1.71 after failing 10-month unseen OOS validation. |
-| **Display-only Trendline Break detector (`+` / `~`)** | ~115 | Purely cosmetic marker; never filters a signal. |
 | **Redundant template inputs & legacy TF toggles** | ~150+ | Collapse 4 template inputs into 1 (`SES Chart (clean)`); trim unused M3/M15/M20/M30 & micro-tolerance inputs. |
 | **Verbose prose tooltips & 150-line header changelog** | ~200+ | Move historical changelog to `CHANGELOG.md`; keep tooltips short and scannable. |
 
