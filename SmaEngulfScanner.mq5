@@ -1,171 +1,33 @@
-//+------------------------------------------------------------------+
+﻿//+------------------------------------------------------------------+
 //|                                             SmaEngulfScanner.mq5 |
-//|  One panel for the 28 FX pairs: per pair and timeframe, whether  |
-//|  price has pulled back to the SMA and whether an engulfing or    |
-//|  outside bar followed in the trade direction. Alerts when such a |
-//|  candle closes.                                                  |
+//|  One panel for the 28 FX pairs (plus SGD pairs, gold, silver and |
+//|  USDMXN/EURMXN) and IMM's indices & oil: per symbol and          |
+//|  timeframe, whether price pulled back to the SMA and an          |
+//|  engulfing or outside bar followed in the trade direction.       |
+//|  Alerts when such a candle closes.                               |
 //|                                                                  |
-//|  Direction (1.02): the daily bias by default, DailyPivots' rule  |
-//|  (close above today's PP = BUY side, below = SELL side); the SMA |
-//|  slope (1.00-1.01's rule) or both are options.                   |
-//|  Stochastic filter (1.01): StochDivergence's blue Sto Main line  |
-//|  (5,3,3) below 20 for a BUY / above 80 for a SELL on the         |
-//|  engulfing candle or the 2 before it, recomputed here. 1.33: at  |
-//|  or below 20 / at or above 80, and the signal candle's own line  |
-//|  below 50 for a BUY / above 50 for a SELL.                       |
-//|  1.07: an engulfing may come 1-2 pin bars / hanging men after    |
-//|  the candle it engulfs (CandleSetups' PB / HM rules), and a      |
-//|  trigger touching the middle and an outer Bollinger band is out. |
-//|  Close rule (1.06): the trigger closes at or beyond the 78.6%    |
-//|  fib level of its own range (low -> high for a BUY).             |
-//|  Engulfing and outside-bar rules: a port of CandleSetups 3.10    |
-//|  (separate repo, galibuddinahmed-create/CandleSetups), same input|
-//|  names and defaults except EB_SkipIfOutside (off here).           |
-//|  EB_PrevOppColor (the engulfed candle the opposite colour) was on |
-//|  by default in 1.18 only; off again since 1.19.                   |
-//|  List mode: alerts only for pairs that CurrencyStrengthMatrix's  |
-//|  POTENTIAL TRADES and / or FxMomentumMatrix_H1's UPTRENDS /      |
-//|  DOWNTRENDS list in that direction. Since 1.36 the scanner builds|
-//|  both lists itself with the indicators' own math files           |
-//|  (CurrencyStrengthCore.mqh, IndexMomentumCore.mqh, included      |
-//|  unchanged) and their default settings, so neither has to run;   |
-//|  until 1.35 it read the global variables they publish            |
-//|  (CSM_L_*, FMMH1_L_*). While they run, it checks its lists       |
-//|  against theirs (InpListCheck, Experts log). 1.37: the lists line|
-//|  says "(built in)" and ready / loading / off, not live / wait.   |
-//|  1.38: a count of the eligible pairs, those the lists let alert  |
-//|  now (the bright names); in the header in 1.38, at the start of  |
-//|  the lists line since 1.39 ("Eligible: 6/28 pairs, on both       |
-//|  lists"), as in BandReversalScanner 1.01. Its tooltip names them.|
-//|  1.40: the SGD pairs and gold (InpExtraPairs, those the broker   |
-//|  has), as in CurrencyStrengthMatrix 3.00 / FxMomentumMatrix 1.12,|
-//|  with their lists: CurrencyStrengthExtra.mqh included unchanged. |
-//|  1.41: also USDZAR, EURZAR, USDMXN and EURMXN, as CSM 3.10 / FMM  |
-//|  1.13; ZAR and MXN never change the other currencies' values.    |
-//|  1.42: IndexMomentumMatrix's indices (InpIndices, those the      |
-//|  broker has) after the pairs. IMM's momentum (M15 + H1, built in)|
-//|  is their list, and each alerts in its own cash session.         |
-//|  1.43: an index needs IMM's TODAY to agree too: UP for a BUY,    |
-//|  DOWN for a SELL (IndexCashTrend.mqh, cash hours only).          |
-//|  1.44: M3 for the indices only (InpIndexM3, on): the pairs' M3   |
-//|  cells stay empty and are never scanned.                         |
-//|  1.45: EU50, FRA40, E35 and HK50 dropped from the indices        |
-//|  (IMM 2.10's default list, 8 left).                              |
-//|  1.46: ZAR and MXN removed again (CSM 3.11 / FMM 1.14).          |
-//|  1.47: XAGUSD (silver) too, as CSM 3.20 / FMM 1.15.              |
-//|  1.48: on the index rows a pip is 0.01% of the candle's close    |
-//|  (InpIndexPipPct), so the 2-pip engulfing tolerance is about     |
-//|  what it is on the pairs; it was 0.02 points on JPN225.          |
-//|  1.49: M3 on the indices off by default (InpM3Indices, which     |
-//|  replaces InpIndexM3 so a saved "on" doesn't keep it).           |
-//|  1.50: oil (InpOil: XTIUSD, XBRUSD, those the broker has) as     |
-//|  index rows: IMM's momentum and TODAY as their list, alerts in   |
-//|  their session, 08:00 London (03:00 New York) to 14:30 New York  |
-//|  (IndexSessions.mqh's oil entries).                              |
-//|  1.51 dropped the VWAP from the index rows' TODAY; 1.52 puts it  |
-//|  back (Galib's choice), so the rules are 1.50's again.           |
-//|  1.53: USDMXN and EURMXN again (as 1.41-1.45, without the ZAR    |
-//|  pairs), with CSM 3.30 / FMM 1.16; the pairs' alert window.      |
-//|  1.54: USDMXN / EURMXN alerts start at the London open, an hour  |
-//|  after the other pairs' (InpMxnStartMinutes, 0; Galib's request).|
-//|  1.55: a pair's candle that closes at the window's end (15:00    |
-//|  London) alerts too, within InpAlertWithin (15 s) of its close   |
-//|  (ClosedAtWindowEnd; Galib's request).                           |
-//|  1.56: JP225 and AUS200 dropped from the indices (IMM 2.12's     |
-//|  default list, 6 left; Galib's request).                         |
-//|  1.57: a chart opened from the grid is checked 3 s later; when   |
-//|  MT5 has crossed its candle colours, the template is applied     |
-//|  once more (Include/ChartTemplateCheck.mqh).                     |
-//|  1.58: trend straightness filter (InpTrendR2Filter, 30-bar       |
-//|  linear regression R^2 in the trade direction >= 0.30) to skip   |
-//|  choppy/sideways price action.                                   |
-//|  1.59: pullback & trend quality filters: A) swing room >= 0.80R, |
-//|  B) trigger size <= 1.50 ATR, C) prior outer-BB push >= 2.0 SD,  |
-//|  D) M30 EMA clearance >= 3.0 ATR.                                |
-//|  1.60: built-in CSM synced to 3.40 (InpMinRawSd 0.50 floor on    |
-//|  quiet days) and built-in FMM synced to 1.17 (M15 + H1).         |
-//|  1.61: default list mode switched to CSM only (SRC_CSM via       |
-//|  InpListSource, renamed from InpPairSource so charts switch).    |
-//|  1.62: redesigned dashboard: active-first smart sorting,         |
-//|  [Eligible] / [All] toggle, Recent Alerts click-to-open strip,   |
-//|  GAP column (CSM spread / IMM VALUE), and CSM-style pills/zebra. |
-//|  1.63: Eligible excludes symbols that already hit R3/S3 today    |
-//|  (InpPivotStop) or are on the wrong side of M30 EMA (InpEmaFilter).|
-//|  1.64: M30 scanning off by default (InpScanM30, renamed from     |
-//|  InpM30 so saved charts auto-switch; M30 EMA filter unchanged).  |
-//|  1.65: M15 and M20 scanning off by default (InpScanM15 and       |
-//|  InpScanM20, renamed from InpM15 / InpM20 so saved charts        |
-//|  auto-switch; default scanned timeframes: M5, M6, M10, M12).     |
-//|  1.71: turn off filters A (swing room), C (outer band) and D    |
-//|  (EMA clearance) by default (renamed to InpFilterSwingRoom,     |
-//|  InpFilterOuterBand, InpFilterEmaClear so saved charts switch;  |
-//|  R^2 >= 0.30 and B max trigger <= 1.5 ATR stay on).             |
-//|  1.70: persist pending Ledger rows and replay by alert ID.        |
-//|  1.69: use the closing candle's own London window for MXN.       |
-//|  1.68: retry alert writes by byte offset; report the failed step. |
-//|  1.67: session, history, logging and alert expiry fixes.          |
-//|  1.66: M20 scanning back on by default (InpM20 = true, renamed   |
-//|  from InpScanM20 so 1.65 charts switch; M5, M6, M10, M12, M20).  |
-//|  Pivot stop (1.09): no signal once the day's high reached its    |
-//|  Fibonacci R3 or its low its S3 (DailyPivots' levels).           |
-//|  EMA filter (1.11): a BUY's trigger closes above the M30 EMA 200 |
-//|  (the templates' white line, on Galib's M30 chart), a SELL's     |
-//|  below it.                                                       |
-//|  Trendline break (1.24): whether the pattern closed through the  |
-//|  line against the trade, as Galib draws it, and how strongly, in |
-//|  the panel and the alerts; an option alerts only on a break.     |
-//|  Alert window (1.08): popups and pushes only from an hour before |
-//|  the London open (07:00 London in 1.22 and since 1.27; 06:00 in  |
-//|  1.23-1.26; the Tokyo open before) to an hour before the         |
-//|  London close (15:00 London since 1.17), DST followed, Monday to |
-//|  Friday (1.10). Mondays were off by default in 1.25-1.33 (no     |
-//|  popup, push or alert-log line, so nothing reached Ledger); on   |
-//|  by default again since 1.34 (InpMondays).                       |
-//|  Busy days (1.28): after 15:00 London, alerts carry on until 2   |
-//|  hours before the New York close (15:00 New York) while          |
-//|  FXVolIndex's Today is above 1.0 (FXV_TODAY / FXV_TIME). Without |
-//|  a live FXVolIndex in this terminal they stop at 15:00. 1.29:    |
-//|  they stop for the day after the first finished hour from 15:00  |
-//|  London whose own reading (FXVolIndex's Last 12h bar) is 1.0 or  |
-//|  below. Off by default since 1.35 (InpBusyDays): on the replay,  |
-//|  alerts after 15:00 London did worse than the window's, and the  |
-//|  busy days didn't pick better ones.                              |
-//|  1.32: back to these rules. 1.31 (6 Nov) replaced them with a    |
-//|  per-currency FXVolIndex filter and quiet hours 22:00-02:00 MT5; |
-//|  on Galib's trades it kept the weaker ones, so it was undone.    |
-//|  1.10: a list that stops updating gets a minute to come back     |
-//|  (the PC waking up, the indicator reloading) before it is off.   |
-//|  Alert log (1.13; alerts only since 1.20): every alert, with an   |
-//|  ID and UTC times, to Common\Files\SmaEngulfScanner\<server>     |
-//|  _alerts.csv, for Ledger's accepted / rejected trades.           |
-//|  Ledger link (1.21): a heartbeat for Ledger every 10 s (<server> |
-//|  _scanner.json) and Ledger's own (ledger.txt) read back, shown on |
-//|  the info line: Ledger OK / LEDGER OFF / BEHIND / RESTART MT5.    |
-//|  1.14: scans every second as candles close and decides once CSM  |
-//|  / FMM (2.93 / 1.11: they recalc then too) have updated.          |
-//|  1.15: no popup / push more than 60 s (15 s since 1.16) after the |
-//|  candle close (expired setups are silently dropped).            |
-//|  Phone (1.04): pushes to the MT5 app through the MetaQuotes ID   |
-//|  set in Tools > Options > Notifications, queued to MT5's limit.  |
+//|  v2.00: removed the legacy FX FMM list mode, FXVolIndex busy-day |
+//|  extension, list cross-check, disabled quality filters A/C/D and |
+//|  redundant template inputs. Signal rules are unchanged.          |
+//|  Lists: CurrencyStrengthMatrix's POTENTIAL TRADES (built in) for |
+//|  FX pairs; IndexMomentumMatrix's momentum and TODAY (built in)   |
+//|  for indices and oil.                                            |
 //|  Design notes: docs/SmaEngulfScanner.md.                         |
 //+------------------------------------------------------------------+
 #property copyright   "Galib"
-#property version     "1.77"
-#define   SES_VERSION   "1.77"   // keep equal to #property version: the heartbeat tells Ledger which copy runs
+#property version     "2.00"
+#define   SES_VERSION   "2.00"   // keep equal to #property version: the heartbeat tells Ledger which copy runs
 #property description "The 28 FX pairs, the SGD pairs, gold, silver, the MXN pairs and IMM's indices on the timeframes you pick: pullbacks to the SMA 20, then an engulfing or outside bar"
 #property description "in the daily bias' direction (CandleSetups' rules), with StochDivergence's blue line at or below 20 (BUY) /"
 #property description "at or above 80 (SELL), and below / above 50 on the signal candle. Alerts on a new one, optionally"
-#property description "only for pairs on CurrencyStrengthMatrix's or FxMomentumMatrix_H1's list, built in. Click a cell to open it."
+#property description "only for pairs on CurrencyStrengthMatrix's list or IMM's indices/oil, all built in. Click a cell to open it."
 #property indicator_chart_window
 #property indicator_plots 0
 
 enum ENUM_PAIR_SOURCE
   {
    SRC_ALL    = 0,   // All pairs (lists ignored)
-   SRC_CSM    = 1,   // CurrencyStrengthMatrix's POTENTIAL TRADES
-   SRC_FMM    = 2,   // FxMomentumMatrix_H1's UPTRENDS / DOWNTRENDS
-   SRC_EITHER = 3,   // Either list (CSM or FMM)
-   SRC_BOTH   = 4    // Both lists (CSM and FMM)
+   SRC_CSM    = 1    // CurrencyStrengthMatrix's POTENTIAL TRADES
   };
 
 enum ENUM_DIR_RULE
@@ -203,7 +65,6 @@ input bool   InpSortPairs    = true;          // Pairs in alphabetical order (of
 input string InpSymbolSuffix = "";            // Broker suffix, e.g. .a (common ones are found anyway)
 // renamed from InpPairSource in 1.61 so existing charts switch from Both to CSM only
 input ENUM_PAIR_SOURCE InpListSource = SRC_CSM;   // Alert only for pairs listed by
-input bool   InpListCheck    = true;          // Compare the lists with CSM / FMM when they run (differences in the Experts log)
 
 input group "Timeframes"
 input bool  InpM1  = false;                // Scan M1
@@ -296,17 +157,9 @@ input bool   InpTrendR2Filter = true;      // Filter out choppy / sideways price
 input int    InpTrendR2Bars   = 30;        // Candles for the trend straightness line (R^2)
 input double InpTrendR2Min    = 0.30;      // Minimum R^2 in trade direction (0.00-1.00; higher = cleaner trend)
 
-input group "Pullback & trend quality filters (1.59)"
-input bool   InpFilterSwingRoom   = false;  // A: require open room to the recent swing high/low (off by default since 1.71)
-input int    InpSwingRoomBars     = 20;     // A: candles back to find the recent swing extreme
-input double InpSwingRoomMinR     = 0.80;   // A: minimum room to swing extreme, in stop distances (R)
-input bool   InpMaxTriggerFilter  = true;   // B: skip oversized trigger candles (chasing a giant spike)
-input double InpMaxTriggerAtr     = 1.50;   // B: maximum trigger candle range, in ATR(14)
-input bool   InpFilterOuterBand   = false;  // C: prior impulse must have reached the trend-side outer Bollinger Band (off by default since 1.71)
-input int    InpOuterBandBars     = 15;     // C: candles before the signal to look for the outer-band push
-input double InpOuterBandDev      = 2.0;    // C: outer-band distance in standard deviations (2.0 = Bollinger Band)
-input bool   InpFilterEmaClear    = false;  // D: require clearance from the M30 EMA (off by default since 1.71; core M30 EMA side filter stays on)
-input double InpEmaClearAtr       = 3.0;    // D: minimum distance past the M30 EMA, in entry-TF ATR(14)
+input group "Trend quality filter"
+input bool   InpMaxTriggerFilter  = true;   // Skip oversized trigger candles (chasing a giant spike)
+input double InpMaxTriggerAtr     = 1.50;   // Maximum trigger candle range, in ATR(14)
 
 input group "Trendline break (the line against the trade, as Galib draws it)"
 input bool   InpTlOnly       = false;    // Alert only when the pattern broke a trendline (weak or strong)
@@ -334,11 +187,6 @@ input string InpLondonClose    = "16:00";  // London close, London time
 input int    InpStartMinutes   = 60;       // Start alerts this many minutes before the London open
 input int    InpStopBefore     = 60;       // ...and stop them this many minutes before the London close (no new trades then)
 input int    InpMxnStartMinutes = 0;       // USDMXN / EURMXN: start alerts this many minutes before the London open (1.54; 0 = at it)
-// named InpVolExtend (on) in 1.28-1.34: the new name makes charts that saved it load busy days off
-input bool   InpBusyDays       = false;    // Busy days: after that, carry on while FXVolIndex says today is busier than normal
-input double InpVolAbove       = 1.0;      // ...busier: FXVolIndex's Today above this (1.0 = normal); an hour at or below it ends the day
-input string InpNyClose        = "17:00";  // ...until the New York close, New York time
-input int    InpNyStopBefore   = 120;      // ...less this many minutes
 input int    InpAlertWithin    = 15;       // Alert only within N seconds of the candle close; expired signals are discarded (0 = no limit)
 
 input group "Panel"
@@ -363,10 +211,7 @@ input color InpDownColor    = C'170,85,85';  // Downtrend arrow
 input color InpDimColor     = C'105,105,120'; // No trend, not on the lists, loading
 input color InpTrackColor   = C'40,42,55'; // Scrollbar track
 input color InpThumbColor   = C'110,110,140'; // Scrollbar thumb
-input string InpTemplateCsm = "SES Chart (clean)";                   // Click: template when CSM lists the pair that way (also when FMM does)
-input string InpTemplateFmm = "SES Chart (clean)";                   // Click: template when only FMM lists it
-input string InpTemplate    = "SES Chart (clean)";                   // Click: template when no list has it ("" = none)
-input string InpTemplateIndex = "SES Chart (clean)";                 // Click: template for an index (IMM's)
+input string InpTemplate    = "SES Chart (clean)";                   // Click: template for charts opened from the grid ("" = none)
 
 #include <IndexSessions.mqh>       // Trim, Upper, SuffixOk (broker names, as FxMomentumMatrix)
 #include <ChartTemplateCheck.mqh>  // 1.57: TCK_Add / TCK_Check, a second look at charts opened from the grid
@@ -483,7 +328,6 @@ namespace SesFmm
    const double           InpStretchMax    = 5.5;
 #include <IndexMomentumCore.mqh>
 
-#define FMM_LOAD_TIMEOUT 60   // s, FxMomentumMatrix.mqh's LOAD_TIMEOUT
 
 //+------------------------------------------------------------------+
 //| Index rows (1.42): IndexMomentumMatrix 2.10's indices and its     |
@@ -533,12 +377,6 @@ const int InpRangeMinutes = 30;       // IndexMomentumMatrix's InpRangeMinutes (
 #define BEAT_SECONDS  10                   // heartbeat written and ledger.txt read every N seconds
 #define LEDGER_FRESH  60                   // s: Ledger counts as running while it rewrote ledger.txt this recently
 #define LEDGER_LAG    30                   // s Ledger may take to read an alert before it counts as behind
-#define GV_CSM        "CSM_L_"     // published by CurrencyStrengthMatrix 2.92+
-#define GV_FMM        "FMMH1_L_"   // published by FxMomentumMatrix_H1 1.07+
-#define GV_FXV        "FXV_"       // FXV_TODAY / FXV_TIME, published by FXVolIndex 1.01+ (1.28); FXV_UPTO, FXV_HN, FXV_H<i>, FXV_HT<i> 1.02+ (1.29)
-#define FXV_HOURS     12           // FXVolIndex's strip: at most this many finished hours
-#define FXV_WAIT      10           // s a busy-day signal on the hour waits for FXVolIndex to read that hour (it recalculates 5 s in)
-#define LIST_STALE    30           // s: FXVolIndex's heartbeat older than this is not used (CSM / FMM's too until 1.35)
 #define LIST_GRACE    60           // s a list may be gone (PC waking up, indicator reloading) before it counts as off
 #define CLOSE_SECONDS 15           // scan every second in the first N seconds of each minute (1.14; 15 since 1.16, as InpAlertWithin)
 #define FONT_NAME     "Consolas"
@@ -615,7 +453,7 @@ struct RecentAlert
    string   tfName;
    int      dir;
    bool     csmOk;
-   bool     fmmOk;
+   bool     immOk;
    bool     isIndex;
    double   r2;
    double   gap;
@@ -632,7 +470,6 @@ struct PairRow
    int               digits;
    double            pip;       // CandleSetups' pip: 10 points on 3 / 5 digit symbols (index rows: PatternPip, 1.48)
    int               csm;       // CSM's list: +1 buy, -1 sell, 0 not listed
-   int               fmm;       // FMM's list: +1 UPTRENDS, -1 DOWNTRENDS, 0 not listed
    bool              isIndex;   // 1.42: one of IMM's indices (after the pairs)
    int               known;     // ...its IndexSessions.mqh index (KnownIndex), -1 = not a known one
    int               imm;       // ...IMM's momentum: +1 VALUE >= +0.5, -1 <= -0.5, 0 between or not live
@@ -660,8 +497,6 @@ struct Cell
    double            sma;       // SMA on the last closed candle
    double            sto;       // stochastic main line on the last closed candle
    double            r2;        // signed R^2 on the last closed candle in trend's direction (1.58)
-   double            outerZ;    // max outer-BB push in SD before last closed candle (1.59)
-   double            emaDist;   // distance past M30 EMA in entry ATRs on last closed candle (1.59)
    int               sigDir;    // CELL_SIGNAL: +1 BUY, -1 SELL
    int               sigAge;    // candles closed since the signal candle
    datetime          sigTime;   // signal candle's open time
@@ -673,10 +508,7 @@ struct Cell
    int               sigMid;    // indecision candles between the engulfed candle and the engulfing (0-2)
    double            sigEma;    // the EMA filter's line when the signal closed, 0 = filter off
    double            sigR2;     // signed R^2 on the signal candle in sigDir's direction (1.58)
-   double            sigRoom;   // room to recent swing in stop distances (1.59)
    double            sigRngAtr; // signal candle range in ATR(14) (1.59)
-   double            sigOuterZ; // prior outer-BB push in SD on signal candle (1.59)
-   double            sigEmaDist;// distance past M30 EMA in entry ATRs on signal candle (1.59)
    double            sigPx, sigHi, sigLo; // the signal candle's close, high and low
    int               tlState;   // trendline break in the pattern (1.24): TL_NONE / TL_WEAK / TL_STRONG
    int               tlBars;    // candles from the line's start to the break
@@ -702,30 +534,18 @@ int             g_timerSeconds = 0;
 datetime        g_lastScan     = 0;
 bool            g_firstScan    = true;
 bool            g_csmLive      = false;
-bool            g_fmmLive      = false;
-datetime        g_csmBeat      = 0;      // CSM's / FMM's heartbeat: local time of their last update
-datetime        g_fmmBeat      = 0;
+datetime        g_csmBeat      = 0;      // CSM's heartbeat: local time of its last update
 datetime        g_csmLost      = 0;      // local time CSM's list was first seen not live, 0 while live
-datetime        g_fmmLost      = 0;      // the same for FMM's
 datetime        g_lastRead     = 0;      // local time of the last UpdateLists
-SesFmm::IMC_State g_fmmM[];              // FMM's momentum per row (1.36: the lists are built here)
-bool            g_fmmPair[];             // ...the row is found and one of FMM_H1's 28 pairs
+SesFmm::IMC_State g_immM[];              // IMM's momentum per index row (1.42)
 int             g_csmIdx[];              // row -> CurrencyStrengthCore's g_pairs index, -1 = not one of its 28
-datetime        g_fmmInit      = 0;      // local time FMM's part started loading (its 60 s timeout)
 bool            g_hasIndex     = false;  // 1.42: index rows exist
 bool            g_hasOil       = false;  // 1.50: oil rows exist
 bool            g_immLive      = false;  // ...IMM's momentum has loaded (IndexMomentumMatrix's rule)
-datetime        g_immBeat      = 0;      // ...its heartbeat, as CSM's / FMM's
+datetime        g_immBeat      = 0;      // ...its heartbeat, as CSM's
 datetime        g_immLost      = 0;      // ...first seen not live, 0 while live
 datetime        g_immInit      = 0;      // ...when it started loading (its 60 s timeout)
 bool            g_listsInit    = false;  // InitLists ran: handles to release
-bool            g_chkOn[2];              // list check (1.36): CSM's / FMM's indicator seen running
-int             g_chkN[2];               // ...comparisons since g_chkSince
-int             g_chkDiff[2];            // ...of those, how many had a pair that differed
-int             g_chkAll[2];             // ...comparisons since start-up, and with a difference
-int             g_chkAllDiff[2];
-datetime        g_chkSince     = 0;      // start of the current hourly count
-datetime        g_chkWarned[];           // per list and row: when a difference was last logged
 bool            g_pauseShown   = false;
 string          g_lastLog      = "";
 struct TimedMessage { string text; datetime expires; };
@@ -740,13 +560,6 @@ int             g_pushState    = PUSH_OK; // PUSH_*, checked every scan while pu
 bool            g_pushWarned   = false;  // the "not set up" popup has been shown
 int             g_lonOpenMin   = 420;    // when alerts start: InpLondonOpen - InpStartMinutes, minutes after midnight London time
 int             g_lonCloseMin  = 900;    // when alerts end: InpLondonClose - InpStopBefore, minutes after midnight London time
-int             g_nyEndMin     = 900;    // busy days (1.28): InpNyClose - InpNyStopBefore, minutes after midnight New York time
-bool            g_fxvLive      = false;  // FXVolIndex's heartbeat is fresh (1.28)
-double          g_fxvToday     = -1.0;   // its Today reading, -1 = none
-datetime        g_fxvUpto      = 0;      // 1.29: GMT end of the last bar its readings include
-int             g_fxvHn        = 0;      // ...its finished hours, newest first: how many,
-double          g_fxvHour[FXV_HOURS];    // ...each one's reading (the Last 12h bar)
-datetime        g_fxvHourAt[FXV_HOURS];  // ...and its start, GMT
 datetime        g_started      = 0;      // Ledger link (1.21): TimeGMT() at start-up
 datetime        g_lastBeat     = 0;      // local time of the last heartbeat
 string          g_lastAlertId  = "";     // the last alert written to the log
@@ -815,14 +628,6 @@ int OnInit()
       Print("SmaEngulfScanner: start and stop alerts 0 or more minutes before the London open and close, and not before midnight London time.");
       return(INIT_PARAMETERS_INCORRECT);
      }
-   g_nyEndMin = ParseHHMM(InpNyClose) - InpNyStopBefore;   // 1.28: busy days carry on to here
-   if(InpAlertWindow && InpBusyDays && (ParseHHMM(InpNyClose) < 0 || ParseHHMM(InpNyClose) >= 1440 || InpNyStopBefore < 0
-                                        || g_nyEndMin < 0 || InpVolAbove < 0.0))
-     {
-      Print("SmaEngulfScanner: the New York close must be a time like 17:00, busy-day alerts must stop 0 or more minutes "
-            "before it and not before midnight New York time, and the busy level must be 0 or more.");
-      return(INIT_PARAMETERS_INCORRECT);
-     }
    if(InpAlertWithin < 0)
      {
       Print("SmaEngulfScanner: alert within N seconds of the close must be 0 or more.");
@@ -838,24 +643,9 @@ int OnInit()
       Print("SmaEngulfScanner: trend straightness candles 5 to 200, and minimum R^2 0.00 to 1.00.");
       return(INIT_PARAMETERS_INCORRECT);
      }
-   if(InpFilterSwingRoom && (InpSwingRoomBars < 2 || InpSwingRoomBars > 200 || InpSwingRoomMinR < 0.0))
-     {
-      Print("SmaEngulfScanner: swing-room candles 2 to 200, and minimum room >= 0.");
-      return(INIT_PARAMETERS_INCORRECT);
-     }
    if(InpMaxTriggerFilter && InpMaxTriggerAtr <= 0.0)
      {
       Print("SmaEngulfScanner: maximum trigger candle size (ATR) must be > 0.");
-      return(INIT_PARAMETERS_INCORRECT);
-     }
-   if(InpFilterOuterBand && (InpOuterBandBars < 1 || InpOuterBandBars > 100 || InpOuterBandDev <= 0.0))
-     {
-      Print("SmaEngulfScanner: outer-band lookback 1 to 100, and deviation > 0.");
-      return(INIT_PARAMETERS_INCORRECT);
-     }
-   if(InpFilterEmaClear && InpEmaClearAtr < 0.0)
-     {
-      Print("SmaEngulfScanner: EMA clearance (ATR) must be >= 0.");
       return(INIT_PARAMETERS_INCORRECT);
      }
    if(InpStochK < 1 || InpStochSlowing < 1 || InpStochBars < 1
@@ -958,8 +748,8 @@ void OnDeinit(const int reason)
      {
       SesCsm::CS_Release();
       SesCsm::CSX_Release();
-      for(int p = 0; p < ArraySize(g_fmmM); p++)
-         SesFmm::IMC_Release(g_fmmM[p]);
+      for(int p = 0; p < ArraySize(g_immM); p++)
+         SesFmm::IMC_Release(g_immM[p]);
      }
    ObjectsDeleteAll(0, PREFIX);
    ChartRedraw();
@@ -1142,42 +932,11 @@ void OnChartEvent(const int id, const long &lparam, const double &dparam, const 
   }
 
 //+------------------------------------------------------------------+
-//| The template for a chart opened from pair p, timeframe t: the     |
-//| template of the list the setup is on. CSM's when CSM lists the    |
-//| pair in the cell's direction (also when FMM does), FMM's when     |
-//| only FMM does, InpTemplate otherwise and in "All pairs" mode.     |
-//| Only the lists the mode uses count. The direction is the signal's,|
-//| else the cell's direction, else today's bias. source = "CSM",     |
-//| "FMM" or "".                                                      |
+//| The template for a chart opened from pair p, timeframe t.         |
 //+------------------------------------------------------------------+
 string TemplateFor(const int p, const int t, string &source)
   {
    source = "";
-   if(g_rows[p].isIndex)                       // 1.42: IMM's index template
-     {
-      source = "IMM";
-      return(InpTemplateIndex);
-     }
-   if(InpListSource == SRC_ALL)
-      return(InpTemplate);
-   int k   = p * g_nTf + t;
-   int dir = g_rows[p].bias;
-   if(g_cells[k].state == CELL_SIGNAL)
-      dir = g_cells[k].sigDir;
-   else if(g_cells[k].trend != 0)
-      dir = g_cells[k].trend;
-   if(dir == 0)
-      return(InpTemplate);
-   if(UsesCsm() && g_csmLive && g_rows[p].csm == dir)
-     {
-      source = "CSM";
-      return(InpTemplateCsm);
-     }
-   if(UsesFmm() && g_fmmLive && g_rows[p].fmm == dir)
-     {
-      source = "FMM";
-      return(InpTemplateFmm);
-     }
    return(InpTemplate);
   }
 
@@ -1418,7 +1177,6 @@ void InitRow(PairRow &r)
    r.digits = 5;
    r.pip = 0.0;
    r.csm = 0;
-   r.fmm = 0;
    r.isIndex = false;
    r.known = -1;
    r.imm = 0;
@@ -1582,61 +1340,36 @@ void InitLists()
    SesCsm::CS_Init(true, false);
    SesCsm::CSX_Init(true, true);
    SesFmm::IMC_Setup();
-   g_fmmInit = TimeLocal();
-   g_immInit = g_fmmInit;
-   ArrayResize(g_fmmM, g_nRows);
-   ArrayResize(g_fmmPair, g_nRows);
+   g_immInit = TimeLocal();
+   ArrayResize(g_immM, g_nRows);
    ArrayResize(g_csmIdx, g_nRows);
-   ArrayResize(g_chkWarned, 2 * g_nRows);
-   ArrayInitialize(g_chkWarned, 0);
-   ArrayInitialize(g_chkOn, false);
-   ArrayInitialize(g_chkN, 0);
-   ArrayInitialize(g_chkDiff, 0);
-   ArrayInitialize(g_chkAll, 0);
-   ArrayInitialize(g_chkAllDiff, 0);
    for(int p = 0; p < g_nRows; p++)
      {
-      SesFmm::IMC_Reset(g_fmmM[p]);
+      SesFmm::IMC_Reset(g_immM[p]);
       g_csmIdx[p] = -1;
       for(int i = 0; i < CSX_PAIR_TOTAL; i++)
          if(SesCsm::CSX_PairName(i) == g_rows[p].name)
             g_csmIdx[p] = i;
-      g_fmmPair[p] = (g_rows[p].ok && g_csmIdx[p] >= 0);
       if(g_rows[p].isIndex && g_rows[p].ok)     // 1.42: IMM's ATR on M15 and H1
         {
          double tmp[];
          CopyClose(g_rows[p].sym, IMM_TF_PRIM, 0, SesFmm::g_roc + 2, tmp);
          CopyClose(g_rows[p].sym, IMM_TF_CONF, 0, SesFmm::g_roc + 2, tmp);
-         g_fmmM[p].hAtrP = iATR(g_rows[p].sym, IMM_TF_PRIM, SesFmm::g_atrN);
-         g_fmmM[p].hAtrC = iATR(g_rows[p].sym, IMM_TF_CONF, SesFmm::g_atrN);
+         g_immM[p].hAtrP = iATR(g_rows[p].sym, IMM_TF_PRIM, SesFmm::g_atrN);
+         g_immM[p].hAtrC = iATR(g_rows[p].sym, IMM_TF_CONF, SesFmm::g_atrN);
         }
-      if(!g_fmmPair[p])
-         continue;
-      string sym = g_rows[p].sym;
-      double tmp[];
-      CopyClose(sym, SesFmm::g_tfPrim, 0, SesFmm::g_roc + 2, tmp);
-      if(SesFmm::g_useMTF)
-         CopyClose(sym, SesFmm::g_tfConf, 0, SesFmm::g_roc + 2, tmp);
-      g_fmmM[p].hAtrP = iATR(sym, SesFmm::g_tfPrim, SesFmm::g_atrN);
-      if(SesFmm::g_useMTF)
-         g_fmmM[p].hAtrC = iATR(sym, SesFmm::g_tfConf, SesFmm::g_atrN);
      }
    g_listsInit = true;
-   g_chkSince  = TimeLocal();
   }
 
 //+------------------------------------------------------------------+
-//| The lists, built here since 1.36 (until 1.35 read from the        |
-//| terminal global variables CurrencyStrengthMatrix and              |
-//| FxMomentumMatrix_H1 publish, so both had to run).                 |
-//| - CSM: CalculateStrength, then the list once it has stopped       |
-//|   loading (CSM publishes nothing while it loads).                 |
-//| - FMM: each pair's momentum, and FxMomentumMatrix.mqh's loading   |
-//|   rule: every pair found has momentum on H1 and H2, or 60 s have  |
-//|   passed.                                                         |
-//| A live list gets this build's time as its heartbeat, so           |
-//| ListsUpdatedSince still waits for the first build after a candle  |
-//| was seen closed, as it waited for CSM's / FMM's first update.     |
+//| The lists, built here since 1.36: CSM's CalculateStrength, then   |
+//| the list once it has stopped loading (CSM publishes nothing while |
+//| it loads). IMM's momentum and TODAY run for the index rows with   |
+//| IndexMomentumMatrix's loading rule (every index found has M15 and |
+//| H1 momentum, or 60 s). A live list gets this build's time as its  |
+//| heartbeat, so ListsUpdatedSince waits for the first build after a |
+//| candle was seen closed.                                           |
 //+------------------------------------------------------------------+
 void UpdateLists()
   {
@@ -1662,22 +1395,6 @@ void UpdateLists()
       GlobalVariableSet("CSM_SC_TIME", (double)now);
      }
 
-   int found = 0, ready = 0;
-   for(int p = 0; p < g_nRows; p++)
-     {
-      if(!g_fmmPair[p])
-         continue;
-      found++;
-      SesFmm::IMC_CalcMomentum(g_fmmM[p], g_rows[p].sym);
-      if(g_fmmM[p].primOk && (!SesFmm::g_useMTF || g_fmmM[p].confOk))
-         ready++;
-     }
-   bool complete = (ready >= found);
-   bool timedOut = (now - g_fmmInit >= FMM_LOAD_TIMEOUT);
-   g_fmmLive = !(found > 0 && (ready == 0 || (!complete && !timedOut)));
-   if(g_fmmLive)
-      g_fmmBeat = now;
-
    // 1.42: IMM's momentum for the index rows, with IndexMomentumMatrix's
    // loading rule (every index found has M15 and H1 momentum, or 60 s)
    int iFound = 0, iReady = 0;
@@ -1687,7 +1404,7 @@ void UpdateLists()
          continue;
       iFound++;
       ImmCalc(p);
-      if(g_fmmM[p].primOk && g_fmmM[p].confOk)
+      if(g_immM[p].primOk && g_immM[p].confOk)
          iReady++;
      }
    bool iTimedOut = (now - g_immInit >= IMM_LOAD_TIMEOUT);
@@ -1713,8 +1430,7 @@ void UpdateLists()
    for(int p = 0; p < g_nRows; p++)
      {
       g_rows[p].csm = (g_csmLive && g_csmIdx[p] >= 0) ? SesCsm::g_list[g_csmIdx[p]] : 0;
-      g_rows[p].fmm = g_fmmLive ? SesFmm::ListOf(g_fmmPair[p], g_fmmM[p]) : 0;
-      g_rows[p].imm = (g_immLive && g_rows[p].isIndex) ? SesFmm::ListOf(g_rows[p].ok, g_fmmM[p]) : 0;
+      g_rows[p].imm = (g_immLive && g_rows[p].isIndex) ? SesFmm::ListOf(g_rows[p].ok, g_immM[p]) : 0;
       g_rows[p].today = (g_rows[p].isIndex && g_rows[p].ct.state == ICT_OK) ? g_rows[p].ct.dir : 0;
      }
 
@@ -1723,198 +1439,23 @@ void UpdateLists()
    int  maxGap = MathMax(LIST_GRACE, 3 * MathMax(2, InpRescanSeconds));
    bool gap    = (g_lastRead > 0 && now - g_lastRead > maxGap);
    g_csmLost = g_csmLive ? 0 : ((g_csmLost > 0 && !gap) ? g_csmLost : now);
-   g_fmmLost = g_fmmLive ? 0 : ((g_fmmLost > 0 && !gap) ? g_fmmLost : now);
    g_immLost = g_immLive ? 0 : ((g_immLost > 0 && !gap) ? g_immLost : now);
    g_lastRead = now;
-
-   CheckLists(now);
-
-   // FXVolIndex's Today (1.28): FXV_TODAY, with the same heartbeat rule;
-   // since 1.29 also its finished hours and how far its bars go
-   datetime fxvBeat = ListBeat(GV_FXV);
-   g_fxvLive  = (fxvBeat > 0 && now - fxvBeat <= LIST_STALE);
-   g_fxvToday = g_fxvLive ? GvOr(GV_FXV + "TODAY", -1.0) : -1.0;
-   g_fxvUpto  = g_fxvLive ? (datetime)GvOr(GV_FXV + "UPTO", 0.0) : 0;
-   g_fxvHn    = g_fxvLive ? MathMax(0, MathMin(FXV_HOURS, (int)GvOr(GV_FXV + "HN", 0.0))) : 0;
-   for(int i = 0; i < g_fxvHn; i++)
-     {
-      g_fxvHour[i]   = GvOr(GV_FXV + "H" + IntegerToString(i), -1.0);
-      g_fxvHourAt[i] = (datetime)GvOr(GV_FXV + "HT" + IntegerToString(i), 0.0);
-     }
   }
 
 //+------------------------------------------------------------------+
 //| IMM's momentum for index row p (1.42): IndexMomentumCore's        |
 //| IMC_CalcMomentum through SesFmm, with explicit IMM timeframes     |
-//| M15 + H1 (matching FMM 1.17 since 1.60). The row's ATR handles    |
-//| are on M15 / H1 (InitLists).                                      |
+//| M15 + H1. The row's ATR handles are on M15 / H1 (InitLists).      |
 //+------------------------------------------------------------------+
 void ImmCalc(const int p)
   {
    ENUM_TIMEFRAMES prim = SesFmm::g_tfPrim, conf = SesFmm::g_tfConf;
    SesFmm::g_tfPrim = IMM_TF_PRIM;
    SesFmm::g_tfConf = IMM_TF_CONF;
-   SesFmm::IMC_CalcMomentum(g_fmmM[p], g_rows[p].sym);
+   SesFmm::IMC_CalcMomentum(g_immM[p], g_rows[p].sym);
    SesFmm::g_tfPrim = prim;
    SesFmm::g_tfConf = conf;
-  }
-
-//+------------------------------------------------------------------+
-//| InpListCheck (1.36): while CurrencyStrengthMatrix /               |
-//| FxMomentumMatrix_H1 still run in this terminal, compare the lists |
-//| they publish (CSM_L_*, FMMH1_L_*) with the built-in ones, when    |
-//| both were worked out in the same second. A difference goes to the |
-//| Experts log with the numbers behind it, once a pair per 10        |
-//| minutes; a count goes there every hour. Both use the forming H1   |
-//| bar, so a value right at the line can differ when a tick comes    |
-//| between the two.                                                  |
-//+------------------------------------------------------------------+
-void CheckLists(const datetime now)
-  {
-   if(!InpListCheck)
-      return;
-   for(int src = 0; src < 2; src++)
-     {
-      string prefix = (src == 0) ? GV_CSM : GV_FMM;
-      string who    = (src == 0) ? "CurrencyStrengthMatrix" : "FxMomentumMatrix_H1";
-      bool   live   = (src == 0) ? g_csmLive : g_fmmLive;
-      if(!live || ListBeat(prefix) != now)
-         continue;
-      if(!g_chkOn[src])
-        {
-         g_chkOn[src] = true;
-         PrintFormat("SmaEngulfScanner: %s runs in this terminal too: checking the built-in %s list against it",
-                     who, src == 0 ? "CSM" : "FMM");
-        }
-      bool differs = false;
-      for(int p = 0; p < g_nRows; p++)
-        {
-         if(g_csmIdx[p] < 0 || !GlobalVariableCheck(prefix + g_rows[p].name))
-            continue;                            // 1.40: an older CSM / FMM publishes no SGD / gold pairs (1.47: no XAGUSD; 1.53: no MXN pairs)
-         int theirs = ListValue(prefix, g_rows[p].name);
-         int ours   = (src == 0) ? g_rows[p].csm : g_rows[p].fmm;
-         if(theirs == ours)
-            continue;
-         differs = true;
-         int w = src * g_nRows + p;
-         if(now - g_chkWarned[w] < 600)
-            continue;
-         g_chkWarned[w] = now;
-         string why;
-         if(src == 0)
-            why = SesCsm::PairWhy(SesCsm::CSX_PairName(g_csmIdx[p]));
-         else
-            why = g_fmmM[p].primOk ? StringFormat("VALUE %+.3f, line %.1f", g_fmmM[p].value, SesFmm::InpMinValue)
-                                   : "no momentum yet";
-         PrintFormat("SmaEngulfScanner: list check: %s %s list built-in %+d, %s %+d (%s)",
-                     g_rows[p].name, src == 0 ? "CSM" : "FMM", ours, who, theirs, why);
-        }
-      g_chkN[src]++;
-      g_chkAll[src]++;
-      if(differs)
-        {
-         g_chkDiff[src]++;
-         g_chkAllDiff[src]++;
-        }
-     }
-   if(now - g_chkSince >= 3600)
-     {
-      if(g_chkN[0] + g_chkN[1] > 0)
-         PrintFormat("SmaEngulfScanner: list check, last hour: CSM %d comparisons, %d with a difference; FMM %d, %d",
-                     g_chkN[0], g_chkDiff[0], g_chkN[1], g_chkDiff[1]);
-      ArrayInitialize(g_chkN, 0);
-      ArrayInitialize(g_chkDiff, 0);
-      g_chkSince = now;
-     }
-  }
-
-//+------------------------------------------------------------------+
-// " List check: CSM 1200 comparisons, none differed; FMM not running."
-string CheckText()
-  {
-   if(!InpListCheck)
-      return("");
-   string s = " Check against the indicators since start-up:";
-   for(int src = 0; src < 2; src++)
-     {
-      string who = (src == 0) ? "CSM" : "FMM";
-      if(!g_chkOn[src])
-         s += StringFormat(" %s not running here, nothing to compare%s", who, src == 0 ? ";" : ".");
-      else
-         s += StringFormat(" %s %d comparisons, %s%s", who, g_chkAll[src],
-                           g_chkAllDiff[src] == 0 ? "none differed" : IntegerToString(g_chkAllDiff[src]) + " differed (Experts log)",
-                           src == 0 ? ";" : ".");
-     }
-   return(s);
-  }
-
-//+------------------------------------------------------------------+
-// a terminal global variable, or `none` if it doesn't exist
-double GvOr(const string name, const double none)
-  {
-   return(GlobalVariableCheck(name) ? GlobalVariableGet(name) : none);
-  }
-
-//+------------------------------------------------------------------+
-// the first of FXVolIndex's finished hours starting at `from` (GMT) or
-// later whose reading is InpVolAbove or less, 0 = none (1.29). The
-// hours come newest first, so the last one found is the earliest.
-datetime QuietHourSince(const datetime from)
-  {
-   datetime first = 0;
-   for(int i = 0; i < g_fxvHn; i++)
-      if(g_fxvHourAt[i] >= from && g_fxvHour[i] >= 0.0 && g_fxvHour[i] <= InpVolAbove)
-         first = g_fxvHourAt[i];
-   return(first);
-  }
-
-//+------------------------------------------------------------------+
-// busy day (1.28): FXVolIndex is live and its Today is above InpVolAbove,
-// and (1.29) no finished hour since `from` (the London part's end) read
-// InpVolAbove or less
-bool VolBusy(const datetime from)
-  {
-   return(g_fxvLive && g_fxvToday >= 0.0 && g_fxvToday > InpVolAbove && QuietHourSince(from) == 0);
-  }
-
-//+------------------------------------------------------------------+
-// FXVolIndex's figures for the info tooltip (1.29): Today and, in the
-// busy-day part, the finished hours since it began (PC clock)
-string VolTip()
-  {
-   if(g_fxvToday < 0.0)
-      return("; it has no reading yet.");
-   string   s   = StringFormat("; Today now %.2f", g_fxvToday);
-   datetime now = TimeGMT(), o, c, e;
-   if(!NextWindow(now, o, c, e) || now < c)
-      return(s + ".");
-   string hrs = "";
-   for(int i = g_fxvHn - 1; i >= 0; i--)                // oldest first
-      if(g_fxvHourAt[i] >= c && g_fxvHour[i] >= 0.0)
-         hrs += (hrs == "" ? "" : ", ") + TimeToString(PcTime(g_fxvHourAt[i]), TIME_MINUTES) + " " + DoubleToString(g_fxvHour[i], 2);
-   datetime q = QuietHourSince(c);
-   return(s + (hrs == "" ? "" : "; hours since, by their start: " + hrs)
-          + (q > 0 ? StringFormat("; the %s hour read %.2f or less, so they're off for today.",
-                                  TimeToString(PcTime(q), TIME_MINUTES), InpVolAbove) : "."));
-  }
-
-//+------------------------------------------------------------------+
-// a signal whose candle closed at server time `closeSrv` may be decided
-// (1.29): in the busy-day part, once FXVolIndex has read the bars up to
-// the hour its candle closed in, so an hour that just ended counts; it
-// recalculates 5 s into a bar. After FXV_WAIT s it goes ahead anyway.
-// Anywhere else at once.
-bool VolCaughtUp(const datetime closeSrv)
-  {
-   if(!InpAlertWindow || !InpBusyDays || !g_fxvLive)
-      return(true);
-   datetime now = TimeGMT(), o, c, e;
-   if(!NextWindow(now, o, c, e) || now < c)
-      return(true);
-   long off = (long)TimeTradeServer() - (long)TimeGMT();
-   off = (long)(MathRound(off / 900.0) * 900);          // the server's offset from GMT, whole quarter hours
-   long closeGmt = (long)closeSrv - off;
-   return((long)g_fxvUpto >= closeGmt - closeGmt % 3600 || (long)now - closeGmt > FXV_WAIT);
   }
 
 //+------------------------------------------------------------------+
@@ -1935,12 +1476,6 @@ int CsmState()
   }
 
 //+------------------------------------------------------------------+
-int FmmState()
-  {
-   return(ListState(g_fmmLive, g_fmmLost));
-  }
-
-//+------------------------------------------------------------------+
 int ImmState()
   {
    return(ListState(g_immLive, g_immLost));
@@ -1955,26 +1490,14 @@ string StateText(const int st)
   }
 
 //+------------------------------------------------------------------+
-// a list's heartbeat: the local time it was last updated, 0 = none
-datetime ListBeat(const string prefix)
-  {
-   string gv = prefix + "TIME";
-   if(!GlobalVariableCheck(gv))
-      return(0);
-   return((datetime)GlobalVariableGet(gv));
-  }
-
-//+------------------------------------------------------------------+
 // the live lists the mode uses were updated after t (1.14): a signal
-// waits for CSM's / FMM's first update after its candle was seen
-// closed, so a list that changes as the candle closes (a new H1 bar on
-// the hour) is the new one. Since 1.36 that update is the next scan's
-// build (UpdateLists), a second later in the first seconds of a minute
+// waits for CSM's first update after its candle was seen closed, so a
+// list that changes as the candle closes (a new H1 bar on the hour) is
+// the new one. Since 1.36 that update is the next scan's build
+// (UpdateLists), a second later in the first seconds of a minute
 bool ListsUpdatedSince(const datetime t)
   {
    if(UsesCsm() && g_csmLive && g_csmBeat <= t)
-      return(false);
-   if(UsesFmm() && g_fmmLive && g_fmmBeat <= t)
       return(false);
    if(g_hasIndex && g_immLive && g_immBeat <= t)     // 1.42: IMM's, for the index rows
       return(false);
@@ -1982,45 +1505,22 @@ bool ListsUpdatedSince(const datetime t)
   }
 
 //+------------------------------------------------------------------+
-int ListValue(const string prefix, const string name)
-  {
-   string gv = prefix + name;
-   if(!GlobalVariableCheck(gv))
-      return(0);
-   double v = GlobalVariableGet(gv);
-   return(v > 0.5 ? 1 : (v < -0.5 ? -1 : 0));
-  }
-
-//+------------------------------------------------------------------+
 bool UsesCsm()
   {
-   return(InpListSource == SRC_CSM || InpListSource == SRC_EITHER || InpListSource == SRC_BOTH);
-  }
-
-//+------------------------------------------------------------------+
-bool UsesFmm()
-  {
-   return(InpListSource == SRC_FMM || InpListSource == SRC_EITHER || InpListSource == SRC_BOTH);
+   return(InpListSource == SRC_CSM);
   }
 
 //+------------------------------------------------------------------+
 // a BUY (dir +1) / SELL (dir -1) on this pair may alert; an index (1.42)
-// when IMM's momentum points that way, whatever the CSM / FMM mode, and
+// when IMM's momentum points that way, whatever the CSM mode, and
 // (1.43) IMM's TODAY too: UP for a BUY, DOWN for a SELL
 bool Allowed(const int p, const int dir)
   {
    if(g_rows[p].isIndex)
       return(InpListSource == SRC_ALL || (g_immLive && g_rows[p].imm == dir && g_rows[p].today == dir));
-   bool c = g_csmLive && g_rows[p].csm == dir;
-   bool f = g_fmmLive && g_rows[p].fmm == dir;
-   switch(InpListSource)
-     {
-      case SRC_CSM:    return(c);
-      case SRC_FMM:    return(f);
-      case SRC_EITHER: return(c || f);
-      case SRC_BOTH:   return(c && f);
-      default:         return(true);
-     }
+   if(!UsesCsm())
+      return(true);
+   return(g_csmLive && g_rows[p].csm == dir);
   }
 
 //+------------------------------------------------------------------+
@@ -2039,45 +1539,23 @@ bool EligibleDir(const int p, const int dir)
   }
 
 //+------------------------------------------------------------------+
-// the mode has no list to go by: what it needs is off (Either: both), not
-// just waiting for an update
+// the mode has no list to go by: its list is off, not just waiting
 bool ListsPaused()
   {
-   bool c = (CsmState() == LIST_OFF);
-   bool f = (FmmState() == LIST_OFF);
-   switch(InpListSource)
-     {
-      case SRC_CSM:    return(c);
-      case SRC_FMM:    return(f);
-      case SRC_EITHER: return(c && f);
-      case SRC_BOTH:   return(c || f);
-      default:         return(false);
-     }
+   return(UsesCsm() && CsmState() == LIST_OFF);
   }
 
 //+------------------------------------------------------------------+
 string ModeText()
   {
-   switch(InpListSource)
-     {
-      case SRC_CSM:    return("CSM list");
-      case SRC_FMM:    return("FMM list");
-      case SRC_EITHER: return("CSM or FMM list");
-      case SRC_BOTH:   return("CSM and FMM lists");
-      default:         return("all pairs");
-     }
+   return(InpListSource == SRC_CSM ? "CSM list" : "all pairs");
   }
 
 //+------------------------------------------------------------------+
-// the lists the mode needs that aren't built yet, e.g. "FMM list" (1.36;
-// the indicators' names until 1.35)
+// the list the mode needs that isn't built yet, e.g. "CSM list"
 string MissingText()
   {
-   bool c = UsesCsm() && !g_csmLive;
-   bool f = UsesFmm() && !g_fmmLive;
-   if(c && f)
-      return("CSM and FMM lists");
-   return(c ? "CSM list" : (f ? "FMM list" : ""));
+   return((UsesCsm() && !g_csmLive) ? "CSM list" : "");
   }
 
 //+------------------------------------------------------------------+
@@ -2091,10 +1569,6 @@ string MissingText()
 //| in GMT: [day + start - London offset, day + end - London offset), |
 //| a day longer if the end comes first. Monday to Friday only        |
 //| (1.10): `day` is also the window's date in London.                |
-//| Busy days (1.28): [c, e) is open too while VolBusy(). e is        |
-//| InpNyClose - InpNyStopBefore in New York time with its daylight   |
-//| saving (15:00 New York, 19:00 / 20:00 GMT); e = c when it's off   |
-//| or the New York end comes first.                                  |
 //+------------------------------------------------------------------+
 void WindowOn(const datetime day, datetime &o, datetime &c, datetime &e)
   {
@@ -2103,12 +1577,6 @@ void WindowOn(const datetime day, datetime &o, datetime &c, datetime &e)
    if(c <= o)
       c += 86400;
    e = c;
-   if(InpBusyDays)
-     {
-      datetime ny = (datetime)((long)day + g_nyEndMin * 60 - ZoneOffsetSec(Z_NY, day));
-      if(ny > c)
-         e = ny;
-     }
   }
 
 //+------------------------------------------------------------------+
@@ -2133,9 +1601,9 @@ bool MondayOff()
   }
 
 //+------------------------------------------------------------------+
-// the window open at `now` (o <= now < e, its busy-day part included),
-// or else the next one; false if none in the next week. Windows never
-// overlap, so the first one still open at `now` is it.
+// the window open at `now` (o <= now < c), or else the next one; false
+// if none in the next week. Windows never overlap, so the first one
+// still open at `now` is it.
 bool NextWindow(const datetime now, datetime &o, datetime &c, datetime &e)
   {
    for(int k = -1; k <= 8; k++)
@@ -2152,7 +1620,7 @@ bool NextWindow(const datetime now, datetime &o, datetime &c, datetime &e)
 
 //+------------------------------------------------------------------+
 // alerts may go out now (with InpAlertWindow off: always, except on a
-// Monday that is off); in the busy-day part only while VolBusy() (1.28)
+// Monday that is off)
 bool InAlertWindow()
   {
    if(!InpAlertWindow)
@@ -2160,7 +1628,7 @@ bool InAlertWindow()
    datetime now = TimeGMT(), o, c, e;
    if(!NextWindow(now, o, c, e) || now < o)
       return(false);
-   return(now < c || VolBusy(c));
+   return(now < c);
   }
 
 //+------------------------------------------------------------------+
@@ -2288,15 +1756,13 @@ datetime PcTime(const datetime gmt)
   }
 
 //+------------------------------------------------------------------+
-// the current or next window on this PC's clock, e.g. "now Tue
-// 11:00-19:00, on busy days to 00:00"
+// the current or next window on this PC's clock, e.g. "now Tue 11:00-19:00"
 string WindowText()
   {
    datetime now = TimeGMT(), o, c, e;
    if(!NextWindow(now, o, c, e))
       return("none in the next week");
-   return((now >= o ? "now " : "next ") + CandleTime(PcTime(o)) + "-" + TimeToString(PcTime(c), TIME_MINUTES)
-          + (e > c ? ", on busy days to " + TimeToString(PcTime(e), TIME_MINUTES) : ""));
+   return((now >= o ? "now " : "next ") + CandleTime(PcTime(o)) + "-" + TimeToString(PcTime(c), TIME_MINUTES));
   }
 
 //+------------------------------------------------------------------+
@@ -2310,11 +1776,7 @@ string QuietTill(const datetime now, const datetime o)
 
 //+------------------------------------------------------------------+
 // the info line's window state, PC clock:
-// - inside the window: "alerts till 19:00 (busy: 00:00)", or "(no FXVolIndex)"
-// - after it, on a busy day (1.28): "busy day: alerts till 00:00"
-// - after it, on any other day: "not busy: quiet till 11:00", or
-//   "no FXVolIndex: ..." / "no vol reading: ..."; "cooled off: ..."
-//   once an hour since read at or below the level (1.29)
+// - inside the window: "alerts till 19:00"
 // - outside: "quiet till 11:00"
 string WindowState()
   {
@@ -2324,16 +1786,11 @@ string WindowState()
    if(now < o)
       return(QuietTill(now, o));
    if(now < c)
-      return("alerts till " + TimeToString(PcTime(c), TIME_MINUTES)
-             + (e > c ? (g_fxvLive ? " (busy: " + TimeToString(PcTime(e), TIME_MINUTES) + ")" : " (no FXVolIndex)") : ""));
-   if(VolBusy(c))
-      return("busy day: alerts till " + TimeToString(PcTime(e), TIME_MINUTES));
-   string why = !g_fxvLive ? "no FXVolIndex" : (g_fxvToday < 0.0 ? "no vol reading"
-                : (QuietHourSince(c) > 0 ? "cooled off" : "not busy"));
+      return("alerts till " + TimeToString(PcTime(c), TIME_MINUTES));
    datetime o2, c2, e2;
-   if(!NextWindow(e, o2, c2, e2))
-      return(why + ": quiet");
-   return(why + ": " + QuietTill(now, o2));
+   if(!NextWindow(c, o2, c2, e2))
+      return("quiet");
+   return(QuietTill(now, o2));
   }
 
 //+------------------------------------------------------------------+
@@ -2450,10 +1907,9 @@ void Scan()
                g_cells[k].seenTime = g_cells[k].sigTime;
                g_cells[k].seenAt   = TimeLocal();
               }
-            // once CSM / FMM have updated after the close (1.14), and on busy days
-            // FXVolIndex has read the hour it closed in (1.29): alert it if the
-            // lists allow it, and log the alert (1.20: alerts only)
-            if(ListsUpdatedSince(g_cells[k].seenAt) && VolCaughtUp(g_cells[k].sigTime + PeriodSeconds(g_tfs[t]))
+            // once CSM / IMM have updated after the close (1.14): alert it if
+            // the lists allow it, and log the alert (1.20: alerts only)
+            if(ListsUpdatedSince(g_cells[k].seenAt)
                && Notifies(p, g_cells[k])
                && CheckNew(p, t) == "alert" && InpLogSignals)
                LogAlert(p, t);
@@ -2493,9 +1949,7 @@ int BarsNeeded()
    int ind   = InpShowBars + InpMaxMiddle + MathMax(PB_ClearBars, HM_MinTrendBars) + 2;
    int tl    = InpShowBars + InpMaxMiddle + InpTlMaxBars + 3;   // 1.24: the line's start and the 2 candles before it
    int r2    = InpTrendR2Filter ? (InpShowBars + InpTrendR2Bars + 1) : 0;
-   int sw    = InpFilterSwingRoom ? (InpShowBars + InpSwingRoomBars + 1) : 0;
-   int bb    = InpFilterOuterBand ? (InpShowBars + InpOuterBandBars + InpMAPeriod) : 0;
-   return(MathMax(MathMax(MathMax(sma, sto), MathMax(atr, ind)), MathMax(MathMax(tl, r2), MathMax(sw, bb))));
+   return(MathMax(MathMax(MathMax(sma, sto), MathMax(atr, ind)), MathMax(tl, r2)));
   }
 
 //+------------------------------------------------------------------+
@@ -2754,11 +2208,6 @@ void EvalCell(const PairRow &pr, const ENUM_TIMEFRAMES tf, const MqlRates &r[], 
    c.sma     = sma[last];
    c.sto     = sto[last];
    c.r2      = (c.trend != 0) ? TrendR2At(r, last, c.trend, InpTrendR2Bars) : 0.0;
-   c.outerZ  = (c.trend != 0) ? OuterBandAt(r, sma, last, c.trend, InpOuterBandBars) : 0.0;
-   double emaLast = 0.0;
-   if(InpEmaFilter && c.trend != 0 && pr.emaOk)
-      EmaAt(pr, r[last].time + PeriodSeconds(tf), r[last].close, emaLast);
-   c.emaDist = (InpEmaFilter && c.trend != 0 && emaLast > 0.0) ? EmaClearAtr(r[last].close, emaLast, atr[last], c.trend) : 0.0;
    c.sigDir  = 0;
    c.sigAge  = 0;
    c.sigTime = 0;
@@ -2770,10 +2219,7 @@ void EvalCell(const PairRow &pr, const ENUM_TIMEFRAMES tf, const MqlRates &r[], 
    c.sigMid  = 0;
    c.sigEma  = 0.0;
    c.sigR2   = 0.0;
-   c.sigRoom = 0.0;
    c.sigRngAtr = 0.0;
-   c.sigOuterZ = 0.0;
-   c.sigEmaDist = 0.0;
    c.sigPx   = 0.0;
    c.sigHi   = 0.0;
    c.sigLo   = 0.0;
@@ -2790,7 +2236,7 @@ void EvalCell(const PairRow &pr, const ENUM_TIMEFRAMES tf, const MqlRates &r[], 
      {
       int    i = n - 1 - s;
       int    kind = 0, mid = 0;
-      double stoX = 0.0, emaX = 0.0, r2X = 0.0, roomX = 0.0, rngX = 0.0, ozX = 0.0, edX = 0.0;
+      double stoX = 0.0, emaX = 0.0, r2X = 0.0, rngX = 0.0;
       int    dir = SignalAt(r, sma, sto, pp, atr, i, PatternPip(pr, r[i].close), kind, mid, stoX);
       if(dir != 0 && InpPivotStop)
         {
@@ -2807,14 +2253,8 @@ void EvalCell(const PairRow &pr, const ENUM_TIMEFRAMES tf, const MqlRates &r[], 
          dir = 0;                            // closed on the wrong side of the M30 EMA 200
       if(dir != 0 && !TrendR2Ok(r, i, dir, r2X))
          dir = 0;                            // choppy / sideways price action (1.58)
-      if(dir != 0 && !SwingRoomOk(r, i, dir, roomX))
-         dir = 0;                            // not enough room to the recent swing (1.59)
       if(dir != 0 && !TriggerSizeOk(r, atr, i, rngX))
          dir = 0;                            // oversized trigger candle (1.59)
-      if(dir != 0 && !OuterBandOk(r, sma, i, dir, ozX))
-         dir = 0;                            // no prior outer-band push (1.59)
-      if(dir != 0 && !EmaClearOk(r[i].close, emaX, atr[i], dir, edX))
-         dir = 0;                            // too close to the M30 EMA 200 (1.59)
       if(dir != 0)
         {
          c.state   = CELL_SIGNAL;
@@ -2829,10 +2269,7 @@ void EvalCell(const PairRow &pr, const ENUM_TIMEFRAMES tf, const MqlRates &r[], 
          c.sigMid  = mid;
          c.sigEma  = emaX;
          c.sigR2   = r2X;
-         c.sigRoom = roomX;
          c.sigRngAtr = rngX;
-         c.sigOuterZ = ozX;
-         c.sigEmaDist = edX;
          c.sigPx   = r[i].close;
          c.sigHi   = r[i].high;
          c.sigLo   = r[i].low;
@@ -2847,12 +2284,10 @@ void EvalCell(const PairRow &pr, const ENUM_TIMEFRAMES tf, const MqlRates &r[], 
    // touch: everything but the trigger is in place (direction, SMA
    // touched, the stochastic beyond its level, price on the trade side
    // of the EMA), so a trigger closing on the forming candle would count
-   double stoNow = 0.0, emaNow = 0.0, r2Now = 0.0, ozNow = 0.0, edNow = 0.0;
+   double stoNow = 0.0, emaNow = 0.0, r2Now = 0.0;
    if(c.trend != 0 && !(InpPivotStop && pr.extHit)
       && EmaSideOk(pr, r[n - 1].time + PeriodSeconds(tf), r[n - 1].close, c.trend, emaNow)
       && TrendR2Ok(r, n - 1, c.trend, r2Now)
-      && OuterBandOk(r, sma, n - 1, c.trend, ozNow)
-      && EmaClearOk(r[n - 1].close, emaNow, atr[last], c.trend, edNow)
       && StochReached(sto, n - 1, c.trend, InpStochBars, stoNow))
       for(int s = 0; s < InpTouchBars; s++)
          if(Touched(r, sma, atr, n - 1 - s, c.trend))
@@ -3164,37 +2599,6 @@ bool TrendR2Ok(const MqlRates &r[], const int i, const int dir, double &r2Val)
   }
 
 //+------------------------------------------------------------------+
-//| Filter A (1.59): room from signal close to the recent swing      |
-//| high (BUY) / low (SELL) over `bars` prior candles, in stop       |
-//| distances (signal close -> low / high).                          |
-//+------------------------------------------------------------------+
-double SwingRoomAt(const MqlRates &r[], const int i, const int dir, const int bars)
-  {
-   if(dir == 0 || bars < 1 || i < bars)
-      return(0.0);
-   double stopDist = (dir > 0) ? (r[i].close - r[i].low) : (r[i].high - r[i].close);
-   if(stopDist <= 0.0)
-      return(0.0);
-   double ext = (dir > 0) ? r[i - 1].high : r[i - 1].low;
-   for(int k = i - bars; k < i; k++)
-      ext = (dir > 0) ? MathMax(ext, r[k].high) : MathMin(ext, r[k].low);
-   return(dir * (ext - r[i].close) / stopDist);
-  }
-
-//+------------------------------------------------------------------+
-// true when swing-room filter is off or room >= InpSwingRoomMinR
-bool SwingRoomOk(const MqlRates &r[], const int i, const int dir, double &roomR)
-  {
-   if(!InpFilterSwingRoom)
-     {
-      roomR = 0.0;
-      return(true);
-     }
-   roomR = SwingRoomAt(r, i, dir, InpSwingRoomBars);
-   return(roomR >= InpSwingRoomMinR - 1e-9);
-  }
-
-//+------------------------------------------------------------------+
 // Filter B (1.59): trigger candle high-low range in ATR(14)
 double TriggerSizeAtr(const MqlRates &r[], const double &atr[], const int i)
   {
@@ -3211,67 +2615,6 @@ bool TriggerSizeOk(const MqlRates &r[], const double &atr[], const int i, double
    if(!InpMaxTriggerFilter || atr[i] <= 0.0)
       return(true);
    return(rngAtr <= InpMaxTriggerAtr + 1e-9);
-  }
-
-//+------------------------------------------------------------------+
-//| Filter C (1.59): furthest excursion to the trend-side outer      |
-//| Bollinger Band (in SD) across the `bars` candles before bar i.   |
-//+------------------------------------------------------------------+
-double OuterBandAt(const MqlRates &r[], const double &sma[], const int i, const int dir, const int bars)
-  {
-   if(dir == 0 || bars < 1 || i - bars < InpMAPeriod - 1)
-      return(0.0);
-   double maxZ = 0.0;
-   for(int k = i - bars; k < i; k++)
-     {
-      if(sma[k] <= 0.0)
-         continue;
-      double sum = 0.0;
-      for(int j = k - InpMAPeriod + 1; j <= k; j++)
-         sum += (r[j].close - sma[k]) * (r[j].close - sma[k]);
-      double sd = MathSqrt(sum / InpMAPeriod);
-      if(sd <= 0.0)
-         continue;
-      double z = (dir > 0) ? (r[k].high - sma[k]) / sd : (sma[k] - r[k].low) / sd;
-      if(z > maxZ)
-         maxZ = z;
-     }
-   return(maxZ);
-  }
-
-//+------------------------------------------------------------------+
-// true when outer-band filter is off or prior push >= InpOuterBandDev
-bool OuterBandOk(const MqlRates &r[], const double &sma[], const int i, const int dir, double &maxZ)
-  {
-   if(!InpFilterOuterBand)
-     {
-      maxZ = 0.0;
-      return(true);
-     }
-   maxZ = OuterBandAt(r, sma, i, dir, InpOuterBandBars);
-   return(maxZ >= InpOuterBandDev - 1e-9);
-  }
-
-//+------------------------------------------------------------------+
-// Filter D (1.59): distance past the M30 EMA in entry-TF ATR(14)
-double EmaClearAtr(const double close, const double ema, const double atrVal, const int dir)
-  {
-   if(dir == 0 || ema <= 0.0 || atrVal <= 0.0)
-      return(0.0);
-   return(dir * (close - ema) / atrVal);
-  }
-
-//+------------------------------------------------------------------+
-// true when EMA clearance filter is off or distance >= InpEmaClearAtr
-bool EmaClearOk(const double close, const double ema, const double atrVal, const int dir, double &distAtr)
-  {
-   if(!InpEmaFilter || !InpFilterEmaClear || ema <= 0.0 || atrVal <= 0.0)
-     {
-      distAtr = 0.0;
-      return(true);
-     }
-   distAtr = EmaClearAtr(close, ema, atrVal, dir);
-   return(distAtr >= InpEmaClearAtr - 1e-9);
   }
 
 //+------------------------------------------------------------------+
@@ -3525,8 +2868,8 @@ double PairGap(const int p, bool &ok)
       return(0.0);
    if(g_rows[p].isIndex)
      {
-      ok = (g_immLive && g_fmmM[p].primOk);
-      return(ok ? g_fmmM[p].value : 0.0);
+      ok = (g_immLive && g_immM[p].primOk);
+      return(ok ? g_immM[p].value : 0.0);
      }
    if(!g_csmLive)
       return(0.0);
@@ -3558,7 +2901,7 @@ void RecordRecent(const int p, const int t)
    ra.tfName    = TfName(g_tfs[t]);
    ra.dir       = dir;
    ra.csmOk     = g_rows[p].isIndex ? (g_immLive && g_rows[p].today == dir) : (g_csmLive && g_rows[p].csm == dir);
-   ra.fmmOk     = g_rows[p].isIndex ? (g_immLive && g_rows[p].imm == dir)   : (g_fmmLive && g_rows[p].fmm == dir);
+   ra.immOk     = g_rows[p].isIndex && g_immLive && g_rows[p].imm == dir;
    ra.isIndex   = g_rows[p].isIndex;
    ra.r2        = g_cells[k].sigR2;
    ra.gap       = gOk ? gap : 0.0;
@@ -3665,7 +3008,7 @@ void LogAlert(const int p, const int t)
    int      dg   = g_rows[p].digits;
    int      dir  = g_cells[k].sigDir;
    datetime sent = TimeGMT();
-   bool     ix   = g_rows[p].isIndex;              // 1.42: csm 0, fmm = IMM's; list_mode "IMM + TODAY" (1.43; "IMM list" in 1.42)
+   bool     ix   = g_rows[p].isIndex;              // 1.42: csm 0, fmm column = IMM's; list_mode "IMM + TODAY" (1.43; "IMM list" in 1.42)
    string line = StringFormat("%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%.0f,%s,%s,%.1f,%s,%s,%s,%s\r\n",
                                    id, IsoTime(sent), IsoTime(TimeLocal()), IsoTime(btUtc),
                                    g_rows[p].name, g_rows[p].sym, TfName(g_tfs[t]), dir > 0 ? "BUY" : "SELL",
@@ -3674,7 +3017,7 @@ void LogAlert(const int p, const int t)
                                    DoubleToString(g_cells[k].sigLo, dg), g_cells[k].sigClose, DoubleToString(g_cells[k].sma, dg),
                                    InpEmaFilter ? DoubleToString(g_cells[k].sigEma, dg) : "", g_cells[k].sigSto,
                                    DoubleToString(g_cells[k].sigPP, dg), ix ? "0" : LogList(g_csmLive, g_rows[p].csm),
-                                   ix ? LogList(g_immLive, g_rows[p].imm) : LogList(g_fmmLive, g_rows[p].fmm),
+                                   ix ? LogList(g_immLive, g_rows[p].imm) : "0",
                                    ix ? "IMM + TODAY" : ModeText());
    int n = ArraySize(g_csv);
    if(ArrayResize(g_csv,n+1) != n+1)
@@ -4052,11 +3395,7 @@ string ListsShort(const int p, const int dir)
       return("");
    if(g_rows[p].isIndex)                       // 1.42; 1.43 with TODAY
       return(Allowed(p, dir) ? ", IMM+TODAY" : "");
-   bool c = g_csmLive && g_rows[p].csm == dir;
-   bool f = g_fmmLive && g_rows[p].fmm == dir;
-   if(c && f)
-      return(", CSM+FMM");
-   return(c ? ", CSM" : (f ? ", FMM" : ""));
+   return((g_csmLive && g_rows[p].csm == dir) ? ", CSM" : "");
   }
 
 //+------------------------------------------------------------------+
@@ -4085,13 +3424,8 @@ string ListsAgree(const int p, const int dir)
       return("");
    if(g_rows[p].isIndex)                       // 1.42: " | IMM up +0.62"; 1.43: ", TODAY UP"
       return(Allowed(p, dir)
-             ? StringFormat(" | IMM %s %+.2f, TODAY %s", dir > 0 ? "up" : "down", g_fmmM[p].value, dir > 0 ? "UP" : "DOWN") : "");
-   string s = "";
-   if(g_csmLive && g_rows[p].csm == dir)
-      s = (dir > 0) ? "CSM buy" : "CSM sell";
-   if(g_fmmLive && g_rows[p].fmm == dir)
-      s += (s == "" ? "" : ", ") + ((dir > 0) ? "FMM up" : "FMM down");
-   return(s == "" ? "" : " | " + s);
+             ? StringFormat(" | IMM %s %+.2f, TODAY %s", dir > 0 ? "up" : "down", g_immM[p].value, dir > 0 ? "UP" : "DOWN") : "");
+   return((g_csmLive && g_rows[p].csm == dir) ? ((dir > 0) ? " | CSM buy" : " | CSM sell") : "");
   }
 
 //+------------------------------------------------------------------+
@@ -4450,9 +3784,8 @@ void DrawPanel()
         }
 
    int    csmSt     = CsmState();
-   int    fmmSt     = FmmState();
    int    immSt     = ImmState();
-   bool   listsWarn = (UsesCsm() && csmSt == LIST_OFF) || (UsesFmm() && fmmSt == LIST_OFF) || ListsPaused();
+   bool   listsWarn = (UsesCsm() && csmSt == LIST_OFF) || ListsPaused();
    bool   pushWarn  = InpPush && g_pushState != PUSH_OK;
    bool   ledgerWarn = InpLedgerLink && g_ledgerState != LEDGER_OK;
 
@@ -4574,11 +3907,6 @@ void DrawPanel()
                  + "A candle that closes at the window's end still alerts, within "
                  + IntegerToString(InpAlertWithin > 0 ? InpAlertWithin : 15) + " s of its close (1.55). "
                  + "Outside it the grid still shows every signal, but there's no popup or push.";
-   if(InpAlertWindow && InpBusyDays)
-      infoTip += StringFormat(" Busy days: after that, alerts carry on until %d min before the New York close (%s New York) "
-                              "while FXVolIndex's Today is above %.2f, and stop for the day after the first full hour that reads "
-                              "%.2f or less", InpNyStopBefore, InpNyClose, InpVolAbove, InpVolAbove)
-                 + (!g_fxvLive ? "; FXVolIndex isn't running in this terminal, so they stop at the usual time." : VolTip());
    if(!InpMondays)
       infoTip += " On Mondays (London time) the grid still shows every signal, but nothing alerts or goes to the alert log, so Ledger doesn't record them.";
    if(InpLedgerLink)
@@ -4636,8 +3964,8 @@ void DrawPanel()
          bool hot  = (nowLoc - ra.timeLocal <= 300);
          color dc  = up ? (hot ? InpBuyColor : InpBuyOldColor) : (hot ? InpSellColor : InpSellOldColor);
          color rbg = Mix(cRecent, dc, hot ? 0.14 : 0.06);
-         string srcTag = ra.isIndex ? (ra.csmOk && ra.fmmOk ? "IMM+TODAY" : "IMM")
-                                    : (ra.csmOk && ra.fmmOk ? "C+F" : (ra.csmOk ? "C" : (ra.fmmOk ? "F" : "-")));
+         string srcTag = ra.isIndex ? (ra.csmOk && ra.immOk ? "IMM+TODAY" : "IMM")
+                                    : (ra.csmOk ? "C" : "-");
          string gapTag = ra.isIndex ? StringFormat("val %+.1f", ra.gap) : StringFormat("gap %+.1f", ra.gap);
          string tlTag  = (ra.tlState == TL_STRONG ? "+" : (ra.tlState == TL_WEAK ? "~" : ""));
          string line   = StringFormat("%s %s  %-7s %-4s %-5s  %s · R2 %.2f · %s",
@@ -4676,12 +4004,9 @@ void DrawPanel()
    CreateLabelEx(PREFIX + "h_c", x + CX(COL_CSM), y + 1, "C", InpInfoColor,
                  "CurrencyStrengthMatrix's POTENTIAL TRADES, built in"
                  + string(g_hasIndex ? "; on an index, IndexMomentumMatrix's TODAY" : ""), g_fsS, FONT_BOLD, ANCHOR_LEFT_UPPER, 2);
-   if(UsesFmm() || g_hasIndex)
-      CreateLabelEx(PREFIX + "h_f", x + CX(COL_FMM), y + 1, UsesFmm() ? "F" : "I", InpInfoColor,
-                    UsesFmm()
-                    ? ("FxMomentumMatrix_H1's UPTRENDS / DOWNTRENDS (M15+H1), built in"
-                       + string(g_hasIndex ? "; on an index, IndexMomentumMatrix's momentum" : ""))
-                    : "IndexMomentumMatrix (IMM) on indices & oil (FMM is off for FX)",
+   if(g_hasIndex)
+      CreateLabelEx(PREFIX + "h_f", x + CX(COL_FMM), y + 1, "I", InpInfoColor,
+                    "IndexMomentumMatrix (IMM) on indices & oil",
                     g_fsS, FONT_BOLD, ANCHOR_LEFT_UPPER, 2);
    CreateLabelEx(PREFIX + "h_g", x + CX(COL_GAP + 4.8), y + 1, "GAP", InpInfoColor,
                  "CSM strength spread (base minus quote); IMM momentum VALUE on indices & oil", g_fsS, FONT_BOLD, ANCHOR_RIGHT_UPPER, 2);
@@ -4770,11 +4095,7 @@ void DrawPanel()
          CreateLabelEx(slot + "c", x + CX(COL_CSM), ryText, ListMark(csmSt, g_rows[p].csm),
                        ListColor(csmSt, g_rows[p].csm), ListTip("CurrencyStrengthMatrix's POTENTIAL TRADES", csmSt, g_rows[p].csm, "buy", "sell"),
                        InpFontSize, FONT_NAME, ANCHOR_LEFT_UPPER, 2);
-         if(UsesFmm())
-            CreateLabelEx(slot + "f", x + CX(COL_FMM), ryText, ListMark(fmmSt, g_rows[p].fmm),
-                          ListColor(fmmSt, g_rows[p].fmm), ListTip("FxMomentumMatrix_H1", fmmSt, g_rows[p].fmm, "UPTRENDS", "DOWNTRENDS"),
-                          InpFontSize, FONT_NAME, ANCHOR_LEFT_UPPER, 2);
-         else if(ObjectFind(0, slot + "f") >= 0)
+         if(ObjectFind(0, slot + "f") >= 0)
             ObjectDelete(0, slot + "f");
         }
 
@@ -4837,7 +4158,7 @@ void DrawPanel()
       legendTip += "\x00B7: no setup. ";
    else
       legendTip += "\x25B2 / \x25BC / \x2500: direction up / down / none. ";
-   legendTip += "D: daily bias. C / F: CurrencyStrengthMatrix's / FxMomentumMatrix_H1's list, built in"
+   legendTip += "D: daily bias. C: CurrencyStrengthMatrix's list, built in"
                 + string(g_hasIndex ? "; on an index (after the pairs) C is IndexMomentumMatrix's TODAY and F its momentum" : "")
                 + ". GAP: CSM spread (IMM VALUE on indices). Grey: not on the lists (no alert).";
    CreateLabelEx(PREFIX + "legend", x, y, legend, InpInfoColor, legendTip, g_fsS, FONT_NAME, ANCHOR_LEFT_UPPER, 2);
@@ -5193,13 +4514,12 @@ string BiasTip(const PairRow &r)
 string ListsLine()
   {
    if(InpListSource == SRC_ALL)
-      return("Alerts: all pairs" + (InpTlOnly ? " + TL" : "") + " (CSM / FMM lists ignored)");
+      return("Alerts: all pairs" + (InpTlOnly ? " + TL" : "") + " (CSM list ignored)");
    int    e = EligibleCount();
    string s = "Eligible: " + (e < 0 ? "?" : IntegerToString(e)) + "/" + IntegerToString(g_nRows)
               + (g_hasIndex ? " symbols, " : " pairs, ")      // 1.42: with index rows
               + RuleShort() + (InpTlOnly ? " + TL" : "")
-              + "  |  CSM " + StateText(CsmState())
-              + "  |  FMM " + StateText(FmmState());
+              + "  |  CSM " + StateText(CsmState());
    if(g_hasIndex && ImmState() != LIST_LIVE)                  // 1.42: only while it isn't ready
       s += "  |  IMM " + StateText(ImmState());
    if(ListsPaused())
@@ -5211,14 +4531,7 @@ string ListsLine()
 // the list mode in a few words, for the lists line (1.39)
 string RuleShort()
   {
-   switch(InpListSource)
-     {
-      case SRC_CSM:    return("on the CSM list");
-      case SRC_FMM:    return("on the FMM list");
-      case SRC_EITHER: return("on either list");
-      case SRC_BOTH:   return("on both lists");
-     }
-   return("all pairs");
+   return(InpListSource == SRC_CSM ? "on the CSM list" : "all pairs");
   }
 
 //+------------------------------------------------------------------+
@@ -5263,16 +4576,16 @@ string ListsTip()
   {
    string tl = InpTlOnly ? " + TL: only signals whose pattern broke a trendline alert (\"Alert only when the pattern broke a trendline\")." : "";
    if(InpListSource == SRC_ALL)
-      return("Every pair alerts. Set \"Alert only for pairs listed by\" to use CurrencyStrengthMatrix's or FxMomentumMatrix_H1's list." + tl);
-   return(EligibleText() + "A BUY alerts only when the " + ModeText() + " has the pair as a buy / uptrend, a SELL as a sell / downtrend." + tl + " "
+      return("Every pair alerts. Set \"Alert only for pairs listed by\" to use CurrencyStrengthMatrix's list." + tl);
+   return(EligibleText() + "A BUY alerts only when the " + ModeText() + " has the pair as a buy, a SELL as a sell." + tl + " "
           "Pairs it rules out have grey names. "
           "Symbols that already hit R3/S3 today or are on the wrong side of " + EmaName() + " are excluded from Eligible. "
-          "The scanner builds both lists itself (1.36) with CurrencyStrengthMatrix's and FxMomentumMatrix_H1's own code "
-          "and default settings, so neither has to run. "
-          "ready = its H1 / H4 (CSM) or M15 / H1 (FMM) bars have loaded and the list is rebuilt every scan. "
+          "The scanner builds the list itself (1.36) with CurrencyStrengthMatrix's own code "
+          "and default settings, so it doesn't have to run. "
+          "ready = its H1 / H4 bars have loaded and the list is rebuilt every scan. "
           "loading = those bars are still loading: its alerts wait. "
           "off = still loading after a minute. "
-          "PAUSED = no list to go by, so no alerts." + IndexListText() + CheckText());
+          "PAUSED = no list to go by, so no alerts." + IndexListText());
   }
 
 //+------------------------------------------------------------------+
@@ -5347,9 +4660,9 @@ string ImmTip(const int p)
    int    st  = ImmState();
    if(st == LIST_WAIT)
       return(src + ": its data is loading (off after a minute)");
-   if(st == LIST_OFF || !g_fmmM[p].primOk)
+   if(st == LIST_OFF || !g_immM[p].primOk)
       return(src + ": not available, its data hasn't loaded");
-   string v = StringFormat("VALUE %+.2f", g_fmmM[p].value);
+   string v = StringFormat("VALUE %+.2f", g_immM[p].value);
    if(g_rows[p].imm > 0)
       return(src + ": up, " + v);
    if(g_rows[p].imm < 0)
@@ -5501,14 +4814,8 @@ string CellTip(const int p, const int t)
                            DoubleToString(g_cells[k].sigEma, g_rows[p].digits));
       if(InpTrendR2Filter)
          s += StringFormat(", trend R2 %.2f", g_cells[k].sigR2);
-      if(InpFilterSwingRoom)
-         s += StringFormat(", room %.2fR", g_cells[k].sigRoom);
       if(InpMaxTriggerFilter)
          s += StringFormat(", bar %.2fx ATR", g_cells[k].sigRngAtr);
-      if(InpFilterOuterBand)
-         s += StringFormat(", outer BB %.2f SD", g_cells[k].sigOuterZ);
-      if(InpEmaFilter && InpFilterEmaClear)
-         s += StringFormat(", EMA %.1f ATR", g_cells[k].sigEmaDist);
       s += ", " + (age == 0 ? "the last closed candle" : IntegerToString(age) + " candle" + (age == 1 ? "" : "s") + " ago")
            + ". " + TlTip(g_cells[k], g_rows[p].digits) + " Now " + now + ".";
       if(g_rows[p].isIndex)                     // 1.42
@@ -5546,16 +4853,6 @@ string CellTip(const int p, const int t)
       return(pre + "direction " + (g_cells[k].trend > 0 ? "BUY" : "SELL")
              + StringFormat(", but choppy (trend R2 %.2f, need %.2f): no %s now. Now ",
                             g_cells[k].r2, InpTrendR2Min, g_cells[k].trend > 0 ? "BUYs" : "SELLs")
-             + now + click);
-   if(InpEmaFilter && InpFilterEmaClear && g_rows[p].emaOk && g_cells[k].emaDist < InpEmaClearAtr - 1e-9)
-      return(pre + "direction " + (g_cells[k].trend > 0 ? "BUY" : "SELL")
-             + StringFormat(", but too close to %s (%.1f ATR, need %.1f): no %s now. Now ",
-                            EmaName(), g_cells[k].emaDist, InpEmaClearAtr, g_cells[k].trend > 0 ? "BUYs" : "SELLs")
-             + now + click);
-   if(InpFilterOuterBand && g_cells[k].outerZ < InpOuterBandDev - 1e-9)
-      return(pre + "direction " + (g_cells[k].trend > 0 ? "BUY" : "SELL")
-             + StringFormat(", but no outer-band push yet (%.2f SD, need %.1f): no %s now. Now ",
-                            g_cells[k].outerZ, InpOuterBandDev, g_cells[k].trend > 0 ? "BUYs" : "SELLs")
              + now + click);
    return(pre + "direction " + (g_cells[k].trend > 0 ? "BUY" : "SELL") + ", no setup. Now " + now + click);
   }

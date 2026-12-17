@@ -290,6 +290,15 @@ Versions match `#property version` in each `.mq5`.
 
 ## SmaEngulfScanner
 
+### 2.00 (2026-12-17)
+- **Clean architecture & bloat removal (−703 lines, 100% signal-identical to 1.77):**
+  - Removed `InpListCheck` external CSM/FMM cross-checker (~320 lines).
+  - Removed `FXVolIndex` / Busy Days extension (~200 lines, off since 1.35).
+  - Removed FX `SesFmm` list engine and ~80 unused FX FMM `iATR` handles (~220 lines; CSM-only for FX, IMM + Today kept intact for Indices & Oil).
+  - Removed disabled quality filters A (SwingRoom), C (OuterBand), and D (EmaClear) (~135 lines).
+  - Collapsed 4 template inputs into a single `InpTemplate = "SES Chart (clean)"` and trimmed the legacy header changelog.
+- **Explicitly kept intact:** byte-for-byte identical core signal engine (`M5, M6, M10, M12`, `R² >= 0.30`, `B <= 1.50 ATR`, Stoch 20/80 + 50-side, M30 EMA200 incremental, R3/S3 stop), **trendline break (`+` / `~`) detector**, `CSM_SC_*` & `SES_LT_*`/`SES_LD_*` globals for `SesChart`, and the exact 20-column Ledger CSV / heartbeat / push link.
+
 ### 1.71 (2026-12-16)
 - **Filters A, C, and D turned off by default (Galib's request):**
   - Renamed `InpSwingRoomFilter` → `InpFilterSwingRoom` (A: open room to recent swing), `InpOuterBandFilter` → `InpFilterOuterBand` (C: prior outer Bollinger Band push), and `InpEmaClearFilter` → `InpFilterEmaClear` (D: extra M30 EMA clearance) and changed all three defaults to `false`, so existing saved MT5 charts switch them off automatically.
