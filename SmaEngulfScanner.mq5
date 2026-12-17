@@ -60,18 +60,18 @@ input bool   InpExtraPairs   = true;          // Add the SGD pairs, gold, XAGUSD
 input bool   InpIndices      = true;          // Add IMM's indices (those the broker has), IMM's momentum and TODAY as their list
 input bool   InpOil          = true;          // Add oil, XTIUSD and XBRUSD (those the broker has), as index rows: 08:00 London-14:30 New York (1.50)
 input bool   InpIndexCashOnly = true;         // Indices alert only in their cash session (off = the pairs' alert hours; TODAY still needs cash hours)
-input double InpIndexPipPct  = 0.01;          // Indices: a pip for the candle rules' tolerances, % of the close (1.48; 0 = CandleSetups' pip)
-input bool   InpSortPairs    = true;          // Pairs in alphabetical order (off = in the order listed)
+const double InpIndexPipPct  = 0.01;          // Indices: a pip for the candle rules' tolerances, % of the close (1.48; 0 = CandleSetups' pip)
+const bool   InpSortPairs    = true;          // Pairs in alphabetical order (off = in the order listed)
 input string InpSymbolSuffix = "";            // Broker suffix, e.g. .a (common ones are found anyway)
 // renamed from InpPairSource in 1.61 so existing charts switch from Both to CSM only
 input ENUM_PAIR_SOURCE InpListSource = SRC_CSM;   // Alert only for pairs listed by
 
 input group "Timeframes"
-input bool  InpM1  = false;                // Scan M1
-input bool  InpM2  = false;                // Scan M2
-input bool  InpM3  = false;                // Scan M3
-input bool  InpM3Indices = false;          // Scan M3 on the indices only (1.44; off since 1.49; "Scan M3" does the pairs too)
-input bool  InpM4  = false;                // Scan M4
+const bool  InpM1  = false;                // Scan M1
+const bool  InpM2  = false;                // Scan M2
+const bool  InpM3  = false;                // Scan M3
+const bool  InpM3Indices = false;          // Scan M3 on the indices only (1.44; off since 1.49; "Scan M3" does the pairs too)
+const bool  InpM4  = false;                // Scan M4
 input bool  InpM5  = true;                 // Scan M5
 input bool  InpM6  = true;                 // Scan M6
 input bool  InpM10 = true;                 // Scan M10
@@ -79,138 +79,138 @@ input bool  InpM12 = true;                 // Scan M12
 input bool  InpScanM15 = false;            // Scan M15 (off by default since 1.65; renamed from InpM15 so saved charts switch)
 input bool  InpUseM20 = false;             // Scan M20 (off by default since 1.75; renamed from InpM20 so saved charts switch)
 input bool  InpScanM30 = false;            // Scan M30 (off by default since 1.64; renamed from InpM30 so saved charts switch)
-input bool  InpH1  = false;                // Scan H1
-input bool  InpH2  = false;                // Scan H2
-input bool  InpH3  = false;                // Scan H3
-input bool  InpH4  = false;                // Scan H4
-input bool  InpH6  = false;                // Scan H6
-input bool  InpH8  = false;                // Scan H8
-input bool  InpH12 = false;                // Scan H12
-input bool  InpD1  = false;                // Scan D1
-input bool  InpW1  = false;                // Scan W1
+const bool  InpH1  = false;                // Scan H1
+const bool  InpH2  = false;                // Scan H2
+const bool  InpH3  = false;                // Scan H3
+const bool  InpH4  = false;                // Scan H4
+const bool  InpH6  = false;                // Scan H6
+const bool  InpH8  = false;                // Scan H8
+const bool  InpH12 = false;                // Scan H12
+const bool  InpD1  = false;                // Scan D1
+const bool  InpW1  = false;                // Scan W1
 
-input group "Setup"
+//--- Setup
 // named InpDirRule until 1.25: the new name makes charts that saved Daily bias load Both
-input ENUM_DIR_RULE InpDirFrom = DIR_BOTH; // BUY / SELL direction from
-input int   InpMAPeriod       = 20;        // SMA period (on close)
-input int   InpSlopeBars      = 5;         // SMA slope rule: SMA higher / lower than N candles ago
-input int   InpTouchBars      = 3;         // Touch: the trigger candle or the N-1 before it reached the SMA
-input double InpTouchTolAtr   = 0.15;      // Touch counts within this many ATR(14) of the SMA (0 = must reach it)
-input bool  InpCloseTrendSide = true;      // Trigger candle must close on the trade side of the SMA
-input double InpCloseFib      = 78.6;      // Trigger must close at or beyond this fib % of its own range (0 = off)
-input int   InpShowBars       = 5;         // Keep BUY / SELL in the grid for N candles (1-10)
+const ENUM_DIR_RULE InpDirFrom = DIR_BOTH; // BUY / SELL direction from
+const int   InpMAPeriod       = 20;        // SMA period (on close)
+const int   InpSlopeBars      = 5;         // SMA slope rule: SMA higher / lower than N candles ago
+const int   InpTouchBars      = 3;         // Touch: the trigger candle or the N-1 before it reached the SMA
+const double InpTouchTolAtr   = 0.15;      // Touch counts within this many ATR(14) of the SMA (0 = must reach it)
+const bool  InpCloseTrendSide = true;      // Trigger candle must close on the trade side of the SMA
+const double InpCloseFib      = 78.6;      // Trigger must close at or beyond this fib % of its own range (0 = off)
+const int   InpShowBars       = 5;         // Keep BUY / SELL in the grid for N candles (1-10)
 
-input group "Stochastic filter (StochDivergence's blue Sto Main line)"
-input bool   InpStochFilter  = true;       // BUY only after the line reached the low level, SELL the high level
-input int    InpStochK       = 5;          // %K period (StochDivergence's KPeriod)
-input int    InpStochSlowing = 3;          // Slowing (StochDivergence's Slowing)
-input double InpStochHigh    = 80.0;       // SELL: the line at or above this (above until 1.32)
-input double InpStochLow     = 20.0;       // BUY: the line at or below this (below until 1.32)
-input int    InpStochBars    = 3;          // ... on the engulfing candle or the N-1 before it
-input bool   InpStochSigSide = true;       // ...and the signal candle's own line past the middle level (1.33)
-input double InpStochMid     = 50.0;       // Middle level: a SELL's signal candle above it, a BUY's below it
+//--- Stochastic filter (StochDivergence's blue Sto Main line)
+const bool   InpStochFilter  = true;       // BUY only after the line reached the low level, SELL the high level
+const int    InpStochK       = 5;          // %K period (StochDivergence's KPeriod)
+const int    InpStochSlowing = 3;          // Slowing (StochDivergence's Slowing)
+const double InpStochHigh    = 80.0;       // SELL: the line at or above this (above until 1.32)
+const double InpStochLow     = 20.0;       // BUY: the line at or below this (below until 1.32)
+const int    InpStochBars    = 3;          // ... on the engulfing candle or the N-1 before it
+const bool   InpStochSigSide = true;       // ...and the signal candle's own line past the middle level (1.33)
+const double InpStochMid     = 50.0;       // Middle level: a SELL's signal candle above it, a BUY's below it
 
-input group "Engulfing (CandleSetups 3.10's rule)"
-input EEngulfRule EngulfRule     = EB_RULE_TUNED;
-input bool   EB_SkipIfOutside    = false;    // No engulfing on a bar that is also an outside bar (CandleSetups: on)
-input double EB_CloseWithinXpct  = 40.0;
-input double EB_MinBodyPct       = 0.0;
-input double EB_MaxBodyPct       = 100.0;
-input int    EB_SizeRatioPct     = 100;
-input double EB_TolerancePips    = 2.0;
-input bool   EB_MustBreak        = false;    // Close beyond previous bar's high/low
-input bool   EB_PrevOppColor     = false;    // Previous bar must be opposite color (on in 1.18 only)
+//--- Engulfing (CandleSetups 3.10's rule)
+const EEngulfRule EngulfRule     = EB_RULE_TUNED;
+const bool   EB_SkipIfOutside    = false;    // No engulfing on a bar that is also an outside bar (CandleSetups: on)
+const double EB_CloseWithinXpct  = 40.0;
+const double EB_MinBodyPct       = 0.0;
+const double EB_MaxBodyPct       = 100.0;
+const int    EB_SizeRatioPct     = 100;
+const double EB_TolerancePips    = 2.0;
+const bool   EB_MustBreak        = false;    // Close beyond previous bar's high/low
+const bool   EB_PrevOppColor     = false;    // Previous bar must be opposite color (on in 1.18 only)
 
-input group "Outside bars (CandleSetups 3.10's rule)"
-input bool   InpOutsideTrigger   = false;    // Outside bars count as triggers too
-input EOutsideRule OutsideRule   = OB_RULE_TUNED;
-input double OB_CloseWithinXpct  = 40.0;
-input double OB_MinBodyPct       = 0.0;
-input double OB_MaxBodyPct       = 100.0;
+//--- Outside bars (CandleSetups 3.10's rule)
+const bool   InpOutsideTrigger   = false;    // Outside bars count as triggers too
+const EOutsideRule OutsideRule   = OB_RULE_TUNED;
+const double OB_CloseWithinXpct  = 40.0;
+const double OB_MinBodyPct       = 0.0;
+const double OB_MaxBodyPct       = 100.0;
 
-input group "Engulfing after indecision candles (CandleSetups' pin bars and hanging men)"
-input int    InpMaxMiddle        = 2;        // Up to this many pin bars / hanging men between the engulfed candle and the engulfing (0-2)
-input double PB_CloseWithinXpct  = 50.0;
-input double PB_MinOuterWickPct  = 50.0;
-input int    PB_ClearBars        = 5;        // Nose must clear this many prior bars
-input int    PB_ClearPips        = 0;        // ...by at least this many pips (CandleSetups: 10)
-input bool   PB_CheckColor       = false;    // Body color must match direction
-input double HM_CloseWithinXpct  = 50.0;
-input double HM_MinInnerWickPct  = 50.0;
-input int    HM_MinTrendBars     = 5;
-input double HM_TolerancePips    = 2.0;
+//--- Engulfing after indecision candles (CandleSetups' pin bars and hanging men)
+const int    InpMaxMiddle        = 2;        // Up to this many pin bars / hanging men between the engulfed candle and the engulfing (0-2)
+const double PB_CloseWithinXpct  = 50.0;
+const double PB_MinOuterWickPct  = 50.0;
+const int    PB_ClearBars        = 5;        // Nose must clear this many prior bars
+const int    PB_ClearPips        = 0;        // ...by at least this many pips (CandleSetups: 10)
+const bool   PB_CheckColor       = false;    // Body color must match direction
+const double HM_CloseWithinXpct  = 50.0;
+const double HM_MinInnerWickPct  = 50.0;
+const int    HM_MinTrendBars     = 5;
+const double HM_TolerancePips    = 2.0;
 
-input group "Bollinger rule"
-input bool   InpBandRule         = true;     // Invalid if the trigger touches the middle band and an outer band
-input double InpBandDev          = 2.0;      // Bollinger deviation (period = the SMA period)
+//--- Bollinger rule
+const bool   InpBandRule         = true;     // Invalid if the trigger touches the middle band and an outer band
+const double InpBandDev          = 2.0;      // Bollinger deviation (period = the SMA period)
 
-input group "Daily pivots"
-input bool   InpPivotStop        = true;     // No signals once the day's high reached R3 or its low S3 (DailyPivots' Fibonacci)
+//--- Daily pivots
+const bool   InpPivotStop        = true;     // No signals once the day's high reached R3 or its low S3 (DailyPivots' Fibonacci)
 
-input group "EMA filter"
-input bool            InpEmaFilter = true;       // BUY only if the trigger closes above the EMA, SELL only below it
-input int             InpEmaPeriod = 200;        // EMA period (MT5's Moving Average: Exponential, Close)
-input ENUM_TIMEFRAMES InpEmaTf     = PERIOD_M30; // EMA timeframe
+//--- EMA filter
+const bool            InpEmaFilter = true;       // BUY only if the trigger closes above the EMA, SELL only below it
+const int             InpEmaPeriod = 200;        // EMA period (MT5's Moving Average: Exponential, Close)
+const ENUM_TIMEFRAMES InpEmaTf     = PERIOD_M30; // EMA timeframe
 
 input group "Trend straightness filter (chop filter, 1.58)"
 input bool   InpTrendR2Filter = true;      // Filter out choppy / sideways price action (R^2 of closes in trade direction)
-input int    InpTrendR2Bars   = 30;        // Candles for the trend straightness line (R^2)
+const int    InpTrendR2Bars   = 30;        // Candles for the trend straightness line (R^2)
 input double InpTrendR2Min    = 0.30;      // Minimum R^2 in trade direction (0.00-1.00; higher = cleaner trend)
 
-input group "Trend quality filter"
+//--- Trend quality filter
 input bool   InpMaxTriggerFilter  = true;   // Skip oversized trigger candles (chasing a giant spike)
 input double InpMaxTriggerAtr     = 1.50;   // Maximum trigger candle range, in ATR(14)
 
-input group "Trendline break (the line against the trade, as Galib draws it)"
+//--- Trendline break (the line against the trade, as Galib draws it)
 input bool   InpTlOnly       = false;    // Alert only when the pattern broke a trendline (weak or strong)
-input int    InpTlMinBars    = 3;        // The line starts at least this many candles before the break
-input int    InpTlMaxBars    = 11;       // ...and at most this many
-input int    InpTlMaxPierce  = 2;        // Wicks that may go through the line before the break
-input double InpTlMinMoveAtr = 2.0;      // The move along the line is at least this many ATR(14)
-input double InpTlMinPastPct = 10.0;     // A break has at least this % of the candle's body past the line
-input double InpTlStrongPct  = 50.0;     // Strong: at least this % of the body past the line
-input double InpTlLargeBody  = 1.2;      // ...and a body this many times the average of the 5 candles before
+const int    InpTlMinBars    = 3;        // The line starts at least this many candles before the break
+const int    InpTlMaxBars    = 11;       // ...and at most this many
+const int    InpTlMaxPierce  = 2;        // Wicks that may go through the line before the break
+const double InpTlMinMoveAtr = 2.0;      // The move along the line is at least this many ATR(14)
+const double InpTlMinPastPct = 10.0;     // A break has at least this % of the candle's body past the line
+const double InpTlStrongPct  = 50.0;     // Strong: at least this % of the body past the line
+const double InpTlLargeBody  = 1.2;      // ...and a body this many times the average of the 5 candles before
 
 input group "Scanning & alerts"
-input int   InpRescanSeconds   = 5;        // Rescan every N seconds
+const int   InpRescanSeconds   = 5;        // Rescan every N seconds
 input bool  InpAlerts          = true;     // Popup alert on a new BUY / SELL
 input bool  InpPush            = true;     // Push to your phone (MT5 app; MetaQuotes ID in Tools > Options > Notifications)
-input bool  InpPrintToLog      = true;     // Print the signals to the Experts log when they change
+const bool  InpPrintToLog      = true;     // Print the signals to the Experts log when they change
 input bool  InpLogSignals      = true;     // Alert log: every alert to a CSV (Common\Files\SmaEngulfScanner\<server>_alerts.csv)
 input bool  InpLedgerLink      = true;     // Ledger link: a heartbeat for Ledger, and Ledger's status on the info line
 input bool   InpAlertWindow    = true;     // Alerts only Monday to Friday, around the London session (daylight saving followed)
 // "No alerts on Mondays" (InpNoMonday, on) in 1.25-1.33: the new name makes charts that saved it load Mondays on
 input bool   InpMondays        = true;     // Alerts on Mondays too (off: no popup, push or alert-log line on Mondays, so nothing reaches Ledger)
-input string InpLondonOpen     = "08:00";  // London open, London time
-input string InpLondonClose    = "16:00";  // London close, London time
+const string InpLondonOpen     = "08:00";  // London open, London time
+const string InpLondonClose    = "16:00";  // London close, London time
 // named InpStartBefore until 1.26: the new name makes charts that saved 120 load 60
-input int    InpStartMinutes   = 60;       // Start alerts this many minutes before the London open
-input int    InpStopBefore     = 60;       // ...and stop them this many minutes before the London close (no new trades then)
-input int    InpMxnStartMinutes = 0;       // USDMXN / EURMXN: start alerts this many minutes before the London open (1.54; 0 = at it)
-input int    InpAlertWithin    = 15;       // Alert only within N seconds of the candle close; expired signals are discarded (0 = no limit)
+const int    InpStartMinutes   = 60;       // Start alerts this many minutes before the London open
+const int    InpStopBefore     = 60;       // ...and stop them this many minutes before the London close (no new trades then)
+const int    InpMxnStartMinutes = 0;       // USDMXN / EURMXN: start alerts this many minutes before the London open (1.54; 0 = at it)
+const int    InpAlertWithin    = 15;       // Alert only within N seconds of the candle close; expired signals are discarded (0 = no limit)
 
 input group "Panel"
 input int   InpX            = 10;          // Panel X offset (pixels)
 input int   InpY            = 25;          // Panel Y offset (pixels)
 input int   InpFontSize     = 9;           // Font size
 input bool  InpEligibleOnly = true;        // Start in Eligible-only view (toggle in header)
-input bool  InpSmartSort    = true;        // Float active signals, touches & strongest gaps to top
-input color InpBgColor      = C'22,24,32'; // Background
-input color InpBorderColor  = C'70,70,90'; // Border
-input color InpAccentColor  = C'86,156,255'; // Accent (header bar & active view pill)
-input color InpHeaderColor  = clrGold;     // Header text
-input color InpInfoColor    = clrSilver;   // Info text
-input color InpPairColor    = C'226,229,237'; // Pair name
-input color InpBuyColor     = clrLime;     // BUY on the last closed candle
-input color InpBuyOldColor  = clrMediumSeaGreen; // BUY on an earlier candle
-input color InpSellColor    = clrTomato;   // SELL on the last closed candle
-input color InpSellOldColor = clrSalmon;   // SELL on an earlier candle
-input color InpTouchColor   = C'245,166,35'; // touch (at the SMA, no engulfing yet)
-input color InpUpColor      = C'70,140,95';  // Uptrend arrow
-input color InpDownColor    = C'170,85,85';  // Downtrend arrow
-input color InpDimColor     = C'105,105,120'; // No trend, not on the lists, loading
-input color InpTrackColor   = C'40,42,55'; // Scrollbar track
-input color InpThumbColor   = C'110,110,140'; // Scrollbar thumb
+const bool  InpSmartSort    = true;        // Float active signals, touches & strongest gaps to top
+const color InpBgColor      = C'22,24,32'; // Background
+const color InpBorderColor  = C'70,70,90'; // Border
+const color InpAccentColor  = C'86,156,255'; // Accent (header bar & active view pill)
+const color InpHeaderColor  = clrGold;     // Header text
+const color InpInfoColor    = clrSilver;   // Info text
+const color InpPairColor    = C'226,229,237'; // Pair name
+const color InpBuyColor     = clrLime;     // BUY on the last closed candle
+const color InpBuyOldColor  = clrMediumSeaGreen; // BUY on an earlier candle
+const color InpSellColor    = clrTomato;   // SELL on the last closed candle
+const color InpSellOldColor = clrSalmon;   // SELL on an earlier candle
+const color InpTouchColor   = C'245,166,35'; // touch (at the SMA, no engulfing yet)
+const color InpUpColor      = C'70,140,95';  // Uptrend arrow
+const color InpDownColor    = C'170,85,85';  // Downtrend arrow
+const color InpDimColor     = C'105,105,120'; // No trend, not on the lists, loading
+const color InpTrackColor   = C'40,42,55'; // Scrollbar track
+const color InpThumbColor   = C'110,110,140'; // Scrollbar thumb
 input string InpTemplate    = "SES Chart (clean)";                   // Click: template for charts opened from the grid ("" = none)
 
 #include <IndexSessions.mqh>       // Trim, Upper, SuffixOk (broker names, as FxMomentumMatrix)
