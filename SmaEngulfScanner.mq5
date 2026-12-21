@@ -15,8 +15,8 @@
 //|  Design notes: docs/SmaEngulfScanner.md.                         |
 //+------------------------------------------------------------------+
 #property copyright   "Galib"
-#property version     "2.02"
-#define   SES_VERSION   "2.02"   // keep equal to #property version: the heartbeat tells Ledger which copy runs
+#property version     "2.03"
+#define   SES_VERSION   "2.03"   // keep equal to #property version: the heartbeat tells Ledger which copy runs
 #property description "The 28 FX pairs, the SGD pairs, gold, silver, the MXN pairs and IMM's indices on the timeframes you pick: pullbacks to the SMA 20, then an engulfing or outside bar"
 #property description "in the daily bias' direction (CandleSetups' rules), with StochDivergence's blue line at or below 20 (BUY) /"
 #property description "at or above 80 (SELL), and below / above 50 on the signal candle. Alerts on a new one, optionally"
@@ -167,7 +167,7 @@ enum ENUM_PDH_FILTER
    PDH_BLOCK_1R    = 1,  // Skip if < 1R room to yesterday's high / low
    PDH_BEYOND_ONLY = 2   // Only beyond yesterday's high (BUY) / low (SELL)
   };
-input ENUM_PDH_FILTER InpPdhFilter = PDH_BEYOND_ONLY; // Yesterday high / low filter (2.02)
+input ENUM_PDH_FILTER InpPdhFilter = PDH_BLOCK_1R; // Yesterday high / low filter (2.03)
 
 //--- Trendline break (the line against the trade, as Galib draws it)
 input bool   InpTlOnly       = false;    // Alert only when the pattern broke a trendline (weak or strong)

@@ -290,6 +290,10 @@ Versions match `#property version` in each `.mq5`.
 
 ## SmaEngulfScanner
 
+### 2.03 (2026-12-21)
+- **Yesterday high / low filter default switched to `Skip if < 1R room to yesterday's high / low` (`PDH_BLOCK_1R`):**
+  - Full-year 2025 blind test across all 28 FX pairs showed that running straight into yesterday's high/low with `< 1R` room underperformed across every quarter, whereas inside-range setups with `>= 1R` of clean room outperformed breakouts in quiet/range-bound stretches (such as Q4 2025). `Only beyond yesterday's high / low` and `Off` remain available in the dropdown.
+
 ### 2.02 (2026-12-21)
 - **Yesterday high / low filter (`InpPdhFilter`, default: `Only beyond yesterday's high / low`):**
   - Default requires BUY signals to close above yesterday's daily high and SELL signals to close below yesterday's daily low (dropdown also offers `Skip if < 1R room to yesterday's high / low` and `Off`).
