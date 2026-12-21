@@ -290,6 +290,10 @@ Versions match `#property version` in each `.mq5`.
 
 ## SmaEngulfScanner
 
+### 2.04 (2026-12-21)
+- **Editable minimum room to yesterday's high / low (`InpPdhMinRoomR`, default `1.5` R):**
+  - Replaced the fixed `1.0R` threshold with a configurable input defaulting to `1.5R`, giving a `0.5R` breathing-room cushion for slightly late manual entries while keeping full-year performance intact (~3 fewer alerts/month).
+
 ### 2.03 (2026-12-21)
 - **Yesterday high / low filter default switched to `Skip if < 1R room to yesterday's high / low` (`PDH_BLOCK_1R`):**
   - Full-year 2025 blind test across all 28 FX pairs showed that running straight into yesterday's high/low with `< 1R` room underperformed across every quarter, whereas inside-range setups with `>= 1R` of clean room outperformed breakouts in quiet/range-bound stretches (such as Q4 2025). `Only beyond yesterday's high / low` and `Off` remain available in the dropdown.

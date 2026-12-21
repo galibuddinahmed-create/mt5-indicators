@@ -15,8 +15,8 @@
 //|  Design notes: docs/SmaEngulfScanner.md.                         |
 //+------------------------------------------------------------------+
 #property copyright   "Galib"
-#property version     "2.03"
-#define   SES_VERSION   "2.03"   // keep equal to #property version: the heartbeat tells Ledger which copy runs
+#property version     "2.04"
+#define   SES_VERSION   "2.04"   // keep equal to #property version: the heartbeat tells Ledger which copy runs
 #property description "The 28 FX pairs, the SGD pairs, gold, silver, the MXN pairs and IMM's indices on the timeframes you pick: pullbacks to the SMA 20, then an engulfing or outside bar"
 #property description "in the daily bias' direction (CandleSetups' rules), with StochDivergence's blue line at or below 20 (BUY) /"
 #property description "at or above 80 (SELL), and below / above 50 on the signal candle. Alerts on a new one, optionally"
@@ -164,10 +164,11 @@ input double InpMaxTriggerAtr     = 1.50;   // Maximum trigger candle range, in 
 enum ENUM_PDH_FILTER
   {
    PDH_OFF         = 0,  // Off
-   PDH_BLOCK_1R    = 1,  // Skip if < 1R room to yesterday's high / low
+   PDH_BLOCK_1R    = 1,  // Skip if not enough room to yesterday's high / low
    PDH_BEYOND_ONLY = 2   // Only beyond yesterday's high (BUY) / low (SELL)
   };
-input ENUM_PDH_FILTER InpPdhFilter = PDH_BLOCK_1R; // Yesterday high / low filter (2.03)
+input ENUM_PDH_FILTER InpPdhFilter   = PDH_BLOCK_1R; // Yesterday high / low filter (2.04)
+input double          InpPdhMinRoomR = 1.5;          // Minimum room to yesterday's high / low, in R (2.04)
 
 //--- Trendline break (the line against the trade, as Galib draws it)
 input bool   InpTlOnly       = false;    // Alert only when the pattern broke a trendline (weak or strong)
@@ -2652,7 +2653,7 @@ bool PrevDayHlOk(const MqlRates &r[], const double &pdh[], const double &pdl[], 
    if(risk <= 0.0)
       return(true);
    double roomR = dir * (lvl - r[i].close) / risk;
-   return(roomR < 0.0 || roomR >= 1.0 - 1e-9);
+   return(roomR < 0.0 || roomR >= InpPdhMinRoomR - 1e-9);
   }
 
 //+------------------------------------------------------------------+
