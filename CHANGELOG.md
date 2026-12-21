@@ -4,6 +4,9 @@ Versions match `#property version` in each `.mq5`.
 
 ## SesChart
 
+### 1.06 (2026-12-21)
+- **Yesterday's High (`PDH`) & Low (`PDL`) chart lines:** `SesChart` now draws yesterday's daily high and low as lavender dash-dot horizontal rays across today's session with right-side `PDH <price>` and `PDL <price>` labels (`InpShowPdhPdl = true`, `InpPdhPdlColor = C'215,150,255'`). Uses the D1 bar already loaded for Daily Pivots (zero extra overhead) and appears automatically on all charts opened from SES.
+
 ### 1.00 (2026-12-16)
 - **SmaEngulfScanner 1.75 (2026-12-16):** M20 scanning off by default (`InpUseM20 = false`, leaving `M5, M6, M10, M12`); tightened the dashboard legend and spread the active timeframe columns proportionally across the full panel width so there is no empty dead space on the right.
 - **Performance pass (2026-12-16):**

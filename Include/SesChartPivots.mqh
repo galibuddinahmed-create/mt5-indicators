@@ -36,6 +36,8 @@ bool                g_pvShowLabels  = true;
 bool                g_pvShowPrices  = true;
 bool                g_pvShowBias    = true;
 bool                g_pvShowYest    = true;
+bool                g_pvShowPdhPdl  = true;
+color               g_pvPdhPdlClr   = C'215,150,255';
 int                 g_pvFontSize    = 8;
 color               g_pvPPClr       = clrGold;
 color               g_pvRClr        = C'240,84,84';
@@ -75,7 +77,8 @@ void SchPvInit(const ENUM_SCH_PIVOT_MODE mode, const ENUM_SCH_PIVOT_VIEW view,
                const bool showPx, const bool showBias, const bool showYest,
                const int fontSz, const color ppClr, const color rClr,
                const color sClr, const bool showRound, const bool showHalf,
-               const double rnDist, const bool showRnBox, const bool showClose)
+               const double rnDist, const bool showRnBox, const bool showClose,
+               const bool showPdhPdl = true, const color pdhPdlClr = C'215,150,255')
   {
    g_pvMode       = mode;
    g_pvView       = view;
@@ -85,6 +88,8 @@ void SchPvInit(const ENUM_SCH_PIVOT_MODE mode, const ENUM_SCH_PIVOT_VIEW view,
    g_pvShowPrices = showPx;
    g_pvShowBias   = showBias;
    g_pvShowYest   = showYest;
+   g_pvShowPdhPdl = showPdhPdl;
+   g_pvPdhPdlClr  = pdhPdlClr;
    g_pvFontSize   = fontSz;
    g_pvPPClr      = ppClr;
    g_pvRClr       = rClr;
@@ -554,6 +559,36 @@ bool SchPvUpdate(const bool force = false)
                SchHideObj(tName);
            }
         }
+      // Yesterday's High (PDH) & Low (PDL) horizontal rays for today
+      if(g_pvShowPdhPdl && g_pvYestH > 0.0 && g_pvYestL > 0.0)
+        {
+         datetime t1 = d1[0].time;
+         datetime t2 = curBar + (datetime)(PeriodSeconds(_Period) * 3);
+         double pdhPx = NormalizeDouble(g_pvYestH, _Digits);
+         double pdlPx = NormalizeDouble(g_pvYestL, _Digits);
+         SchSetTrend("SCH_PV_PDH_L", t1, pdhPx, t2, pdhPx, g_pvPdhPdlClr, STYLE_DASHDOT, 1, true);
+         SchSetTrend("SCH_PV_PDL_L", t1, pdlPx, t2, pdlPx, g_pvPdhPdlClr, STYLE_DASHDOT, 1, true);
+         if(g_pvShowLabels)
+           {
+            string hTxt = g_pvShowPrices ? StringFormat(" PDH %s", DoubleToString(pdhPx, _Digits)) : " PDH";
+            string lTxt = g_pvShowPrices ? StringFormat(" PDL %s", DoubleToString(pdlPx, _Digits)) : " PDL";
+            SchSetText("SCH_PV_PDH_T", t2, pdhPx, hTxt, g_pvPdhPdlClr, g_pvFontSize, ANCHOR_LEFT_LOWER);
+            SchSetText("SCH_PV_PDL_T", t2, pdlPx, lTxt, g_pvPdhPdlClr, g_pvFontSize, ANCHOR_LEFT_LOWER);
+           }
+         else
+           {
+            SchHideObj("SCH_PV_PDH_T");
+            SchHideObj("SCH_PV_PDL_T");
+           }
+        }
+      else
+        {
+         SchHideObj("SCH_PV_PDH_L");
+         SchHideObj("SCH_PV_PDH_T");
+         SchHideObj("SCH_PV_PDL_L");
+         SchHideObj("SCH_PV_PDL_T");
+        }
+
       g_pvLastBar = curBar;
       SchPvDrawTopLeftUI();
       dirty = true;
@@ -571,6 +606,16 @@ bool SchPvUpdate(const bool force = false)
            {
             double px = ObjectGetDouble(0, tName, OBJPROP_PRICE, 0);
             ObjectMove(0, tName, 0, t2, px);
+           }
+        }
+      string pdNames[2] = {"SCH_PV_PDH_T", "SCH_PV_PDL_T"};
+      for(int k = 0; k < 2; k++)
+        {
+         if(ObjectFind(0, pdNames[k]) >= 0 &&
+            ObjectGetInteger(0, pdNames[k], OBJPROP_TIMEFRAMES) != OBJ_NO_PERIODS)
+           {
+            double px = ObjectGetDouble(0, pdNames[k], OBJPROP_PRICE, 0);
+            ObjectMove(0, pdNames[k], 0, t2, px);
            }
         }
       dirty = true;

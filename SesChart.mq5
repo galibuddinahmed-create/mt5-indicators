@@ -9,7 +9,7 @@
 //|  Display-only: zero signal math, zero alerts, zero CSV writes.   |
 //+------------------------------------------------------------------+
 #property copyright   "Galib"
-#property version     "1.05"
+#property version     "1.06"
 #property description "Unified fast SES chart overlay: Auto CSM/FMM/IMM panel + countdown + Daily Pivots + Round Numbers + 2-bar AlertStopLine."
 #property indicator_chart_window
 #property indicator_plots 0
@@ -41,6 +41,8 @@ input bool                InpShowLabels    = true;                // Show pivot 
 input bool                InpShowPrices    = true;                // Include prices on pivot labels
 input bool                InpShowBias      = true;                // Show daily bias (top-left)
 input bool                InpShowYesterday = true;                // Show yesterday H / L / C
+input bool                InpShowPdhPdl    = true;                // Draw yesterday's high (PDH) & low (PDL) lines
+input color               InpPdhPdlColor   = C'215,150,255';      // PDH / PDL line & label color
 input bool                InpShowRound     = true;                // Show round numbers (00 / 50)
 input bool                InpShowHalf      = true;                // Include 50 levels
 input double              InpRoundDist     = 0.0;                 // Override round step (0 = saved / auto)
@@ -75,7 +77,8 @@ int OnInit()
    SchPvInit(InpPivotMode, InpPivotView, InpPivotDays, InpShowLevel3,
              InpShowLabels, InpShowPrices, InpShowBias, InpShowYesterday,
              8, clrGold, C'240,84,84', C'38,208,124',
-             InpShowRound, InpShowHalf, InpRoundDist, InpShowRoundBox, InpShowCloseBtn);
+             InpShowRound, InpShowHalf, InpRoundDist, InpShowRoundBox, InpShowCloseBtn,
+             InpShowPdhPdl, InpPdhPdlColor);
    SchPnInit(InpPanelMode, InpPanelX, InpPanelY, InpPanelFont, InpMinSpread);
 
    g_booted   = false;
