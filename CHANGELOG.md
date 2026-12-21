@@ -290,6 +290,11 @@ Versions match `#property version` in each `.mq5`.
 
 ## SmaEngulfScanner
 
+### 2.02 (2026-12-21)
+- **Yesterday high / low filter (`InpPdhFilter`, default: `Only beyond yesterday's high / low`):**
+  - Default requires BUY signals to close above yesterday's daily high and SELL signals to close below yesterday's daily low (dropdown also offers `Skip if < 1R room to yesterday's high / low` and `Off`).
+  - Uses the D1 bars already in memory inside `EvalCell()` — zero extra data downloads or lag. Also applied to live `touch` display.
+
 ### 2.00 (2026-12-17)
 - **Clean architecture & bloat removal (−703 lines, 100% signal-identical to 1.77):**
   - Removed `InpListCheck` external CSM/FMM cross-checker (~320 lines).
