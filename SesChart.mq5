@@ -10,7 +10,7 @@
 //|  Display-only: zero signal math, zero alerts, zero CSV writes.   |
 //+------------------------------------------------------------------+
 #property copyright   "Galib"
-#property version     "2.01"
+#property version     "2.02"
 #property description "Clean native SES chart overlay: compact CSM/FMM/IMM & QuickLot cards + live countdown + Daily Pivots + Round Numbers + 2-bar AlertStopLine."
 #property indicator_chart_window
 #property indicator_plots 0

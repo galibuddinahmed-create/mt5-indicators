@@ -464,7 +464,7 @@ void SchPvDrawTopLeftUI(const bool syncRoundBox = false)
    string closeTxt = "\x00D7";
    string qlTxt    = qlOn ? "QuickLot \x25CF" : "QuickLot";
    int closeW = MathMax(btnH, (int)MathCeil(2.2 * cw) + SchS(4));
-   int qlW    = (int)MathCeil((StringLen(qlTxt) + 1.5) * cw) + SchS(8);
+   int qlW    = (int)MathCeil((MathMax(StringLen(qlTxt), 10) + 1.5) * cw) + SchS(8);
    int rnCapW = (int)MathCeil((StringLen(rnCap) + 0.5) * cw);
    int rnEdW  = (int)MathCeil((MathMax(StringLen(rnFmt), 7) + 1.5) * cw) + SchS(6);
 
@@ -1039,6 +1039,26 @@ bool SchPvUpdate(const bool force = false, const datetime curBarIn = 0, const da
 bool SchPvOnEvent(const int id, const string &sparam, const datetime curBar = 0,
                   const int chartW = 0, const int chartH = 0)
   {
+   if(id == CHARTEVENT_CUSTOM + 7702)
+     {
+      g_pvQlPendingTarget  = -1;
+      g_pvQlPendingUntilMs = 0;
+      if(SchPvSyncQlState(false, true))
+        {
+         SchPvDrawTopLeftUI(false);
+         return(true);
+        }
+      return(false);
+     }
+   if(id == CHARTEVENT_CLICK)
+     {
+      bool chg = false;
+      if(ObjectFind(0, "SCH_PV_CLOSE") >= 0 && ObjectGetInteger(0, "SCH_PV_CLOSE", OBJPROP_STATE) != 0)
+        { ObjectSetInteger(0, "SCH_PV_CLOSE", OBJPROP_STATE, false); chg = true; }
+      if(ObjectFind(0, "SCH_PV_QL") >= 0 && ObjectGetInteger(0, "SCH_PV_QL", OBJPROP_STATE) != 0)
+        { ObjectSetInteger(0, "SCH_PV_QL", OBJPROP_STATE, false); chg = true; }
+      return(chg);
+     }
    if(id == CHARTEVENT_OBJECT_CLICK && sparam == "SCH_PV_CLOSE")
      {
       ObjectSetInteger(0, "SCH_PV_CLOSE", OBJPROP_STATE, false);
@@ -1049,7 +1069,8 @@ bool SchPvOnEvent(const int id, const string &sparam, const datetime curBar = 0,
      {
       ObjectSetInteger(0, "SCH_PV_QL", OBJPROP_STATE, false);
       int st = -1;
-      int curUi = (g_pvQlPendingTarget >= 0) ? g_pvQlPendingTarget : g_pvQlState;
+      int curUi = (g_pvQlPendingTarget >= 0 && GetTickCount64() < g_pvQlPendingUntilMs)
+                  ? g_pvQlPendingTarget : -1;
       if(SchQlToggleOrAttach(g_pvQlX, g_pvQlY, curUi, st))
         {
          if(st >= 0)

@@ -4,6 +4,11 @@ Versions match `#property version` in each `.mq5`.
 
 ## SesChart
 
+### 2.02 (2026-12-23)
+- **Button reliability & QuickLot sync fixes (`SesChartCore`, `SesChartPivots`, `SesChartPanel`, `SesChart.mq5`):**
+  - **Instant QuickLot button sync & dead-click fix:** handles `7702` wake/sleep notifications from QuickLot immediately (0 ms lag) and stops overriding live `SCH_QL_STATE_` GV with stale `g_pvQlState` when no toggle is in flight.
+  - **Stable top-left card width & clean button Z-order:** reserves constant width for `QuickLot ●` so `×` and `QuickLot` never shift sideways on toggle; sets `OBJPROP_ZORDER = 0` on `back=true` labels (`SCH_PV_RL_*`, `SCH_CD_LBL`) so they never steal clicks from QuickLot buttons; syncs button `ZORDER`/`BACK` and clears sticky `OBJPROP_STATE` on `CHARTEVENT_CLICK`; fixes collapsed header border overlap (`hdH - 2`).
+
 ### 2.01 (2026-12-23)
 - **Audit fixes & simplifications (`#121`, `#122`):**
   - **Countdown idle throttle (`SesChartCountdown.mqh`):** keeps `00:00` warning color at `rem == 0` while gating the 1 Hz Y-poll bypass and `moved` check on `pollFast = (g_cdWarnSec > 0 && rem > 0 && rem <= g_cdWarnSec)` so weekends/stale feeds don't spin at 1 Hz.

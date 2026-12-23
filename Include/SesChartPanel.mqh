@@ -346,7 +346,7 @@ bool SchPnDraw(const int chartWIn, const string cdTxt, const color cdClr, const 
 
    // Strict back-to-front creation order: BG -> header strip -> accent -> divider -> labels -> buttons
    SchSetRect("SCH_PN_BG",    CORNER_LEFT_UPPER, xLeft, y0, cardW, cardH, SCH_CLR_BG, SCH_CLR_CARD_BD, 1);
-   SchSetRect("SCH_PN_HD_BG", CORNER_LEFT_UPPER, xLeft + 1, y0 + 1, cardW - 2, hdH - 1, SCH_CLR_HEADER, SCH_CLR_HEADER, 0);
+   SchSetRect("SCH_PN_HD_BG", CORNER_LEFT_UPPER, xLeft + 1, y0 + 1, cardW - 2, g_pnCollapsed ? (hdH - 2) : (hdH - 1), SCH_CLR_HEADER, SCH_CLR_HEADER, 0);
    SchSetRect("SCH_PN_ACC",   CORNER_LEFT_UPPER, xLeft, y0 + 1, accW, cardH - 2, SCH_CLR_ACCENT, SCH_CLR_ACCENT, 0);
    if(!g_pnCollapsed)
       SchSetRect("SCH_PN_DIV", CORNER_LEFT_UPPER, xLeft + accW, y0 + hdH, cardW - accW - 1, 1, SCH_CLR_DIV, SCH_CLR_DIV, 0);
@@ -585,6 +585,15 @@ bool SchPnUpdate(const bool force = false, const int chartWIn = 0)
 //+------------------------------------------------------------------+
 bool SchPnOnEvent(const int id, const string &sparam, const int chartWIn = 0)
   {
+   if(id == CHARTEVENT_CLICK)
+     {
+      bool chg = false;
+      if(ObjectFind(0, "SCH_PN_MODE") >= 0 && ObjectGetInteger(0, "SCH_PN_MODE", OBJPROP_STATE) != 0)
+        { ObjectSetInteger(0, "SCH_PN_MODE", OBJPROP_STATE, false); chg = true; }
+      if(ObjectFind(0, "SCH_PN_MIN") >= 0 && ObjectGetInteger(0, "SCH_PN_MIN", OBJPROP_STATE) != 0)
+        { ObjectSetInteger(0, "SCH_PN_MIN", OBJPROP_STATE, false); chg = true; }
+      return(chg);
+     }
    if(id == CHARTEVENT_CHART_CHANGE)
      {
       if(ObjectFind(0, "SCH_PN_MODE") >= 0 && ObjectGetInteger(0, "SCH_PN_MODE", OBJPROP_STATE) != 0)

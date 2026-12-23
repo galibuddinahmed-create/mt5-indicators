@@ -225,6 +225,7 @@ bool SchSetLabel(const string name, const ENUM_BASE_CORNER corner,
                  const bool back = false)
   {
    bool created = false;
+   long zorder = back ? 0 : 5;
    if(ObjectFind(0, name) < 0)
      {
       if(!ObjectCreate(0, name, OBJ_LABEL, 0, 0, 0))
@@ -233,7 +234,7 @@ bool SchSetLabel(const string name, const ENUM_BASE_CORNER corner,
       ObjectSetInteger(0, name, OBJPROP_SELECTED,   false);
       ObjectSetInteger(0, name, OBJPROP_HIDDEN,     true);
       ObjectSetInteger(0, name, OBJPROP_BACK,       back);
-      ObjectSetInteger(0, name, OBJPROP_ZORDER,     5);
+      ObjectSetInteger(0, name, OBJPROP_ZORDER,     zorder);
       ObjectSetInteger(0, name, OBJPROP_TIMEFRAMES, OBJ_ALL_PERIODS);
       ObjectSetInteger(0, name, OBJPROP_CORNER,     corner);
       ObjectSetInteger(0, name, OBJPROP_ANCHOR,     anchor);
@@ -248,6 +249,8 @@ bool SchSetLabel(const string name, const ENUM_BASE_CORNER corner,
          ObjectSetInteger(0, name, OBJPROP_TIMEFRAMES, OBJ_ALL_PERIODS);
       if(ObjectGetInteger(0, name, OBJPROP_BACK) != back)
          ObjectSetInteger(0, name, OBJPROP_BACK, back);
+      if(ObjectGetInteger(0, name, OBJPROP_ZORDER) != zorder)
+         ObjectSetInteger(0, name, OBJPROP_ZORDER, zorder);
       if(ObjectGetInteger(0, name, OBJPROP_CORNER) != corner)
          ObjectSetInteger(0, name, OBJPROP_CORNER, corner);
       if(ObjectGetInteger(0, name, OBJPROP_ANCHOR) != anchor)
@@ -301,6 +304,10 @@ bool SchSetButton(const string name, const ENUM_BASE_CORNER corner,
      {
       if(ObjectGetInteger(0, name, OBJPROP_TIMEFRAMES) != OBJ_ALL_PERIODS)
          ObjectSetInteger(0, name, OBJPROP_TIMEFRAMES, OBJ_ALL_PERIODS);
+      if(ObjectGetInteger(0, name, OBJPROP_BACK) != false)
+         ObjectSetInteger(0, name, OBJPROP_BACK, false);
+      if(ObjectGetInteger(0, name, OBJPROP_ZORDER) != 10)
+         ObjectSetInteger(0, name, OBJPROP_ZORDER, 10);
       if(ObjectGetInteger(0, name, OBJPROP_CORNER) != corner)
          ObjectSetInteger(0, name, OBJPROP_CORNER, corner);
       if(ObjectGetInteger(0, name, OBJPROP_FONTSIZE) != fontSize)
