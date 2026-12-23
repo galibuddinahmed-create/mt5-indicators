@@ -4,6 +4,11 @@ Versions match `#property version` in each `.mq5`.
 
 ## SesChart
 
+### 1.45 (2026-12-23)
+- **QuickLot 1.37 draggable lines & zero pre-warm flash:**
+  - Publishes `SCH_QL_POS_X_<ChartID>` / `SCH_QL_POS_Y_<ChartID>` temp GVs from `SchPvSetQlAnchor()` (cleaned up on remove/close/program) so QuickLot pre-warms at the exact wake anchor (or off-screen) instead of flashing above the Close panel.
+  - Handles custom event `7702` (`SchPvBringToFront()` + `SchPnBringToFront()`) so both opaque cards immediately re-stack on top of QuickLot's draggable `OBJPROP_BACK=false` lines after wake.
+
 ### 1.44 (2026-12-23)
 - **Flicker & lag elimination (`SesChartCore`, `SesChartPivots`, `SesChartPanel`, `QuickLot Panel 1.36`):**
   - **20× faster `CSchCanvas::DrawRoundedCard()` & zero-IPC `Init()` (`SesChartCore.mqh`):** runs SDF anti-aliasing *only* in the 4 `r×r` corner slices and shadow rim, filling straight interior/border/header/divider/accent bands with direct integer `uint` loops; short-circuits `Init()` against cached geometry/visibility/zorder/back/corner.

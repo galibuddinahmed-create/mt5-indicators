@@ -9,7 +9,7 @@
 //|  Display-only: zero signal math, zero alerts, zero CSV writes.   |
 //+------------------------------------------------------------------+
 #property copyright   "Galib"
-#property version     "1.44"
+#property version     "1.45"
 #property description "Unified fast SES chart overlay: CCanvas rounded CSM/FMM/IMM panel + countdown + Daily Pivots + Round Numbers + price pills + 2-bar AlertStopLine + QuickLot loader."
 #property indicator_chart_window
 #property indicator_plots 0
@@ -337,6 +337,14 @@ void OnChartEvent(const int id,
                   const double &dparam,
                   const string &sparam)
   {
+   if(id == CHARTEVENT_CUSTOM + 7702)
+     {
+      SchPvBringToFront();
+      SchPnBringToFront();
+      ChartRedraw(0);
+      return;
+     }
+
    if(id == CHARTEVENT_CHART_CHANGE)
      {
       g_chartW = (int)ChartGetInteger(0, CHART_WIDTH_IN_PIXELS, 0);

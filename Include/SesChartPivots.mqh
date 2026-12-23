@@ -159,14 +159,32 @@ bool SchPvIsZen()        { return(g_pvZen); }
 bool SchPvIsEditFocused(){ return(g_pvEditingRn); }
 
 //+------------------------------------------------------------------+
+string SchPvQlPosXGv() { return("SCH_QL_POS_X_" + IntegerToString(ChartID())); }
+string SchPvQlPosYGv() { return("SCH_QL_POS_Y_" + IntegerToString(ChartID())); }
+
+//+------------------------------------------------------------------+
 //| Let SesChart.mq5 re-anchor QuickLot (e.g. SchPnBottom() when the |
-//| panel is stacked below the card on narrow charts).               |
+//| panel is stacked below the card on narrow charts), and publish   |
+//| the anchor via temp GVs so QuickLot pre-warms at the exact spot. |
 //+------------------------------------------------------------------+
 void SchPvSetQlAnchor(const int x, const int y)
   {
    g_pvQlX         = x;
    g_pvQlY         = y;
    g_pvQlAnchorSet = true;
+
+   string gx = SchPvQlPosXGv();
+   string gy = SchPvQlPosYGv();
+   double dx = (double)x;
+   double dy = (double)y;
+   if(!GlobalVariableCheck(gx))
+      GlobalVariableTemp(gx);
+   if(GlobalVariableGet(gx) != dx)
+      GlobalVariableSet(gx, dx);
+   if(!GlobalVariableCheck(gy))
+      GlobalVariableTemp(gy);
+   if(GlobalVariableGet(gy) != dy)
+      GlobalVariableSet(gy, dy);
   }
 
 //+------------------------------------------------------------------+
@@ -226,6 +244,12 @@ void SchPvDeinit(const int reason = REASON_REMOVE)
       string n = SchPvZenGv();
       if(GlobalVariableCheck(n))
          GlobalVariableDel(n);
+      string gx = SchPvQlPosXGv();
+      if(GlobalVariableCheck(gx))
+         GlobalVariableDel(gx);
+      string gy = SchPvQlPosYGv();
+      if(GlobalVariableCheck(gy))
+         GlobalVariableDel(gy);
      }
   }
 
@@ -865,6 +889,22 @@ void SchPvDrawTopLeftUI(const bool syncRoundBox = false, const datetime curD1 = 
 
    if(SchQlShowedLoading() && !SchQlIsReloading())
       SchQlClearLoadingFlag();
+  }
+
+//+------------------------------------------------------------------+
+//| Recreate top-left card & native controls so they sit physically  |
+//| ON TOP of QuickLot's draggable OBJPROP_BACK=false lines.         |
+//+------------------------------------------------------------------+
+void SchPvBringToFront()
+  {
+   if(g_pvZen)
+      return;
+   g_pvEditingRn = false;
+   g_pvCard.Destroy();
+   ObjectDelete(0, "SCH_PV_CLOSE");
+   ObjectDelete(0, "SCH_PV_QL");
+   ObjectDelete(0, "SCH_PV_RN_ED");
+   SchPvDrawTopLeftUI(true, g_pvLastD1);
   }
 
 //+------------------------------------------------------------------+

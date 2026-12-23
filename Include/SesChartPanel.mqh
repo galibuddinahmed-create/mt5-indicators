@@ -1101,6 +1101,34 @@ void SchPnSetZen(const bool zen)
   }
 
 //+------------------------------------------------------------------+
+//| Recreate card & buttons so top-right card paints physically      |
+//| above foreground draggable lines (OBJPROP_BACK=false).           |
+//+------------------------------------------------------------------+
+void SchPnBringToFront()
+  {
+   if(g_pnZen || g_pnActiveMode == SCH_PANEL_NONE)
+      return;
+
+   g_pnCard.Destroy();
+   if(ObjectFind(0, "SCH_PN_MODE") >= 0)
+      ObjectDelete(0, "SCH_PN_MODE");
+   if(ObjectFind(0, "SCH_PN_MIN") >= 0)
+      ObjectDelete(0, "SCH_PN_MIN");
+   g_pnLastSig = "";
+   g_pnLastTip = "";
+
+   string cdTxt = (StringLen(g_pnLastCdTxt) > 0) ? g_pnLastCdTxt : SchCdText();
+   color  cdClr = (StringLen(g_pnLastCdTxt) > 0) ? g_pnLastCdClr : SchCdColor();
+   if(g_pnAnimActive)
+     {
+      g_pnAnimLastFrameMs = 0;
+      SchPnStepAnim();
+     }
+   else
+      SchPnRenderFrame(g_pnLastW, cdTxt, cdClr, 0, 0, true);
+  }
+
+//+------------------------------------------------------------------+
 bool SchPnOnEvent(const int id, const string &sparam, const int chartWIn = 0)
   {
    if(id == CHARTEVENT_CHART_CHANGE)
