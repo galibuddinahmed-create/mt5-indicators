@@ -9,7 +9,7 @@
 //|  Display-only: zero signal math, zero alerts, zero CSV writes.   |
 //+------------------------------------------------------------------+
 #property copyright   "Galib"
-#property version     "1.07"
+#property version     "1.08"
 #property description "Unified fast SES chart overlay: Auto CSM/FMM/IMM panel + countdown + Daily Pivots + Round Numbers + 2-bar AlertStopLine."
 #property indicator_chart_window
 #property indicator_plots 0
@@ -19,6 +19,7 @@
 #include <SesChartStopLine.mqh>
 #include <SesChartPivots.mqh>
 #include <SesChartPanel.mqh>
+#include <SesChartQuickLot.mqh>
 
 //--- Panel & Countdown
 input group "=== Panel & Countdown ==="
@@ -47,7 +48,8 @@ input bool                InpShowRound     = true;                // Show round 
 input bool                InpShowHalf      = true;                // Include 50 levels
 input double              InpRoundDist     = 0.0;                 // Override round step (0 = saved / auto)
 input bool                InpShowRoundBox  = true;                // Show round step edit box
-input bool                InpShowCloseBtn  = true;                // Show Close chart button
+input bool                InpShowCloseBtn    = true;                // Show Close chart button
+input bool                InpShowQuickLotBtn = true;                // Show QuickLot EA button below Close chart
 
 //--- Alert Stop Line (2-candle swing stop on SES alert candle only)
 input group "=== Alert Stop Line ==="
@@ -68,6 +70,7 @@ datetime g_lastBar0 = 0;
 int OnInit()
   {
    IndicatorSetString(INDICATOR_SHORTNAME, "SesChart");
+   SchQlCleanupTemp();
    SchDeleteAll();
 
    SchCdInit(InpCdNextToBar, InpCdOffset, InpCdWarnSec, 10, clrSilver, clrOrangeRed);
@@ -78,7 +81,7 @@ int OnInit()
              InpShowLabels, InpShowPrices, InpShowBias, InpShowYesterday,
              8, clrGold, C'240,84,84', C'38,208,124',
              InpShowRound, InpShowHalf, InpRoundDist, InpShowRoundBox, InpShowCloseBtn,
-             InpShowPdhPdl, InpPdhPdlColor);
+             InpShowPdhPdl, InpPdhPdlColor, InpShowQuickLotBtn);
    SchPnInit(InpPanelMode, InpPanelX, InpPanelY, InpPanelFont, InpMinSpread);
 
    g_booted   = false;

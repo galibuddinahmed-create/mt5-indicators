@@ -4,6 +4,12 @@ Versions match `#property version` in each `.mq5`.
 
 ## SesChart
 
+### 1.08 (2026-12-23)
+- **One-click `QuickLot` button below `Close chart` (`SesChartQuickLot.mqh`, `InpShowQuickLotBtn = true`):**
+  - Attaches `QuickLot Panel` (`Experts\QuickLot Panel\QuickLot Panel.ex5`, `expertmode=1`) to the current chart via a temporary template in `MQL5\Files\`, preserving all manual drawings, indicators, and saved settings.
+  - Positions QuickLot cleanly below `SesChart`'s top-left card (`DefaultPanelPositionX/Y`, `CORNER_LEFT_UPPER`) and keeps QuickLot's remembered risk/TP/commission defaults.
+  - Switches to a muted `QuickLot ✓` state when already attached (no-op on click), refuses to overwrite a different EA, and cleans up the temp `.tpl` automatically on reload.
+
 ### 1.07 (2026-12-23)
 - **Bug-fix pass across all `SesChart` modules:**
   - **Index/oil `Today` row fixed (`SesChartPanel.mqh`):** calls `UpdateServerOffset()` and `UpdateSession(g_pnSess, _Symbol)` before `ICT_Update(...)` so `Today` shows live opening-range + VWAP status instead of always `—`.

@@ -9,6 +9,7 @@
 
 #include <SesChartCore.mqh>
 #include <RoundNumberStep.mqh>
+#include <SesChartQuickLot.mqh>
 
 enum ENUM_SCH_PIVOT_MODE
   {
@@ -50,6 +51,7 @@ bool                g_pvShowHalf    = true;
 double              g_pvRoundDist   = 0.0;
 bool                g_pvShowRnBox   = true;
 bool                g_pvShowClose   = true;
+bool                g_pvShowQl      = true;
 bool                g_pvShowRnLbl   = true;
 color               g_pvRn00Clr     = C'0,170,255';
 color               g_pvRn50Clr     = C'0,110,170';
@@ -68,6 +70,9 @@ double   g_pvLastPMin   = 0.0;
 double   g_pvLastPMax   = 0.0;
 double   g_pvUserDist   = 0.0;
 int      g_pvRnCount    = 0;
+bool     g_pvQlOn       = false;
+int      g_pvQlX        = 10;
+int      g_pvQlY        = 96;
 
 const string SCH_PV_NAMES[7] = {"S3","S2","S1","PP","R1","R2","R3"};
 
@@ -78,7 +83,8 @@ void SchPvInit(const ENUM_SCH_PIVOT_MODE mode, const ENUM_SCH_PIVOT_VIEW view,
                const int fontSz, const color ppClr, const color rClr,
                const color sClr, const bool showRound, const bool showHalf,
                const double rnDist, const bool showRnBox, const bool showClose,
-               const bool showPdhPdl = true, const color pdhPdlClr = C'215,150,255')
+               const bool showPdhPdl = true, const color pdhPdlClr = C'215,150,255',
+               const bool showQl = true)
   {
    g_pvMode       = mode;
    g_pvView       = view;
@@ -99,6 +105,10 @@ void SchPvInit(const ENUM_SCH_PIVOT_MODE mode, const ENUM_SCH_PIVOT_VIEW view,
    g_pvRoundDist  = rnDist;
    g_pvShowRnBox  = showRnBox;
    g_pvShowClose  = showClose;
+   g_pvShowQl     = showQl;
+   g_pvQlOn       = false;
+   g_pvQlX        = 10;
+   g_pvQlY        = 96;
    g_pvLastD1     = 0;
    g_pvLastBar    = 0;
    g_pvLastPMin   = 0.0;
@@ -281,8 +291,11 @@ void SchPvDrawTopLeftUI(const bool syncRoundBox = false)
    bool hasYest  = (hasBias && g_pvShowYest && g_pvYestH > 0.0);
    bool hasRound = (g_pvShowRound && g_pvShowRnBox);
    bool hasClose = g_pvShowClose;
+   bool hasQl    = g_pvShowQl;
+   bool qlOn     = hasQl ? SchQlIsAttached() : false;
+   g_pvQlOn      = qlOn;
 
-   if(!hasBias && !hasRound && !hasClose)
+   if(!hasBias && !hasRound && !hasClose && !hasQl)
      {
       SchHideObj("SCH_PV_BG");
       SchHideObj("SCH_PV_ACC");
@@ -291,6 +304,7 @@ void SchPvDrawTopLeftUI(const bool syncRoundBox = false)
       SchHideObj("SCH_PV_RN_CAP");
       SchHideObj("SCH_PV_RN_ED");
       SchHideObj("SCH_PV_CLOSE");
+      SchHideObj("SCH_PV_QL");
       return;
      }
 
@@ -337,12 +351,15 @@ void SchPvDrawTopLeftUI(const bool syncRoundBox = false)
      }
 
    string closeTxt = "Close chart";
+   string qlTxt    = qlOn ? "QuickLot \x2713" : "QuickLot";
    int closeW = (int)MathCeil((StringLen(closeTxt) + 2) * cw) + 10;
+   int qlW    = (int)MathCeil((StringLen(qlTxt) + 2) * cw) + 10;
+   int btnW   = MathMax(closeW, qlW);
    int rnCapW = (int)MathCeil((StringLen(rnCap) + 1) * cw);
    int rnEdW  = (int)MathCeil((MathMax(StringLen(rnFmt), 7) + 2) * cw) + 8;
 
-   int wRow1 = (hasBias ? (int)MathCeil((StringLen(bTxt) + 1) * cw) : 0) + (hasClose ? closeW + 14 : 0);
-   int wRow2 = hasYest ? (int)MathCeil((StringLen(yTxt) + 1) * cw) : 0;
+   int wRow1 = (hasBias ? (int)MathCeil((StringLen(bTxt) + 1) * cw) : 0) + (hasClose ? btnW + 14 : 0);
+   int wRow2 = (hasYest ? (int)MathCeil((StringLen(yTxt) + 1) * cw) : 0) + (hasQl ? btnW + 14 : 0);
    int wRow3 = hasRound ? (rnCapW + 6 + rnEdW) : 0;
 
    int innerW = MathMax(wRow1, MathMax(wRow2, wRow3));
@@ -353,13 +370,15 @@ void SchPvDrawTopLeftUI(const bool syncRoundBox = false)
    if(hasBias || hasClose)
       yCur += MathMax(rowH, btnH) + 2;
    int yYest = yCur;
-   if(hasYest)
-      yCur += rowH;
+   if(hasYest || hasQl)
+      yCur += (hasQl ? MathMax(rowH, btnH) : rowH) + 2;
    int yRound = yCur;
    if(hasRound)
       yCur += btnH + 2;
 
    int cardH = (yCur - y0) + padY - 2;
+   g_pvQlX   = x0;
+   g_pvQlY   = y0 + cardH + 6;
 
    // Dark slate card + left bias accent stripe
    SchSetRect("SCH_PV_BG",  CORNER_LEFT_UPPER, x0, y0, cardW, cardH, SCH_CLR_BG, SCH_CLR_CARD_BD, 1);
@@ -374,17 +393,29 @@ void SchPvDrawTopLeftUI(const bool syncRoundBox = false)
       SchHideObj("SCH_PV_BIAS");
 
    if(hasClose)
-      SchSetButton("SCH_PV_CLOSE", CORNER_LEFT_UPPER, x0 + cardW - padX - closeW, yBias,
-                   closeW, btnH, closeTxt, SCH_CLR_TEXT, C'74,32,38', C'138,58,66',
+      SchSetButton("SCH_PV_CLOSE", CORNER_LEFT_UPPER, x0 + cardW - padX - btnW, yBias,
+                   btnW, btnH, closeTxt, SCH_CLR_TEXT, C'74,32,38', C'138,58,66',
                    g_pvFontSize, "Consolas", "Close this chart");
    else
       SchHideObj("SCH_PV_CLOSE");
 
    if(hasYest)
-      SchSetLabel("SCH_PV_YEST", CORNER_LEFT_UPPER, ANCHOR_LEFT_UPPER, ix, yYest,
+      SchSetLabel("SCH_PV_YEST", CORNER_LEFT_UPPER, ANCHOR_LEFT_UPPER, ix, yYest + (hasQl ? 3 : 0),
                   yTxt, SCH_CLR_MUTED, g_pvFontSize, "Consolas");
    else
       SchHideObj("SCH_PV_YEST");
+
+   if(hasQl)
+      SchSetButton("SCH_PV_QL", CORNER_LEFT_UPPER, x0 + cardW - padX - btnW, yYest,
+                   btnW, btnH, qlTxt,
+                   qlOn ? SCH_CLR_DIM : SCH_CLR_TEXT,
+                   qlOn ? SCH_CLR_BTN_BG : C'28,44,68',
+                   qlOn ? SCH_CLR_DIV : C'70,118,186',
+                   g_pvFontSize, "Consolas",
+                   qlOn ? "QuickLot Panel is already attached to this chart"
+                        : "Load QuickLot Panel EA on this chart (keeps drawings & indicators)");
+   else
+      SchHideObj("SCH_PV_QL");
 
    if(hasRound)
      {
@@ -655,6 +686,13 @@ bool SchPvUpdate(const bool force = false)
         }
      }
 
+   // Update QuickLot button state if EA was attached or removed externally
+   if(g_pvShowQl && SchQlIsAttached() != g_pvQlOn)
+     {
+      SchPvDrawTopLeftUI(false);
+      dirty = true;
+     }
+
    if(SchPvDrawRoundNumbers(force))
       dirty = true;
 
@@ -668,6 +706,14 @@ bool SchPvOnEvent(const int id, const string &sparam)
      {
       ObjectSetInteger(0, "SCH_PV_CLOSE", OBJPROP_STATE, false);
       ChartClose(0);
+      return(true);
+     }
+   if(id == CHARTEVENT_OBJECT_CLICK && sparam == "SCH_PV_QL")
+     {
+      ObjectSetInteger(0, "SCH_PV_QL", OBJPROP_STATE, false);
+      if(SchQlIsAttached())
+         return(true);
+      SchQlAttach(g_pvQlX, g_pvQlY);
       return(true);
      }
    if(id == CHARTEVENT_OBJECT_ENDEDIT && sparam == "SCH_PV_RN_ED")
