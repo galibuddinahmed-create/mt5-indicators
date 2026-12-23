@@ -479,16 +479,28 @@ bool SchQlAttach(const int panelX, const int panelY)
 
 //+------------------------------------------------------------------+
 //| Instant toggle when QuickLot is pre-attached in standby mode;    |
-//| falls back to save -> patch -> apply template for legacy charts. |
+//| passes explicit target state ("1"/"0") so double-clicks never    |
+//| invert; verifies EA is attached so stale GVs never trap clicks.  |
 //+------------------------------------------------------------------+
-bool SchQlToggleOrAttach(const int panelX, const int panelY, int &newStateOut)
+bool SchQlToggleOrAttach(const int panelX, const int panelY, const int currentUiState, int &newStateOut)
   {
    newStateOut = SchQlState();
    if(newStateOut >= 0)
      {
-      newStateOut = (newStateOut == 1) ? 0 : 1;
-      EventChartCustom(0, SCH_QL_EVENT_ID, panelX, (double)panelY, "");
-      return(true);
+      if(!SchQlIsAttached())
+        {
+         // Orphaned GV from a crashed/removed EA: clear and fall through to attach.
+         GlobalVariableDel(SchQlGvName());
+         newStateOut = -1;
+        }
+      else
+        {
+         int baseState = (currentUiState >= 0) ? currentUiState : newStateOut;
+         int target = (baseState == 1) ? 0 : 1;
+         newStateOut = target;
+         EventChartCustom(0, SCH_QL_EVENT_ID, panelX, (double)panelY, (target == 1) ? "1" : "0");
+         return(true);
+        }
      }
    if(SchQlIsAttached() || SchQlIsReloading())
       return(false);

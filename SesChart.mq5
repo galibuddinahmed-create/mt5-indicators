@@ -9,7 +9,7 @@
 //|  Display-only: zero signal math, zero alerts, zero CSV writes.   |
 //+------------------------------------------------------------------+
 #property copyright   "Galib"
-#property version     "1.31"
+#property version     "1.32"
 #property description "Unified fast SES chart overlay: Auto CSM/FMM/IMM panel + countdown + Daily Pivots + Round Numbers + 2-bar AlertStopLine + QuickLot loader."
 #property indicator_chart_window
 #property indicator_plots 0
@@ -78,31 +78,36 @@ bool SchApplyScaleFix()
   {
    if(!InpScaleFix || g_scaleFixDone)
       return(false);
-   if(ChartGetInteger(0, CHART_SCALEFIX, 0) != 0)
+   if(ChartGetInteger(0, CHART_SCALEFIX, 0) != 0 || ChartGetInteger(0, CHART_SCALEFIX_11, 0) != 0)
      {
       g_scaleFixDone = true;
       return(false);
      }
+   int visBars = (int)ChartGetInteger(0, CHART_VISIBLE_BARS, 0);
+   if(visBars < 5)
+      return(false);
    double pMin = ChartGetDouble(0, CHART_PRICE_MIN, 0);
    double pMax = ChartGetDouble(0, CHART_PRICE_MAX, 0);
    if(pMax <= pMin || (pMax - pMin) <= _Point)
       return(false);
 
    int firstVis = (int)ChartGetInteger(0, CHART_FIRST_VISIBLE_BAR, 0);
-   int visBars  = (int)ChartGetInteger(0, CHART_VISIBLE_BARS, 0);
    int refBar   = MathMax(0, firstVis - visBars / 2);
    double px    = iClose(_Symbol, _Period, refBar);
    if(px <= 0.0)
       return(false);
    double span = pMax - pMin;
-   if(px < pMin - span || px > pMax + span)
+   if(px < pMin - span * 0.1 || px > pMax + span * 0.1)
       return(false);
 
-   ChartSetDouble(0, CHART_FIXED_MIN, pMin);
-   ChartSetDouble(0, CHART_FIXED_MAX, pMax);
-   ChartSetInteger(0, CHART_SCALEFIX, true);
-   g_scaleFixDone = true;
-   return(true);
+   if(ChartSetDouble(0, CHART_FIXED_MIN, pMin) &&
+      ChartSetDouble(0, CHART_FIXED_MAX, pMax) &&
+      ChartSetInteger(0, CHART_SCALEFIX, true))
+     {
+      g_scaleFixDone = true;
+      return(true);
+     }
+   return(false);
   }
 
 //+------------------------------------------------------------------+
@@ -133,13 +138,11 @@ int OnInit()
    SchPvUpdate(true, curBar0, curD1, g_chartW, g_chartH);
    SchCdUpdate(curBar0, g_chartW, g_chartH, true);
    SchPnUpdate(true, g_chartW);
-   ChartRedraw(0);
-
    g_booted       = true;
    g_scaleFixDone = false;
    g_lastBar0     = curBar0;
-   if(SchApplyScaleFix())
-      ChartRedraw(0);
+   SchApplyScaleFix();
+   ChartRedraw(0);
    EventSetTimer(1);
    return(INIT_SUCCEEDED);
   }

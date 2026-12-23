@@ -260,7 +260,7 @@ bool SchPnDraw(const int chartWIn, const string cdTxt, const color cdClr, const 
    int minW   = (int)MathCeil(3 * cw) + 6;
    string hd  = _Symbol + " " + SchTfName(_Period);
    int hdTxtW = (int)MathCeil((StringLen(hd) + 1) * cw);
-   int cdTxtW = (int)MathCeil((MathMax(StringLen(cdTxt), 5) + 1) * cw);
+   int cdTxtW = (int)MathCeil((MathMax(StringLen(cdTxt), 8) + 1) * cw);
 
    int minHeadW = hdTxtW + 12 + cdTxtW + 10 + modeW + 6 + minW;
    int maxBodyW = 0;

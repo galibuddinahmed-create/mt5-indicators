@@ -100,13 +100,21 @@ datetime g_pvAutoStepD1  = 0;
 double   g_pvAutoStep    = 0.0;
 
 // Cached QuickLot state & top-left card geometry
-int      g_pvQlState     = -1; // -1 = legacy (no standby GV), 0 = sleeping, 1 = active
-bool     g_pvQlOn        = false;
-datetime g_pvQlCheckedAt = 0;
-int      g_pvQlX         = 10;
-int      g_pvQlY         = 112;
-int      g_pvCardRight   = 367;
-int      g_pvCardBottom  = 106;
+int      g_pvQlState          = -1; // -1 = legacy (no standby GV), 0 = sleeping, 1 = active
+bool     g_pvQlOn             = false;
+datetime g_pvQlCheckedAt      = 0;
+datetime g_pvQlEaVerifyAt     = 0;
+int      g_pvQlPendingTarget  = -1;
+ulong    g_pvQlPendingUntilMs = 0;
+bool     g_pvStepSynced       = false;
+string   g_pvLastRlSig        = "";
+double   g_pvLastRlPMin       = 0.0;
+double   g_pvLastRlPMax       = 0.0;
+int      g_pvLastRlFirstVis   = -1;
+int      g_pvQlX              = 10;
+int      g_pvQlY              = 112;
+int      g_pvCardRight        = 367;
+int      g_pvCardBottom       = 106;
 
 const string SCH_PV_NAMES[7] = {"S3","S2","S1","PP","R1","R2","R3"};
 const int    SCH_PV_PRIOS[7] = {60, 70, 80, 100, 80, 70, 60};
@@ -168,9 +176,17 @@ void SchPvInit(const ENUM_SCH_PIVOT_MODE mode, const ENUM_SCH_PIVOT_VIEW view,
    g_pvLastChartW  = 0;
    g_pvAutoStepD1  = 0;
    g_pvAutoStep    = 0.0;
-   g_pvQlState     = showQl ? SchQlState() : -1;
-   g_pvQlOn        = showQl ? (g_pvQlState >= 0 ? (g_pvQlState == 1) : SchQlIsAttached()) : false;
-   g_pvQlCheckedAt = TimeLocal();
+   g_pvQlState          = showQl ? SchQlState() : -1;
+   g_pvQlOn             = showQl ? (g_pvQlState >= 0 ? (g_pvQlState == 1) : SchQlIsAttached()) : false;
+   g_pvQlCheckedAt      = TimeLocal();
+   g_pvQlEaVerifyAt     = g_pvQlCheckedAt;
+   g_pvQlPendingTarget  = -1;
+   g_pvQlPendingUntilMs = 0;
+   g_pvStepSynced       = false;
+   g_pvLastRlSig        = "";
+   g_pvLastRlPMin       = 0.0;
+   g_pvLastRlPMax       = 0.0;
+   g_pvLastRlFirstVis   = -1;
    g_pvQlX         = 10;
    g_pvQlY         = topY + 94;
    g_pvCardRight   = 367;
@@ -447,7 +463,7 @@ void SchPvDrawTopLeftUI(const bool syncRoundBox = false)
    int rnCapW = (int)MathCeil((StringLen(rnCap) + 1) * cw);
    int rnEdW  = (int)MathCeil((MathMax(StringLen(rnFmt), 7) + 2) * cw) + 6;
 
-   int wRow1 = (hasBias ? (int)MathCeil((StringLen(bTxt) + 1) * cw) : 0) + (hasClose ? btnW + 14 : 0);
+   int wRow1 = (hasBias ? (int)MathCeil((MathMax(StringLen(bTxt), 17) + 1) * cw) : 0) + (hasClose ? btnW + 14 : 0);
    int wRow2 = hasYest ? (int)MathCeil((StringLen(yTxt) + 1) * cw) : 0;
    int wRow3 = (hasRound ? (rnCapW + 6 + rnEdW) : 0) + (hasQl ? btnW + 14 : 0);
 
@@ -458,10 +474,11 @@ void SchPvDrawTopLeftUI(const bool syncRoundBox = false)
 
    int yCur = y0 + padY;
    int yBias = yCur;
+   bool row2Shown = (hasYest || (g_pvShowBias && g_pvShowYest));
    if(hasBias || hasClose)
-      yCur += MathMax(rowH, btnH) + 3;
+      yCur += MathMax(rowH, btnH) + (row2Shown ? 3 : 10);
    int yYest = yCur;
-   if(hasYest || (g_pvShowBias && g_pvShowYest))
+   if(row2Shown)
       yCur += rowH + 2;
    int yRound = yCur;
    if(hasRound || hasQl)
@@ -506,15 +523,18 @@ void SchPvDrawTopLeftUI(const bool syncRoundBox = false)
 
    if(hasQl)
      {
-      string qlTip = (g_pvQlState == 1) ? "Hide QuickLot Panel (instant)" :
-                     (g_pvQlState == 0) ? "Show QuickLot Panel (instant)" :
-                     qlOn ? "QuickLot Panel is already attached to this chart"
-                          : "Load QuickLot Panel EA on this chart (keeps drawings & indicators)";
+      bool qlStandbyOn  = (g_pvQlState == 1);
+      bool qlStandbyOff = (g_pvQlState == 0);
+      bool qlLegacyOn   = (g_pvQlState < 0 && qlOn);
+      color qlTxtClr = qlLegacyOn ? SCH_CLR_MUTED : SCH_CLR_TEXT;
+      color qlBgClr  = qlStandbyOn ? SCH_CLR_QL_BG : SCH_CLR_BTN_BG;
+      color qlBdClr  = qlStandbyOn ? SCH_CLR_ACCENT : (qlStandbyOff ? SCH_CLR_QL_BD : SCH_CLR_BTN_BD);
+      string qlTip   = qlStandbyOn  ? "Hide QuickLot Panel (instant)" :
+                       qlStandbyOff ? "Show QuickLot Panel (instant)" :
+                       qlLegacyOn   ? "QuickLot Panel is already attached to this chart"
+                                    : "Load QuickLot Panel EA on this chart (keeps drawings & indicators)";
       SchSetButton("SCH_PV_QL", CORNER_LEFT_UPPER, x0 + cardW - padX - btnW, yRound,
-                   btnW, btnH, qlTxt,
-                   qlOn ? SCH_CLR_MUTED : SCH_CLR_TEXT,
-                   qlOn ? SCH_CLR_BTN_BG : SCH_CLR_QL_BG,
-                   qlOn ? SCH_CLR_BTN_BD : SCH_CLR_QL_BD,
+                   btnW, btnH, qlTxt, qlTxtClr, qlBgClr, qlBdClr,
                    g_pvFontSize, "Consolas", qlTip);
      }
    else
@@ -522,6 +542,7 @@ void SchPvDrawTopLeftUI(const bool syncRoundBox = false)
 
    if(hasRound)
      {
+      bool rnLocked = (g_pvRoundDist > 0.0);
       string edName = "SCH_PV_RN_ED";
       bool edCreated = false;
       if(ObjectFind(0, edName) < 0)
@@ -531,7 +552,6 @@ void SchPvDrawTopLeftUI(const bool syncRoundBox = false)
          ObjectSetInteger(0, edName, OBJPROP_ALIGN,        ALIGN_CENTER);
          ObjectSetInteger(0, edName, OBJPROP_FONTSIZE,     g_pvFontSize);
          ObjectSetString(0,  edName, OBJPROP_FONT,         "Consolas");
-         ObjectSetInteger(0, edName, OBJPROP_COLOR,        SCH_CLR_TEXT);
          ObjectSetInteger(0, edName, OBJPROP_BGCOLOR,      SCH_CLR_BTN_BG);
          ObjectSetInteger(0, edName, OBJPROP_BORDER_COLOR, SCH_CLR_BTN_BD);
          ObjectSetInteger(0, edName, OBJPROP_SELECTABLE,   false);
@@ -542,6 +562,12 @@ void SchPvDrawTopLeftUI(const bool syncRoundBox = false)
         }
       else if(ObjectGetInteger(0, edName, OBJPROP_TIMEFRAMES) != OBJ_ALL_PERIODS)
          ObjectSetInteger(0, edName, OBJPROP_TIMEFRAMES, OBJ_ALL_PERIODS);
+
+      if(edCreated || ObjectGetInteger(0, edName, OBJPROP_READONLY) != rnLocked)
+         ObjectSetInteger(0, edName, OBJPROP_READONLY, rnLocked);
+      color edClr = rnLocked ? SCH_CLR_MUTED : SCH_CLR_TEXT;
+      if(edCreated || ObjectGetInteger(0, edName, OBJPROP_COLOR) != edClr)
+         ObjectSetInteger(0, edName, OBJPROP_COLOR, edClr);
 
       if(edCreated || ObjectGetInteger(0, edName, OBJPROP_XDISTANCE) != ix + rnCapW + 6)
          ObjectSetInteger(0, edName, OBJPROP_XDISTANCE, ix + rnCapW + 6);
@@ -761,6 +787,7 @@ bool SchPvDrawRightLabels(const datetime curBar, const int chartW, const int cha
    int placedN = 0;
    int minGap  = lh + 1;
    int slot    = 0;
+   string rlSig = IntegerToString(cnt) + "|";
 
    for(int i = 0; i < cnt && slot < SCH_PV_MAX_RLBL; i++)
      {
@@ -778,6 +805,7 @@ bool SchPvDrawRightLabels(const datetime curBar, const int chartW, const int cha
       ArrayResize(placedY, placedN + 1, 64);
       placedY[placedN++] = items[i].y;
 
+      rlSig += IntegerToString(items[i].y) + ":" + items[i].text + ":" + IntegerToString((int)items[i].clr) + "|";
       SchSetLabel("SCH_PV_RL_" + IntegerToString(slot), CORNER_RIGHT_UPPER, ANCHOR_RIGHT,
                   4, items[i].y, items[i].text, items[i].clr, g_pvFontSize, "Consolas", "\n", true);
       slot++;
@@ -785,8 +813,10 @@ bool SchPvDrawRightLabels(const datetime curBar, const int chartW, const int cha
 
    for(int i = slot; i < SCH_PV_MAX_RLBL; i++)
       SchHideObj("SCH_PV_RL_" + IntegerToString(i));
-   g_pvRlShown = slot;
-   return(true);
+   bool changed = (slot != g_pvRlShown || rlSig != g_pvLastRlSig);
+   g_pvRlShown   = slot;
+   g_pvLastRlSig = rlSig;
+   return(changed);
   }
 
 //+------------------------------------------------------------------+
@@ -895,8 +925,17 @@ bool SchPvUpdate(const bool force = false, const datetime curBarIn = 0, const da
          dirty = true;
      }
 
-   // Poll bias & QuickLot state: O(1) GV check every tick when standby-capable, 5 s ChartGetString fallback otherwise
+   // Poll bias & QuickLot state: O(1) GV check every tick when standby-capable, 5 s EA verification + fallback
    bool needUi = (force || didD1 || ObjectFind(0, "SCH_PV_BG") < 0);
+   bool syncRn = force;
+   if(didD1 && !g_pvStepSynced && g_pvAutoStep > 0.0)
+     {
+      g_pvStepSynced = true;
+      syncRn         = true;
+     }
+   if(!needUi && g_pvShowQl && !SchQlIsReloading() &&
+      ObjectFind(0, "SCH_PV_QL") >= 0 && ObjectGetString(0, "SCH_PV_QL", OBJPROP_TEXT) == "Loading...")
+      needUi = true;
    if(!needUi && g_pvShowBias && g_pvTodayPP > 0.0)
      {
       double px = SymbolInfoDouble(_Symbol, SYMBOL_BID);
@@ -908,9 +947,32 @@ bool SchPvUpdate(const bool force = false, const datetime curBarIn = 0, const da
    if(!needUi && g_pvShowQl)
      {
       datetime nowLoc = TimeLocal();
+      ulong nowMs = GetTickCount64();
       int curSt = SchQlState();
       if(curSt >= 0)
         {
+         // Periodically verify EA wasn't removed leaving an orphaned GV
+         if(nowLoc - g_pvQlEaVerifyAt >= 5)
+           {
+            g_pvQlEaVerifyAt = nowLoc;
+            if(!SchQlIsAttached())
+              {
+               GlobalVariableDel(SchQlGvName());
+               curSt = -1;
+              }
+           }
+        }
+      if(curSt >= 0)
+        {
+         if(g_pvQlPendingTarget >= 0)
+           {
+            if(curSt == g_pvQlPendingTarget)
+               g_pvQlPendingTarget = -1;
+            else if(nowMs < g_pvQlPendingUntilMs)
+               curSt = g_pvQlPendingTarget; // Hold optimistic state until EA acknowledges
+            else
+               g_pvQlPendingTarget = -1;
+           }
          bool curQl = (curSt == 1);
          if(curSt != g_pvQlState || curQl != g_pvQlOn)
            {
@@ -922,7 +984,8 @@ bool SchPvUpdate(const bool force = false, const datetime curBarIn = 0, const da
         }
       else if(force || g_pvQlState >= 0 || nowLoc - g_pvQlCheckedAt >= 5)
         {
-         g_pvQlCheckedAt = nowLoc;
+         g_pvQlCheckedAt     = nowLoc;
+         g_pvQlPendingTarget = -1;
          bool curQl = SchQlIsAttached();
          if(g_pvQlState != -1 || curQl != g_pvQlOn)
            {
@@ -935,7 +998,7 @@ bool SchPvUpdate(const bool force = false, const datetime curBarIn = 0, const da
 
    if(needUi)
      {
-      SchPvDrawTopLeftUI(force);
+      SchPvDrawTopLeftUI(syncRn);
       dirty = true;
      }
 
@@ -956,15 +1019,20 @@ bool SchPvOnEvent(const int id, const string &sparam, const datetime curBar = 0,
      {
       ObjectSetInteger(0, "SCH_PV_QL", OBJPROP_STATE, false);
       int st = -1;
-      if(SchQlToggleOrAttach(g_pvQlX, g_pvQlY, st))
+      int curUi = (g_pvQlPendingTarget >= 0) ? g_pvQlPendingTarget : g_pvQlState;
+      if(SchQlToggleOrAttach(g_pvQlX, g_pvQlY, curUi, st))
         {
          if(st >= 0)
            {
-            g_pvQlState     = st;
-            g_pvQlOn        = (st == 1);
-            g_pvQlCheckedAt = TimeLocal();
+            g_pvQlState          = st;
+            g_pvQlOn             = (st == 1);
+            g_pvQlPendingTarget  = st;
+            g_pvQlPendingUntilMs = GetTickCount64() + 1500;
+            g_pvQlCheckedAt      = TimeLocal();
             SchPvDrawTopLeftUI(false);
            }
+         else
+            return(false); // SchQlAttach already flushed "Loading..." / reloaded
         }
       else
          SchPvDrawTopLeftUI(false);
@@ -1006,14 +1074,44 @@ bool SchPvOnEvent(const int id, const string &sparam, const datetime curBar = 0,
    if(id == CHARTEVENT_CHART_CHANGE)
      {
       bool chg = SchPvDrawRoundNumbers(false);
-      g_pvRlDirty = true;
-      if(SchPvDrawRightLabels(curBar > 0 ? curBar : iTime(_Symbol, _Period, 0),
-                              chartW > 0 ? chartW : (int)ChartGetInteger(0, CHART_WIDTH_IN_PIXELS, 0),
-                              chartH > 0 ? chartH : (int)ChartGetInteger(0, CHART_HEIGHT_IN_PIXELS, 0)))
-         chg = true;
+      // Reset sticky button state if user pressed down and dragged off a button
+      if(ObjectFind(0, "SCH_PV_CLOSE") >= 0 && ObjectGetInteger(0, "SCH_PV_CLOSE", OBJPROP_STATE) != 0)
+         ObjectSetInteger(0, "SCH_PV_CLOSE", OBJPROP_STATE, false);
+      if(ObjectFind(0, "SCH_PV_QL") >= 0 && ObjectGetInteger(0, "SCH_PV_QL", OBJPROP_STATE) != 0)
+         ObjectSetInteger(0, "SCH_PV_QL", OBJPROP_STATE, false);
+
+      double pMin = ChartGetDouble(0, CHART_PRICE_MIN, 0);
+      double pMax = ChartGetDouble(0, CHART_PRICE_MAX, 0);
+      int firstVis = (int)ChartGetInteger(0, CHART_FIRST_VISIBLE_BAR, 0);
+      int cwNow = (chartW > 0) ? chartW : (int)ChartGetInteger(0, CHART_WIDTH_IN_PIXELS, 0);
+      int chNow = (chartH > 0) ? chartH : (int)ChartGetInteger(0, CHART_HEIGHT_IN_PIXELS, 0);
+      datetime cbNow = (curBar > 0) ? curBar : iTime(_Symbol, _Period, 0);
+      bool viewChanged = (chg || cwNow != g_pvLastChartW || chNow != g_pvLastChartH ||
+                          firstVis != g_pvLastRlFirstVis || cbNow != g_pvLastBar ||
+                          MathAbs(pMin - g_pvLastRlPMin) > _Point * 0.5 ||
+                          MathAbs(pMax - g_pvLastRlPMax) > _Point * 0.5);
+      if(viewChanged)
+        {
+         g_pvLastChartW     = cwNow;
+         g_pvLastChartH     = chNow;
+         g_pvLastRlFirstVis = firstVis;
+         g_pvLastRlPMin     = pMin;
+         g_pvLastRlPMax     = pMax;
+         if(SchPvDrawRightLabels(cbNow, cwNow, chNow))
+            chg = true;
+        }
       if(g_pvShowQl)
         {
          int curSt = SchQlState();
+         if(curSt >= 0 && g_pvQlPendingTarget >= 0)
+           {
+            if(curSt == g_pvQlPendingTarget)
+               g_pvQlPendingTarget = -1;
+            else if(GetTickCount64() < g_pvQlPendingUntilMs)
+               curSt = g_pvQlPendingTarget;
+            else
+               g_pvQlPendingTarget = -1;
+           }
          bool curQl = (curSt >= 0) ? (curSt == 1) : SchQlIsAttached();
          g_pvQlCheckedAt = TimeLocal();
          if(curSt != g_pvQlState || curQl != g_pvQlOn)

@@ -4,6 +4,13 @@ Versions match `#property version` in each `.mq5`.
 
 ## SesChart
 
+### 1.32 (2026-12-23)
+- **UX polish & edge-case refinement pass (3-agent audit):**
+  - **Eliminated first-wake panel jump (`QuickLot Panel 1.31`):** passes target `(x, y)` directly into `QL_FinishInit()`, suppresses intermediate `ChartRedraw()` calls inside `Initialization()` and `QL_FinishInit()`, skips full-view dark-mode repaint in Compact mode, refreshes theme/positions/bounds before revealing on wake, and resets interactive edit/drag flags on sleep (hiding before disk I/O for instant dismissal).
+  - **Explicit toggle target & orphaned GV protection (`SesChartQuickLot.mqh`, `SesChartPivots.mqh`):** passes `"1"`/`"0"` in event `7701` with a 1.5 s pending ack window so double-clicks can't invert state and stale GV reads never double-flip the button; verifies `SchQlIsAttached()` every 5 s and on click so orphaned GVs never trap clicks.
+  - **`ChartTemplateCheck.mqh` hardened:** switches to `GetTickCount64()` (`1200 ms`), repairs all 4 candle color properties in-place (fixing the `bull == bear` blind spot), verifies asynchronously, and never calls `ChartApplyTemplate()` on charts with QuickLot attached.
+  - **Visual & performance polish:** blue active toggle style for awake `QuickLot ✓`, stable card widths (reserves `17` chars for bias and `8` chars for countdown), read-only dimmed `SCH_PV_RN_ED` when `InpRoundDist` overrides, `10 px` gap when `Prev C` row is hidden, D1-loaded round-step sync, sticky `OBJPROP_STATE` reset on `CHARTEVENT_CHART_CHANGE`, `back=true` + 2 px vertical hysteresis on `SCH_CD_LBL`, single `ChartRedraw(0)` in `OnInit()`, stricter `SchApplyScaleFix()`, and diffed `SchPvDrawRightLabels()` to stop `CHARTEVENT_CHART_CHANGE` redraw storms.
+
 ### 1.31 (2026-12-23)
 - **Sync all 4 compatibility `(clean).tpl` files (`regular currency pair`, `ltf`, `ltf fx`, `regular index template`):** previously only `SES Chart (clean).tpl` had `QuickLot Panel` pre-attached (`StartHidden=true`), `ticker=0`, `InpShowPdhPdl`, `InpShowQuickLotBtn`, and `InpSlBarsSpan=2`. Existing scanner profiles (`my setup`) still pointed at those older template names, so clicking QuickLot fell back to `ChartApplyTemplate()` (reload flicker) and clicking `×` called `ExpertRemove()`. All 5 clean templates now use Instant Standby Mode with zero reload.
 - **Restore Scale Fix for free vertical chart dragging (`InpScaleFix = true`):**

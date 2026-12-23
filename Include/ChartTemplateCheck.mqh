@@ -16,14 +16,16 @@
 //|   Use: TCK_Add(chart, templatePath) after ChartApplyTemplate on a |
 //|   chart from ChartOpen; TCK_Check() from OnTimer. Names: TCK_.    |
 //+------------------------------------------------------------------+
-#define TCK_DELAY_FIRST 1      // s after opening before fast in-place colour check
-#define TCK_DELAY       3      // s after a second template apply before re-checking
-#define TCK_RETRIES     1      // times the template is applied again
+#define TCK_DELAY_FIRST_MS 1200  // ms after opening before fast in-place colour check
+#define TCK_DELAY_MS       3000  // ms after repair/retry before re-checking
+#define TCK_RETRIES        1     // times the template is applied again (only if no QuickLot EA)
+#define TCK_DEF_BULL       13749760 // Standard turquoise bar-up / bull-candle colour
+#define TCK_DEF_BEAR       255      // Standard red bar-down / bear-candle colour
 
-long     g_tckChart[];
-string   g_tckTpl[];
-datetime g_tckDue[];
-int      g_tckTries[];
+long  g_tckChart[];
+string g_tckTpl[];
+ulong g_tckDue[];
+int   g_tckTries[];
 
 //+------------------------------------------------------------------+
 //| Remember a chart just opened with template tpl, to check later.   |
@@ -37,7 +39,7 @@ void TCK_Add(const long chart, const string tpl)
    ArrayResize(g_tckTries, n + 1);
    g_tckChart[n] = chart;
    g_tckTpl[n]   = tpl;
-   g_tckDue[n]   = (datetime)((long)TimeLocal() + TCK_DELAY_FIRST);
+   g_tckDue[n]   = GetTickCount64() + TCK_DELAY_FIRST_MS;
    g_tckTries[n] = 0;
   }
 //+------------------------------------------------------------------+
@@ -66,12 +68,12 @@ void TCK_Remove(const int i)
    ArrayResize(g_tckTries, last);
   }
 //+------------------------------------------------------------------+
-//| From OnTimer: check the charts that are due; apply the template   |
-//| again where the candle colours came out crossed.                  |
+//| From OnTimer: check due charts; repair candle colours in-place    |
+//| first, and NEVER tear down a chart that has QuickLot attached.    |
 //+------------------------------------------------------------------+
 void TCK_Check()
   {
-   datetime now = TimeLocal();
+   ulong now = GetTickCount64();
    for(int i = ArraySize(g_tckChart) - 1; i >= 0; i--)
      {
       if(now < g_tckDue[i])
@@ -85,22 +87,32 @@ void TCK_Check()
         }
       if(g_tckTries[i] == 0)
         {
-         // Fast in-place repair: align outline colours to candle bodies without tearing down indicators
+         // Always repair in-place using matching body/outline colours (never tear down indicators/EA).
          long bull = ChartGetInteger(id, CHART_COLOR_CANDLE_BULL);
          long bear = ChartGetInteger(id, CHART_COLOR_CANDLE_BEAR);
-         if(bull != bear)
+         if(bull == bear)
            {
-            ChartSetInteger(id, CHART_COLOR_CHART_UP,   bull);
-            ChartSetInteger(id, CHART_COLOR_CHART_DOWN, bear);
-            ChartRedraw(id);
-            if(TCK_ColoursOk(id))
-              {
-               TCK_Remove(i);
-               continue;
-              }
+            bull = TCK_DEF_BULL;
+            bear = TCK_DEF_BEAR;
            }
+         ChartSetInteger(id, CHART_COLOR_CHART_UP,    bull);
+         ChartSetInteger(id, CHART_COLOR_CANDLE_BULL, bull);
+         ChartSetInteger(id, CHART_COLOR_CHART_DOWN,  bear);
+         ChartSetInteger(id, CHART_COLOR_CANDLE_BEAR, bear);
+         ChartRedraw(id);
+         g_tckTries[i] = 1;
+         g_tckDue[i]   = now + TCK_DELAY_MS;
+         continue;
         }
-      if(g_tckTries[i] < TCK_RETRIES)
+      // Never re-apply a template onto a chart where QuickLot Panel is attached (would knock it back to sleep).
+      if(GlobalVariableCheck("SCH_QL_STATE_" + IntegerToString(id)))
+        {
+         PrintFormat("%s: %s %s candle colours still differed after in-place repair (skipped template reload to keep QuickLot alive)",
+                     MQLInfoString(MQL_PROGRAM_NAME), sym, EnumToString(ChartPeriod(id)));
+         TCK_Remove(i);
+         continue;
+        }
+      if(g_tckTries[i] <= TCK_RETRIES)
         {
          PrintFormat("%s: the %s %s chart's candle colours came out crossed; applying %s again",
                      MQLInfoString(MQL_PROGRAM_NAME), sym, EnumToString(ChartPeriod(id)), g_tckTpl[i]);
@@ -112,7 +124,7 @@ void TCK_Check()
             continue;
            }
          g_tckTries[i]++;
-         g_tckDue[i] = (datetime)((long)now + TCK_DELAY);
+         g_tckDue[i] = now + TCK_DELAY_MS;
          continue;
         }
       PrintFormat("%s: the %s %s chart's candle colours are still crossed after applying the template again",

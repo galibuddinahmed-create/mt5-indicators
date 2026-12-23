@@ -60,6 +60,7 @@ bool SchCdUpdate(const datetime barOpenIn = 0, const int chartWIn = 0, const int
    string   newTxt  = "--:--";
    color    newClr  = g_cdNormClr;
    long     rem     = -1;
+   bool     inWarn  = false;
 
    if(barOpen > 0 && pSec > 0)
      {
@@ -69,7 +70,7 @@ bool SchCdUpdate(const datetime barOpenIn = 0, const int chartWIn = 0, const int
          rem = 0;
 
       // Throttle display string updates on idle charts when plenty of time remains
-      bool inWarn = (g_cdWarnSec > 0 && rem <= g_cdWarnSec);
+      inWarn = (g_cdWarnSec > 0 && rem <= g_cdWarnSec);
       if(!force && !inWarn && barOpen == g_cdLastBar && g_cdLastRem >= 0 && MathAbs(g_cdLastRem - rem) < 5 && rem >= 5)
         {
          newTxt = g_cdText;
@@ -135,7 +136,8 @@ bool SchCdUpdate(const datetime barOpenIn = 0, const int chartWIn = 0, const int
    if(y < 14)              y = 14;
    if(y > chartH - lh - 6) y = chartH - lh - 6;
 
-   bool moved = (x != g_cdLastX || y != g_cdLastY);
+   bool moved = (inWarn ? (x != g_cdLastX || y != g_cdLastY)
+                        : (x != g_cdLastX || MathAbs(y - g_cdLastY) >= 2));
    if(!force && !textDirty && !moved && g_cdObjShown)
       return(false);
 
@@ -151,7 +153,7 @@ bool SchCdUpdate(const datetime barOpenIn = 0, const int chartWIn = 0, const int
    g_cdLastY    = y;
    g_cdObjShown = true;
    SchSetLabel(SCH_CD_OBJ, CORNER_LEFT_UPPER, ANCHOR_LEFT, x, y,
-               g_cdText, g_cdColor, g_cdFontSz, "Consolas");
+               g_cdText, g_cdColor, g_cdFontSz, "Consolas", "\n", true);
    return(true);
   }
 
