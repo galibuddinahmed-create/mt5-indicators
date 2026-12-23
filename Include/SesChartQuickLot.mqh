@@ -14,8 +14,13 @@
 #define SCH_QL_EVENT_ID 7701
 #define SCH_QL_GV       "SCH_QL_STATE_"
 
-bool     g_qlReloading = false;
-datetime g_qlReloadAt  = 0;
+bool     g_qlReloading     = false;
+datetime g_qlReloadAt      = 0;
+bool     g_qlShowedLoading = false;
+
+//+------------------------------------------------------------------+
+bool SchQlShowedLoading()    { return(g_qlShowedLoading); }
+void SchQlClearLoadingFlag() { g_qlShowedLoading = false; }
 
 //+------------------------------------------------------------------+
 string SchQlGvName()
@@ -334,6 +339,7 @@ bool SchQlAttach(const int panelX, const int panelY)
       ObjectSetInteger(0, "SCH_PV_QL", OBJPROP_COLOR,        SCH_CLR_MUTED);
       ObjectSetInteger(0, "SCH_PV_QL", OBJPROP_BGCOLOR,      SCH_CLR_BTN_BG);
       ObjectSetInteger(0, "SCH_PV_QL", OBJPROP_BORDER_COLOR, SCH_CLR_BTN_BD);
+      g_qlShowedLoading = true;
       ChartRedraw(0);
      }
 
@@ -402,6 +408,8 @@ bool SchQlAttach(const int panelX, const int panelY)
                   + "DefaultPanelPositionX=" + IntegerToString(MathMax(0, panelX)) + "\r\n"
                   + "DefaultPanelPositionY=" + IntegerToString(MathMax(0, panelY)) + "\r\n"
                   + "DefaultPanelPositionCorner=0\r\n"
+                  + "StartHidden=false\r\n"
+                  + "StandbyMode=true\r\n"
                   + "</inputs>\r\n"
                   + "</expert>\r\n\r\n";
 

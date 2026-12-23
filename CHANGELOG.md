@@ -4,6 +4,27 @@ Versions match `#property version` in each `.mq5`.
 
 ## SesChart
 
+### 1.41 (2026-12-23)
+- **Compact cards, Close fix & StochDivergence height (-20%):**
+  - **Top-left Close/QuickLot card (~54% smaller):** switched broken 2-click `×` (which MT5's `CHARTEVENT_CLICK` immediately disarmed) back to reliable instant 1-click muted `×` (`zorder=12`), shrunk typography/padding/buttons (`~170×60 px` @ 100% DPI), compacted labels, and switched `SCH_PV_RL_CANVAS` to `back=true` so right-edge drags never stall.
+  - **Top-right CSM/FMM/IMM card compacted:** tighter fonts/padding/keys/micro spread bar with alpha-safe `BlendRect()` during collapse/expand slides.
+  - **QuickLot Panel 1.33:** fixes pre-warmed panel appearing above the Close/QuickLot button on first wake (`QL_PositionedByWake` + `QL_MoveToWakePos()`), plus clean positioning clamping.
+  - **All 5 clean templates:** reduced StochDivergence subwindow height by exact **-20%** (`46.524064 → 37.219251`, share `25.41% → 20.33%`).
+- **Multi-agent bug-hunt fixes (`SesChartCore`, `SesChartCountdown`, `SesChartPivots`, `SesChartPanel`, `SesChart.mq5`):**
+  - Tracks signed `g_cdRawRem` so the `200 ms` close-snap timer never stays stuck ON during weekends/closed markets; refreshes countdown before `SchPnUpdate()` so header never shows `--:--` on frame 1 and catches `200 ms` close-snap; improves stacked/short-chart avoid-rect fallback.
+  - Guards hotkeys against `Ctrl`/`Alt`/`Shift` modifiers (`Ctrl+Z`/`Ctrl+M`/`Alt+R`), gates `Q` on `InpShowQuickLotBtn && !SchQlIsReloading()`, clears `g_pvEditingRn` on non-edit clicks and Zen, syncs layout immediately when slide animation finishes, checks `EventSet*Timer` return values, clears `CHART_SCALEFIX_11` on `R`, commits `CSchCanvas` dimensions only after `ResourceCreate()` succeeds, adds opaque toast pill, redraws right-edge pills immediately on Zen exit, aligns `SchPnDeinit()` GV cleanup with `SchPvDeinit()`, and clears stale `g_qlShowedLoading` in Zen mode.
+
+### 1.40 (2026-12-23)
+- **CCanvas Hybrid A overhaul (`SesChartCore.mqh`, `SesChartPivots.mqh`, `SesChartPanel.mqh`):**
+  - Renders both top-left and top-right cards as single anti-aliased `CSchCanvas` (`COLOR_FORMAT_ARGB_NORMALIZE`, SDF 5 px rounded corners, soft drop shadow, shaded header strip, 1 px divider, dynamic left accent bar) matching QuickLot `CompactView.mqh` dark-slate palette (`C'19,22,30'`, `C'24,28,39'`, `C'46,52,68'`, `C'122,132,152'` dim >=4.5:1).
+  - Hybrid typography (`Segoe UI` / `Segoe UI Semibold` for headers/labels, `Consolas` for numeric values/countdown), micro CSM spread bar with `InpMinSpread` tick, native `OBJ_EDIT` / `OBJ_BUTTON` controls (`zorder=11` so QuickLot `20+` always stays on top), and `ResourceFree` cleanup in `OnDeinit`.
+- **CCanvas right-edge price-pill strip & 2-point Y interpolation (`SesChartPivots.mqh`):**
+  - Replaces up to 52 `OBJ_LABEL` objects with a single `SCH_PV_RL_CANVAS` strip using rounded dark pills on key levels, decoupled RN grid line vs label tints (`RN50` dotted, `RN00`/`PDH`/`PDL` dashed), only 2 `ChartTimePriceToXY` calls per redraw, and horizontal-pan skip.
+- **QuickLot 1.32 synergy & safety (`SesChartQuickLot.mqh`, `SesChartPivots.mqh`):**
+  - Injects `StandbyMode=true` / `StartHidden=false` in `SchQlAttach()` so one-click loaded QuickLot boots awake with instant `×`-to-sleep afterwards; gates `"Loading..."` restore via `SchQlShowedLoading()`; moves `×` close button to top-right header with 2-click `"Sure?"` (3 s) confirmation; adds round-step save/auto/locked/invalid micro-toasts.
+- **Motion, hotkeys, DPI & performance (`SesChart.mq5`, `SesChartCountdown.mqh`, `SesChartPanel.mqh`):**
+  - Single shared burst ms timer (`16 ms` for 180 ms panel collapse/expand slide, `200 ms` close-snap in final 5 s of candle, `1 s` idle), 5 s countdown Y-polling freeze outside `warnSec`, card avoid-rect clamping, `ICT_ForText()`/`ICT_Tip()` wiring, per-`ChartID()` temp GV persistence (collapse, mode override, Zen), full `SchS()` DPI scaling + face-cached font metrics, opt-in `InpEnableHotkeys` (`Q`/`M`/`Z`/`R`, guarded against round-step editing), and stacked narrow-chart QuickLot anchoring.
+
 ### 1.32 (2026-12-23)
 - **UX polish & edge-case refinement pass (3-agent audit):**
   - **Eliminated first-wake panel jump (`QuickLot Panel 1.31`):** passes target `(x, y)` directly into `QL_FinishInit()`, suppresses intermediate `ChartRedraw()` calls inside `Initialization()` and `QL_FinishInit()`, skips full-view dark-mode repaint in Compact mode, refreshes theme/positions/bounds before revealing on wake, and resets interactive edit/drag flags on sleep (hiding before disk I/O for instant dismissal).

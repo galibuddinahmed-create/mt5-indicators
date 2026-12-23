@@ -1,10 +1,12 @@
 //+------------------------------------------------------------------+
 //|                                              SesChart/Panel.mqh  |
-//|  Unified top-right dark slate card combining:                    |
-//|   - Shaded header: Symbol TF · live Countdown + Mode + Collapse  |
-//|   - PANEL_AUTO: Index/Oil -> IMM; FX -> instant 0ms CSM globals  |
-//|   - Responsive stacking below top-left card on narrow charts     |
-//|   - Diffed rendering + decoupled resize layout (zero extra load) |
+//|  Unified top-right CCanvas Hybrid A dark slate card:             |
+//|   - Rounded SDF card + soft shadow + dynamic state accent bar    |
+//|   - Hybrid typography: Segoe UI labels + Consolas tabular nums   |
+//|   - Micro CSM spread bar vs InpMinSpread                         |
+//|   - Native MODE & MIN buttons (zorder 11) with rich tooltips     |
+//|   - 180 ms ease-out collapse/expand animation via burst timer    |
+//|   - Per-ChartID temp GV persistence + zen mode + DPI scaling     |
 //+------------------------------------------------------------------+
 #ifndef __SESCHART_PANEL_MQH__
 #define __SESCHART_PANEL_MQH__
@@ -47,16 +49,30 @@ enum ENUM_SCH_PANEL_MODE
    SCH_PANEL_NONE  = 4   // Off
   };
 
-#define SCH_PN_ROWS 5
+#define SCH_PN_ROWS     5
+#define SCH_PN_CANVAS   "SCH_PN_CANVAS"
+#define SCH_PN_ANIM_MS  180
+
+// Must match CSchCanvas::DrawRoundedCard unscaled shadow margin
+#define SCH_PN_SH_L     2
+#define SCH_PN_SH_R     2
+#define SCH_PN_SH_T     1
+#define SCH_PN_SH_B     4
 
 // Config
+ENUM_SCH_PANEL_MODE g_pnInputMode  = SCH_PANEL_AUTO;
 ENUM_SCH_PANEL_MODE g_pnActiveMode = SCH_PANEL_CSM;
 bool                g_pnIsIndex    = false;
 bool                g_pnCollapsed  = false;
+bool                g_pnZen        = false;
+bool                g_pnStacked    = false;
 int                 g_pnMarginX    = 10;
 int                 g_pnMarginY    = 18;
 int                 g_pnFontSize   = 9;
 double              g_pnMinSpread  = 1.0;
+
+// CCanvas card
+CSchCanvas  g_pnCard;
 
 // Cached momentum & layout state
 IMC_State   g_pnImc;
@@ -70,18 +86,78 @@ string      g_pnLastCdTxt  = "";
 color       g_pnLastCdClr  = clrSilver;
 int         g_pnLastW      = 0;
 string      g_pnLastSig    = "";
+string      g_pnLastTip    = "";
 int         g_pnLastRows   = 0;
+
 string      g_pnKTxt[SCH_PN_ROWS];
 string      g_pnVTxt[SCH_PN_ROWS];
+string      g_pnVTag[SCH_PN_ROWS];
+bool        g_pnVMono[SCH_PN_ROWS];
 color       g_pnVClr[SCH_PN_ROWS];
+
+color       g_pnAccentClr  = SCH_CLR_ACCENT;
+bool        g_pnHasBar     = false;
+int         g_pnBarRow     = -1;
+double      g_pnBarGap     = 0.0;
+color       g_pnBarClr     = SCH_CLR_DIM;
+
 int         g_pnLastXLeft  = -1;
 int         g_pnLastY0     = -1;
 int         g_pnLastCardW  = 0;
 int         g_pnLastCardH  = 0;
+int         g_pnLastCurH   = 0;
+int         g_pnLastHdH    = 0;
+
+// 180 ms collapse/expand animation state
+bool        g_pnAnimActive  = false;
+ulong       g_pnAnimStartMs = 0;
+int         g_pnAnimFromH   = 0;
+int         g_pnAnimToH     = 0;
+int         g_pnAnimCanvasH = 0;
 
 // Parsed base/quote for CSM globals
-string      g_pnBase       = "";
-string      g_pnQuote      = "";
+string      g_pnBase        = "";
+string      g_pnQuote       = "";
+
+//+------------------------------------------------------------------+
+//| Per-ChartID temp GV names (survive TF changes, cleaned on remove)|
+//+------------------------------------------------------------------+
+string SchPnGvColName()  { return("SCH_PN_COL_"  + IntegerToString(ChartID())); }
+string SchPnGvModeName() { return("SCH_PN_MODE_" + IntegerToString(ChartID())); }
+
+void SchPnSaveCol()
+  {
+   string gv = SchPnGvColName();
+   if(!GlobalVariableCheck(gv))
+      GlobalVariableTemp(gv);
+   GlobalVariableSet(gv, g_pnCollapsed ? 1.0 : 0.0);
+  }
+
+void SchPnSaveMode()
+  {
+   string gv = SchPnGvModeName();
+   if(!GlobalVariableCheck(gv))
+      GlobalVariableTemp(gv);
+   GlobalVariableSet(gv, (double)g_pnActiveMode);
+  }
+
+void SchPnClearTempGvs()
+  {
+   string gvC = SchPnGvColName();
+   if(GlobalVariableCheck(gvC))
+      GlobalVariableDel(gvC);
+   string gvM = SchPnGvModeName();
+   if(GlobalVariableCheck(gvM))
+      GlobalVariableDel(gvM);
+  }
+
+//+------------------------------------------------------------------+
+//| Public geometry & state accessors                                |
+//+------------------------------------------------------------------+
+int  SchPnLeft()        { return((g_pnZen || g_pnActiveMode == SCH_PANEL_NONE || g_pnLastCardW <= 0) ? 0 : g_pnLastXLeft); }
+int  SchPnBottom()      { return((g_pnZen || g_pnActiveMode == SCH_PANEL_NONE || g_pnLastCurH  <= 0) ? 0 : (g_pnLastY0 + g_pnLastCurH)); }
+bool SchPnIsStacked()   { return(!g_pnZen && g_pnActiveMode != SCH_PANEL_NONE && g_pnStacked); }
+bool SchPnIsAnimating() { return(g_pnAnimActive); }
 
 //+------------------------------------------------------------------+
 void SchPnParseCurrencies(const string sym, string &base, string &quote)
@@ -106,6 +182,31 @@ void SchPnParseCurrencies(const string sym, string &base, string &quote)
       base  = b;
       quote = q;
      }
+  }
+
+//+------------------------------------------------------------------+
+//| Exact pixel measurement matching CCanvas::FontSet                |
+//+------------------------------------------------------------------+
+void SchPnMeasureStr(const string font, const int fontSz, const uint flags,
+                     const string s, int &w, int &h)
+  {
+   if(StringLen(s) == 0)
+     {
+      w = 0;
+      h = 0;
+      return;
+     }
+   uint uw = 0, uh = 0;
+   TextSetFont(font, -fontSz * 10, flags, 0);
+   if(TextGetSize(s, uw, uh) && uh > 0)
+     {
+      w = (int)uw;
+      h = (int)uh;
+      return;
+     }
+   double cw = 7.0;
+   SchMeasureFontFace(font, fontSz, cw, h);
+   w = (int)MathCeil(StringLen(s) * cw);
   }
 
 //+------------------------------------------------------------------+
@@ -141,37 +242,57 @@ void SchPnEnsureImc()
   }
 
 //+------------------------------------------------------------------+
-void SchPnDeinit()
+void SchPnDeinit(const int reason = 0)
   {
+   g_pnAnimActive = false;
+   g_pnCard.Destroy();
    if(g_pnImcReady)
      {
       IMC_Release(g_pnImc);
       g_pnImcReady = false;
      }
+   if(reason == REASON_REMOVE || reason == REASON_CLOSE || reason == REASON_PROGRAM)
+      SchPnClearTempGvs();
   }
 
 //+------------------------------------------------------------------+
 void SchPnInit(const ENUM_SCH_PANEL_MODE mode, const int mx, const int my,
                const int fontSz, const double minSpread, const int chartWInit = 0)
   {
-   g_pnMarginX   = mx;
-   g_pnMarginY   = my;
-   g_pnFontSize  = fontSz;
-   g_pnMinSpread = minSpread;
-   g_pnCollapsed = false;
-   g_pnLastCalc  = 0;
-   g_pnLastIctAt = 0;
-   g_pnLastIctM1 = 0;
-   g_pnImcReady  = false;
-   g_pnLastW     = (chartWInit > 0) ? chartWInit : (int)ChartGetInteger(0, CHART_WIDTH_IN_PIXELS, 0);
-   g_pnLastSig   = "";
-   g_pnLastRows  = 0;
-   g_pnLastXLeft = -1;
-   g_pnLastY0    = -1;
-   g_pnLastCardW = 0;
-   g_pnLastCardH = 0;
-   g_pnLastCdTxt = "";
-   g_pnLastCdClr = clrSilver;
+   g_pnInputMode   = mode;
+   g_pnMarginX     = mx;
+   g_pnMarginY     = my;
+   g_pnFontSize    = fontSz;
+   g_pnMinSpread   = minSpread;
+   g_pnCollapsed   = false;
+   g_pnZen         = false;
+   g_pnStacked     = false;
+   g_pnLastCalc    = 0;
+   g_pnLastIctAt   = 0;
+   g_pnLastIctM1   = 0;
+   g_pnImcReady    = false;
+   g_pnLastW       = (chartWInit > 0) ? chartWInit : (int)ChartGetInteger(0, CHART_WIDTH_IN_PIXELS, 0);
+   g_pnLastSig     = "";
+   g_pnLastTip     = "";
+   g_pnLastRows    = 0;
+   g_pnLastXLeft   = -1;
+   g_pnLastY0      = -1;
+   g_pnLastCardW   = 0;
+   g_pnLastCardH   = 0;
+   g_pnLastCurH    = 0;
+   g_pnLastHdH     = 0;
+   g_pnLastCdTxt   = "";
+   g_pnLastCdClr   = clrSilver;
+   g_pnAccentClr   = SCH_CLR_ACCENT;
+   g_pnHasBar      = false;
+   g_pnBarRow      = -1;
+   g_pnBarGap      = 0.0;
+   g_pnBarClr      = SCH_CLR_DIM;
+   g_pnAnimActive  = false;
+   g_pnAnimStartMs = 0;
+   g_pnAnimFromH   = 0;
+   g_pnAnimToH     = 0;
+   g_pnAnimCanvasH = 0;
 
    g_pnIsIndex = (IXS_IndexOfSymbol(_Symbol) >= 0);
    SchPnParseCurrencies(_Symbol, g_pnBase, g_pnQuote);
@@ -180,6 +301,31 @@ void SchPnInit(const ENUM_SCH_PANEL_MODE mode, const int mx, const int my,
       g_pnActiveMode = g_pnIsIndex ? SCH_PANEL_INDEX : SCH_PANEL_CSM;
    else
       g_pnActiveMode = mode;
+
+   // Restore per-ChartID layout across TF changes (respect explicit OFF input)
+   string gvCol = SchPnGvColName();
+   if(GlobalVariableCheck(gvCol))
+      g_pnCollapsed = (GlobalVariableGet(gvCol) >= 0.5);
+
+   if(mode != SCH_PANEL_NONE)
+     {
+      string gvMode = SchPnGvModeName();
+      if(GlobalVariableCheck(gvMode))
+        {
+         int saved = (int)MathRound(GlobalVariableGet(gvMode));
+         if(saved == SCH_PANEL_CSM || saved == SCH_PANEL_FMM || saved == SCH_PANEL_INDEX)
+            g_pnActiveMode = (ENUM_SCH_PANEL_MODE)saved;
+        }
+     }
+
+   for(int i = 0; i < SCH_PN_ROWS; i++)
+     {
+      g_pnKTxt[i]  = "";
+      g_pnVTxt[i]  = "";
+      g_pnVTag[i]  = "";
+      g_pnVMono[i] = false;
+      g_pnVClr[i]  = SCH_CLR_TEXT;
+     }
   }
 
 //+------------------------------------------------------------------+
@@ -195,27 +341,74 @@ string SchPnModeTag()
   }
 
 //+------------------------------------------------------------------+
-void SchPnHideBody()
+string SchPnModeFullName(const ENUM_SCH_PANEL_MODE m)
   {
-   for(int i = 0; i < SCH_PN_ROWS; i++)
+   switch(m)
      {
-      SchHideObj("SCH_PN_K" + IntegerToString(i));
-      SchHideObj("SCH_PN_V" + IntegerToString(i));
+      case SCH_PANEL_CSM:   return("CSM (Currency Strength Meter)");
+      case SCH_PANEL_FMM:   return("FMM (FX Momentum M15+H1)");
+      case SCH_PANEL_INDEX: return("IMM (Index Momentum + Cash Trend)");
+      default:              return("OFF");
      }
+  }
+
+//+------------------------------------------------------------------+
+ENUM_SCH_PANEL_MODE SchPnNextMode()
+  {
+   if(g_pnIsIndex)
+      return((g_pnActiveMode == SCH_PANEL_INDEX) ? SCH_PANEL_FMM : SCH_PANEL_INDEX);
+
+   // Non-index symbols: handle explicit InpPanelMode=INDEX cleanly
+   if(g_pnActiveMode == SCH_PANEL_CSM)
+      return(SCH_PANEL_FMM);
+   if(g_pnActiveMode == SCH_PANEL_FMM)
+      return((g_pnInputMode == SCH_PANEL_INDEX) ? SCH_PANEL_INDEX : SCH_PANEL_CSM);
+   if(g_pnActiveMode == SCH_PANEL_INDEX)
+      return(SCH_PANEL_CSM);
+   return(SCH_PANEL_CSM);
+  }
+
+//+------------------------------------------------------------------+
+string SchPnModeTooltip()
+  {
+   ENUM_SCH_PANEL_MODE nxt = SchPnNextMode();
+   return(SchPnModeFullName(g_pnActiveMode) + "\nClick to switch to " + SchPnModeFullName(nxt));
+  }
+
+//+------------------------------------------------------------------+
+string SchPnCardTooltip()
+  {
+   string tip = _Symbol + " " + SchTfName(_Period) + " — " + SchPnModeFullName(g_pnActiveMode);
+   if(g_pnActiveMode == SCH_PANEL_CSM)
+     {
+      tip += StringFormat("\nSource: SES globals (180s max age)\nBUY/SELL cutoff: \x00B1%.2f spread", g_pnMinSpread);
+     }
+   else if(g_pnActiveMode == SCH_PANEL_FMM)
+     {
+      tip += "\nWeighted ROC/ATR momentum: M15 (65%) + H1 (35%)";
+     }
+   else if(g_pnActiveMode == SCH_PANEL_INDEX)
+     {
+      if(g_pnSess.hasSess)
+         tip += "\n" + ICT_Tip(g_pnIct, _Symbol, _Symbol);
+      else
+         tip += "\nWeighted ROC/ATR momentum: M15 (65%) + H1 (35%)";
+     }
+   if(SchSlActive())
+     {
+      string side = (SchSlDir() < 0) ? "SELL" : "BUY";
+      tip += StringFormat("\nAlert Stop (%s): %s", side, DoubleToString(SchSlPrice(), _Digits));
+     }
+   return(tip);
   }
 
 //+------------------------------------------------------------------+
 void SchPnHideAll()
   {
-   SchHideObj("SCH_PN_BG");
-   SchHideObj("SCH_PN_HD_BG");
-   SchHideObj("SCH_PN_ACC");
-   SchHideObj("SCH_PN_DIV");
-   SchHideObj("SCH_PN_HD");
-   SchHideObj("SCH_PN_CD");
+   g_pnCard.Hide();
    SchHideObj("SCH_PN_MODE");
    SchHideObj("SCH_PN_MIN");
-   SchPnHideBody();
+   g_pnLastSig = "";
   }
 
 //+------------------------------------------------------------------+
@@ -226,164 +419,366 @@ string SchPnPivotText(const int dir, color &outClr)
    if(!PivotHit(_Symbol, dir >= 0 ? 1 : -1, level, pp, lv, ext))
      {
       outClr = SCH_CLR_DIM;
-      return("loading...");
+      return("load...");
      }
    if(level == 0)
      {
       outClr = SCH_CLR_BULL;
-      return("clear (room to R/S)");
+      return("clear");
      }
    string tag = (dir >= 0) ? ("R" + IntegerToString(level)) : ("S" + IntegerToString(level));
    outClr = (level >= 3) ? SCH_CLR_BEAR : (level == 2 ? SCH_CLR_WARN : SCH_CLR_MUTED);
-   return(level >= 3 ? (tag + " HIT (extended)") : (tag + " reached"));
+   return(level >= 3 ? (tag + " ext") : tag);
   }
 
 //+------------------------------------------------------------------+
-//| Layout & draw cached panel rows (no data fetches / recalculation)|
+//| Effective compact font size (default InpPanelFont=9 -> 7 pt)     |
 //+------------------------------------------------------------------+
-bool SchPnDraw(const int chartWIn, const string cdTxt, const color cdClr, const bool force)
+int SchPnEffFont()
   {
-   double cw = 7.5;
-   int    lh = 15;
-   SchMeasureFont(g_pnFontSize, cw, lh);
+   return(MathMax(6, g_pnFontSize - 2));
+  }
 
+//+------------------------------------------------------------------+
+//| Compute scaled layout metrics and target card dimensions         |
+//+------------------------------------------------------------------+
+void SchPnCalcLayout(const int chartWIn, const string cdTxt,
+                     int &xLeft, int &y0, int &cardW, int &fullH,
+                     int &hdH, int &btnH, int &modeW, int &minW,
+                     int &padX, int &padY, int &rowH, int &lhUi, int &lhNum,
+                     int &accentW, int &barH, int &barGap, int &tagGap)
+  {
    int chartW = (chartWIn > 0) ? chartWIn : (int)ChartGetInteger(0, CHART_WIDTH_IN_PIXELS, 0);
-   if(chartW < 200) chartW = 800;
+   if(chartW < SchS(200)) chartW = SchS(800);
 
-   int padX = 10;
-   int padY = 6;
-   int btnH = lh + 6;
-   int hdH  = btnH + 10;
-   int rowH = lh + 6;
+   int fs    = SchPnEffFont();
+   int btnFs = MathMax(6, fs);
+   int tmpW = 0, tmpH = 0;
+   string cdProbe = (PeriodSeconds(_Period) < 3600) ? "00:00" : "00:00:00";
+   SchPnMeasureStr("Segoe UI Semibold", fs, 0, "Ag", tmpW, lhUi);
+   SchPnMeasureStr("Consolas", fs, FW_BOLD, cdProbe, tmpW, lhNum);
+   int cdMinW = tmpW;
+   int cdCurW = 0;
+   SchPnMeasureStr("Consolas", fs, FW_BOLD, cdTxt, cdCurW, tmpH);
+   if(cdCurW > cdMinW) cdMinW = cdCurW;
 
-   int modeW  = (int)MathCeil(5 * cw) + 8;
-   int minW   = (int)MathCeil(3 * cw) + 6;
-   string hd  = _Symbol + " " + SchTfName(_Period);
-   int hdTxtW = (int)MathCeil((StringLen(hd) + 1) * cw);
-   int cdTxtW = (int)MathCeil((MathMax(StringLen(cdTxt), 8) + 1) * cw);
+   padX    = MathMax(4, SchS(6));
+   padY    = MathMax(3, SchS(4));
+   accentW = MathMax(2, SchS(2));
+   btnH    = MathMax(lhUi + SchS(3), SchS(14));
+   hdH     = btnH + MathMax(4, SchS(5));
+   rowH    = MathMax(MathMax(lhUi, lhNum) + SchS(2), SchS(13));
+   barH    = MathMax(2, SchS(3));
+   barGap  = MathMax(2, SchS(3));
+   tagGap  = MathMax(3, SchS(4));
 
-   int minHeadW = hdTxtW + 12 + cdTxtW + 10 + modeW + 6 + minW;
+   // Stable mode button width across CSM / FMM / IMM
+   int mW1 = 0, mW2 = 0, mW3 = 0;
+   SchPnMeasureStr("Segoe UI Semibold", btnFs, 0, "CSM", mW1, tmpH);
+   SchPnMeasureStr("Segoe UI Semibold", btnFs, 0, "FMM", mW2, tmpH);
+   SchPnMeasureStr("Segoe UI Semibold", btnFs, 0, "IMM", mW3, tmpH);
+   modeW = MathMax(SchS(28), MathMax(mW1, MathMax(mW2, mW3)) + SchS(6));
+   minW  = MathMax(SchS(14), btnH);
+
+   string hd = _Symbol + " " + SchTfName(_Period);
+   int hdTxtW = 0;
+   SchPnMeasureStr("Segoe UI Semibold", fs, 0, hd, hdTxtW, tmpH);
+
+   int minHeadW = accentW + padX + hdTxtW + SchS(8) + cdMinW + SchS(6) + modeW + SchS(4) + minW + padX;
    int maxBodyW = 0;
-   int nRows    = g_pnCollapsed ? 0 : g_pnLastRows;
-   for(int i = 0; i < nRows; i++)
+   // Keep body width during collapse animation so fading rows never clip horizontally
+   int widthRows = (g_pnCollapsed && !g_pnAnimActive) ? 0 : g_pnLastRows;
+   int hRows     = g_pnCollapsed ? 0 : g_pnLastRows;
+   int bodyH     = 0;
+
+   for(int i = 0; i < widthRows; i++)
      {
-      int rw = (int)MathCeil((StringLen(g_pnKTxt[i]) + StringLen(g_pnVTxt[i]) + 3) * cw);
+      int kw = 0, vw = 0, tw = 0;
+      SchPnMeasureStr("Segoe UI", fs, 0, g_pnKTxt[i], kw, tmpH);
+      if(g_pnVMono[i])
+         SchPnMeasureStr("Consolas", fs, FW_BOLD, g_pnVTxt[i], vw, tmpH);
+      else
+         SchPnMeasureStr("Segoe UI Semibold", fs, 0, g_pnVTxt[i], vw, tmpH);
+      if(StringLen(g_pnVTag[i]) > 0)
+        {
+         SchPnMeasureStr("Segoe UI Semibold", fs, 0, g_pnVTag[i], tw, tmpH);
+         tw += tagGap;
+        }
+      int rw = kw + SchS(10) + vw + tw;
       if(rw > maxBodyW) maxBodyW = rw;
      }
-   int cardW = MathMax(minHeadW, maxBodyW) + padX * 2 + 4;
-   int cardH = g_pnCollapsed ? hdH : (hdH + 5 + nRows * rowH + padY);
-   int xLeft = MathMax(10, chartW - g_pnMarginX - cardW);
-   int y0    = g_pnMarginY;
 
-   // Responsive narrow-chart stacking: avoid painting over top-left card
-   int pvR = SchPvRight();
-   int pvB = SchPvBottom();
-   if(pvR > 0 && xLeft < pvR + 8)
+   for(int i = 0; i < hRows; i++)
      {
-      xLeft = 10;
-      y0    = pvB + 6;
+      bodyH += rowH;
+      if(g_pnHasBar && i == g_pnBarRow)
+         bodyH += barH + barGap;
      }
 
-   string sig = StringFormat("%d|%d|%d|%d|%d|%s|%d|", xLeft, y0, cardW, cardH, g_pnCollapsed ? 1 : 0, cdTxt, (int)cdClr);
-   for(int i = 0; i < nRows; i++)
-      sig += g_pnKTxt[i] + "=" + g_pnVTxt[i] + ":" + IntegerToString((int)g_pnVClr[i]) + "|";
+   int innerMinBody = maxBodyW + accentW + padX * 2;
+   cardW = MathMax(minHeadW, innerMinBody);
+   fullH = g_pnCollapsed ? hdH : (hdH + SchS(3) + bodyH + padY);
 
-   if(!force && sig == g_pnLastSig && xLeft == g_pnLastXLeft && y0 == g_pnLastY0 &&
-      cardW == g_pnLastCardW && cardH == g_pnLastCardH)
+   int mxS = MathMax(SCH_PN_SH_R, SchS(g_pnMarginX));
+   int myS = MathMax(SCH_PN_SH_T, SchS(g_pnMarginY));
+   int minLeft = MathMax(SCH_PN_SH_L, SchS(10));
+   xLeft = MathMax(minLeft, chartW - mxS - cardW);
+   y0    = MathMax(SCH_PN_SH_T, myS);
+   g_pnStacked = false;
+
+   // Responsive narrow-chart stacking below top-left card
+   int pvR = SchPvRight();
+   int pvB = SchPvBottom();
+   if(pvR > 0 && xLeft < pvR + SchS(6))
+     {
+      xLeft = minLeft;
+      y0    = MathMax(SCH_PN_SH_T, pvB + SchS(4));
+      g_pnStacked = true;
+     }
+  }
+
+//+------------------------------------------------------------------+
+//| Paint CCanvas Hybrid A card at explicit height curCardH          |
+//+------------------------------------------------------------------+
+bool SchPnRenderFrame(const int chartWIn, const string cdTxt, const color cdClr,
+                      const int curCardHOverride, const int canvasHOverride,
+                      const bool force)
+  {
+   if(g_pnZen || g_pnActiveMode == SCH_PANEL_NONE)
+     {
+      SchPnHideAll();
+      return(true);
+     }
+
+   int xLeft, y0, cardW, fullH, hdH, btnH, modeW, minW;
+   int padX, padY, rowH, lhUi, lhNum, accentW, barH, barGap, tagGap;
+   SchPnCalcLayout(chartWIn, cdTxt, xLeft, y0, cardW, fullH, hdH, btnH, modeW, minW,
+                   padX, padY, rowH, lhUi, lhNum, accentW, barH, barGap, tagGap);
+
+   int curCardH = (curCardHOverride > 0) ? curCardHOverride : fullH;
+   int nRows    = g_pnLastRows;
+   bool showBody = (curCardH > hdH + SchS(2) && nRows > 0);
+
+   string sig = StringFormat("%d|%d|%d|%d|%d|%d|%s|%d|%d|%d|",
+                             xLeft, y0, cardW, curCardH, g_pnCollapsed ? 1 : 0,
+                             g_pnHasBar ? (int)MathRound(g_pnBarGap * 100.0) : -99999,
+                             cdTxt, (int)cdClr, (int)g_pnAccentClr, (int)g_pnActiveMode);
+   if(showBody)
+     {
+      for(int i = 0; i < nRows; i++)
+         sig += g_pnKTxt[i] + "=" + g_pnVTxt[i] + "#" + g_pnVTag[i] + ":" + IntegerToString((int)g_pnVClr[i]) + "|";
+     }
+
+   if(!force && !g_pnAnimActive && sig == g_pnLastSig &&
+      xLeft == g_pnLastXLeft && y0 == g_pnLastY0 &&
+      cardW == g_pnLastCardW && curCardH == g_pnLastCurH)
       return(false);
 
    g_pnLastSig   = sig;
    g_pnLastXLeft = xLeft;
    g_pnLastY0    = y0;
    g_pnLastCardW = cardW;
-   g_pnLastCardH = cardH;
+   g_pnLastCardH = fullH;
+   g_pnLastCurH  = curCardH;
+   g_pnLastHdH   = hdH;
 
-   // Strict back-to-front creation order: BG -> header strip -> accent -> divider -> labels -> buttons
-   SchSetRect("SCH_PN_BG",    CORNER_LEFT_UPPER, xLeft, y0, cardW, cardH, SCH_CLR_BG, SCH_CLR_CARD_BD, 1);
-   SchSetRect("SCH_PN_HD_BG", CORNER_LEFT_UPPER, xLeft + 1, y0 + 1, cardW - 2, hdH - 1, SCH_CLR_HEADER, SCH_CLR_HEADER, 0);
-   SchSetRect("SCH_PN_ACC",   CORNER_LEFT_UPPER, xLeft, y0, 3, cardH, SCH_CLR_ACCENT, SCH_CLR_ACCENT, 0);
-   if(!g_pnCollapsed)
-      SchSetRect("SCH_PN_DIV", CORNER_LEFT_UPPER, xLeft + 3, y0 + hdH, cardW - 4, 1, SCH_CLR_DIV, SCH_CLR_DIV, 0);
-   else
-      SchHideObj("SCH_PN_DIV");
+   int bmpX = xLeft - SCH_PN_SH_L;
+   int bmpY = y0 - SCH_PN_SH_T;
+   int bmpW = cardW + SCH_PN_SH_L + SCH_PN_SH_R;
+   int bmpH = ((canvasHOverride > 0) ? canvasHOverride : (curCardH + SCH_PN_SH_T + SCH_PN_SH_B));
+   if(bmpH < curCardH + SCH_PN_SH_T + SCH_PN_SH_B)
+      bmpH = curCardH + SCH_PN_SH_T + SCH_PN_SH_B;
 
-   int btnY  = y0 + (hdH - btnH) / 2;
-   int txtY  = y0 + (hdH - lh) / 2;
-   int xMin  = xLeft + cardW - padX - minW;
-   int xMode = xMin - 6 - modeW;
-   int xCd   = xMode - 10;
+   if(!g_pnCard.Init(SCH_PN_CANVAS, "pn_card", CORNER_LEFT_UPPER, bmpX, bmpY, bmpW, bmpH, 5, false))
+      return(false);
 
-   SchSetLabel("SCH_PN_HD", CORNER_LEFT_UPPER, ANCHOR_LEFT_UPPER,
-               xLeft + padX + 3, txtY, hd, SCH_CLR_TEXT, g_pnFontSize, "Consolas Bold");
-   SchSetLabel("SCH_PN_CD", CORNER_LEFT_UPPER, ANCHOR_RIGHT_UPPER,
-               xCd, txtY, cdTxt, cdClr, g_pnFontSize, "Consolas Bold");
+   g_pnCard.ClearTransparent();
 
-   for(int i = 0; i < SCH_PN_ROWS; i++)
+   int cx0    = SCH_PN_SH_L;
+   int cy0    = SCH_PN_SH_T;
+   int fs     = SchPnEffFont();
+   int radius = MathMax(2, SchS(4));
+   uint bgArgb  = g_pnCard.Argb(SCH_CLR_BG, 238);
+   uint bdArgb  = g_pnCard.Argb(SCH_CLR_CARD_BD, 255);
+   uint shArgb  = g_pnCard.Argb(clrBlack, 90);
+   uint hdArgb  = g_pnCard.Argb(SCH_CLR_HEADER, 245);
+   uint divArgb = showBody ? g_pnCard.Argb(SCH_CLR_DIV, 255) : 0;
+   uint accArgb = g_pnCard.Argb(g_pnAccentClr, 255);
+
+   g_pnCard.DrawRoundedCard(cx0, cy0, cardW, curCardH, radius,
+                            bgArgb, bdArgb, shArgb,
+                            hdH, hdArgb, divArgb, accArgb, accentW);
+
+   // Header text: symbol + TF (Segoe UI Semibold) and countdown (Consolas Bold)
+   string hd = _Symbol + " " + SchTfName(_Period);
+   int hdTxtX = cx0 + accentW + padX;
+   int hdTxtY = cy0 + (hdH - lhUi) / 2;
+   g_pnCard.SetFont("Segoe UI Semibold", fs, 0);
+   g_pnCard.Text(hdTxtX, hdTxtY, hd, g_pnCard.Argb(SCH_CLR_TEXT, 255), TA_LEFT | TA_TOP);
+
+   int cdRightX = cx0 + cardW - padX - minW - SchS(4) - modeW - SchS(6);
+   int cdTxtY   = cy0 + (hdH - lhNum) / 2;
+   g_pnCard.SetFont("Consolas", fs, FW_BOLD);
+   g_pnCard.Text(cdRightX, cdTxtY, cdTxt, g_pnCard.Argb(cdClr, 255), TA_RIGHT | TA_TOP);
+
+   // Body rows with vertical clip + gentle fade during collapse/expand animation
+   if(showBody)
      {
-      string kn = "SCH_PN_K" + IntegerToString(i);
-      string vn = "SCH_PN_V" + IntegerToString(i);
-      if(g_pnCollapsed || i >= nRows)
+      int innerBottom = cy0 + curCardH - MathMax(2, SchS(3));
+      int fadeSpan    = MathMax(4, SchS(8));
+      int yCur        = cy0 + hdH + SchS(3);
+      int keyX        = cx0 + accentW + padX;
+      int valRightX   = cx0 + cardW - padX;
+
+      for(int i = 0; i < nRows; i++)
         {
-         SchHideObj(kn);
-         SchHideObj(vn);
-         continue;
+         int rowLh = MathMax(lhUi, lhNum);
+         int rowBot = yCur + rowLh;
+         if(rowBot <= innerBottom)
+           {
+            double fade = 1.0;
+            if(g_pnAnimActive)
+              {
+               fade = (double)(innerBottom - (rowBot - SchS(4))) / (double)fadeSpan;
+               if(fade < 0.0) fade = 0.0;
+               if(fade > 1.0) fade = 1.0;
+              }
+            if(fade >= 0.08)
+              {
+               uchar a = (uchar)MathMin(255.0, MathMax(0.0, MathRound(fade * 255.0)));
+
+               // Key label ("Segoe UI")
+               g_pnCard.SetFont("Segoe UI", fs, 0);
+               g_pnCard.Text(keyX, yCur + (rowH - lhUi) / 2, g_pnKTxt[i],
+                             g_pnCard.Argb(SCH_CLR_MUTED, a), TA_LEFT | TA_TOP);
+
+               // Value + optional trailing status tag (keeps numbers mono & labels UI sans)
+               int tagW = 0, tagH = 0;
+               bool hasTag = (StringLen(g_pnVTag[i]) > 0);
+               if(hasTag)
+                 {
+                  g_pnCard.SetFont("Segoe UI Semibold", fs, 0);
+                  g_pnCard.MeasureText(g_pnVTag[i], tagW, tagH);
+                  g_pnCard.Text(valRightX, yCur + (rowH - lhUi) / 2, g_pnVTag[i],
+                                g_pnCard.Argb(g_pnVClr[i], a), TA_RIGHT | TA_TOP);
+                 }
+
+               int vRight = hasTag ? (valRightX - tagW - tagGap) : valRightX;
+               if(g_pnVMono[i])
+                 {
+                  g_pnCard.SetFont("Consolas", fs, FW_BOLD);
+                  g_pnCard.Text(vRight, yCur + (rowH - lhNum) / 2, g_pnVTxt[i],
+                                g_pnCard.Argb(g_pnVClr[i], a), TA_RIGHT | TA_TOP);
+                 }
+               else
+                 {
+                  g_pnCard.SetFont("Segoe UI Semibold", fs, 0);
+                  g_pnCard.Text(vRight, yCur + (rowH - lhUi) / 2, g_pnVTxt[i],
+                                g_pnCard.Argb(g_pnVClr[i], a), TA_RIGHT | TA_TOP);
+                 }
+              }
+           }
+
+         yCur += rowH;
+
+         // Micro CSM spread bar directly under Spr row (opaque FillRect; avoids alpha-hole during slide)
+         if(g_pnHasBar && i == g_pnBarRow)
+           {
+            int barBot = yCur + barH;
+            if(barBot <= innerBottom)
+              {
+               int barX = keyX;
+               int barW = MathMax(20, valRightX - keyX);
+               double maxRef = MathMax(0.1, g_pnMinSpread) * 2.0;
+               double frac   = MathMin(1.0, MathAbs(g_pnBarGap) / maxRef);
+               int fillW     = (int)MathRound(barW * frac);
+               int tickX     = barX + barW / 2;
+
+               // Track
+               g_pnCard.FillRect(barX, yCur, barW, barH, g_pnCard.Argb(C'30,36,49', 255));
+               // Proportional fill
+               if(fillW > 0)
+                  g_pnCard.FillRect(barX, yCur, fillW, barH, g_pnCard.Argb(g_pnBarClr, 255));
+               // Threshold tick mark at 1.0x InpMinSpread (50% of track)
+               g_pnCard.FillRect(tickX, yCur - 1, 1, barH + 2, g_pnCard.Argb(SCH_CLR_MUTED, 255));
+              }
+            yCur += barH + barGap;
+           }
         }
-      int ry = y0 + hdH + 5 + i * rowH;
-      SchSetLabel(kn, CORNER_LEFT_UPPER, ANCHOR_LEFT_UPPER,
-                  xLeft + padX + 3, ry, g_pnKTxt[i], SCH_CLR_MUTED, g_pnFontSize, "Consolas");
-      SchSetLabel(vn, CORNER_LEFT_UPPER, ANCHOR_RIGHT_UPPER,
-                  xLeft + cardW - padX, ry, g_pnVTxt[i], g_pnVClr[i], g_pnFontSize, "Consolas Bold");
      }
+
+   g_pnCard.Flush();
+
+   // Dynamic card tooltip (single tooltip supported by OBJ_BITMAP_LABEL)
+   string tip = SchPnCardTooltip();
+   if(tip != g_pnLastTip && ObjectFind(0, SCH_PN_CANVAS) >= 0)
+     {
+      g_pnLastTip = tip;
+      ObjectSetString(0, SCH_PN_CANVAS, OBJPROP_TOOLTIP, tip);
+     }
+
+   // Native interactive mini buttons above canvas (zorder 12)
+   int btnY  = y0 + (hdH - btnH) / 2;
+   int xMin  = xLeft + cardW - padX - minW;
+   int xMode = xMin - SchS(4) - modeW;
+   int btnFs = MathMax(6, fs);
 
    SchSetButton("SCH_PN_MODE", CORNER_LEFT_UPPER, xMode, btnY, modeW, btnH,
                 SchPnModeTag(), SCH_CLR_ACCENT, SCH_CLR_BTN_BG, SCH_CLR_BTN_BD,
-                MathMax(7, g_pnFontSize - 1), "Consolas", "Switch panel mode");
+                btnFs, "Segoe UI Semibold", SchPnModeTooltip(), 12);
    SchSetButton("SCH_PN_MIN", CORNER_LEFT_UPPER, xMin, btnY, minW, btnH,
                 g_pnCollapsed ? "+" : "\x2212", SCH_CLR_TEXT, SCH_CLR_BTN_BG, SCH_CLR_BTN_BD,
-                MathMax(7, g_pnFontSize - 1), "Consolas Bold", g_pnCollapsed ? "Expand panel" : "Collapse panel");
+                btnFs, "Segoe UI Semibold",
+                g_pnCollapsed ? "Expand panel (show details)" : "Collapse panel (header only)", 12);
 
    return(true);
   }
 
 //+------------------------------------------------------------------+
-bool SchPnUpdate(const bool force = false, const int chartWIn = 0)
+bool SchPnDraw(const int chartWIn, const string cdTxt, const color cdClr, const bool force)
   {
-   if(g_pnActiveMode == SCH_PANEL_NONE)
-     {
-      if(force)
-        {
-         SchPnHideAll();
-         return(true);
-        }
-      return(false);
-     }
+   if(g_pnAnimActive)
+      return(SchPnStepAnim());
+   return(SchPnRenderFrame(chartWIn, cdTxt, cdClr, 0, 0, force));
+  }
 
-   datetime now   = TimeLocal();
-   string   cdTxt = SchCdText();
-   color    cdClr = SchCdColor();
-   bool     cdChg = (cdTxt != g_pnLastCdTxt || cdClr != g_pnLastCdClr);
-   bool     needBody = force || (now - g_pnLastCalc >= 5);
-
-   if(!cdChg && !needBody)
+//+------------------------------------------------------------------+
+//| Step 180 ms ease-out collapse/expand animation frame             |
+//+------------------------------------------------------------------+
+bool SchPnStepAnim()
+  {
+   if(!g_pnAnimActive)
       return(false);
 
-   // Fast path: only countdown text changed (no font measure, no data recalc)
-   if(!needBody && StringLen(cdTxt) == StringLen(g_pnLastCdTxt) && ObjectFind(0, "SCH_PN_CD") >= 0)
+   ulong elapsed = GetTickCount64() - g_pnAnimStartMs;
+   double t = (double)elapsed / (double)SCH_PN_ANIM_MS;
+   if(t >= 1.0)
      {
-      g_pnLastCdTxt = cdTxt;
-      g_pnLastCdClr = cdClr;
-      ObjectSetInteger(0, "SCH_PN_CD", OBJPROP_TIMEFRAMES, OBJ_ALL_PERIODS);
-      ObjectSetInteger(0, "SCH_PN_CD", OBJPROP_COLOR, cdClr);
-      if(ObjectGetString(0, "SCH_PN_CD", OBJPROP_TEXT) != cdTxt)
-         ObjectSetString(0, "SCH_PN_CD", OBJPROP_TEXT, cdTxt);
-      return(true);
+      g_pnAnimActive = false;
+      // Snap to final exact height & free any excess animation canvas height
+      return(SchPnRenderFrame(g_pnLastW, SchCdText(), SchCdColor(), g_pnAnimToH, 0, true));
      }
 
-   g_pnLastCalc  = now;
-   g_pnLastCdTxt = cdTxt;
-   g_pnLastCdClr = cdClr;
+   if(t < 0.0) t = 0.0;
+   double inv = 1.0 - t;
+   double ease = 1.0 - inv * inv * inv; // cubic ease-out
+   int curH = (int)MathRound(g_pnAnimFromH + (g_pnAnimToH - g_pnAnimFromH) * ease);
+   return(SchPnRenderFrame(g_pnLastW, SchCdText(), SchCdColor(), curH, g_pnAnimCanvasH, true));
+  }
+
+//+------------------------------------------------------------------+
+//| Recompute cached data rows for current active mode               |
+//+------------------------------------------------------------------+
+void SchPnRefreshRows(const datetime now, const bool force)
+  {
+   g_pnHasBar    = false;
+   g_pnBarRow    = -1;
+   g_pnBarGap    = 0.0;
+   g_pnBarClr    = SCH_CLR_DIM;
 
    int nRows = 0;
+   color accent = SCH_CLR_ACCENT;
+
    if(!g_pnCollapsed)
      {
       if(g_pnActiveMode == SCH_PANEL_CSM)
@@ -395,12 +790,16 @@ bool SchPnUpdate(const bool force = false, const int chartWIn = 0)
 
          if(g_pnBase == "" || g_pnQuote == "")
            {
-            g_pnKTxt[0] = "CSM"; g_pnVTxt[0] = "not an FX pair"; g_pnVClr[0] = SCH_CLR_MUTED;
+            g_pnKTxt[0] = "CSM"; g_pnVTxt[0] = "non-FX"; g_pnVTag[0] = "";
+            g_pnVMono[0] = false; g_pnVClr[0] = SCH_CLR_MUTED;
+            accent = SCH_CLR_ACCENT;
             nRows = 1;
            }
          else if(!fresh || !GlobalVariableCheck(gvB) || !GlobalVariableCheck(gvQ))
            {
-            g_pnKTxt[0] = "CSM"; g_pnVTxt[0] = "waiting for SES..."; g_pnVClr[0] = SCH_CLR_WARN;
+            g_pnKTxt[0] = "CSM"; g_pnVTxt[0] = "no SES"; g_pnVTag[0] = "";
+            g_pnVMono[0] = false; g_pnVClr[0] = SCH_CLR_WARN;
+            accent = SCH_CLR_WARN;
             nRows = 1;
            }
          else
@@ -409,20 +808,32 @@ bool SchPnUpdate(const bool force = false, const int chartWIn = 0)
             double sq  = GlobalVariableGet(gvQ);
             double gap = sb - sq;
             int dir = (gap >= g_pnMinSpread) ? 1 : (gap <= -g_pnMinSpread ? -1 : 0);
+            color dClr = (dir > 0) ? SCH_CLR_BULL : (dir < 0 ? SCH_CLR_BEAR : SCH_CLR_MUTED);
+            accent = (dir > 0) ? SCH_CLR_BULL : (dir < 0 ? SCH_CLR_BEAR : SCH_CLR_ACCENT);
 
-            g_pnKTxt[0] = g_pnBase + " / " + g_pnQuote;
-            g_pnVTxt[0] = StringFormat("%+.2f / %+.2f", sb, sq);
-            g_pnVClr[0] = SCH_CLR_TEXT;
+            g_pnKTxt[0]  = g_pnBase + "/" + g_pnQuote;
+            g_pnVTxt[0]  = StringFormat("%+.2f/%+.2f", sb, sq);
+            g_pnVTag[0]  = "";
+            g_pnVMono[0] = true;
+            g_pnVClr[0]  = SCH_CLR_TEXT;
 
-            g_pnKTxt[1] = "Spread";
-            g_pnVTxt[1] = StringFormat("%+.2f  %s", gap,
-                                       dir > 0 ? "BUY" : (dir < 0 ? "SELL" : "FLAT"));
-            g_pnVClr[1] = (dir > 0) ? SCH_CLR_BULL : (dir < 0 ? SCH_CLR_BEAR : SCH_CLR_MUTED);
+            g_pnKTxt[1]  = "Spr";
+            g_pnVTxt[1]  = StringFormat("%+.2f", gap);
+            g_pnVTag[1]  = (dir > 0 ? "BUY" : (dir < 0 ? "SELL" : "FLAT"));
+            g_pnVMono[1] = true;
+            g_pnVClr[1]  = dClr;
+
+            g_pnHasBar = true;
+            g_pnBarRow = 1;
+            g_pnBarGap = gap;
+            g_pnBarClr = (dir > 0) ? SCH_CLR_BULL : (dir < 0 ? SCH_CLR_BEAR : SCH_CLR_DIM);
 
             color pClr = SCH_CLR_MUTED;
-            g_pnKTxt[2] = "Pivot";
-            g_pnVTxt[2] = (dir == 0) ? "neutral (flat)" : SchPnPivotText(dir, pClr);
-            g_pnVClr[2] = pClr;
+            g_pnKTxt[2]  = "Piv";
+            g_pnVTxt[2]  = (dir == 0) ? "flat" : SchPnPivotText(dir, pClr);
+            g_pnVTag[2]  = "";
+            g_pnVMono[2] = false;
+            g_pnVClr[2]  = pClr;
             nRows = 3;
            }
         }
@@ -433,27 +844,40 @@ bool SchPnUpdate(const bool force = false, const int chartWIn = 0)
             IMC_CalcMomentum(g_pnImc, _Symbol);
          if(!g_pnImcReady || !g_pnImc.primOk)
            {
-            g_pnKTxt[0] = SchPnModeTag(); g_pnVTxt[0] = "loading bars..."; g_pnVClr[0] = SCH_CLR_WARN;
+            g_pnKTxt[0]  = SchPnModeTag();
+            g_pnVTxt[0]  = "load...";
+            g_pnVTag[0]  = "";
+            g_pnVMono[0] = false;
+            g_pnVClr[0]  = SCH_CLR_WARN;
+            accent = SCH_CLR_WARN;
             nRows = 1;
            }
          else
            {
             double sc = g_pnImc.value;
             int dir = (sc > 0.25) ? 1 : (sc < -0.25 ? -1 : 0);
-            g_pnKTxt[0] = "Score";
-            g_pnVTxt[0] = StringFormat("%+.2f  %s", sc,
-                                       dir > 0 ? "BULL" : (dir < 0 ? "BEAR" : "FLAT"));
-            g_pnVClr[0] = (dir > 0) ? SCH_CLR_BULL : (dir < 0 ? SCH_CLR_BEAR : SCH_CLR_MUTED);
+            color dClr = (dir > 0) ? SCH_CLR_BULL : (dir < 0 ? SCH_CLR_BEAR : SCH_CLR_MUTED);
+            accent = (dir > 0) ? SCH_CLR_BULL : (dir < 0 ? SCH_CLR_BEAR : SCH_CLR_ACCENT);
 
-            g_pnKTxt[1] = "M15 / H1";
-            g_pnVTxt[1] = StringFormat("%+.2f / %s", g_pnImc.vPrim,
-                                       g_pnImc.confOk ? StringFormat("%+.2f", g_pnImc.vConf) : "--");
-            g_pnVClr[1] = SCH_CLR_TEXT;
+            g_pnKTxt[0]  = "Scr";
+            g_pnVTxt[0]  = StringFormat("%+.2f", sc);
+            g_pnVTag[0]  = (dir > 0 ? "BULL" : (dir < 0 ? "BEAR" : "FLAT"));
+            g_pnVMono[0] = true;
+            g_pnVClr[0]  = dClr;
+
+            g_pnKTxt[1]  = "M15/H1";
+            g_pnVTxt[1]  = StringFormat("%+.2f/%s", g_pnImc.vPrim,
+                                        g_pnImc.confOk ? StringFormat("%+.2f", g_pnImc.vConf) : "--");
+            g_pnVTag[1]  = "";
+            g_pnVMono[1] = true;
+            g_pnVClr[1]  = SCH_CLR_TEXT;
 
             color pClr = SCH_CLR_MUTED;
-            g_pnKTxt[2] = "Pivot";
-            g_pnVTxt[2] = (dir == 0) ? "neutral (flat)" : SchPnPivotText(dir, pClr);
-            g_pnVClr[2] = pClr;
+            g_pnKTxt[2]  = "Piv";
+            g_pnVTxt[2]  = (dir == 0) ? "flat" : SchPnPivotText(dir, pClr);
+            g_pnVTag[2]  = "";
+            g_pnVMono[2] = false;
+            g_pnVClr[2]  = pClr;
             nRows = 3;
 
             if(g_pnActiveMode == SCH_PANEL_INDEX && g_pnSess.hasSess)
@@ -469,15 +893,21 @@ bool SchPnUpdate(const bool force = false, const int chartWIn = 0)
                   g_pnLastIctM1 = curM1;
                   g_pnLastIctAt = now;
                  }
-               g_pnKTxt[3] = "Today";
+               g_pnKTxt[3]  = "Day";
+               g_pnVTag[3]  = "";
+               g_pnVMono[3] = false;
                if(g_pnIct.state == ICT_OK)
                  {
-                  g_pnVTxt[3] = ICT_Text(g_pnIct);
+                  string ft = ICT_ForText(g_pnIct);
+                  if(g_pnIct.dir != 0)
+                     g_pnVTxt[3] = ICT_Text(g_pnIct) + (ft != "" ? (" \x00B7 " + ft) : "");
+                  else
+                     g_pnVTxt[3] = "\x2014 " + (ft != "" ? ft : "mixed");
                   g_pnVClr[3] = (g_pnIct.dir > 0) ? SCH_CLR_BULL : (g_pnIct.dir < 0 ? SCH_CLR_BEAR : SCH_CLR_MUTED);
                  }
                else if(g_pnIct.state == ICT_SHUT)
                  {
-                  g_pnVTxt[3] = "closed";
+                  g_pnVTxt[3] = "cls";
                   g_pnVClr[3] = SCH_CLR_DIM;
                  }
                else if(g_pnIct.state == ICT_WAIT)
@@ -499,22 +929,139 @@ bool SchPnUpdate(const bool force = false, const int chartWIn = 0)
         {
          double dist = SchSlDist();
          string distTxt = "";
+         bool isMetal = (g_pnBase == "XAU" || g_pnBase == "XAG");
          if(dist > 0.0)
            {
-            if(!g_pnIsIndex && (_Digits == 5 || _Digits == 3))
+            if(!g_pnIsIndex && !isMetal && (_Digits == 5 || _Digits == 3))
                distTxt = StringFormat(" (%.1fp)", dist / (_Point * 10.0));
             else
-               distTxt = StringFormat(" (%.1f)", dist);
+               distTxt = StringFormat(" (%.1f pts)", dist);
            }
-         g_pnKTxt[nRows] = (SchSlDir() < 0) ? "SL (SELL)" : "SL (BUY)";
-         g_pnVTxt[nRows] = DoubleToString(SchSlPrice(), _Digits) + distTxt;
-         g_pnVClr[nRows] = (SchSlDir() < 0) ? SCH_CLR_BEAR : SCH_CLR_ACCENT;
+         g_pnKTxt[nRows]  = "SL";
+         g_pnVTxt[nRows]  = DoubleToString(SchSlPrice(), _Digits) + distTxt;
+         g_pnVTag[nRows]  = "";
+         g_pnVMono[nRows] = true;
+         g_pnVClr[nRows]  = (SchSlDir() < 0) ? SCH_CLR_BEAR : SCH_CLR_ACCENT;
          nRows++;
         }
+
+      g_pnAccentClr = accent;
      }
 
    g_pnLastRows = nRows;
-   return(SchPnDraw(chartWIn, cdTxt, cdClr, force));
+  }
+
+//+------------------------------------------------------------------+
+bool SchPnUpdate(const bool force = false, const int chartWIn = 0)
+  {
+   if(g_pnZen || g_pnActiveMode == SCH_PANEL_NONE)
+     {
+      if(force)
+        {
+         g_pnAnimActive = false;
+         SchPnHideAll();
+         return(true);
+        }
+      return(false);
+     }
+
+   if(chartWIn > 0)
+      g_pnLastW = chartWIn;
+
+   datetime now   = TimeLocal();
+   string   cdTxt = SchCdText();
+   color    cdClr = SchCdColor();
+   bool     cdChg = (cdTxt != g_pnLastCdTxt || cdClr != g_pnLastCdClr);
+   bool     needBody = force || (now - g_pnLastCalc >= 5);
+
+   if(!cdChg && !needBody && !g_pnAnimActive)
+      return(false);
+
+   g_pnLastCdTxt = cdTxt;
+   g_pnLastCdClr = cdClr;
+
+   if(needBody)
+     {
+      g_pnLastCalc = now;
+      SchPnRefreshRows(now, force);
+     }
+
+   if(g_pnAnimActive)
+      return(SchPnStepAnim());
+
+   return(SchPnRenderFrame(chartWIn, cdTxt, cdClr, 0, 0, force || cdChg));
+  }
+
+//+------------------------------------------------------------------+
+//| Public actions (called from buttons or opt-in hotkeys)           |
+//+------------------------------------------------------------------+
+void SchPnToggleCollapse()
+  {
+   if(g_pnActiveMode == SCH_PANEL_NONE || g_pnZen)
+      return;
+
+   int fromH = (g_pnLastCurH > 0) ? g_pnLastCurH : g_pnLastCardH;
+   // Keep previous body rows cached while collapsing so the 180 ms wipe fades them smoothly
+   bool wasCollapsed = g_pnCollapsed;
+   g_pnCollapsed = !g_pnCollapsed;
+   SchPnSaveCol();
+
+   datetime now = TimeLocal();
+   g_pnLastCalc  = now;
+   g_pnLastCdTxt = SchCdText();
+   g_pnLastCdClr = SchCdColor();
+   if(!g_pnCollapsed)
+      SchPnRefreshRows(now, true);
+
+   int xLeft, y0, cardW, toH, hdH, btnH, modeW, minW;
+   int padX, padY, rowH, lhUi, lhNum, accentW, barH, barGap, tagGap;
+   SchPnCalcLayout(g_pnLastW, g_pnLastCdTxt, xLeft, y0, cardW, toH, hdH, btnH, modeW, minW,
+                   padX, padY, rowH, lhUi, lhNum, accentW, barH, barGap, tagGap);
+
+   if(fromH > 0 && fromH != toH && wasCollapsed != g_pnCollapsed)
+     {
+      g_pnAnimActive  = true;
+      g_pnAnimStartMs = GetTickCount64();
+      g_pnAnimFromH   = fromH;
+      g_pnAnimToH     = toH;
+      g_pnAnimCanvasH = MathMax(fromH, toH) + SCH_PN_SH_T + SCH_PN_SH_B;
+      SchPnRenderFrame(g_pnLastW, g_pnLastCdTxt, g_pnLastCdClr, fromH, g_pnAnimCanvasH, true);
+     }
+   else
+     {
+      g_pnAnimActive = false;
+      SchPnRenderFrame(g_pnLastW, g_pnLastCdTxt, g_pnLastCdClr, 0, 0, true);
+     }
+  }
+
+//+------------------------------------------------------------------+
+void SchPnCycleMode()
+  {
+   if(g_pnActiveMode == SCH_PANEL_NONE || g_pnZen)
+      return;
+
+   g_pnActiveMode = SchPnNextMode();
+   SchPnSaveMode();
+   g_pnAnimActive = false;
+   g_pnLastCalc   = 0;
+   g_pnLastIctAt  = 0;
+   SchPnUpdate(true, g_pnLastW);
+  }
+
+//+------------------------------------------------------------------+
+void SchPnSetZen(const bool zen)
+  {
+   if(g_pnZen == zen)
+      return;
+   g_pnZen = zen;
+   g_pnAnimActive = false;
+   if(g_pnZen)
+      SchPnHideAll();
+   else
+     {
+      g_pnLastCalc = 0;
+      SchPnUpdate(true, g_pnLastW);
+     }
   }
 
 //+------------------------------------------------------------------+
@@ -522,10 +1069,16 @@ bool SchPnOnEvent(const int id, const string &sparam, const int chartWIn = 0)
   {
    if(id == CHARTEVENT_CHART_CHANGE)
      {
+      // Always unstick buttons if a chart/TF change interrupted a click
+      SchResetButtonState("SCH_PN_MODE");
+      SchResetButtonState("SCH_PN_MIN");
+
       int w = (chartWIn > 0) ? chartWIn : (int)ChartGetInteger(0, CHART_WIDTH_IN_PIXELS, 0);
       if(w > 0 && w != g_pnLastW)
         {
          g_pnLastW = w;
+         if(g_pnZen || g_pnActiveMode == SCH_PANEL_NONE)
+            return(false);
          // Layout-only redraw on resize: never re-run ICT_Update or IMC_CalcMomentum
          return(SchPnDraw(w, SchCdText(), SchCdColor(), false));
         }
@@ -536,22 +1089,14 @@ bool SchPnOnEvent(const int id, const string &sparam, const int chartWIn = 0)
 
    if(sparam == "SCH_PN_MIN")
      {
-      ObjectSetInteger(0, "SCH_PN_MIN", OBJPROP_STATE, false);
-      g_pnCollapsed = !g_pnCollapsed;
-      g_pnLastCalc  = 0;
-      SchPnUpdate(true, chartWIn);
+      SchResetButtonState("SCH_PN_MIN");
+      SchPnToggleCollapse();
       return(true);
      }
    if(sparam == "SCH_PN_MODE")
      {
-      ObjectSetInteger(0, "SCH_PN_MODE", OBJPROP_STATE, false);
-      if(g_pnIsIndex)
-         g_pnActiveMode = (g_pnActiveMode == SCH_PANEL_INDEX) ? SCH_PANEL_FMM : SCH_PANEL_INDEX;
-      else
-         g_pnActiveMode = (g_pnActiveMode == SCH_PANEL_CSM) ? SCH_PANEL_FMM : SCH_PANEL_CSM;
-      g_pnLastCalc  = 0;
-      g_pnLastIctAt = 0;
-      SchPnUpdate(true, chartWIn);
+      SchResetButtonState("SCH_PN_MODE");
+      SchPnCycleMode();
       return(true);
      }
    return(false);
