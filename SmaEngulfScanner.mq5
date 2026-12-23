@@ -15,8 +15,8 @@
 //|  Design notes: docs/SmaEngulfScanner.md.                         |
 //+------------------------------------------------------------------+
 #property copyright   "Galib"
-#property version     "2.05"
-#define   SES_VERSION   "2.05"   // keep equal to #property version: the heartbeat tells Ledger which copy runs
+#property version     "2.06"
+#define   SES_VERSION   "2.06"   // keep equal to #property version: the heartbeat tells Ledger which copy runs
 #property description "The 28 FX pairs, the SGD pairs, gold, silver, the MXN pairs and IMM's indices on the timeframes you pick: pullbacks to the SMA 20, then an engulfing or outside bar"
 #property description "in the daily bias' direction (CandleSetups' rules), with StochDivergence's blue line at or below 20 (BUY) /"
 #property description "at or above 80 (SELL), and below / above 50 on the signal candle. Alerts on a new one, optionally"
@@ -555,6 +555,23 @@ bool            g_immLive      = false;  // ...IMM's momentum has loaded (IndexM
 datetime        g_immBeat      = 0;      // ...its heartbeat, as CSM's
 datetime        g_immLost      = 0;      // ...first seen not live, 0 while live
 datetime        g_immInit      = 0;      // ...when it started loading (its 60 s timeout)
+//--- Coil early-warning detector (2.06): 3+ distinct pairs sharing a currency in CELL_TOUCH
+const int InpCoilMin      = 3;      // Minimum distinct pairs sharing the same currency + direction bias
+const int InpCoilCooldown = 1800;   // Seconds between repeat popup/push alerts for the same currency+side
+
+//--- Globals for COIL 3+ strip & dedup
+struct CoilGroup
+  {
+   string ccy;
+   int    side;       // +1 strong, -1 weak
+   int    count;
+   string pairs;      // comma-separated pair symbol names
+  };
+CoilGroup g_coils[];
+int       g_coilN = 0;
+datetime  g_coilAlertAt[24];   // [ccyIdx * 2 + (side > 0 ? 0 : 1)] last alert time (server)
+bool      g_coilAlerted[24];
+
 bool            g_listsInit    = false;  // InitLists ran: handles to release
 bool            g_pauseShown   = false;
 string          g_lastLog      = "";
@@ -1933,10 +1950,108 @@ void Scan()
       g_firstScan = false;
 
    CheckPause();
+   UpdateCoils();
    SendAlerts();
    SendPushes();
    if(InpPrintToLog)
       PrintSignals();
+  }
+
+//+------------------------------------------------------------------+
+//| COIL 3+ detector (2.06): counts distinct non-index pairs sharing |
+//| a currency & bias that are currently in CELL_TOUCH (waiting only |
+//| for an engulfing close). Alerts popup + phone + dashboard strip. |
+//+------------------------------------------------------------------+
+void UpdateCoils()
+  {
+   string ccys[12] = {"USD","EUR","GBP","JPY","AUD","NZD","CAD","CHF","SGD","XAU","XAG","MXN"};
+   int    cnt[24];
+   string names[24];
+   ArrayInitialize(cnt, 0);
+   for(int k = 0; k < 24; k++) names[k] = "";
+
+   // one vote per pair (even if touching on multiple timeframes), taking first eligible touch direction
+   for(int p = 0; p < g_nRows; p++)
+     {
+      if(!g_rows[p].ok || g_rows[p].isIndex)
+         continue;
+      string nm = g_rows[p].name;
+      if(StringLen(nm) != 6)
+         continue;
+      int tDir = 0;
+      for(int t = 0; t < g_nTf; t++)
+        {
+         if(CellOff(p, t)) continue;
+         int idx = p * g_nTf + t;
+         if(g_cells[idx].state == CELL_TOUCH && EligibleDir(p, g_cells[idx].trend))
+           {
+            tDir = g_cells[idx].trend;
+            break;
+           }
+        }
+      if(tDir == 0)
+         continue;
+      string b = StringSubstr(nm, 0, 3), q = StringSubstr(nm, 3, 3);
+      int bi = -1, qi = -1;
+      for(int c = 0; c < 12; c++)
+        {
+         if(ccys[c] == b) bi = c;
+         if(ccys[c] == q) qi = c;
+        }
+      // base strong (+1) when BUY / weak (-1) when SELL; quote opposite
+      if(bi >= 0)
+        {
+         int s = bi * 2 + (tDir > 0 ? 0 : 1);
+         cnt[s]++;
+         names[s] += (names[s] == "" ? "" : ", ") + nm;
+        }
+      if(qi >= 0)
+        {
+         int s = qi * 2 + (tDir > 0 ? 1 : 0);
+         cnt[s]++;
+         names[s] += (names[s] == "" ? "" : ", ") + nm;
+        }
+     }
+
+   // collect only 3+ clusters, sorted highest count first
+   ArrayResize(g_coils, 0);
+   g_coilN = 0;
+   datetime nowSrv = TimeTradeServer();
+   bool allowAlert = !g_firstScan && !MondayOff() && (!InpAlertWindow || InAlertWindow());
+   for(int s = 0; s < 24; s++)
+     {
+      if(cnt[s] < InpCoilMin)
+         continue;
+      int cIdx = s / 2;
+      int side = (s % 2 == 0) ? 1 : -1;
+      ArrayResize(g_coils, g_coilN + 1);
+      g_coils[g_coilN].ccy   = ccys[cIdx];
+      g_coils[g_coilN].side  = side;
+      g_coils[g_coilN].count = cnt[s];
+      g_coils[g_coilN].pairs = names[s];
+      g_coilN++;
+
+      if(allowAlert && (!g_coilAlerted[s] || nowSrv - g_coilAlertAt[s] >= InpCoilCooldown))
+        {
+         g_coilAlerted[s] = true;
+         g_coilAlertAt[s] = nowSrv;
+         string msg = StringFormat("COIL %s%s (%d): %s", ccys[cIdx], side > 0 ? "+" : "-", cnt[s], names[s]);
+         if(InpAlerts)
+            Alert("SMA engulf: ", msg);
+         if(InpPush)
+            QueuePush(msg, nowSrv + 300);
+         if(InpPrintToLog)
+            Print("SmaEngulfScanner: ", msg);
+        }
+     }
+   for(int i = 0; i < g_coilN - 1; i++)
+      for(int j = i + 1; j < g_coilN; j++)
+         if(g_coils[j].count > g_coils[i].count)
+           {
+            CoilGroup tmp = g_coils[i];
+            g_coils[i] = g_coils[j];
+            g_coils[j] = tmp;
+           }
   }
 
 //+------------------------------------------------------------------+
@@ -3788,12 +3903,14 @@ void DrawPanel()
    int hdrH        = 2 * g_lineH + hdrPadY;
    int recentLines = MathMax(1, g_recentN);
    int recH        = recentLines * g_lineH + 4;
+   int coilLines   = MathMin(3, g_coilN);
+   int coilH       = (coilLines > 0) ? (1 + coilLines * g_lineH + 4) : 0;
    int colH        = g_lineH + 2;
    int legH        = g_lineH + 4;
    int total       = g_dispN;
 
    // overhead outside the scrolling grid
-   int chromeH = 1 + hdrH + 1 + recH + 1 + colH + 2 + legH + pad / 2;
+   int chromeH = 1 + hdrH + 1 + recH + coilH + 1 + colH + 2 + legH + pad / 2;
 
    // fit the chart's height (FxMomentumMatrix's rule); the rest scrolls
    int chartH  = (int)ChartGetInteger(0, CHART_HEIGHT_IN_PIXELS, 0);
@@ -3865,6 +3982,11 @@ void DrawPanel()
 
    int rowChars = COL_TF0 + g_nTf * TF_PITCH - 1;
    int textW    = MathMax(CX(rowChars), MathMax(row1W, row2W));
+   for(int ci = 0; ci < coilLines; ci++)
+     {
+      string cline = StringFormat("COIL  %s%s (%d)  %s", g_coils[ci].ccy, g_coils[ci].side > 0 ? "+" : "-", g_coils[ci].count, g_coils[ci].pairs);
+      textW = MathMax(textW, CX(StringLen(cline) + 2));
+     }
    uint mw = 0, mh = 0;
    if(TextGetSize(legend, mw, mh)) textW = MathMax(textW, (int)mw);
    if(foot != "" && TextGetSize(foot, mw, mh)) textW = MathMax(textW, (int)mw);
@@ -4034,6 +4156,24 @@ void DrawPanel()
         }
      }
    y += recH;
+   //--- COIL 3+ early warning strip (2.06, shown only when active) -----
+   if(coilLines > 0)
+     {
+      CreateRect(PREFIX + "div_coil", InpX + 1, y, width - 2, 1, cDiv, cDiv, 1);
+      y += 1;
+      color cCoilBg = Mix(InpBgColor, InpTouchColor, 0.14);
+      CreateRect(PREFIX + "coil_bg", InpX + 1, y, width - 2, coilLines * g_lineH + 4, cCoilBg, InpTouchColor, 1);
+      int cy = y + 2;
+      for(int ci = 0; ci < coilLines; ci++)
+        {
+         string ctxt = StringFormat("COIL  %s%s (%d)  %s", g_coils[ci].ccy, g_coils[ci].side > 0 ? "+" : "-", g_coils[ci].count, g_coils[ci].pairs);
+         string ctip = StringFormat("%d distinct %s%s pairs are in CELL_TOUCH (waiting for engulfing close). Heads-up for a correlated burst — split risk across pairs.",
+                                    g_coils[ci].count, g_coils[ci].ccy, g_coils[ci].side > 0 ? "+" : "-");
+         CreateLabelEx(PREFIX + "coil_" + IntegerToString(ci), x, cy + 1, ctxt, InpTouchColor, ctip, g_fsS, FONT_BOLD, ANCHOR_LEFT_UPPER, 2);
+         cy += g_lineH;
+        }
+      y += coilLines * g_lineH + 4;
+     }
    CreateRect(PREFIX + "div_r", InpX + 1, y, width - 2, 1, cDiv, cDiv, 1);
    y += 2;
 
