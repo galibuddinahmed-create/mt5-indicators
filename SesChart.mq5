@@ -9,7 +9,7 @@
 //|  Display-only: zero signal math, zero alerts, zero CSV writes.   |
 //+------------------------------------------------------------------+
 #property copyright   "Galib"
-#property version     "1.20"
+#property version     "1.30"
 #property description "Unified fast SES chart overlay: Auto CSM/FMM/IMM panel + countdown + Daily Pivots + Round Numbers + 2-bar AlertStopLine + QuickLot loader."
 #property indicator_chart_window
 #property indicator_plots 0

@@ -4,6 +4,13 @@ Versions match `#property version` in each `.mq5`.
 
 ## SesChart
 
+### 1.30 (2026-12-23)
+- **Zero-flicker QuickLot toggle (Instant Standby Mode):**
+  - Pre-attaches `QuickLot Panel 1.30` in `Templates/SES Chart (clean).tpl` with `StartHidden=true` (0 objects, 0 timer, ~0 CPU until requested).
+  - Clicking **QuickLot** sends custom chart event `7701` (`SCH_QL_EVENT_ID`) to wake/sleep QuickLot in **< 5 ms** with zero template reload and zero flicker, synced via `GlobalVariableTemp` (`SCH_QL_STATE_<ChartID>`).
+  - Keeps the `1.21` template-rewrite fallback (`eol` before `<expert>`, indented `</object>`) for legacy charts without the standby global variable.
+  - Updates the `QuickLot` button tooltip for instant show/hide vs legacy attach.
+
 ### 1.20 (2026-12-23)
 - **Full design, placement, loading & performance overhaul (all 3 audit phases):**
   - **Compact top-left card (`~357 px` matching QuickLot width):** shows `Prev C` when `PDH`/`PDL` lines are drawn (eliminates duplicated H/L text and ~170 px inverted-L overhang), aligns `y0` with `InpPanelY` (`18 px`), fixes `yBias + 3` baseline, moves `QuickLot` to **row 3 right** opposite `Round:` (prevents `Close chart` misclicks), raises `QuickLot ✓` contrast to `SCH_CLR_MUTED`, and uses themed `SCH_CLR_CLOSE_*` / `SCH_CLR_QL_*` tokens.

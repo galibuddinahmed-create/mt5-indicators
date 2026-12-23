@@ -8,12 +8,31 @@
 #ifndef __SESCHART_QUICKLOT_MQH__
 #define __SESCHART_QUICKLOT_MQH__
 
-#define SCH_QL_NAME "QuickLot Panel"
-#define SCH_QL_PATH "Experts\\QuickLot Panel\\QuickLot Panel.ex5"
-#define SCH_QL_TMP  "_sch_ql_"
+#define SCH_QL_NAME     "QuickLot Panel"
+#define SCH_QL_PATH     "Experts\\QuickLot Panel\\QuickLot Panel.ex5"
+#define SCH_QL_TMP      "_sch_ql_"
+#define SCH_QL_EVENT_ID 7701
+#define SCH_QL_GV       "SCH_QL_STATE_"
 
 bool     g_qlReloading = false;
 datetime g_qlReloadAt  = 0;
+
+//+------------------------------------------------------------------+
+string SchQlGvName()
+  {
+   return(SCH_QL_GV + IntegerToString(ChartID()));
+  }
+
+//+------------------------------------------------------------------+
+//| Returns: 1 = standby EA awake, 0 = sleeping, -1 = not in standby |
+//+------------------------------------------------------------------+
+int SchQlState()
+  {
+   string gv = SchQlGvName();
+   if(!GlobalVariableCheck(gv))
+      return(-1);
+   return(GlobalVariableGet(gv) >= 0.5 ? 1 : 0);
+  }
 
 //+------------------------------------------------------------------+
 bool SchQlIsReloading()
@@ -165,7 +184,7 @@ bool SchQlBuildPatchedTemplate(const string src, const string expertBlock,
             if(StringFind(trimmed, "name=SCH_") == 0 || StringFind(trimmed, "NAME=SCH_") == 0)
                objIsSch = true;
            }
-         else if(c0 == '<')
+         if(c0 == '<' || c0 == ' ' || c0 == '\t')
            {
             if(SchQlLowerTrim(raw) == "</object>")
               {
@@ -266,10 +285,10 @@ bool SchQlBuildPatchedTemplate(const string src, const string expertBlock,
    StringInit(outText, totalLen);
    for(int i = 0; i < outN; i++)
      {
-      if(i == closeIdx)
-         StringAdd(outText, expertBlock);
       if(i > 0)
          StringAdd(outText, eol);
+      if(i == closeIdx)
+         StringAdd(outText, expertBlock);
       StringAdd(outText, out[i]);
      }
    return(true);
@@ -444,6 +463,7 @@ bool SchQlAttach(const int panelX, const int panelY)
    ResetLastError();
    g_qlReloading = true;
    g_qlReloadAt  = TimeLocal();
+   PrintFormat("SesChart: attaching QuickLot Panel (X=%d, Y=%d)", panelX, panelY);
    if(!ChartApplyTemplate(0, "\\Files\\" + fileName))
      {
       g_qlReloading = false;
@@ -455,6 +475,24 @@ bool SchQlAttach(const int panelX, const int panelY)
       return(false);
      }
    return(true);
+  }
+
+//+------------------------------------------------------------------+
+//| Instant toggle when QuickLot is pre-attached in standby mode;    |
+//| falls back to save -> patch -> apply template for legacy charts. |
+//+------------------------------------------------------------------+
+bool SchQlToggleOrAttach(const int panelX, const int panelY, int &newStateOut)
+  {
+   newStateOut = SchQlState();
+   if(newStateOut >= 0)
+     {
+      newStateOut = (newStateOut == 1) ? 0 : 1;
+      EventChartCustom(0, SCH_QL_EVENT_ID, panelX, (double)panelY, "");
+      return(true);
+     }
+   if(SchQlIsAttached() || SchQlIsReloading())
+      return(false);
+   return(SchQlAttach(panelX, panelY));
   }
 
 #endif // __SESCHART_QUICKLOT_MQH__

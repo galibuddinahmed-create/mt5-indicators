@@ -100,6 +100,7 @@ datetime g_pvAutoStepD1  = 0;
 double   g_pvAutoStep    = 0.0;
 
 // Cached QuickLot state & top-left card geometry
+int      g_pvQlState     = -1; // -1 = legacy (no standby GV), 0 = sleeping, 1 = active
 bool     g_pvQlOn        = false;
 datetime g_pvQlCheckedAt = 0;
 int      g_pvQlX         = 10;
@@ -167,7 +168,8 @@ void SchPvInit(const ENUM_SCH_PIVOT_MODE mode, const ENUM_SCH_PIVOT_VIEW view,
    g_pvLastChartW  = 0;
    g_pvAutoStepD1  = 0;
    g_pvAutoStep    = 0.0;
-   g_pvQlOn        = showQl ? SchQlIsAttached() : false;
+   g_pvQlState     = showQl ? SchQlState() : -1;
+   g_pvQlOn        = showQl ? (g_pvQlState >= 0 ? (g_pvQlState == 1) : SchQlIsAttached()) : false;
    g_pvQlCheckedAt = TimeLocal();
    g_pvQlX         = 10;
    g_pvQlY         = topY + 94;
@@ -503,14 +505,18 @@ void SchPvDrawTopLeftUI(const bool syncRoundBox = false)
       SchHideObj("SCH_PV_CLOSE");
 
    if(hasQl)
+     {
+      string qlTip = (g_pvQlState == 1) ? "Hide QuickLot Panel (instant)" :
+                     (g_pvQlState == 0) ? "Show QuickLot Panel (instant)" :
+                     qlOn ? "QuickLot Panel is already attached to this chart"
+                          : "Load QuickLot Panel EA on this chart (keeps drawings & indicators)";
       SchSetButton("SCH_PV_QL", CORNER_LEFT_UPPER, x0 + cardW - padX - btnW, yRound,
                    btnW, btnH, qlTxt,
                    qlOn ? SCH_CLR_MUTED : SCH_CLR_TEXT,
                    qlOn ? SCH_CLR_BTN_BG : SCH_CLR_QL_BG,
                    qlOn ? SCH_CLR_BTN_BD : SCH_CLR_QL_BD,
-                   g_pvFontSize, "Consolas",
-                   qlOn ? "QuickLot Panel is already attached to this chart"
-                        : "Load QuickLot Panel EA on this chart (keeps drawings & indicators)");
+                   g_pvFontSize, "Consolas", qlTip);
+     }
    else
       SchHideObj("SCH_PV_QL");
 
@@ -889,7 +895,7 @@ bool SchPvUpdate(const bool force = false, const datetime curBarIn = 0, const da
          dirty = true;
      }
 
-   // Poll QuickLot attached state at most every 5 s (not every 1 s)
+   // Poll bias & QuickLot state: O(1) GV check every tick when standby-capable, 5 s ChartGetString fallback otherwise
    bool needUi = (force || didD1 || ObjectFind(0, "SCH_PV_BG") < 0);
    if(!needUi && g_pvShowBias && g_pvTodayPP > 0.0)
      {
@@ -902,14 +908,27 @@ bool SchPvUpdate(const bool force = false, const datetime curBarIn = 0, const da
    if(!needUi && g_pvShowQl)
      {
       datetime nowLoc = TimeLocal();
-      if(force || nowLoc - g_pvQlCheckedAt >= 5)
+      int curSt = SchQlState();
+      if(curSt >= 0)
+        {
+         bool curQl = (curSt == 1);
+         if(curSt != g_pvQlState || curQl != g_pvQlOn)
+           {
+            g_pvQlState     = curSt;
+            g_pvQlOn        = curQl;
+            g_pvQlCheckedAt = nowLoc;
+            needUi          = true;
+           }
+        }
+      else if(force || g_pvQlState >= 0 || nowLoc - g_pvQlCheckedAt >= 5)
         {
          g_pvQlCheckedAt = nowLoc;
          bool curQl = SchQlIsAttached();
-         if(curQl != g_pvQlOn)
+         if(g_pvQlState != -1 || curQl != g_pvQlOn)
            {
-            g_pvQlOn = curQl;
-            needUi = true;
+            g_pvQlState = -1;
+            g_pvQlOn    = curQl;
+            needUi      = true;
            }
         }
      }
@@ -936,9 +955,18 @@ bool SchPvOnEvent(const int id, const string &sparam, const datetime curBar = 0,
    if(id == CHARTEVENT_OBJECT_CLICK && sparam == "SCH_PV_QL")
      {
       ObjectSetInteger(0, "SCH_PV_QL", OBJPROP_STATE, false);
-      if(SchQlIsAttached() || SchQlIsReloading())
-         return(true);
-      if(!SchQlAttach(g_pvQlX, g_pvQlY))
+      int st = -1;
+      if(SchQlToggleOrAttach(g_pvQlX, g_pvQlY, st))
+        {
+         if(st >= 0)
+           {
+            g_pvQlState     = st;
+            g_pvQlOn        = (st == 1);
+            g_pvQlCheckedAt = TimeLocal();
+            SchPvDrawTopLeftUI(false);
+           }
+        }
+      else
          SchPvDrawTopLeftUI(false);
       return(true);
      }
@@ -985,11 +1013,13 @@ bool SchPvOnEvent(const int id, const string &sparam, const datetime curBar = 0,
          chg = true;
       if(g_pvShowQl)
         {
-         bool curQl = SchQlIsAttached();
+         int curSt = SchQlState();
+         bool curQl = (curSt >= 0) ? (curSt == 1) : SchQlIsAttached();
          g_pvQlCheckedAt = TimeLocal();
-         if(curQl != g_pvQlOn)
+         if(curSt != g_pvQlState || curQl != g_pvQlOn)
            {
-            g_pvQlOn = curQl;
+            g_pvQlState = curSt;
+            g_pvQlOn    = curQl;
             SchPvDrawTopLeftUI(false);
             chg = true;
            }
