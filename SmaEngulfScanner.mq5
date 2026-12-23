@@ -15,8 +15,8 @@
 //|  Design notes: docs/SmaEngulfScanner.md.                         |
 //+------------------------------------------------------------------+
 #property copyright   "Galib"
-#property version     "2.10"
-#define   SES_VERSION   "2.10"   // keep equal to #property version: the heartbeat tells Ledger which copy runs
+#property version     "2.11"
+#define   SES_VERSION   "2.11"   // keep equal to #property version: the heartbeat tells Ledger which copy runs
 #property description "The 28 FX pairs, the SGD pairs, gold, silver, the MXN pairs and IMM's indices on the timeframes you pick: pullbacks to the SMA 20, then an engulfing or outside bar"
 #property description "in the daily bias' direction (CandleSetups' rules), with StochDivergence's blue line at or below 20 (BUY) /"
 #property description "at or above 80 (SELL), and below / above 50 on the signal candle. Alerts on a new one, optionally"
@@ -170,16 +170,6 @@ enum ENUM_PDH_FILTER
 // renamed from InpPdhFilter in 2.05 so existing charts switch from saved PDH_BEYOND_ONLY (2) to PDH_BLOCK_1R (1)
 input ENUM_PDH_FILTER InpPdhMode     = PDH_BLOCK_1R; // Yesterday high / low filter (2.05)
 input double          InpPdhMinRoomR = 1.5;          // Minimum room to yesterday's high / low, in R (2.04)
-
-//--- Trendline break (the line against the trade, as Galib draws it)
-input bool   InpTlOnly       = false;    // Alert only when the pattern broke a trendline (weak or strong)
-const int    InpTlMinBars    = 3;        // The line starts at least this many candles before the break
-const int    InpTlMaxBars    = 11;       // ...and at most this many
-const int    InpTlMaxPierce  = 2;        // Wicks that may go through the line before the break
-const double InpTlMinMoveAtr = 2.0;      // The move along the line is at least this many ATR(14)
-const double InpTlMinPastPct = 10.0;     // A break has at least this % of the candle's body past the line
-const double InpTlStrongPct  = 50.0;     // Strong: at least this % of the body past the line
-const double InpTlLargeBody  = 1.2;      // ...and a body this many times the average of the 5 candles before
 
 input group "Scanning & alerts"
 const int   InpRescanSeconds   = 5;        // Rescan every N seconds
@@ -428,11 +418,6 @@ const int InpRangeMinutes = 30;       // IndexMomentumMatrix's InpRangeMinutes (
 #define CELL_SIGNAL   4            // trigger after a touch, in the direction
 #define CELL_OFF      5            // 1.44: not scanned: M3 on a pair with InpM3Indices alone
 
-// trendline break in a signal's pattern (1.24)
-#define TL_NONE       0
-#define TL_WEAK       1
-#define TL_STRONG     2
-
 //--- grid columns, in characters from the panel's text edge
 #define COL_BIAS      8
 #define COL_CSM       10
@@ -467,7 +452,6 @@ struct RecentAlert
    bool     isIndex;
    double   r2;
    double   gap;
-   int      tlState;
   };
 
 struct PairRow
@@ -522,13 +506,6 @@ struct Cell
    bool              sigPdhHasRoom; // yesterday H/L room computed (2.09)
    double            sigPdhRoomR;   // room to yesterday's high / low in R at alert time (2.09)
    double            sigPx, sigHi, sigLo; // the signal candle's close, high and low
-   int               tlState;   // trendline break in the pattern (1.24): TL_NONE / TL_WEAK / TL_STRONG
-   int               tlBars;    // candles from the line's start to the break
-   double            tlPast;    // % of the break candle's body past the line
-   double            tlSize;    // its body / the average body of the 5 candles before
-   double            tlAnchor;  // the wick tip the line starts from
-   datetime          tlAnchorAt; // that candle's open time
-   double            tlLine;    // the line at the break candle
    datetime          seenTime;  // the age-0 signal candle the scanner has seen closed (1.14)
    datetime          seenAt;    // local time it was first seen; the lists must be newer
   };
@@ -2164,9 +2141,8 @@ int BarsNeeded()
    int sto   = InpShowBars + MathMax(InpStochBars, pat) + InpStochK + InpStochSlowing - 2;
    int atr   = InpShowBars + touch + TOUCH_ATR;
    int ind   = InpShowBars + InpMaxMiddle + MathMax(PB_ClearBars, HM_MinTrendBars) + 2;
-   int tl    = InpShowBars + InpMaxMiddle + InpTlMaxBars + 3;   // 1.24: the line's start and the 2 candles before it
    int r2    = InpTrendR2Filter ? (InpShowBars + InpTrendR2Bars + 1) : 0;
-   return(MathMax(MathMax(MathMax(sma, sto), MathMax(atr, ind)), MathMax(tl, r2)));
+   return(MathMax(MathMax(MathMax(sma, sto), MathMax(atr, ind)), r2));
   }
 
 //+------------------------------------------------------------------+
@@ -2446,13 +2422,6 @@ void EvalCell(const PairRow &pr, const ENUM_TIMEFRAMES tf, const MqlRates &r[], 
    c.sigPx   = 0.0;
    c.sigHi   = 0.0;
    c.sigLo   = 0.0;
-   c.tlState = TL_NONE;
-   c.tlBars  = 0;
-   c.tlPast  = 0.0;
-   c.tlSize  = 0.0;
-   c.tlAnchor = 0.0;
-   c.tlAnchorAt = 0;
-   c.tlLine  = 0.0;
 
    // newest signal among the last InpShowBars closed candles
    for(int s = 1; s <= InpShowBars; s++)
@@ -2499,10 +2468,6 @@ void EvalCell(const PairRow &pr, const ENUM_TIMEFRAMES tf, const MqlRates &r[], 
          c.sigPx   = r[i].close;
          c.sigHi   = r[i].high;
          c.sigLo   = r[i].low;
-         // the first candle after the engulfed one to close through a line
-         for(int b = i - mid; b <= i; b++)
-            if(TlBreakAt(r, atr, b, dir, c))
-               break;
          return;
         }
      }
@@ -2525,117 +2490,10 @@ void EvalCell(const PairRow &pr, const ENUM_TIMEFRAMES tf, const MqlRates &r[], 
   }
 
 //+------------------------------------------------------------------+
-//| Trendline break at bar b (1.24), the line as Galib draws it: it   |
-//| runs against the trade, from the wick tip of the swing the counter|
-//| move started at, as steep as it can with every close on the far   |
-//| side and InpTlMaxPierce wicks through. For a SELL: a rising line  |
-//| under the lows, broken by a bearish close below it. A BUY is the  |
-//| same sum on negated prices. Fills c's tl* fields; false = none.   |
-//| research/tlb_test/tl_rules.js is a copy: keep the two the same.   |
-//+------------------------------------------------------------------+
-bool TlBreakAt(const MqlRates &r[], const double &atr[], const int b, const int dir, Cell &c)
-  {
-   if(b < 5 || b - InpTlMaxBars - 2 < 0 || atr[b] <= 0.0)
-      return(false);
-   double cl = -dir * r[b].close;
-   double op = -dir * r[b].open;
-   if(cl >= op)
-      return(false);                         // must close the way the trade goes
-
-   // the oldest swing whose line this candle breaks
-   for(int j = b - InpTlMaxBars; j <= b - MathMax(InpTlMinBars, 2); j++)
-     {
-      double start = TlWick(r[j], dir);
-      if(start > TlWick(r[j - 1], dir) || start > TlWick(r[j - 2], dir))
-         continue;                           // not beyond the 2 candles before: no swing
-      int    cnt = b - j - 1;
-      double sl[];
-      ArrayResize(sl, cnt);
-      double mClose = DBL_MAX, top = -DBL_MAX;
-      bool   beaten = false;
-      for(int k = j + 1; k < b && !beaten; k++)
-        {
-         double w = TlWick(r[k], dir);
-         if(w <= start)
-            beaten = true;                   // a later candle went beyond it
-         top       = MathMax(top, dir < 0 ? r[k].high : -r[k].low);
-         sl[k - j - 1] = (w - start) / (k - j);
-         mClose    = MathMin(mClose, (-dir * r[k].close - start) / (k - j));
-        }
-      if(beaten || top - start < InpTlMinMoveAtr * atr[b])
-         continue;                           // too small a move
-
-      ArraySort(sl);
-      double m = MathMin(sl[MathMin(MathMax(InpTlMaxPierce, 0), cnt - 1)], mClose);
-      if(m <= 0.0)
-         continue;
-      double line = start + m * (b - j);
-      if(cl >= line)
-         continue;                           // this close didn't get through it
-      double past = MathMin(100.0, (line - cl) / (op - cl) * 100.0);
-      if(past < InpTlMinPastPct)
-         continue;                           // only just over the line
-
-      double sum = 0.0;
-      for(int k = b - 5; k < b; k++)
-         sum += MathAbs(r[k].open - r[k].close);
-      c.tlSize     = (sum > 0.0) ? (op - cl) / (sum / 5.0) : 99.0;
-      c.tlPast     = past;
-      c.tlBars     = b - j;
-      c.tlAnchor   = (dir < 0) ? r[j].low : r[j].high;
-      c.tlAnchorAt = r[j].time;
-      c.tlLine     = -dir * line;
-      c.tlState    = (past >= InpTlStrongPct && c.tlSize >= InpTlLargeBody) ? TL_STRONG : TL_WEAK;
-      return(true);
-     }
-   return(false);
-  }
-
-//+------------------------------------------------------------------+
-// the wick a line against the trade rests on: a SELL's low, a BUY's high negated
-double TlWick(const MqlRates &b, const int dir)
-  {
-   return(dir < 0 ? b.low : -b.high);
-  }
-
-//+------------------------------------------------------------------+
-// the mark after BUY / SELL in a cell: + strong break, ~ weak, nothing = no break
-string TlMark(const Cell &c)
-  {
-   return(c.tlState == TL_STRONG ? "+" : (c.tlState == TL_WEAK ? "~" : ""));
-  }
-
-//+------------------------------------------------------------------+
-// the popup's and the log's wording
-string TlText(const Cell &c)
-  {
-   return(c.tlState == TL_STRONG ? "trendline STRONG" : (c.tlState == TL_WEAK ? "trendline weak" : "no trendline break"));
-  }
-
-//+------------------------------------------------------------------+
-// the phone's wording
-string TlShort(const Cell &c)
-  {
-   return(c.tlState == TL_STRONG ? "TL strong" : (c.tlState == TL_WEAK ? "TL weak" : "no TL"));
-  }
-
-//+------------------------------------------------------------------+
-// the cell tooltip's sentence: where the line starts, so it can be found on the chart
-string TlTip(const Cell &c, const int digits)
-  {
-   if(c.tlState == TL_NONE)
-      return("No trendline break in the pattern.");
-   return(StringFormat("Trendline: %s break of the %s line from the %s of %s (%s), %d candles, close %.0f%% past, body %.1fx.",
-                       c.tlState == TL_STRONG ? "STRONG" : "weak", c.sigDir < 0 ? "rising" : "falling",
-                       c.sigDir < 0 ? "low" : "high", CandleTime(c.tlAnchorAt), DoubleToString(c.tlAnchor, digits),
-                       c.tlBars, c.tlPast, c.tlSize));
-  }
-
-//+------------------------------------------------------------------+
-// a signal goes out only if the lists allow it and, with InpTlOnly, it broke a trendline
+// a signal goes out only if the lists allow it
 bool Notifies(const int p, const Cell &c)
   {
-   return(Allowed(p, c.sigDir) && (!InpTlOnly || c.tlState != TL_NONE));
+   return(Allowed(p, c.sigDir));
   }
 
 //+------------------------------------------------------------------+
@@ -3170,7 +3028,6 @@ void RecordRecent(const int p, const int t)
    ra.isIndex   = g_rows[p].isIndex;
    ra.r2        = g_cells[k].sigR2;
    ra.gap       = gOk ? gap : 0.0;
-   ra.tlState   = g_cells[k].tlState;
 
    datetime now = ra.timeLocal;
    for(int i = 0; i < g_recentN; i++)
@@ -3226,16 +3083,16 @@ string CheckNew(const int p, const int t)
    ArrayResize(g_newMsgs, n + 1);
    datetime expires = InpAlertWithin > 0 ? bt + PeriodSeconds(tf) + InpAlertWithin : 0;
    g_newMsgs[n].expires = expires;
-   g_newMsgs[n].text = StringFormat("%s %s %s | %s after SMA%d touch, %s%s | %s%s",
+   g_newMsgs[n].text = StringFormat("%s %s %s | %s after SMA%d touch, %s%s%s",
                                TfName(tf), g_rows[p].name, dir > 0 ? "BUY" : "SELL",
                                TriggerText(g_cells[k].sigKind, g_cells[k].sigMid), InpMAPeriod, DirText(dir),
-                               StochText(g_cells[k]), TlText(g_cells[k]), ListsAgree(p, dir));
+                               StochText(g_cells[k]), ListsAgree(p, dir));
 
    // the phone gets a shorter line, so several fit in one push
    if(InpPush)
-      QueuePush(StringFormat("%s %s %s (%s%s, %s%s)", g_rows[p].name, TfName(tf), dir > 0 ? "BUY" : "SELL",
+      QueuePush(StringFormat("%s %s %s (%s%s%s)", g_rows[p].name, TfName(tf), dir > 0 ? "BUY" : "SELL",
                              DirText(dir), InpStochFilter ? StringFormat(", sto %.0f", g_cells[k].sigSto) : "",
-                             TlShort(g_cells[k]), ListsShort(p, dir)),expires);
+                             ListsShort(p, dir)),expires);
    // publish latest alert candle + direction for AlertStopLine (1.72)
    string gvKey = g_rows[p].sym + "_" + IntegerToString((int)tf);
    GlobalVariableSet("SES_LT_" + gvKey, (double)bt);
@@ -3917,10 +3774,10 @@ void PrintSignals()
          if(g_cells[k].state != CELL_SIGNAL)
             continue;
          int    dir  = g_cells[k].sigDir;
-         string line = StringFormat("%-4s %-8s %-4s %s  %s, close %.0f%%, %s%s, %s%s", TfName(g_tfs[t]), g_rows[p].name,
+         string line = StringFormat("%-4s %-8s %-4s %s  %s, close %.0f%%, %s%s%s", TfName(g_tfs[t]), g_rows[p].name,
                                     dir > 0 ? "BUY" : "SELL", CandleTime(g_cells[k].sigTime), TriggerText(g_cells[k].sigKind, g_cells[k].sigMid),
-                                    g_cells[k].sigClose, DirText(dir), StochText(g_cells[k]), TlShort(g_cells[k]),
-                                    !Allowed(p, dir) ? "  (not on the lists)" : (Notifies(p, g_cells[k]) ? "" : "  (no alert: trendlines only)"));
+                                    g_cells[k].sigClose, DirText(dir), StochText(g_cells[k]),
+                                    Allowed(p, dir) ? "" : "  (not on the lists)");
          int n = ArraySize(lines);
          ArrayResize(lines, n + 1);
          lines[n] = line;
@@ -4176,7 +4033,6 @@ void DrawPanel()
 
    // Row 2 status pills
    string listPillTxt = (InpListSource == SRC_ALL ? "All pairs" : ModeText())
-                        + (InpTlOnly ? " + TL" : "")
                         + (ListsPaused() ? " (PAUSED)" : (MissingText() != "" ? " (wait)" : ""));
    string winTxt = InpAlertWindow ? WindowState() : (MondayOff() ? "no Mon alerts" : "all hours");
    bool   winOpen = !MondayOff() && (!InpAlertWindow || InAlertWindow());
@@ -4194,7 +4050,7 @@ void DrawPanel()
 
    int row1W  = CX(StringLen(titleStr) + StringLen(sigStr) + 4) + btnEligW + 6 + btnAllW;
    int row2W  = pillsW + CX(StringLen(scanTxt) + 2);
-   string legend = StringFormat("+ strong  ~ weak TL  |  touch SMA%d  |  GAP = CSM/IMM", InpMAPeriod);
+   string legend = StringFormat("touch SMA%d  |  GAP = CSM/IMM", InpMAPeriod);
    string foot   = scroll ? StringFormat("Rows %d-%d of %d  |  mouse wheel or arrows to scroll", first + 1, first + visible, total) : "";
 
    int rowChars = COL_TF0 + g_nTf * TF_PITCH - 1;
@@ -4209,10 +4065,9 @@ void DrawPanel()
       RecentAlert ra = g_recent[ri];
       string srcTag = ra.isIndex ? (ra.csmOk && ra.immOk ? "IMM+TODAY" : "IMM") : (ra.csmOk ? "C" : "-");
       string gapTag = ra.isIndex ? StringFormat("val %+.1f", ra.gap) : StringFormat("gap %+.1f", ra.gap);
-      string tlTag  = (ra.tlState == TL_STRONG ? "+" : (ra.tlState == TL_WEAK ? "~" : ""));
-      string rline  = StringFormat("%s %s  %-7s %-4s %-5s  %s · R2 %.2f · %s  OPEN >",
+      string rline  = StringFormat("%s %s  %-7s %-4s %-4s  %s · R2 %.2f · %s  OPEN >",
                                    (ri == 0 ? "LAST" : "    "), TimeToString(ra.timeLocal, TIME_MINUTES),
-                                   ra.pair, ra.tfName, (ra.dir > 0 ? "BUY" : "SELL") + tlTag, srcTag, ra.r2, gapTag);
+                                   ra.pair, ra.tfName, (ra.dir > 0 ? "BUY" : "SELL"), srcTag, ra.r2, gapTag);
       textW = MathMax(textW, CX(StringLen(rline) + 1));
      }
    uint mw = 0, mh = 0;
@@ -4357,11 +4212,10 @@ void DrawPanel()
          string srcTag = ra.isIndex ? (ra.csmOk && ra.immOk ? "IMM+TODAY" : "IMM")
                                     : (ra.csmOk ? "C" : "-");
          string gapTag = ra.isIndex ? StringFormat("val %+.1f", ra.gap) : StringFormat("gap %+.1f", ra.gap);
-         string tlTag  = (ra.tlState == TL_STRONG ? "+" : (ra.tlState == TL_WEAK ? "~" : ""));
-         string line   = StringFormat("%s %s  %-7s %-4s %-5s  %s · R2 %.2f · %s",
+         string line   = StringFormat("%s %s  %-7s %-4s %-4s  %s · R2 %.2f · %s",
                                       (i == 0 ? "LAST" : "    "),
                                       TimeToString(ra.timeLocal, TIME_MINUTES),
-                                      ra.pair, ra.tfName, (up ? "BUY" : "SELL") + tlTag,
+                                      ra.pair, ra.tfName, (up ? "BUY" : "SELL"),
                                       srcTag, ra.r2, gapTag);
          string rtip   = StringFormat("Click to open %s %s chart (%s at %s, %s, R2 %.2f, %s)",
                                       ra.pair, ra.tfName, up ? "BUY" : "SELL",
@@ -4933,11 +4787,11 @@ string BiasTip(const PairRow &r)
 string ListsLine()
   {
    if(InpListSource == SRC_ALL)
-      return("Alerts: all pairs" + (InpTlOnly ? " + TL" : "") + " (CSM list ignored)");
+      return("Alerts: all pairs (CSM list ignored)");
    int    e = EligibleCount();
    string s = "Eligible: " + (e < 0 ? "?" : IntegerToString(e)) + "/" + IntegerToString(g_nRows)
               + (g_hasIndex ? " symbols, " : " pairs, ")      // 1.42: with index rows
-              + RuleShort() + (InpTlOnly ? " + TL" : "")
+              + RuleShort()
               + "  |  CSM " + StateText(CsmState());
    if(g_hasIndex && ImmState() != LIST_LIVE)                  // 1.42: only while it isn't ready
       s += "  |  IMM " + StateText(ImmState());
@@ -4993,10 +4847,9 @@ string EligibleText()
 //+------------------------------------------------------------------+
 string ListsTip()
   {
-   string tl = InpTlOnly ? " + TL: only signals whose pattern broke a trendline alert (\"Alert only when the pattern broke a trendline\")." : "";
    if(InpListSource == SRC_ALL)
-      return("Every pair alerts. Set \"Alert only for pairs listed by\" to use CurrencyStrengthMatrix's list." + tl);
-   return(EligibleText() + "A BUY alerts only when the " + ModeText() + " has the pair as a buy, a SELL as a sell." + tl + " "
+      return("Every pair alerts. Set \"Alert only for pairs listed by\" to use CurrencyStrengthMatrix's list.");
+   return(EligibleText() + "A BUY alerts only when the " + ModeText() + " has the pair as a buy, a SELL as a sell. "
           "Pairs it rules out have grey names. "
           "Symbols that already hit R3/S3 today or are on the wrong side of " + EmaName() + " are excluded from Eligible. "
           "The scanner builds the list itself (1.36) with CurrencyStrengthMatrix's own code "
@@ -5157,7 +5010,7 @@ string CellText(const Cell &c)
       case CELL_LOADING: return("\x00B7\x00B7");
       case CELL_NA:      return("n/a");
       case CELL_OFF:     return("");         // 1.44
-      case CELL_SIGNAL:  return((c.sigDir > 0 ? "BUY" : "SELL") + TlMark(c) + (c.sigAge > 0 ? " " + IntegerToString(c.sigAge) : ""));
+      case CELL_SIGNAL:  return((c.sigDir > 0 ? "BUY" : "SELL") + (c.sigAge > 0 ? " " + IntegerToString(c.sigAge) : ""));
       case CELL_TOUCH:   return(c.trend > 0 ? "\x25B2 touch" : "\x25BC touch");
      }
    // with the daily bias the direction is the same on every timeframe: it's in the D column
@@ -5236,7 +5089,7 @@ string CellTip(const int p, const int t)
       if(InpMaxTriggerFilter)
          s += StringFormat(", bar %.2fx ATR", g_cells[k].sigRngAtr);
       s += ", " + (age == 0 ? "the last closed candle" : IntegerToString(age) + " candle" + (age == 1 ? "" : "s") + " ago")
-           + ". " + TlTip(g_cells[k], g_rows[p].digits) + " Now " + now + ".";
+           + ". Now " + now + ".";
       if(g_rows[p].isIndex)                     // 1.42
         {
          if(InpListSource != SRC_ALL)
@@ -5247,8 +5100,6 @@ string CellTip(const int p, const int t)
         }
       else if(InpListSource != SRC_ALL)
          s += Allowed(p, dir) ? " On the " + ModeText() + "." : " Not on the " + ModeText() + ": no alert.";
-      if(InpTlOnly && g_cells[k].tlState == TL_NONE)
-         s += " Alerts are set to trendline breaks only: no alert.";
       return(s + " " + ClickText(p, t));
      }
    if(g_cells[k].state == CELL_TOUCH)
