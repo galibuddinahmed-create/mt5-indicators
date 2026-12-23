@@ -4,6 +4,12 @@ Versions match `#property version` in each `.mq5`.
 
 ## SesChart
 
+### 2.00 (2026-12-23)
+- **Clean native rebuild on `1.32` (zero `CCanvas`, zero burst timer, zero `7702`/`7703` card restack, zero Zen/hotkey traps):**
+  - **Simple, rock-solid native MT5 UI (`SesChartCore`, `SesChartPivots`, `SesChartPanel`):** pure `OBJ_RECTANGLE_LABEL` / `OBJ_LABEL` / `OBJ_BUTTON` / `OBJ_EDIT` created in strict back-to-front order with single `EventSetTimer(1)`, exact `QuickLot Panel 2.00` dark-slate palette parity, `SchS()` cached DPI scaling, and compact cards (`~180×60 px` top-left, `~170×70 px` top-right @ 100% DPI).
+  - **Top-left card & QuickLot `2.00` integration (`SesChartPivots`, `SesChartQuickLot`):** compact labels (`BULL · PP`, `C <px>`, `RN:` with recessed `SCH_CLR_EDIT_BG` edit box), reliable 1-click muted `×` close button far from `QuickLot ●`, decoupled faint RN grid lines (`DASH`/`DOT`) vs readable right-edge labels, 2-point linear Y interpolation (2 `ChartTimePriceToXY` calls total), high-water slot tracking, lone `"."` validation guard, sticky button-state reset, `SCH_QL_POS_X/Y_<ChartID>` temp GVs (aware of narrow-chart stacking), and `StartHidden=false` + `StandbyMode=true` injected by `SchQlAttach()`.
+  - **Top-right card & polish (`SesChartPanel`, `SesChartCountdown`, `SesChartStopLine`, `SesChart.mq5`):** compact keys (`Spr`, `Scr`, `Piv`, `SL`, `Day`, `cls`, `flat`, `clear`, `no SES`), `SL` unit fix (FX pips vs index/metal `pts`), `ICT_ForText()` + `ICT_Tip()` tooltip on `Day`, persisted collapse & mode override (cleared on `REASON_PARAMETERS` or FX↔Index switch), `SCH_SL_LINE` `back=true`, countdown updated before panel on init/timer (no `"--:--"` flash), and 5 s idle Y-poll freeze outside warning window.
+
 ### 1.46 (2026-12-23)
 - **Deep bug-hunt & polish pass (verified P0/P1/P2 across SesChart + QuickLot 1.38):**
   - **3-layer paint order (`QL lines < SesChart cards < QL dialog`):** `BringToFront()` returns `bool`, fires reply event `7703` for QuickLot dialog re-stack (zero loop), skips `ChartRedraw(0)` when Zen/OFF, and preserves unsaved `SCH_PV_RN_ED` typed text.
