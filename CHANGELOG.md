@@ -5,6 +5,7 @@ Versions match `#property version` in each `.mq5`.
 ## SesChart
 
 ### 1.31 (2026-12-23)
+- **Sync all 4 compatibility `(clean).tpl` files (`regular currency pair`, `ltf`, `ltf fx`, `regular index template`):** previously only `SES Chart (clean).tpl` had `QuickLot Panel` pre-attached (`StartHidden=true`), `ticker=0`, `InpShowPdhPdl`, `InpShowQuickLotBtn`, and `InpSlBarsSpan=2`. Existing scanner profiles (`my setup`) still pointed at those older template names, so clicking QuickLot fell back to `ChartApplyTemplate()` (reload flicker) and clicking `×` called `ExpertRemove()`. All 5 clean templates now use Instant Standby Mode with zero reload.
 - **Restore Scale Fix for free vertical chart dragging (`InpScaleFix = true`):**
   - Automatically sets `CHART_FIXED_MIN`, `CHART_FIXED_MAX`, and `CHART_SCALEFIX = true` once MT5 has framed the symbol's real visible candles (verified against the middle visible bar so stale template bounds can never lock the axis).
   - Runs once per `OnInit()` so manually turning Scale Fix off via Chart Properties is respected; works across all 5 templates without needing hardcoded symbol bounds in `.tpl`.
