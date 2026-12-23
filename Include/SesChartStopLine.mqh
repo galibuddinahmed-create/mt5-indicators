@@ -18,9 +18,9 @@ bool            g_slM10      = true;
 bool            g_slAllTf    = true;
 int             g_slLookback = 2;
 int             g_slBuffer   = 0;
-int             g_slSpan     = 1;
-color           g_slSellClr  = clrOrangeRed;
-color           g_slBuyClr   = clrDodgerBlue;
+int             g_slSpan     = 2;
+color           g_slSellClr  = SCH_CLR_BEAR;
+color           g_slBuyClr   = SCH_CLR_ACCENT;
 ENUM_LINE_STYLE g_slStyle    = STYLE_SOLID;
 int             g_slWidth    = 2;
 
@@ -91,7 +91,7 @@ bool SchSlClear()
   }
 
 //+------------------------------------------------------------------+
-bool SchSlUpdate()
+bool SchSlUpdate(const datetime curBar0In = 0)
   {
    if(!SchSlTfEnabled(_Period))
       return(SchSlClear());
@@ -109,22 +109,25 @@ bool SchSlUpdate()
       return(SchSlClear());
 
    // Fast idle skip: if neither the alert global nor the current chart bar changed, do zero bar lookups
-   datetime curBar0 = iTime(_Symbol, _Period, 0);
+   datetime curBar0 = (curBar0In > 0) ? curBar0In : iTime(_Symbol, _Period, 0);
    if(alertTime == g_slLastGvT && alertDir == g_slLastGvD && curBar0 == g_slLastBar0)
       return(false);
-   g_slLastGvT  = alertTime;
-   g_slLastGvD  = alertDir;
-   g_slLastBar0 = curBar0;
 
    int idx = iBarShift(_Symbol, _Period, alertTime, true);
    int totalBars = iBars(_Symbol, _Period);
+   if(totalBars <= 0)
+      return(false);
    // Expire stale stop lines once the alert candle is older than 12 bars of the chart TF
    if(idx < 0 || idx > 12 || idx + g_slLookback - 1 >= totalBars)
      {
+      g_slLastGvT  = alertTime;
+      g_slLastGvD  = alertDir;
+      g_slLastBar0 = curBar0;
       bool chg = (g_slDrawnTime != 0);
       if(chg)
          SchHideObj(SCH_SL_OBJ);
       g_slDrawnTime  = 0;
+      g_slDrawnDir   = 0;
       g_slDrawnPrice = 0.0;
       g_slEntryRef   = 0.0;
       return(chg);
@@ -144,11 +147,15 @@ bool SchSlUpdate()
       price = iLow(_Symbol, _Period, loIdx) - g_slBuffer * _Point;
      }
 
+   g_slLastGvT  = alertTime;
+   g_slLastGvD  = alertDir;
+   g_slLastBar0 = curBar0;
    g_slEntryRef = iClose(_Symbol, _Period, idx);
 
    if(alertTime == g_slDrawnTime && alertDir == g_slDrawnDir &&
       MathAbs(price - g_slDrawnPrice) < _Point * 0.1 &&
-      ObjectFind(0, SCH_SL_OBJ) >= 0)
+      ObjectFind(0, SCH_SL_OBJ) >= 0 &&
+      ObjectGetInteger(0, SCH_SL_OBJ, OBJPROP_TIMEFRAMES) != OBJ_NO_PERIODS)
       return(false);
 
    datetime endTm = alertTime + (datetime)(PeriodSeconds(_Period) * g_slSpan);
@@ -158,8 +165,7 @@ bool SchSlUpdate()
 
    SchSetTrend(SCH_SL_OBJ, alertTime, price, endTm, price,
                alertDir < 0 ? g_slSellClr : g_slBuyClr,
-               g_slStyle, g_slWidth, false, SchTfFlag(_Period), tip);
-   ObjectSetInteger(0, SCH_SL_OBJ, OBJPROP_BACK, false);
+               g_slStyle, g_slWidth, false, SchTfFlag(_Period), tip, false);
 
    g_slDrawnTime  = alertTime;
    g_slDrawnDir   = alertDir;

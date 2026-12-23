@@ -38,6 +38,13 @@ struct ICT_State
    int      side;                 // +1 above VWAP, -1 below, 0 on it
    int      dir;                  // +1 UP, -1 DOWN, 0 mixed
    datetime since;                // when the current reading began (close of its first M1 bar)
+   // Incremental cache (closed bars in the current cash session never change)
+   datetime closedBar;            // open time of the newest closed M1 bar folded into closed*
+   double   closedPv;
+   double   closedVv;
+   int      closedRun;
+   datetime closedRunStart;
+   bool     closedRanged;
   };
 
 //+------------------------------------------------------------------+
@@ -46,6 +53,8 @@ void ICT_Reset(ICT_State &s)
    s.state = ICT_NONE; s.sOpen = 0; s.rangeEnd = 0; s.open = 0.0;
    s.rangeHi = 0.0; s.rangeLo = 0.0; s.vwap = 0.0; s.price = 0.0;
    s.orb = 0; s.side = 0; s.dir = 0; s.since = 0;
+   s.closedBar = 0; s.closedPv = 0.0; s.closedVv = 0.0;
+   s.closedRun = 0; s.closedRunStart = 0; s.closedRanged = false;
   }
 //+------------------------------------------------------------------+
 int ICT_RangeMin()
@@ -63,32 +72,58 @@ void ICT_Update(ICT_State &s, const string sym, const IXS_Session &ss)
    if(!ss.hasSess || ss.sOpen <= 0)
      {
       s.state = ICT_NONE;
+      s.dir   = 0;
       return;
      }
    if(!ss.isOpen)
      {
       s.state = ICT_SHUT;
+      s.dir   = 0;
       return;
      }
+
+   datetime newRangeEnd = (datetime)((long)ss.sOpen + (long)ICT_RangeMin() * 60);
+   bool canInc = (s.sOpen == ss.sOpen && s.rangeEnd == newRangeEnd && s.closedBar >= ss.sOpen &&
+                  s.open > 0.0 && (s.state == ICT_OK || s.state == ICT_WAIT));
+
    s.sOpen    = ss.sOpen;
-   s.rangeEnd = (datetime)((long)ss.sOpen + (long)ICT_RangeMin() * 60);
+   s.rangeEnd = newRangeEnd;
 
    MqlRates r[];
    ArraySetAsSeries(r, false);
-   int n = CopyRates(sym, ICT_TF, ss.sOpen, g_now, r);
-   if(n <= 0 || (long)r[0].time - (long)ss.sOpen >= ICT_OPEN_GRACE)
+   datetime fromT = canInc ? (datetime)((long)s.closedBar + 1) : ss.sOpen;
+   int n = CopyRates(sym, ICT_TF, fromT, g_now, r);
+   if(!canInc)
      {
-      s.state = ICT_WAIT;
+      if(n <= 0 || (long)r[0].time - (long)ss.sOpen >= ICT_OPEN_GRACE)
+        {
+         s.state = ICT_WAIT;
+         s.dir   = 0;
+         return;
+        }
+      s.open           = r[0].open;
+      s.rangeHi        = r[0].high;
+      s.rangeLo        = r[0].low;
+      s.closedBar      = 0;
+      s.closedPv       = 0.0;
+      s.closedVv       = 0.0;
+      s.closedRun      = 0;
+      s.closedRunStart = 0;
+      s.closedRanged   = false;
+     }
+   else if(n <= 0)
+     {
+      // No newer M1 bar since s.closedBar: keep previous cached reading
       return;
      }
 
-   s.open    = r[0].open;
-   s.rangeHi = r[0].high;
-   s.rangeLo = r[0].low;
-   double pv = 0.0, vv = 0.0;
-   int    run = 0;
-   datetime runStart = 0;
-   bool   ranged = false;
+   double   pv       = s.closedPv;
+   double   vv       = s.closedVv;
+   int      run      = s.closedRun;
+   datetime runStart = s.closedRunStart;
+   bool     ranged   = s.closedRanged;
+   datetime curM1    = (datetime)(((long)g_now / 60) * 60);
+
    for(int k = 0; k < n; k++)
      {
       double v  = (r[k].tick_volume > 0) ? (double)r[k].tick_volume : 1.0;
@@ -99,28 +134,42 @@ void ICT_Update(ICT_State &s, const string sym, const IXS_Session &ss)
         {
          if(r[k].high > s.rangeHi) s.rangeHi = r[k].high;
          if(r[k].low < s.rangeLo)  s.rangeLo = r[k].low;
-         continue;
         }
-      ranged = true;
-      double c  = r[k].close;
-      double vw = pv / vv;
-      int    o  = (c > s.rangeHi) ? 1 : (c < s.rangeLo) ? -1 : 0;
-      int    sd = (c > vw) ? 1 : (c < vw) ? -1 : 0;
-      int    d  = (o != 0 && o == sd) ? o : 0;
-      if(runStart == 0 || d != run)
+      else
         {
-         run      = d;
-         runStart = (datetime)((long)r[k].time + 60);
+         ranged = true;
+         double c  = r[k].close;
+         double vw = pv / vv;
+         int    o  = (c > s.rangeHi) ? 1 : (c < s.rangeLo) ? -1 : 0;
+         int    sd = (c > vw) ? 1 : (c < vw) ? -1 : 0;
+         int    d  = (o != 0 && o == sd) ? o : 0;
+         if(runStart == 0 || d != run)
+           {
+            run      = d;
+            runStart = (datetime)((long)r[k].time + 60);
+           }
+         s.orb  = o;
+         s.side = sd;
+         s.vwap = vw;
         }
-      s.orb  = o;
-      s.side = sd;
-      s.vwap = vw;
+
+      // Fold strictly closed bars (strictly earlier than the current minute) into the cache
+      if(r[k].time < curM1)
+        {
+         s.closedBar      = r[k].time;
+         s.closedPv       = pv;
+         s.closedVv       = vv;
+         s.closedRun      = run;
+         s.closedRunStart = runStart;
+         s.closedRanged   = ranged;
+        }
      }
    s.price = r[n - 1].close;
    if(!ranged || g_now < s.rangeEnd)
      {
       s.vwap  = pv / vv;
       s.state = ICT_WAIT;                         // the opening range is still forming
+      s.dir   = 0;
       return;
      }
    s.dir   = run;

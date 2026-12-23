@@ -93,13 +93,15 @@ double RN_AverageDailyRange(const string sym)
 double RN_Step(const string sym, const bool persist, double &adr, ENUM_RN_CLASS &cls)
   {
    cls = RN_Class(sym);
+   if(cls == RN_INDEX_WIDE)
+     {
+      adr = 0.0;
+      return RN_WIDE_STEP;   // fixed: no range fit, nothing saved
+     }
    adr = RN_AverageDailyRange(sym);
    int    digits = (int)SymbolInfoInteger(sym, SYMBOL_DIGITS);
    double point  = SymbolInfoDouble(sym, SYMBOL_POINT);
    double pips100 = 100.0 * ((digits == 3 || digits == 5) ? 10.0 * point : point);
-
-   if(cls == RN_INDEX_WIDE)
-      return RN_WIDE_STEP;   // fixed: no range fit, nothing saved
 
    if(adr <= 0.0)
      {
@@ -137,7 +139,7 @@ double RN_Step(const string sym, const bool persist, double &adr, ENUM_RN_CLASS 
       step /= 10.0;
    step = MathPow(10.0, MathRound(MathLog10(step)));   // clean up float drift (0.00999.. -> 0.01)
 
-   if(persist)
+   if(persist && (!GlobalVariableCheck(gv) || MathAbs(GlobalVariableGet(gv) - step) > 1e-12))
       GlobalVariableSet(gv, step);
    return step;
   }

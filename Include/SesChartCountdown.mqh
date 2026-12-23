@@ -1,7 +1,7 @@
 //+------------------------------------------------------------------+
 //|                                          SesChart/Countdown.mqh  |
-//|  Candle close countdown (next to live candle + header string).   |
-//|  Single pooled OBJ_LABEL; returns dirty=true only on change.     |
+//|  Candle close countdown (header string + optional bar label).    |
+//|  Smart redraw throttling outside warning window cuts idle CPU.   |
 //+------------------------------------------------------------------+
 #ifndef __SESCHART_COUNTDOWN_MQH__
 #define __SESCHART_COUNTDOWN_MQH__
@@ -10,32 +10,38 @@
 
 #define SCH_CD_OBJ "SCH_CD_LBL"
 
-string g_cdText    = "--:--";
-color  g_cdColor   = clrSilver;
-int    g_cdLastX   = -9999;
-int    g_cdLastY   = -9999;
-bool   g_cdShowBar = true;
-int    g_cdOffset  = 25;
-int    g_cdWarnSec = 30;
-int    g_cdFontSz  = 10;
-color  g_cdNormClr = clrSilver;
-color  g_cdWarnClr = clrOrangeRed;
+string   g_cdText     = "--:--";
+color    g_cdColor    = clrSilver;
+int      g_cdLastX    = -9999;
+int      g_cdLastY    = -9999;
+bool     g_cdShowBar  = true;
+int      g_cdOffset   = 25;
+int      g_cdWarnSec  = 30;
+int      g_cdFontSz   = 10;
+color    g_cdNormClr  = clrSilver;
+color    g_cdWarnClr  = clrOrangeRed;
+long     g_cdLastRem  = -1;
+datetime g_cdLastBar  = 0;
+bool     g_cdObjShown = false;
 
 //+------------------------------------------------------------------+
 void SchCdInit(const bool showNextToCandle, const int candleOffset,
                const int warnSec, const int fontSize,
                const color normClr, const color warnClr)
   {
-   g_cdShowBar = showNextToCandle;
-   g_cdOffset  = candleOffset;
-   g_cdWarnSec = warnSec;
-   g_cdFontSz  = fontSize;
-   g_cdNormClr = normClr;
-   g_cdWarnClr = warnClr;
-   g_cdText    = "--:--";
-   g_cdColor   = normClr;
-   g_cdLastX   = -9999;
-   g_cdLastY   = -9999;
+   g_cdShowBar  = showNextToCandle;
+   g_cdOffset   = candleOffset;
+   g_cdWarnSec  = warnSec;
+   g_cdFontSz   = fontSize;
+   g_cdNormClr  = normClr;
+   g_cdWarnClr  = warnClr;
+   g_cdText     = "--:--";
+   g_cdColor    = normClr;
+   g_cdLastX    = -9999;
+   g_cdLastY    = -9999;
+   g_cdLastRem  = -1;
+   g_cdLastBar  = 0;
+   g_cdObjShown = false;
   }
 
 //+------------------------------------------------------------------+
@@ -43,58 +49,77 @@ string SchCdText()  { return(g_cdText);  }
 color  SchCdColor() { return(g_cdColor); }
 
 //+------------------------------------------------------------------+
-bool SchCdUpdate()
+//| Returns true only when the chart needs a repaint (throttled to   |
+//| 5 s steps when rem > warnSec so idle charts stop forcing 1 Hz    |
+//| full repaints; 1 s cadence inside the warning window).           |
+//+------------------------------------------------------------------+
+bool SchCdUpdate(const datetime barOpenIn = 0, const int chartWIn = 0, const int chartHIn = 0, const bool force = false)
   {
-   datetime barOpen = iTime(_Symbol, _Period, 0);
+   datetime barOpen = (barOpenIn > 0) ? barOpenIn : iTime(_Symbol, _Period, 0);
    int      pSec    = PeriodSeconds(_Period);
    string   newTxt  = "--:--";
    color    newClr  = g_cdNormClr;
+   long     rem     = -1;
 
    if(barOpen > 0 && pSec > 0)
      {
-      datetime now = TimeCurrent();
-      long rem = (long)(barOpen + pSec) - (long)now;
+      datetime now = TimeTradeServer();
+      rem = (long)(barOpen + pSec) - (long)now;
       if(rem < 0)
          rem = 0;
 
-      int hrs  = (int)(rem / 3600);
-      int mins = (int)((rem % 3600) / 60);
-      int secs = (int)(rem % 60);
-
-      if(hrs > 0)
-         newTxt = StringFormat("%02d:%02d:%02d", hrs, mins, secs);
+      // Throttle display string updates on idle charts when plenty of time remains
+      bool inWarn = (g_cdWarnSec > 0 && rem <= g_cdWarnSec);
+      if(!force && !inWarn && barOpen == g_cdLastBar && g_cdLastRem >= 0 && MathAbs(g_cdLastRem - rem) < 5 && rem >= 5)
+        {
+         newTxt = g_cdText;
+         newClr = g_cdColor;
+        }
       else
-         newTxt = StringFormat("%02d:%02d", mins, secs);
-
-      if(g_cdWarnSec > 0 && rem <= g_cdWarnSec)
-         newClr = g_cdWarnClr;
+        {
+         int hrs  = (int)(rem / 3600);
+         int mins = (int)((rem % 3600) / 60);
+         int secs = (int)(rem % 60);
+         if(hrs > 0)
+            newTxt = StringFormat("%02d:%02d:%02d", hrs, mins, secs);
+         else
+            newTxt = StringFormat("%02d:%02d", mins, secs);
+         if(inWarn)
+            newClr = g_cdWarnClr;
+         g_cdLastRem = rem;
+         g_cdLastBar = barOpen;
+        }
      }
 
-   bool dirty = (newTxt != g_cdText || newClr != g_cdColor);
+   bool textDirty = (newTxt != g_cdText || newClr != g_cdColor);
    g_cdText  = newTxt;
    g_cdColor = newClr;
 
    if(!g_cdShowBar)
      {
-      if(ObjectFind(0, SCH_CD_OBJ) >= 0 &&
-         ObjectGetInteger(0, SCH_CD_OBJ, OBJPROP_TIMEFRAMES) != OBJ_NO_PERIODS)
+      if(g_cdObjShown)
         {
          SchHideObj(SCH_CD_OBJ);
+         g_cdObjShown = false;
+         g_cdLastX    = -9999;
+         g_cdLastY    = -9999;
          return(true);
         }
-      return(dirty);
+      // Header countdown is drawn by SchPnUpdate(), so don't force a redraw here
+      return(false);
      }
 
    double price = iClose(_Symbol, _Period, 0);
    int x = 0, y = 0;
    if(barOpen <= 0 || price <= 0.0 || !ChartTimePriceToXY(0, 0, barOpen, price, x, y))
      {
-      bool wasVisible = (ObjectFind(0, SCH_CD_OBJ) >= 0 &&
-                         ObjectGetInteger(0, SCH_CD_OBJ, OBJPROP_TIMEFRAMES) != OBJ_NO_PERIODS);
-      SchHideObj(SCH_CD_OBJ);
-      g_cdLastX = -9999;
-      g_cdLastY = -9999;
-      return(dirty || wasVisible);
+      bool wasShown = g_cdObjShown;
+      if(wasShown)
+         SchHideObj(SCH_CD_OBJ);
+      g_cdObjShown = false;
+      g_cdLastX    = -9999;
+      g_cdLastY    = -9999;
+      return(wasShown);
      }
 
    double cw = 7.0;
@@ -103,19 +128,28 @@ bool SchCdUpdate()
    int txtW = (int)MathCeil(StringLen(g_cdText) * cw) + 12;
 
    x += g_cdOffset;
-   int chartW = (int)ChartGetInteger(0, CHART_WIDTH_IN_PIXELS, 0);
-   int chartH = (int)ChartGetInteger(0, CHART_HEIGHT_IN_PIXELS, 0);
-   if(x > chartW - txtW) x = chartW - txtW;
-   if(x < 10)            x = 10;
-   if(y < 14)            y = 14;
-   if(y > chartH - 18)   y = chartH - 18;
+   int chartW = (chartWIn > 0) ? chartWIn : (int)ChartGetInteger(0, CHART_WIDTH_IN_PIXELS, 0);
+   int chartH = (chartHIn > 0) ? chartHIn : (int)ChartGetInteger(0, CHART_HEIGHT_IN_PIXELS, 0);
+   if(x > chartW - txtW)   x = chartW - txtW;
+   if(x < 10)              x = 10;
+   if(y < 14)              y = 14;
+   if(y > chartH - lh - 6) y = chartH - lh - 6;
 
-   if(!dirty && x == g_cdLastX && y == g_cdLastY && ObjectFind(0, SCH_CD_OBJ) >= 0 &&
-      ObjectGetInteger(0, SCH_CD_OBJ, OBJPROP_TIMEFRAMES) != OBJ_NO_PERIODS)
+   bool moved = (x != g_cdLastX || y != g_cdLastY);
+   if(!force && !textDirty && !moved && g_cdObjShown)
       return(false);
 
-   g_cdLastX = x;
-   g_cdLastY = y;
+   // Fast path when only text/color changed at the same position
+   if(!force && g_cdObjShown && !moved)
+     {
+      ObjectSetInteger(0, SCH_CD_OBJ, OBJPROP_COLOR, g_cdColor);
+      ObjectSetString(0,  SCH_CD_OBJ, OBJPROP_TEXT,  g_cdText);
+      return(true);
+     }
+
+   g_cdLastX    = x;
+   g_cdLastY    = y;
+   g_cdObjShown = true;
    SchSetLabel(SCH_CD_OBJ, CORNER_LEFT_UPPER, ANCHOR_LEFT, x, y,
                g_cdText, g_cdColor, g_cdFontSz, "Consolas");
    return(true);

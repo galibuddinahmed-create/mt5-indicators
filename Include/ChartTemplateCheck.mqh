@@ -16,8 +16,9 @@
 //|   Use: TCK_Add(chart, templatePath) after ChartApplyTemplate on a |
 //|   chart from ChartOpen; TCK_Check() from OnTimer. Names: TCK_.    |
 //+------------------------------------------------------------------+
-#define TCK_DELAY   3          // s after opening (and after a second apply) before the check
-#define TCK_RETRIES 1          // times the template is applied again
+#define TCK_DELAY_FIRST 1      // s after opening before fast in-place colour check
+#define TCK_DELAY       3      // s after a second template apply before re-checking
+#define TCK_RETRIES     1      // times the template is applied again
 
 long     g_tckChart[];
 string   g_tckTpl[];
@@ -36,7 +37,7 @@ void TCK_Add(const long chart, const string tpl)
    ArrayResize(g_tckTries, n + 1);
    g_tckChart[n] = chart;
    g_tckTpl[n]   = tpl;
-   g_tckDue[n]   = (datetime)((long)TimeLocal() + TCK_DELAY);
+   g_tckDue[n]   = (datetime)((long)TimeLocal() + TCK_DELAY_FIRST);
    g_tckTries[n] = 0;
   }
 //+------------------------------------------------------------------+

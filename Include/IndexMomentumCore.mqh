@@ -120,7 +120,7 @@ void IMC_Reset(IMC_State &s)
 //| Touching the series starts the history download. False if a      |
 //| handle could not be created.                                      |
 //+------------------------------------------------------------------+
-bool IMC_CreateHandles(IMC_State &s, const string sym)
+bool IMC_CreateHandles(IMC_State &s, const string sym, const bool needMoveState = true)
   {
    double tmp[];
    CopyClose(sym, g_tfPrim, 0, g_roc + 2, tmp);
@@ -130,10 +130,13 @@ bool IMC_CreateHandles(IMC_State &s, const string sym)
    s.hAtrP = iATR(sym, g_tfPrim, g_atrN);
    if(g_useMTF)
       s.hAtrC = iATR(sym, g_tfConf, g_atrN);
-   s.hAdx = iADX(sym, g_tfPrim, InpADXPeriod);
-   s.hEma = iMA(sym, g_tfPrim, InpExtEMA, 0, MODE_EMA, PRICE_CLOSE);
+   if(needMoveState)
+     {
+      s.hAdx = iADX(sym, g_tfPrim, InpADXPeriod);
+      s.hEma = iMA(sym, g_tfPrim, InpExtEMA, 0, MODE_EMA, PRICE_CLOSE);
+     }
    return(!(s.hAtrP == INVALID_HANDLE || (g_useMTF && s.hAtrC == INVALID_HANDLE) ||
-            s.hAdx == INVALID_HANDLE || s.hEma == INVALID_HANDLE));
+            (needMoveState && (s.hAdx == INVALID_HANDLE || s.hEma == INVALID_HANDLE))));
   }
 //+------------------------------------------------------------------+
 void IMC_Release(IMC_State &s)

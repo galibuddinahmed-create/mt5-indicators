@@ -4,6 +4,28 @@ Versions match `#property version` in each `.mq5`.
 
 ## SesChart
 
+### 1.20 (2026-12-23)
+- **Full design, placement, loading & performance overhaul (all 3 audit phases):**
+  - **Compact top-left card (`~357 px` matching QuickLot width):** shows `Prev C` when `PDH`/`PDL` lines are drawn (eliminates duplicated H/L text and ~170 px inverted-L overhang), aligns `y0` with `InpPanelY` (`18 px`), fixes `yBias + 3` baseline, moves `QuickLot` to **row 3 right** opposite `Round:` (prevents `Close chart` misclicks), raises `QuickLot ✓` contrast to `SCH_CLR_MUTED`, and uses themed `SCH_CLR_CLOSE_*` / `SCH_CLR_QL_*` tokens.
+  - **Collision-free right-edge level labels (`SCH_PV_RL_*`):** replaces bar-offset `OBJ_TEXT` with priority-resolved right-edge pixel labels (`PP > PDH/PDL > R1/S1 > R2/S2 > R3/S3 > RN00 > RN50`, `>= lh + 1 px` spacing, `OBJPROP_BACK=true`) so `PDH`/`PDL`, pivots, and round levels never overlap at any zoom.
+  - **Top-right card & visual polish:** adds shaded `SCH_CLR_HEADER` strip, uses `−` (`\x2212`) on `MIN`, unifies `SL` row and stop-line defaults to `SCH_CLR_BEAR` / `SCH_CLR_ACCENT`, sets `InpSlBarsSpan = 2` for clearer stop lines, mutes `RN00`/`RN50` to slate-blue, and stacks `SCH_PN_BG` cleanly below `SCH_PV_BG` on narrow charts (`xLeft < pvRight + 8`).
+  - **Immediate `OnInit()` paint:** draws lightweight UI immediately (no 1 s blank wait on chart open), reserves D1 row height, and seeds `g_pnLastW` to avoid a redundant first resize rebuild.
+  - **Major CPU / redraw reductions:** caches `SchMeasureFont()` (0 GDI calls after init), caches `RN_Step()` per `(sym, D1)` and skips ADR on wide indices (`RoundNumberStep.mqh`), caches `g_pvQlOn` (5 s poll), diffs all `SchSet*` writes and `SCH_PN_*` card state, early-returns in `SchPvDrawRoundNumbers()` when band unchanged, throttles countdown outside `InpCdWarnSec` (5 s steps, 0 forced redraws when `!InpCdNextToBar`), skips unused `iADX`/`iMA` handles (`needMoveState=false` in `IndexMomentumCore.mqh`), makes `ICT_Update()` incremental (`IndexCashTrend.mqh`, 1–2 M1 bars instead of 390–690), decouples `SchPn` resize from data recalc, and rewrites `SchQlStripSchObjects()` to O(N) with native bulk UTF-16LE I/O and reverse `</chart>` scan.
+  - **Template & helper updates:** `Templates/SES Chart (clean).tpl` sets `ticker=0` and adds `InpShowPdhPdl`, `InpPdhPdlColor`, `InpShowQuickLotBtn`, `InpSlBarsSpan=2`. `ChartTemplateCheck.mqh` checks candle colors on a fast 1 s first pass (3 s retry fallback).
+
+### 1.11 (2026-12-23)
+- **Full paint-order, QuickLot reload, and multi-agent audit fixes:**
+  - **Fixed blank top-left card after QuickLot reload (`SesChartQuickLot.mqh`, `SesChart.mq5`):** strips all `<object>` blocks with `name=SCH_*` from the temp template (updating each `<window>`'s `objects=` count), always calls `SchDeleteAll()` in `OnInit()` / `OnDeinit()`, and rebuilds strictly back-to-front (`stop line -> pivots/PDH/PDL -> round numbers -> top-left card -> countdown -> top-right card`) with an immediate single `ChartRedraw(0)`. Eliminates `SCH_PV_BG` / `SCH_PN_BG` painting over labels and accent stripes.
+  - **Fixed stuck `"Loading..."` & re-entrancy (`SesChartQuickLot.mqh`, `SesChartPivots.mqh`):** sets `"Loading..."` only *after* `ChartSaveTemplate()` succeeds, guards double-clicks (`g_qlReloading` with 10 s expiry), checks `FileDelete()` return value, matches `<expert>` only at line start, collapses consecutive spaces in `CHART_EXPERT_NAME`, and computes `g_pvQlY` from full configured card height so launching before D1 loads never overlaps.
+  - **Fixed top-left card & round-number bugs (`SesChartPivots.mqh`):** always renders top-left UI and round numbers even while D1 history loads; draws round numbers before top-left card so `OBJ_TEXT` never covers `SCH_PV_BG`; validates `SCH_PV_RN_ED` input (rejects blank/non-numeric/`< _Point` instead of wiping saved spacing); logs `FileMove` errors; shares `RN2_STEP_<sym>` (`persist=true`); moves `SCH_PV_RNT_*` anchors on new bars; sets `OBJPROP_BACK=false` on `SCH_PV_RN_ED`; uses `SCH_CLR_ACCENT` when bias is off.
+  - **Fixed panel, countdown & stop-line bugs (`SesChartPanel.mqh`, `SesChartCountdown.mqh`, `SesChartStopLine.mqh`, `SesChartCore.mqh`):** branches `Today` on `g_pnIct.state` (`closed` / `wait` / `—` instead of stale `UP`/`DOWN`); retries `IMC_CreateHandles()` on failure; moves `SchMeasureFont()` below the countdown fast path; moves `g_pnLastW` to module scope; uses `TimeTradeServer()` and DPI-safe bottom clamp in countdown; caches stop-line bar state only after lookups succeed; sets `OBJPROP_BACK=false` in `SchSetButton`.
+
+### 1.10 (2026-12-23)
+- **Smoother QuickLot loading (no panel flicker):** keeps existing `SCH_*` objects on screen during the self-template reload (`g_qlReloading` in `OnDeinit`), shows instant `Loading...` button feedback before applying the template, and redraws immediately inside `OnInit()` when reloading from a QuickLot attach instead of waiting 1 s for `OnTimer()`.
+
+### 1.09 (2026-12-23)
+- **Fix `QuickLot` button false "already has an EA attached ()" alert (`SesChartQuickLot.mqh`):** sanitizes `CHART_EXPERT_NAME` (strips `NUL`/control/whitespace chars and checks `StringLen(curEa) > 0`), so MT5 returning `NULL` or a control/NUL string when no EA is attached no longer blocks loading QuickLot Panel.
+
 ### 1.08 (2026-12-23)
 - **One-click `QuickLot` button below `Close chart` (`SesChartQuickLot.mqh`, `InpShowQuickLotBtn = true`):**
   - Attaches `QuickLot Panel` (`Experts\QuickLot Panel\QuickLot Panel.ex5`, `expertmode=1`) to the current chart via a temporary template in `MQL5\Files\`, preserving all manual drawings, indicators, and saved settings.

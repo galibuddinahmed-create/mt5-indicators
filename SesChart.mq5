@@ -1,16 +1,16 @@
 //+------------------------------------------------------------------+
 //|                                                     SesChart.mq5 |
 //|  Integrated, lightweight chart overlay for all SES templates:    |
-//|   - Single 1s timer & single dirty-flag ChartRedraw budget       |
-//|   - Deferred first draw (candles paint immediately on chart open)|
+//|   - Immediate OnInit draw + single throttled 1s timer budget     |
 //|   - Unified top-right card: Auto CSM/FMM/IMM + live countdown    |
-//|   - Pooled Daily Pivots (Fib/Classic/Cam), Bias, Round Numbers   |
-//|   - Pooled 2-candle AlertStopLine (all timeframes by default)    |
+//|   - Compact top-left card matching QuickLot width (~357 px)      |
+//|   - Collision-free right-edge pivot/PDH/PDL/round labels         |
+//|   - One-click QuickLot EA loader + pooled 2-bar AlertStopLine    |
 //|  Display-only: zero signal math, zero alerts, zero CSV writes.   |
 //+------------------------------------------------------------------+
 #property copyright   "Galib"
-#property version     "1.08"
-#property description "Unified fast SES chart overlay: Auto CSM/FMM/IMM panel + countdown + Daily Pivots + Round Numbers + 2-bar AlertStopLine."
+#property version     "1.20"
+#property description "Unified fast SES chart overlay: Auto CSM/FMM/IMM panel + countdown + Daily Pivots + Round Numbers + 2-bar AlertStopLine + QuickLot loader."
 #property indicator_chart_window
 #property indicator_plots 0
 
@@ -41,15 +41,15 @@ input bool                InpShowLevel3    = true;                // Show R3 / S
 input bool                InpShowLabels    = true;                // Show pivot level labels
 input bool                InpShowPrices    = true;                // Include prices on pivot labels
 input bool                InpShowBias      = true;                // Show daily bias (top-left)
-input bool                InpShowYesterday = true;                // Show yesterday H / L / C
+input bool                InpShowYesterday = true;                // Show yesterday C (or H/L/C when PDH/PDL off)
 input bool                InpShowPdhPdl    = true;                // Draw yesterday's high (PDH) & low (PDL) lines
 input color               InpPdhPdlColor   = C'215,150,255';      // PDH / PDL line & label color
 input bool                InpShowRound     = true;                // Show round numbers (00 / 50)
 input bool                InpShowHalf      = true;                // Include 50 levels
 input double              InpRoundDist     = 0.0;                 // Override round step (0 = saved / auto)
 input bool                InpShowRoundBox  = true;                // Show round step edit box
-input bool                InpShowCloseBtn    = true;                // Show Close chart button
-input bool                InpShowQuickLotBtn = true;                // Show QuickLot EA button below Close chart
+input bool                InpShowCloseBtn    = true;              // Show Close chart button
+input bool                InpShowQuickLotBtn = true;              // Show QuickLot EA button
 
 //--- Alert Stop Line (2-candle swing stop on SES alert candle only)
 input group "=== Alert Stop Line ==="
@@ -59,12 +59,14 @@ input bool                InpSlM10         = true;                // Show on M10
 input bool                InpSlAllTf       = true;                // Show on all timeframes
 input int                 InpSlLookback    = 2;                   // Candles in swing stop (2 = alert + prev)
 input int                 InpSlBufferPts   = 0;                   // Extra buffer in points (0 = exact wick)
-input int                 InpSlBarsSpan    = 1;                   // Line width in bars across alert candle
-input color               InpSlSellColor   = clrOrangeRed;        // SELL stop line color (2-bar high)
-input color               InpSlBuyColor    = clrDodgerBlue;       // BUY stop line color (2-bar low)
+input int                 InpSlBarsSpan    = 2;                   // Line width in bars across alert candle
+input color               InpSlSellColor   = C'240,84,84';        // SELL stop line color (2-bar high)
+input color               InpSlBuyColor    = C'86,156,255';       // BUY stop line color (2-bar low)
 
 bool     g_booted   = false;
 datetime g_lastBar0 = 0;
+int      g_chartW   = 0;
+int      g_chartH   = 0;
 
 //+------------------------------------------------------------------+
 int OnInit()
@@ -73,19 +75,31 @@ int OnInit()
    SchQlCleanupTemp();
    SchDeleteAll();
 
-   SchCdInit(InpCdNextToBar, InpCdOffset, InpCdWarnSec, 10, clrSilver, clrOrangeRed);
+   g_chartW = (int)ChartGetInteger(0, CHART_WIDTH_IN_PIXELS, 0);
+   g_chartH = (int)ChartGetInteger(0, CHART_HEIGHT_IN_PIXELS, 0);
+
+   SchCdInit(InpCdNextToBar, InpCdOffset, InpCdWarnSec, 10, clrSilver, SCH_CLR_BEAR);
    SchSlInit(InpSlM5, InpSlM6, InpSlM10, InpSlAllTf,
              InpSlLookback, InpSlBufferPts, InpSlBarsSpan,
              InpSlSellColor, InpSlBuyColor, STYLE_SOLID, 2);
    SchPvInit(InpPivotMode, InpPivotView, InpPivotDays, InpShowLevel3,
              InpShowLabels, InpShowPrices, InpShowBias, InpShowYesterday,
-             8, clrGold, C'240,84,84', C'38,208,124',
+             8, clrGold, SCH_CLR_BEAR, SCH_CLR_BULL,
              InpShowRound, InpShowHalf, InpRoundDist, InpShowRoundBox, InpShowCloseBtn,
-             InpShowPdhPdl, InpPdhPdlColor, InpShowQuickLotBtn);
-   SchPnInit(InpPanelMode, InpPanelX, InpPanelY, InpPanelFont, InpMinSpread);
+             InpShowPdhPdl, InpPdhPdlColor, InpShowQuickLotBtn, InpPanelY);
+   SchPnInit(InpPanelMode, InpPanelX, InpPanelY, InpPanelFont, InpMinSpread, g_chartW);
 
-   g_booted   = false;
-   g_lastBar0 = 0;
+   // Immediate UI paint (zero 1-second blank delay) in strict back-to-front order
+   datetime curBar0 = iTime(_Symbol, _Period, 0);
+   datetime curD1   = iTime(_Symbol, PERIOD_D1, 0);
+   SchSlUpdate(curBar0);
+   SchPvUpdate(true, curBar0, curD1, g_chartW, g_chartH);
+   SchCdUpdate(curBar0, g_chartW, g_chartH, true);
+   SchPnUpdate(true, g_chartW);
+   ChartRedraw(0);
+
+   g_booted   = true;
+   g_lastBar0 = curBar0;
    EventSetTimer(1);
    return(INIT_SUCCEEDED);
   }
@@ -101,15 +115,15 @@ void OnDeinit(const int reason)
 //+------------------------------------------------------------------+
 void OnTimer()
   {
-   bool force = !g_booted;
-   g_booted   = true;
-
+   datetime curBar0 = iTime(_Symbol, _Period, 0);
+   datetime curD1   = iTime(_Symbol, PERIOD_D1, 0);
    bool dirty = false;
-   bool slChg = SchSlUpdate();
-   if(SchCdUpdate())             dirty = true;
-   if(slChg)                     dirty = true;
-   if(SchPvUpdate(force))        dirty = true;
-   if(SchPnUpdate(force || slChg)) dirty = true;
+
+   bool slChg = SchSlUpdate(curBar0);
+   if(slChg)                                                   dirty = true;
+   if(SchPvUpdate(false, curBar0, curD1, g_chartW, g_chartH))  dirty = true;
+   if(SchCdUpdate(curBar0, g_chartW, g_chartH, false))         dirty = true;
+   if(SchPnUpdate(slChg, g_chartW))                            dirty = true;
 
    if(dirty)
       ChartRedraw(0);
@@ -130,7 +144,6 @@ int OnCalculate(const int rates_total,
    if(rates_total <= 0)
       return(0);
 
-   // Fast exit on intrabar ticks: OnTimer handles the 1s redraw budget
    datetime bar0 = time[rates_total - 1];
    if(g_booted && bar0 == g_lastBar0 && prev_calculated == rates_total)
       return(rates_total);
@@ -139,9 +152,10 @@ int OnCalculate(const int rates_total,
    if(!g_booted)
       return(rates_total);
 
+   datetime curD1 = iTime(_Symbol, PERIOD_D1, 0);
    bool dirty = false;
-   if(SchSlUpdate())      dirty = true;
-   if(SchPvUpdate(false)) dirty = true;
+   if(SchSlUpdate(bar0))                                   dirty = true;
+   if(SchPvUpdate(false, bar0, curD1, g_chartW, g_chartH)) dirty = true;
    if(dirty)
       ChartRedraw(0);
 
@@ -154,10 +168,19 @@ void OnChartEvent(const int id,
                   const double &dparam,
                   const string &sparam)
   {
+   if(id == CHARTEVENT_CHART_CHANGE)
+     {
+      g_chartW = (int)ChartGetInteger(0, CHART_WIDTH_IN_PIXELS, 0);
+      g_chartH = (int)ChartGetInteger(0, CHART_HEIGHT_IN_PIXELS, 0);
+     }
+
+   datetime curBar0 = (id == CHARTEVENT_CHART_CHANGE || id == CHARTEVENT_OBJECT_ENDEDIT)
+                      ? iTime(_Symbol, _Period, 0) : g_lastBar0;
    bool dirty = false;
-   if(SchPnOnEvent(id, sparam)) dirty = true;
-   if(SchPvOnEvent(id, sparam)) dirty = true;
-   if(id == CHARTEVENT_CHART_CHANGE && SchCdUpdate()) dirty = true;
+   if(SchPnOnEvent(id, sparam, g_chartW))                        dirty = true;
+   if(SchPvOnEvent(id, sparam, curBar0, g_chartW, g_chartH))     dirty = true;
+   if(id == CHARTEVENT_CHART_CHANGE && SchCdUpdate(curBar0, g_chartW, g_chartH, false))
+      dirty = true;
 
    if(dirty)
       ChartRedraw(0);
