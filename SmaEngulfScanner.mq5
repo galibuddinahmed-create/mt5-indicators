@@ -15,8 +15,8 @@
 //|  Design notes: docs/SmaEngulfScanner.md.                         |
 //+------------------------------------------------------------------+
 #property copyright   "Galib"
-#property version     "2.04"
-#define   SES_VERSION   "2.04"   // keep equal to #property version: the heartbeat tells Ledger which copy runs
+#property version     "2.05"
+#define   SES_VERSION   "2.05"   // keep equal to #property version: the heartbeat tells Ledger which copy runs
 #property description "The 28 FX pairs, the SGD pairs, gold, silver, the MXN pairs and IMM's indices on the timeframes you pick: pullbacks to the SMA 20, then an engulfing or outside bar"
 #property description "in the daily bias' direction (CandleSetups' rules), with StochDivergence's blue line at or below 20 (BUY) /"
 #property description "at or above 80 (SELL), and below / above 50 on the signal candle. Alerts on a new one, optionally"
@@ -167,7 +167,8 @@ enum ENUM_PDH_FILTER
    PDH_BLOCK_1R    = 1,  // Skip if not enough room to yesterday's high / low
    PDH_BEYOND_ONLY = 2   // Only beyond yesterday's high (BUY) / low (SELL)
   };
-input ENUM_PDH_FILTER InpPdhFilter   = PDH_BLOCK_1R; // Yesterday high / low filter (2.04)
+// renamed from InpPdhFilter in 2.05 so existing charts switch from saved PDH_BEYOND_ONLY (2) to PDH_BLOCK_1R (1)
+input ENUM_PDH_FILTER InpPdhMode     = PDH_BLOCK_1R; // Yesterday high / low filter (2.05)
 input double          InpPdhMinRoomR = 1.5;          // Minimum room to yesterday's high / low, in R (2.04)
 
 //--- Trendline break (the line against the trade, as Galib draws it)
@@ -2640,12 +2641,12 @@ bool TriggerSizeOk(const MqlRates &r[], const double &atr[], const int i, double
 //+------------------------------------------------------------------+
 bool PrevDayHlOk(const MqlRates &r[], const double &pdh[], const double &pdl[], const int i, const int dir)
   {
-   if(InpPdhFilter == PDH_OFF || dir == 0)
+   if(InpPdhMode == PDH_OFF || dir == 0)
       return(true);
    double lvl = (dir > 0) ? pdh[i] : pdl[i];
    if(lvl <= 0.0)
       return(true);
-   if(InpPdhFilter == PDH_BEYOND_ONLY)
+   if(InpPdhMode == PDH_BEYOND_ONLY)
       return(dir > 0 ? r[i].close > lvl : r[i].close < lvl);
    double stop = (dir > 0) ? ((i > 0) ? MathMin(r[i].low, r[i - 1].low) : r[i].low)
                            : ((i > 0) ? MathMax(r[i].high, r[i - 1].high) : r[i].high);
