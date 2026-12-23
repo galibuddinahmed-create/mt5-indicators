@@ -660,7 +660,7 @@ void SchPvDrawTopLeftUI(const bool syncRoundBox = false, const datetime curD1 = 
    string qlTxt      = "QuickLot";
    int    qlW        = SchPvTW(SCH_PV_FONT_SEMI, fs, "QuickLot \x25CF") + SchS(12);
    int    rnCapW     = SchPvTW(SCH_PV_FONT_UI, fs, rnCap);
-   int    rnEdW      = (int)MathCeil((MathMax(StringLen(rnFmt), 7) + 1) * g_pvCwN) + SchS(4);
+   int    rnEdW      = (int)MathCeil((MathMax(StringLen(rnFmt), 7) + 1) * g_pvCwN) + SchS(8);
 
    // ---- widths (tightly hugs compact content) ----
    int accExtra = hasBias ? SchS(6) : 0;
@@ -702,10 +702,10 @@ void SchPvDrawTopLeftUI(const bool syncRoundBox = false, const datetime curD1 = 
      {
       g_pvCard.ClearTransparent();
       g_pvCard.DrawRoundedCard(cX, cY, cardW, cardH, SchS(4),
-                               g_pvCard.Argb(SCH_CLR_BG, 238), g_pvCard.Argb(SCH_CLR_CARD_BD, 255),
+                               g_pvCard.Argb(SCH_CLR_BG, 255), g_pvCard.Argb(SCH_CLR_CARD_BD, 255),
                                g_pvCard.Argb(clrBlack, 90),
                                hasHdr ? hdrH : 0,
-                               hasHdr ? g_pvCard.Argb(SCH_CLR_HEADER, 238) : 0,
+                               hasHdr ? g_pvCard.Argb(SCH_CLR_HEADER, 255) : 0,
                                (hasHdr && hasLower) ? g_pvCard.Argb(SCH_CLR_DIV, 255) : 0,
                                0, 0);
       if(hasBias)
@@ -756,7 +756,7 @@ void SchPvDrawTopLeftUI(const bool syncRoundBox = false, const datetime curD1 = 
          int tw = SchPvTW(SCH_PV_FONT_SEMI, fs, g_pvToastTxt);
          int pillH = g_pvLhU + SchS(2);
          int pillW = tw + tPadX * 2;
-         int pillX = MathMax(cX + SchS(4), tRight - pillW);
+         int pillX = MathMax(cX + (hasBias ? SchS(6) : SchS(4)), tRight - pillW);
          int pillY = MathMax(cY + 1, tY - SchS(1));
          g_pvCard.DrawRoundedPill(pillX, pillY, pillW, pillH, pillH / 2,
                                   g_pvCard.Argb(SCH_CLR_BG, 255),

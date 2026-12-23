@@ -4,6 +4,12 @@ Versions match `#property version` in each `.mq5`.
 
 ## SesChart
 
+### 1.43 (2026-12-23)
+- **Final polish pass:** keeps `OBJPROP_BACK` diffed on existing `SchSetTrend()` updates (`SesChartCore.mqh`), clears the 2 px bias accent bar on long in-card toasts, and adds extra breathing room inside `SCH_PV_RN_ED` for 7-digit round-step values (`SesChartPivots.mqh`).
+
+### 1.42 (2026-12-23)
+- **Zero bleed-through behind cards:** bumped steady-state `CCanvas` card fill & header alpha to opaque `255` (`SesChartPivots.mqh`, `SesChartPanel.mqh`; rounded corners & soft shadow stay transparent) and switched `SCH_SL_LINE` (`SesChartStopLine.mqh`) to `back = true` so neither bright candles nor lines ghost through either card or button.
+
 ### 1.41 (2026-12-23)
 - **Compact cards, Close fix & StochDivergence height (-20%):**
   - **Top-left Close/QuickLot card (~54% smaller):** switched broken 2-click `×` (which MT5's `CHARTEVENT_CLICK` immediately disarmed) back to reliable instant 1-click muted `×` (`zorder=12`), shrunk typography/padding/buttons (`~170×60 px` @ 100% DPI), compacted labels, and switched `SCH_PV_RL_CANVAS` to `back=true` so right-edge drags never stall.

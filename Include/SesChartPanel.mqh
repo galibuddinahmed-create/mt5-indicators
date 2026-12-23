@@ -598,10 +598,10 @@ bool SchPnRenderFrame(const int chartWIn, const string cdTxt, const color cdClr,
    int cy0    = SCH_PN_SH_T;
    int fs     = SchPnEffFont();
    int radius = MathMax(2, SchS(4));
-   uint bgArgb  = g_pnCard.Argb(SCH_CLR_BG, 238);
+   uint bgArgb  = g_pnCard.Argb(SCH_CLR_BG, 255);
    uint bdArgb  = g_pnCard.Argb(SCH_CLR_CARD_BD, 255);
    uint shArgb  = g_pnCard.Argb(clrBlack, 90);
-   uint hdArgb  = g_pnCard.Argb(SCH_CLR_HEADER, 245);
+   uint hdArgb  = g_pnCard.Argb(SCH_CLR_HEADER, 255);
    uint divArgb = showBody ? g_pnCard.Argb(SCH_CLR_DIV, 255) : 0;
    uint accArgb = g_pnCard.Argb(g_pnAccentClr, 255);
 

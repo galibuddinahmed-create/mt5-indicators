@@ -165,7 +165,7 @@ bool SchSlUpdate(const datetime curBar0In = 0)
 
    SchSetTrend(SCH_SL_OBJ, alertTime, price, endTm, price,
                alertDir < 0 ? g_slSellClr : g_slBuyClr,
-               g_slStyle, g_slWidth, false, SchTfFlag(_Period), tip, false);
+               g_slStyle, g_slWidth, false, SchTfFlag(_Period), tip, true);
 
    g_slDrawnTime  = alertTime;
    g_slDrawnDir   = alertDir;

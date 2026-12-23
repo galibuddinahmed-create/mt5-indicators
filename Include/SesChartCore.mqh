@@ -431,6 +431,8 @@ bool SchSetTrend(const string name, const datetime t1, const double p1,
          ObjectMove(0, name, 1, t2, p2);
       if(ObjectGetInteger(0, name, OBJPROP_TIMEFRAMES) != tfMask)
          ObjectSetInteger(0, name, OBJPROP_TIMEFRAMES, tfMask);
+      if(ObjectGetInteger(0, name, OBJPROP_BACK) != back)
+         ObjectSetInteger(0, name, OBJPROP_BACK, back);
       if(ObjectGetInteger(0, name, OBJPROP_RAY_RIGHT) != rayRight)
          ObjectSetInteger(0, name, OBJPROP_RAY_RIGHT, rayRight);
       if(ObjectGetInteger(0, name, OBJPROP_COLOR) != clr)
