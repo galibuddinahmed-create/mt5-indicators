@@ -67,13 +67,15 @@ void SchMeasureFontFace(const string font, const int fontSz, double &cw, int &lh
   {
    static string s_font[16];
    static int    s_fs[16];
+   static double s_dpi[16];
    static double s_cw[16];
    static int    s_lh[16];
    static int    s_cnt = 0;
 
+   double scale = SchDpiScale();
    for(int i = 0; i < s_cnt; i++)
      {
-      if(s_fs[i] == fontSz && s_font[i] == font)
+      if(s_fs[i] == fontSz && MathAbs(s_dpi[i] - scale) < 0.01 && s_font[i] == font)
         {
          cw = s_cw[i];
          lh = s_lh[i];
@@ -81,7 +83,6 @@ void SchMeasureFontFace(const string font, const int fontSz, double &cw, int &lh
         }
      }
 
-   double scale = SchDpiScale();
    double dpi   = scale * 96.0;
    double px    = fontSz * dpi / 72.0;
 
@@ -108,6 +109,7 @@ void SchMeasureFontFace(const string font, const int fontSz, double &cw, int &lh
      {
       s_font[s_cnt] = font;
       s_fs[s_cnt]   = fontSz;
+      s_dpi[s_cnt]  = scale;
       s_cw[s_cnt]   = cw;
       s_lh[s_cnt]   = lh;
       s_cnt++;
@@ -726,6 +728,17 @@ public:
       CCanvas::Destroy();
       m_key   = "";
       m_shown = false;
+     }
+
+   // Returns true if alive (or hidden); if deleted externally, invalidates cache & returns false
+   bool              EnsureExists(void)
+     {
+      if(!m_shown || m_objname == NULL || m_objname == "")
+         return(true);
+      if(ObjectFind(0, m_objname) >= 0)
+         return(true);
+      Destroy();
+      return(false);
      }
 
    void              Hide(void)

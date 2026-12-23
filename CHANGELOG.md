@@ -4,6 +4,12 @@ Versions match `#property version` in each `.mq5`.
 
 ## SesChart
 
+### 1.46 (2026-12-23)
+- **Deep bug-hunt & polish pass (verified P0/P1/P2 across SesChart + QuickLot 1.38):**
+  - **3-layer paint order (`QL lines < SesChart cards < QL dialog`):** `BringToFront()` returns `bool`, fires reply event `7703` for QuickLot dialog re-stack (zero loop), skips `ChartRedraw(0)` when Zen/OFF, and preserves unsaved `SCH_PV_RN_ED` typed text.
+  - **Dead-feed timer & countdown sync:** `SchCdNeedsFastTimer()` requires `TERMINAL_CONNECTED` and auto-expires after 10 s of frozen server time; floating countdown tracks `pMin`/`pMax`/`firstVis` so it never freezes detached on scroll/zoom/scale drag; updates immediately on `Z` toggle.
+  - **Zen, edit focus & scale/panel fixes:** clears Zen when `!InpEnableHotkeys` (prevents trap), zeroes `SchPvRight()`/`SchPvBottom()` in Zen, rejects lone `"."` in `SCH_PV_RN_ED`, clears `g_pvEditingRn` on `Esc` (even when hotkeys off) and unfocused tab switches, fixes `SL` unit calculation (`dist / _Point` / FX pips), clears stale `SCH_PN_MODE_` on `REASON_PARAMETERS` or FX↔Index switch, caches right-edge label IPC + half-pixel drag threshold, stops `SchPnMeasureStr()` ring thrash, draws inset 2 px accent on `SCH_PN_CANVAS`, sizes `×` glyph cleanly (`fs + 1`), adds `EnsureExists()` canvas self-heal, matches `33 ms` burst timer to animation cap, and updates `OnCalculate` bar-open `g_last1sMs`.
+
 ### 1.45 (2026-12-23)
 - **QuickLot 1.37 draggable lines & zero pre-warm flash:**
   - Publishes `SCH_QL_POS_X_<ChartID>` / `SCH_QL_POS_Y_<ChartID>` temp GVs from `SchPvSetQlAnchor()` (cleaned up on remove/close/program) so QuickLot pre-warms at the exact wake anchor (or off-screen) instead of flashing above the Close panel.

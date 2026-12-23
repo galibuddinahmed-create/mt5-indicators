@@ -20,15 +20,20 @@ int      g_cdWarnSec    = 30;
 int      g_cdFontSz     = 10;
 color    g_cdNormClr    = clrSilver;
 color    g_cdWarnClr    = clrOrangeRed;
-long     g_cdRawRem     = -9999;
-long     g_cdRem        = -1;
-long     g_cdLastRem    = -1;
-datetime g_cdLastBar    = 0;
-long     g_cdLastPosRem = -1;
-datetime g_cdLastPosBar = 0;
-int      g_cdLastChartW = 0;
-int      g_cdLastChartH = 0;
-bool     g_cdObjShown   = false;
+long     g_cdRawRem       = -9999;
+long     g_cdLastRawRem   = -9999;
+ulong    g_cdRawRemAtMs   = 0;
+long     g_cdRem          = -1;
+long     g_cdLastRem      = -1;
+datetime g_cdLastBar      = 0;
+long     g_cdLastPosRem   = -1;
+datetime g_cdLastPosBar   = 0;
+int      g_cdLastChartW   = 0;
+int      g_cdLastChartH   = 0;
+double   g_cdLastPMin     = 0.0;
+double   g_cdLastPMax     = 0.0;
+int      g_cdLastFirstVis = -1;
+bool     g_cdObjShown     = false;
 
 // Optional card avoid rects (set by panel/pivots layout)
 int      g_cdTlR        = -1;
@@ -52,15 +57,20 @@ void SchCdInit(const bool showNextToCandle, const int candleOffset,
    g_cdColor      = normClr;
    g_cdLastX      = -9999;
    g_cdLastY      = -9999;
-   g_cdRawRem     = -9999;
-   g_cdRem        = -1;
-   g_cdLastRem    = -1;
-   g_cdLastBar    = 0;
-   g_cdLastPosRem = -1;
-   g_cdLastPosBar = 0;
-   g_cdLastChartW = 0;
-   g_cdLastChartH = 0;
-   g_cdObjShown   = false;
+   g_cdRawRem       = -9999;
+   g_cdLastRawRem   = -9999;
+   g_cdRawRemAtMs   = 0;
+   g_cdRem          = -1;
+   g_cdLastRem      = -1;
+   g_cdLastBar      = 0;
+   g_cdLastPosRem   = -1;
+   g_cdLastPosBar   = 0;
+   g_cdLastChartW   = 0;
+   g_cdLastChartH   = 0;
+   g_cdLastPMin     = 0.0;
+   g_cdLastPMax     = 0.0;
+   g_cdLastFirstVis = -1;
+   g_cdObjShown     = false;
    g_cdTlR        = -1;
    g_cdTlB        = -1;
    g_cdTrL        = -1;
@@ -89,12 +99,18 @@ string SchCdText()  { return(g_cdText);  }
 color  SchCdColor() { return(g_cdColor); }
 
 //+------------------------------------------------------------------+
-//| True only during final 5 s through 1 s past close (never stuck   |
-//| ON during weekends / closed markets / dead feeds).               |
+//| True only during final 5 s through 1 s past close when connected |
+//| and server time is actively advancing (never stuck on weekends). |
 //+------------------------------------------------------------------+
 bool SchCdNeedsFastTimer()
   {
-   return(g_cdRawRem >= -1 && g_cdRawRem <= 5);
+   if(g_cdRawRem < -1 || g_cdRawRem > 5)
+      return(false);
+   if(TerminalInfoInteger(TERMINAL_CONNECTED) == 0)
+      return(false);
+   if(g_cdRawRemAtMs > 0 && (GetTickCount64() - g_cdRawRemAtMs) > 10000)
+      return(false);
+   return(true);
   }
 
 //+------------------------------------------------------------------+
@@ -114,7 +130,13 @@ bool SchCdRefreshTime(const datetime barOpenIn, const bool force,
    if(barOpen > 0 && pSec > 0)
      {
       datetime now = TimeTradeServer();
-      g_cdRawRem = (long)(barOpen + pSec) - (long)now;
+      long newRawRem = (long)(barOpen + pSec) - (long)now;
+      if(newRawRem != g_cdLastRawRem || g_cdRawRemAtMs == 0)
+        {
+         g_cdLastRawRem = newRawRem;
+         g_cdRawRemAtMs = GetTickCount64();
+        }
+      g_cdRawRem = newRawRem;
       rem = (g_cdRawRem < 0) ? 0 : g_cdRawRem;
       g_cdRem = rem;
       inWarn  = (g_cdWarnSec > 0 && rem <= g_cdWarnSec);
@@ -142,8 +164,10 @@ bool SchCdRefreshTime(const datetime barOpenIn, const bool force,
      }
    else
      {
-      g_cdRawRem = -9999;
-      g_cdRem    = -1;
+      g_cdRawRem     = -9999;
+      g_cdLastRawRem = -9999;
+      g_cdRawRemAtMs = 0;
+      g_cdRem        = -1;
      }
 
    bool textDirty = (newTxt != g_cdText || newClr != g_cdColor);
@@ -194,10 +218,17 @@ bool SchCdUpdate(const datetime barOpenIn = 0, const int chartWIn = 0,
 
    int chartW = (chartWIn > 0) ? chartWIn : (int)ChartGetInteger(0, CHART_WIDTH_IN_PIXELS, 0);
    int chartH = (chartHIn > 0) ? chartHIn : (int)ChartGetInteger(0, CHART_HEIGHT_IN_PIXELS, 0);
+   double curPMin = ChartGetDouble(0, CHART_PRICE_MIN, 0);
+   double curPMax = ChartGetDouble(0, CHART_PRICE_MAX, 0);
+   int curFirstVis = (int)ChartGetInteger(0, CHART_FIRST_VISIBLE_BAR, 0);
+   bool viewChanged = (chartW != g_cdLastChartW || chartH != g_cdLastChartH ||
+                       curFirstVis != g_cdLastFirstVis ||
+                       MathAbs(curPMin - g_cdLastPMin) > _Point * 0.5 ||
+                       MathAbs(curPMax - g_cdLastPMax) > _Point * 0.5);
 
-   // Freeze iClose + ChartTimePriceToXY Y-polling to 5 s cadence outside warnSec
-   if(!force && !inWarn && !textDirty && !g_cdRectsDirty && g_cdObjShown &&
-      barOpen == g_cdLastPosBar && chartW == g_cdLastChartW && chartH == g_cdLastChartH &&
+   // Freeze iClose + ChartTimePriceToXY Y-polling to 5 s cadence outside warnSec (unless view moved)
+   if(!force && !inWarn && !textDirty && !g_cdRectsDirty && !viewChanged && g_cdObjShown &&
+      barOpen == g_cdLastPosBar &&
       g_cdLastPosRem >= 0 && rem >= 5 && MathAbs(g_cdLastPosRem - rem) < 5)
       return(false);
 
@@ -217,11 +248,14 @@ bool SchCdUpdate(const datetime barOpenIn = 0, const int chartWIn = 0,
       return(wasShown);
      }
 
-   g_cdLastPosRem = rem;
-   g_cdLastPosBar = barOpen;
-   g_cdLastChartW = chartW;
-   g_cdLastChartH = chartH;
-   g_cdRectsDirty = false;
+   g_cdLastPosRem   = rem;
+   g_cdLastPosBar   = barOpen;
+   g_cdLastChartW   = chartW;
+   g_cdLastChartH   = chartH;
+   g_cdLastPMin     = curPMin;
+   g_cdLastPMax     = curPMax;
+   g_cdLastFirstVis = curFirstVis;
+   g_cdRectsDirty   = false;
 
    double cw = 7.0;
    int    lh = 14;

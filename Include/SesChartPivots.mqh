@@ -47,6 +47,15 @@ struct SchRightLbl
    bool   boldUi;
   };
 
+struct SchRightLblCache
+  {
+   bool   shown;
+   int    y;
+   string text;
+   color  clr;
+   string font;
+  };
+
 // Config
 ENUM_SCH_PIVOT_MODE g_pvMode        = SCH_PIVOT_FIBONACCI;
 ENUM_SCH_PIVOT_VIEW g_pvView        = SCH_VIEW_TODAY;
@@ -105,6 +114,8 @@ bool     g_pvRnIs00[SCH_PV_MAX_RN];
 int      g_pvRlShown     = 0;
 int      g_pvRlCreated   = 0;     // high-water mark of created SCH_PV_RL_* labels
 bool     g_pvRlDirty     = true;
+SchRightLblCache g_pvRlCache[SCH_PV_MAX_RLBL];
+bool     g_pvBtnPressed  = false;
 int      g_pvLastChartH  = 0;
 int      g_pvLastChartW  = 0;
 
@@ -151,8 +162,8 @@ const string SCH_PV_NAMES[7] = {"S3","S2","S1","PP","R1","R2","R3"};
 const int    SCH_PV_PRIOS[7] = {60, 70, 80, 100, 80, 70, 60};
 
 //+------------------------------------------------------------------+
-int SchPvRight()  { return(g_pvCardRight);  }
-int SchPvBottom() { return(g_pvCardBottom); }
+int SchPvRight()  { return(g_pvZen ? 0 : g_pvCardRight);  }
+int SchPvBottom() { return(g_pvZen ? 0 : g_pvCardBottom); }
 int SchPvQlX()    { return(g_pvQlX); }
 int SchPvQlY()    { return(g_pvQlY); }
 bool SchPvIsZen()        { return(g_pvZen); }
@@ -173,6 +184,8 @@ void SchPvSetQlAnchor(const int x, const int y)
    g_pvQlY         = y;
    g_pvQlAnchorSet = true;
 
+   if(!g_pvShowQl)
+      return;
    string gx = SchPvQlPosXGv();
    string gy = SchPvQlPosYGv();
    double dx = (double)x;
@@ -239,6 +252,8 @@ void SchPvDeinit(const int reason = REASON_REMOVE)
    g_pvCard.Destroy();
    g_pvRlCreated = 0;
    g_pvRlShown   = 0;
+   for(int i = 0; i < SCH_PV_MAX_RLBL; i++)
+      g_pvRlCache[i].shown = false;
    if(reason == REASON_REMOVE || reason == REASON_CLOSE || reason == REASON_PROGRAM)
      {
       string n = SchPvZenGv();
@@ -261,7 +276,8 @@ void SchPvInit(const ENUM_SCH_PIVOT_MODE mode, const ENUM_SCH_PIVOT_VIEW view,
                const color sClr, const bool showRound, const bool showHalf,
                const double rnDist, const bool showRnBox, const bool showClose,
                const bool showPdhPdl = true, const color pdhPdlClr = C'215,150,255',
-               const bool showQl = true, const int topY = 18)
+               const bool showQl = true, const int topY = 18,
+               const bool hotkeysEnabled = false)
   {
    g_pvMode        = mode;
    g_pvView        = view;
@@ -305,6 +321,15 @@ void SchPvInit(const ENUM_SCH_PIVOT_MODE mode, const ENUM_SCH_PIVOT_VIEW view,
    g_pvRlShown     = 0;
    g_pvRlCreated   = 0;
    g_pvRlDirty     = true;
+   g_pvBtnPressed  = false;
+   for(int i = 0; i < SCH_PV_MAX_RLBL; i++)
+     {
+      g_pvRlCache[i].shown = false;
+      g_pvRlCache[i].y     = -1;
+      g_pvRlCache[i].text  = "";
+      g_pvRlCache[i].clr   = clrNONE;
+      g_pvRlCache[i].font  = "";
+     }
    g_pvLastChartH  = 0;
    g_pvLastChartW  = 0;
    g_pvAutoStepD1  = 0;
@@ -330,7 +355,14 @@ void SchPvInit(const ENUM_SCH_PIVOT_MODE mode, const ENUM_SCH_PIVOT_VIEW view,
    g_pvToastTxt         = "";
    g_pvToastUntilMs     = 0;
    string zn = SchPvZenGv();
-   g_pvZen = (GlobalVariableCheck(zn) && GlobalVariableGet(zn) >= 0.5);
+   if(!hotkeysEnabled)
+     {
+      g_pvZen = false;
+      if(GlobalVariableCheck(zn))
+         GlobalVariableDel(zn);
+     }
+   else
+      g_pvZen = (GlobalVariableCheck(zn) && GlobalVariableGet(zn) >= 0.5);
    ArrayInitialize(g_pvTodayLv,  0.0);
    ArrayInitialize(g_pvRnPrices, 0.0);
    ArrayInitialize(g_pvRnIs00,   false);
@@ -576,7 +608,13 @@ int SchPvYestRow(const bool draw, const int x, const int rowTop, const int rowH,
 void SchPvHideRightLabels()
   {
    for(int i = 0; i < g_pvRlCreated; i++)
-      SchHideObj("SCH_PV_RL_" + IntegerToString(i));
+     {
+      if(g_pvRlCache[i].shown)
+        {
+         SchHideObj("SCH_PV_RL_" + IntegerToString(i));
+         g_pvRlCache[i].shown = false;
+        }
+     }
    g_pvRlShown   = 0;
    g_pvLastRlSig = "";
   }
@@ -801,7 +839,7 @@ void SchPvDrawTopLeftUI(const bool syncRoundBox = false, const datetime curD1 = 
    if(hasClose)
       SchSetButton("SCH_PV_CLOSE", CORNER_LEFT_UPPER, closeX, closeY, closeW, closeH,
                    closeTxt, SCH_CLR_MUTED, SCH_CLR_CLOSE_BG, SCH_CLR_CLOSE_BD,
-                   fs + 2, SCH_PV_FONT_SEMI, "Close this chart", 12);
+                   fs + 1, SCH_PV_FONT_SEMI, "Close this chart", 12);
    else
       SchHideObj("SCH_PV_CLOSE");
 
@@ -892,19 +930,43 @@ void SchPvDrawTopLeftUI(const bool syncRoundBox = false, const datetime curD1 = 
   }
 
 //+------------------------------------------------------------------+
-//| Recreate top-left card & native controls so they sit physically  |
-//| ON TOP of QuickLot's draggable OBJPROP_BACK=false lines.         |
+//| Self-heal top-left card if externally deleted (template/script). |
 //+------------------------------------------------------------------+
-void SchPvBringToFront()
+void SchPvEnsureCanvas()
   {
    if(g_pvZen)
       return;
-   g_pvEditingRn = false;
+   if(!g_pvShowBias && !(g_pvShowRound && g_pvShowRnBox) && !g_pvShowClose && !g_pvShowQl)
+      return;
+   if(ObjectFind(0, "SCH_PV_CANVAS") < 0)
+     {
+      g_pvCard.Destroy();
+      SchPvDrawTopLeftUI(!g_pvEditingRn, g_pvLastD1);
+     }
+  }
+
+//+------------------------------------------------------------------+
+//| Recreate top-left card & native controls so they sit physically  |
+//| ON TOP of QuickLot's draggable OBJPROP_BACK=false lines.         |
+//| Returns true iff anything was actually rebuilt.                  |
+//+------------------------------------------------------------------+
+bool SchPvBringToFront()
+  {
+   if(g_pvZen)
+      return(false);
+   if(!g_pvShowBias && !(g_pvShowRound && g_pvShowRnBox) && !g_pvShowClose && !g_pvShowQl)
+      return(false);
+   bool keepEdit = (g_pvEditingRn && ObjectFind(0, "SCH_PV_RN_ED") >= 0);
+   string savedTxt = keepEdit ? ObjectGetString(0, "SCH_PV_RN_ED", OBJPROP_TEXT) : "";
    g_pvCard.Destroy();
    ObjectDelete(0, "SCH_PV_CLOSE");
    ObjectDelete(0, "SCH_PV_QL");
    ObjectDelete(0, "SCH_PV_RN_ED");
-   SchPvDrawTopLeftUI(true, g_pvLastD1);
+   SchPvDrawTopLeftUI(!keepEdit, g_pvLastD1);
+   if(keepEdit && ObjectFind(0, "SCH_PV_RN_ED") >= 0)
+      ObjectSetString(0, "SCH_PV_RN_ED", OBJPROP_TEXT, savedTxt);
+   g_pvEditingRn = keepEdit;
+   return(true);
   }
 
 //+------------------------------------------------------------------+
@@ -1187,16 +1249,36 @@ bool SchPvDrawRightLabels(const datetime curBar, const int chartW, const int cha
 
       string font = items[i].boldUi ? SCH_PV_FONT_SEMI : SCH_PV_FONT_NUM;
       rlSig += IntegerToString(items[i].y) + ":" + items[i].text + ":" + IntegerToString((int)items[i].clr) + "|";
-      if(SchSetLabelDiff("SCH_PV_RL_" + IntegerToString(slot), CORNER_RIGHT_UPPER, ANCHOR_RIGHT,
-                         rEdge, items[i].y, items[i].text, items[i].clr, fs, font, "\n", true, 3))
-         anyChanged = true;
+      bool hit = (g_pvRlCache[slot].shown &&
+                  g_pvRlCache[slot].y    == items[i].y &&
+                  g_pvRlCache[slot].text == items[i].text &&
+                  g_pvRlCache[slot].clr  == items[i].clr &&
+                  g_pvRlCache[slot].font == font);
+      if(!hit)
+        {
+         if(SchSetLabelDiff("SCH_PV_RL_" + IntegerToString(slot), CORNER_RIGHT_UPPER, ANCHOR_RIGHT,
+                            rEdge, items[i].y, items[i].text, items[i].clr, fs, font, "\n", true, 3))
+            anyChanged = true;
+         g_pvRlCache[slot].shown = true;
+         g_pvRlCache[slot].y     = items[i].y;
+         g_pvRlCache[slot].text  = items[i].text;
+         g_pvRlCache[slot].clr   = items[i].clr;
+         g_pvRlCache[slot].font  = font;
+        }
       slot++;
      }
 
    if(slot > g_pvRlCreated)
       g_pvRlCreated = slot;
    for(int i = slot; i < g_pvRlCreated; i++)
-      SchHideObj("SCH_PV_RL_" + IntegerToString(i));
+     {
+      if(g_pvRlCache[i].shown)
+        {
+         SchHideObj("SCH_PV_RL_" + IntegerToString(i));
+         g_pvRlCache[i].shown = false;
+         anyChanged = true;
+        }
+     }
 
    bool changed = (anyChanged || slot != g_pvRlShown || rlSig != g_pvLastRlSig);
    g_pvRlShown   = slot;
@@ -1414,6 +1496,11 @@ bool SchPvUpdate(const bool force = false, const datetime curBarIn = 0, const da
 //+------------------------------------------------------------------+
 bool SchPvOnKey(const long keyCode)
   {
+   if(keyCode == 27) // Esc cancels edit focus even while typing
+     {
+      g_pvEditingRn = false;
+      return(false);
+     }
    if(g_pvEditingRn)
       return(false);
    if(keyCode == 'Z')
@@ -1426,8 +1513,14 @@ bool SchPvOnKey(const long keyCode)
 
 //+------------------------------------------------------------------+
 bool SchPvOnEvent(const int id, const string &sparam, const datetime curBar = 0,
-                  const int chartW = 0, const int chartH = 0)
+                  const int chartW = 0, const int chartH = 0, const long lparam = 0)
   {
+   if(id == CHARTEVENT_KEYDOWN)
+     {
+      if(lparam == 27)
+         g_pvEditingRn = false;
+      return(false);
+     }
    if(id == CHARTEVENT_CLICK)
      {
       g_pvEditingRn = false;
@@ -1439,6 +1532,7 @@ bool SchPvOnEvent(const int id, const string &sparam, const datetime curBar = 0,
 
    if(id == CHARTEVENT_OBJECT_CLICK && sparam == "SCH_PV_CLOSE")
      {
+      g_pvBtnPressed = true;
       SchResetButtonState("SCH_PV_CLOSE");
       ChartClose(0);
       return(true);
@@ -1451,6 +1545,7 @@ bool SchPvOnEvent(const int id, const string &sparam, const datetime curBar = 0,
      }
    if(id == CHARTEVENT_OBJECT_CLICK && sparam == "SCH_PV_QL")
      {
+      g_pvBtnPressed = true;
       SchResetButtonState("SCH_PV_QL");
       int st = -1;
       int curUi = (g_pvQlPendingTarget >= 0) ? g_pvQlPendingTarget : g_pvQlState;
@@ -1487,12 +1582,16 @@ bool SchPvOnEvent(const int id, const string &sparam, const datetime curBar = 0,
       StringTrimRight(txt);
       bool isNum = (StringLen(txt) > 0);
       int dots = 0;
+      int digits = 0;
       for(int i = 0; i < StringLen(txt) && isNum; i++)
         {
          ushort ch = StringGetCharacter(txt, i);
          if(ch == '.') { dots++; if(dots > 1) isNum = false; }
-         else if(ch < '0' || ch > '9') isNum = false;
+         else if(ch >= '0' && ch <= '9') digits++;
+         else isNum = false;
         }
+      if(digits <= 0)
+         isNum = false;
       double v = isNum ? StringToDouble(txt) : -1.0;
       if(!isNum || v < 0.0 || (v > 0.0 && v < _Point))
         {
@@ -1513,10 +1612,16 @@ bool SchPvOnEvent(const int id, const string &sparam, const datetime curBar = 0,
      }
    if(id == CHARTEVENT_CHART_CHANGE)
      {
+      if(!ChartGetInteger(0, CHART_BRING_TO_TOP))
+         g_pvEditingRn = false;
       bool chg = SchPvDrawRoundNumbers(false, g_pvLastD1);
-      // Reset sticky button state if user pressed down and dragged off a button
-      SchResetButtonState("SCH_PV_CLOSE");
-      SchResetButtonState("SCH_PV_QL");
+      // Reset sticky button state only when a button was interacted with
+      if(g_pvBtnPressed)
+        {
+         SchResetButtonState("SCH_PV_CLOSE");
+         SchResetButtonState("SCH_PV_QL");
+         g_pvBtnPressed = false;
+        }
 
       // Horizontal pan never moves Y coordinates: only price range / size / bar changes matter
       double pMin = ChartGetDouble(0, CHART_PRICE_MIN, 0);
@@ -1524,10 +1629,11 @@ bool SchPvOnEvent(const int id, const string &sparam, const datetime curBar = 0,
       int cwNow = (chartW > 0) ? chartW : (int)ChartGetInteger(0, CHART_WIDTH_IN_PIXELS, 0);
       int chNow = (chartH > 0) ? chartH : (int)ChartGetInteger(0, CHART_HEIGHT_IN_PIXELS, 0);
       datetime cbNow = (curBar > 0) ? curBar : iTime(_Symbol, _Period, 0);
+      double pxTol = (pMax > pMin) ? MathMax(_Point, (pMax - pMin) / (double)MathMax(1, chNow) * 0.5) : _Point;
       bool viewChanged = (chg || cwNow != g_pvLastChartW || chNow != g_pvLastChartH ||
                           cbNow != g_pvLastBar ||
-                          MathAbs(pMin - g_pvLastRlPMin) > _Point * 0.5 ||
-                          MathAbs(pMax - g_pvLastRlPMax) > _Point * 0.5);
+                          MathAbs(pMin - g_pvLastRlPMin) > pxTol ||
+                          MathAbs(pMax - g_pvLastRlPMax) > pxTol);
       if(viewChanged)
         {
          g_pvLastChartW = cwNow;

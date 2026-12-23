@@ -119,12 +119,14 @@ int         g_pnAnimCanvasH     = 0;
 // Parsed base/quote for CSM globals
 string      g_pnBase        = "";
 string      g_pnQuote       = "";
+bool        g_pnBtnPressed  = false;
 
 //+------------------------------------------------------------------+
 //| Per-ChartID temp GV names (survive TF changes, cleaned on remove)|
 //+------------------------------------------------------------------+
 string SchPnGvColName()  { return("SCH_PN_COL_"  + IntegerToString(ChartID())); }
 string SchPnGvModeName() { return("SCH_PN_MODE_" + IntegerToString(ChartID())); }
+string SchPnGvClsName()  { return("SCH_PN_CLS_"  + IntegerToString(ChartID())); }
 
 void SchPnSaveCol()
   {
@@ -140,6 +142,21 @@ void SchPnSaveMode()
    if(!GlobalVariableCheck(gv))
       GlobalVariableTemp(gv);
    GlobalVariableSet(gv, (double)g_pnActiveMode);
+
+   string gvCls = SchPnGvClsName();
+   if(!GlobalVariableCheck(gvCls))
+      GlobalVariableTemp(gvCls);
+   GlobalVariableSet(gvCls, g_pnIsIndex ? 1.0 : 0.0);
+  }
+
+void SchPnClearModeGvs()
+  {
+   string gvM = SchPnGvModeName();
+   if(GlobalVariableCheck(gvM))
+      GlobalVariableDel(gvM);
+   string gvK = SchPnGvClsName();
+   if(GlobalVariableCheck(gvK))
+      GlobalVariableDel(gvK);
   }
 
 void SchPnClearTempGvs()
@@ -147,9 +164,7 @@ void SchPnClearTempGvs()
    string gvC = SchPnGvColName();
    if(GlobalVariableCheck(gvC))
       GlobalVariableDel(gvC);
-   string gvM = SchPnGvModeName();
-   if(GlobalVariableCheck(gvM))
-      GlobalVariableDel(gvM);
+   SchPnClearModeGvs();
   }
 
 //+------------------------------------------------------------------+
@@ -204,7 +219,8 @@ void SchPnMeasureStr(const string font, const int fontSz, const uint flags,
    static int    s_cnt  = 0;
    static int    s_next = 0;
 
-   string key = font + "|" + IntegerToString(fontSz) + "|" + IntegerToString((int)flags) + "|" + s;
+   string key = DoubleToString(SchDpiScale(), 2) + "|" + font + "|" +
+                IntegerToString(fontSz) + "|" + IntegerToString((int)flags) + "|" + s;
    for(int i = 0; i < s_cnt; i++)
      {
       if(s_keys[i] == key)
@@ -281,6 +297,8 @@ void SchPnDeinit(const int reason = 0)
      }
    if(reason == REASON_REMOVE || reason == REASON_CLOSE || reason == REASON_PROGRAM)
       SchPnClearTempGvs();
+   else if(reason == REASON_PARAMETERS)
+      SchPnClearModeGvs();
   }
 
 //+------------------------------------------------------------------+
@@ -324,6 +342,7 @@ void SchPnInit(const ENUM_SCH_PANEL_MODE mode, const int mx, const int my,
    g_pnAnimCanvasH     = 0;
 
    g_pnIsIndex = (IXS_IndexOfSymbol(_Symbol) >= 0);
+   g_pnBtnPressed = false;
    SchPnParseCurrencies(_Symbol, g_pnBase, g_pnQuote);
 
    if(mode == SCH_PANEL_AUTO)
@@ -339,11 +358,19 @@ void SchPnInit(const ENUM_SCH_PANEL_MODE mode, const int mx, const int my,
    if(mode != SCH_PANEL_NONE)
      {
       string gvMode = SchPnGvModeName();
+      string gvCls  = SchPnGvClsName();
       if(GlobalVariableCheck(gvMode))
         {
-         int saved = (int)MathRound(GlobalVariableGet(gvMode));
-         if(saved == SCH_PANEL_CSM || saved == SCH_PANEL_FMM || saved == SCH_PANEL_INDEX)
-            g_pnActiveMode = (ENUM_SCH_PANEL_MODE)saved;
+         bool clsOk = (!GlobalVariableCheck(gvCls) ||
+                       ((GlobalVariableGet(gvCls) >= 0.5) == g_pnIsIndex));
+         if(clsOk)
+           {
+            int saved = (int)MathRound(GlobalVariableGet(gvMode));
+            if(saved == SCH_PANEL_CSM || saved == SCH_PANEL_FMM || saved == SCH_PANEL_INDEX)
+               g_pnActiveMode = (ENUM_SCH_PANEL_MODE)saved;
+           }
+         else
+            SchPnClearModeGvs();
         }
      }
 
@@ -483,13 +510,17 @@ void SchPnCalcLayout(const int chartWIn, const string cdTxt,
    int fs    = SchPnEffFont();
    int btnFs = MathMax(6, fs);
    int tmpW = 0, tmpH = 0;
+   // Measure static monospace probe only so dynamic countdown/values never thrash cache
    string cdProbe = (PeriodSeconds(_Period) < 3600) ? "00:00" : "00:00:00";
+   int probeLen = StringLen(cdProbe);
    SchPnMeasureStr("Segoe UI Semibold", fs, 0, "Ag", tmpW, lhUi);
    SchPnMeasureStr("Consolas", fs, FW_BOLD, cdProbe, tmpW, lhNum);
+   int monoCharW = 0;
+   SchPnMeasureStr("Consolas", fs, FW_BOLD, "0", monoCharW, tmpH);
    int cdMinW = tmpW;
-   int cdCurW = 0;
-   SchPnMeasureStr("Consolas", fs, FW_BOLD, cdTxt, cdCurW, tmpH);
-   if(cdCurW > cdMinW) cdMinW = cdCurW;
+   int cdLen  = StringLen(cdTxt);
+   if(cdLen > probeLen && monoCharW > 0)
+      cdMinW = MathMax(cdMinW, monoCharW * cdLen);
 
    padX    = MathMax(4, SchS(6));
    padY    = MathMax(3, SchS(4));
@@ -525,7 +556,7 @@ void SchPnCalcLayout(const int chartWIn, const string cdTxt,
       int kw = 0, vw = 0, tw = 0;
       SchPnMeasureStr("Segoe UI", fs, 0, g_pnKTxt[i], kw, tmpH);
       if(g_pnVMono[i])
-         SchPnMeasureStr("Consolas", fs, FW_BOLD, g_pnVTxt[i], vw, tmpH);
+         vw = monoCharW * StringLen(g_pnVTxt[i]);
       else
          SchPnMeasureStr("Segoe UI Semibold", fs, 0, g_pnVTxt[i], vw, tmpH);
       if(StringLen(g_pnVTag[i]) > 0)
@@ -613,7 +644,7 @@ bool SchPnRenderFrame(const int chartWIn, const string cdTxt, const color cdClr,
 
    int bmpX = xLeft - SCH_PN_SH_L;
    int bmpY = y0 - SCH_PN_SH_T;
-   int bmpW = cardW + SCH_PN_SH_L + SCH_PN_SH_R;
+   int bmpW = ((cardW + SCH_PN_SH_L + SCH_PN_SH_R + 15) / 16) * 16;
    int bmpH = ((canvasHOverride > 0) ? canvasHOverride : (curCardH + SCH_PN_SH_T + SCH_PN_SH_B));
    if(bmpH < curCardH + SCH_PN_SH_T + SCH_PN_SH_B)
       bmpH = curCardH + SCH_PN_SH_T + SCH_PN_SH_B;
@@ -636,7 +667,12 @@ bool SchPnRenderFrame(const int chartWIn, const string cdTxt, const color cdClr,
 
    g_pnCard.DrawRoundedCard(cx0, cy0, cardW, curCardH, radius,
                             bgArgb, bdArgb, shArgb,
-                            hdH, hdArgb, divArgb, accArgb, accentW);
+                            hdH, hdArgb, divArgb, 0, 0);
+
+   // Inset left accent stripe (full accentW inside 1px border, matching SCH_PV)
+   int accPadY = MathMax(2, radius - 1);
+   if(curCardH > accPadY * 2)
+      g_pnCard.FillRect(cx0 + 1, cy0 + accPadY, accentW, curCardH - accPadY * 2, accArgb);
 
    // Header text: symbol + TF (Segoe UI Semibold) and countdown (Consolas Bold)
    string hd = _Symbol + " " + SchTfName(_Period);
@@ -710,11 +746,11 @@ bool SchPnRenderFrame(const int chartWIn, const string cdTxt, const color cdClr,
 
          yCur += rowH;
 
-         // Micro CSM spread bar directly under Spr row (opaque FillRect; avoids alpha-hole during slide)
+         // Micro CSM spread bar directly under Spr row (tick kept strictly inside innerBottom)
          if(g_pnHasBar && i == g_pnBarRow)
            {
             int barBot = yCur + barH;
-            if(barBot <= innerBottom)
+            if(barBot <= innerBottom - 1)
               {
                int barX = keyX;
                int barW = MathMax(20, valRightX - keyX);
@@ -724,7 +760,7 @@ bool SchPnRenderFrame(const int chartWIn, const string cdTxt, const color cdClr,
                int tickX     = barX + barW / 2;
 
                // Track
-               g_pnCard.FillRect(barX, yCur, barW, barH, g_pnCard.Argb(C'30,36,49', 255));
+               g_pnCard.FillRect(barX, yCur, barW, barH, g_pnCard.Argb(C'36,42,58', 255));
                // Proportional fill
                if(fillW > 0)
                   g_pnCard.FillRect(barX, yCur, fillW, barH, g_pnCard.Argb(g_pnBarClr, 255));
@@ -964,12 +1000,15 @@ void SchPnRefreshRows(const datetime now, const bool force)
          double dist = SchSlDist();
          string distTxt = "";
          bool isMetal = (g_pnBase == "XAU" || g_pnBase == "XAG");
-         if(dist > 0.0)
+         if(dist > 0.0 && _Point > 0.0)
            {
-            if(!g_pnIsIndex && !isMetal && (_Digits == 5 || _Digits == 3))
-               distTxt = StringFormat(" (%.1fp)", dist / (_Point * 10.0));
+            if(!g_pnIsIndex && !isMetal)
+              {
+               double pipUnit = (_Digits == 5 || _Digits == 3) ? (_Point * 10.0) : _Point;
+               distTxt = StringFormat(" (%.1fp)", dist / pipUnit);
+              }
             else
-               distTxt = StringFormat(" (%.1f pts)", dist);
+               distTxt = StringFormat(" (%.0f pts)", dist / _Point);
            }
          g_pnKTxt[nRows]  = "SL";
          g_pnVTxt[nRows]  = DoubleToString(SchSlPrice(), _Digits) + distTxt;
@@ -1101,31 +1140,46 @@ void SchPnSetZen(const bool zen)
   }
 
 //+------------------------------------------------------------------+
-//| Recreate card & buttons so top-right card paints physically      |
-//| above foreground draggable lines (OBJPROP_BACK=false).           |
+//| Self-heal if SCH_PN_CANVAS was externally deleted                |
 //+------------------------------------------------------------------+
-void SchPnBringToFront()
+void SchPnEnsureCanvas()
   {
    if(g_pnZen || g_pnActiveMode == SCH_PANEL_NONE)
       return;
+   if(ObjectFind(0, SCH_PN_CANVAS) < 0)
+     {
+      g_pnLastSig = "";
+      g_pnLastTip = "";
+      SchPnUpdate(true, g_pnLastW);
+     }
+  }
+
+//+------------------------------------------------------------------+
+//| Recreate card & buttons so top-right card paints physically      |
+//| above foreground draggable lines (OBJPROP_BACK=false).           |
+//+------------------------------------------------------------------+
+bool SchPnBringToFront()
+  {
+   if(g_pnZen || g_pnActiveMode == SCH_PANEL_NONE)
+      return(false);
 
    g_pnCard.Destroy();
    if(ObjectFind(0, "SCH_PN_MODE") >= 0)
       ObjectDelete(0, "SCH_PN_MODE");
    if(ObjectFind(0, "SCH_PN_MIN") >= 0)
       ObjectDelete(0, "SCH_PN_MIN");
-   g_pnLastSig = "";
-   g_pnLastTip = "";
+   g_pnLastSig    = "";
+   g_pnLastTip    = "";
+   g_pnBtnPressed = false;
 
    string cdTxt = (StringLen(g_pnLastCdTxt) > 0) ? g_pnLastCdTxt : SchCdText();
    color  cdClr = (StringLen(g_pnLastCdTxt) > 0) ? g_pnLastCdClr : SchCdColor();
    if(g_pnAnimActive)
      {
       g_pnAnimLastFrameMs = 0;
-      SchPnStepAnim();
+      return(SchPnStepAnim());
      }
-   else
-      SchPnRenderFrame(g_pnLastW, cdTxt, cdClr, 0, 0, true);
+   return(SchPnRenderFrame(g_pnLastW, cdTxt, cdClr, 0, 0, true));
   }
 
 //+------------------------------------------------------------------+
@@ -1133,9 +1187,13 @@ bool SchPnOnEvent(const int id, const string &sparam, const int chartWIn = 0)
   {
    if(id == CHARTEVENT_CHART_CHANGE)
      {
-      // Always unstick buttons if a chart/TF change interrupted a click
-      SchResetButtonState("SCH_PN_MODE");
-      SchResetButtonState("SCH_PN_MIN");
+      // Only touch button state IPC when a click may be active
+      if(g_pnBtnPressed)
+        {
+         SchResetButtonState("SCH_PN_MODE");
+         SchResetButtonState("SCH_PN_MIN");
+         g_pnBtnPressed = false;
+        }
 
       int w = (chartWIn > 0) ? chartWIn : (int)ChartGetInteger(0, CHART_WIDTH_IN_PIXELS, 0);
       if(w > 0 && w != g_pnLastW)
@@ -1153,13 +1211,17 @@ bool SchPnOnEvent(const int id, const string &sparam, const int chartWIn = 0)
 
    if(sparam == "SCH_PN_MIN")
      {
+      g_pnBtnPressed = true;
       SchResetButtonState("SCH_PN_MIN");
+      g_pnBtnPressed = false;
       SchPnToggleCollapse();
       return(true);
      }
    if(sparam == "SCH_PN_MODE")
      {
+      g_pnBtnPressed = true;
       SchResetButtonState("SCH_PN_MODE");
+      g_pnBtnPressed = false;
       SchPnCycleMode();
       return(true);
      }

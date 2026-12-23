@@ -4,12 +4,12 @@
 //|   - Hybrid A CCanvas rounded dark-slate cards (QuickLot parity)  |
 //|   - Immediate OnInit draw + shared burst ms timer state machine  |
 //|   - Unified top-right card: Auto CSM/FMM/IMM + live countdown    |
-//|   - Compact top-left card + 2-click close + QuickLot 1.32 toggle |
-//|   - CCanvas right-edge price-pill strip + 2-bar AlertStopLine    |
+//|   - Compact top-left card + 1-click × close + QuickLot toggle    |
+//|   - Pooled native right-edge level labels + 2-bar AlertStopLine  |
 //|  Display-only: zero signal math, zero alerts, zero CSV writes.   |
 //+------------------------------------------------------------------+
 #property copyright   "Galib"
-#property version     "1.45"
+#property version     "1.46"
 #property description "Unified fast SES chart overlay: CCanvas rounded CSM/FMM/IMM panel + countdown + Daily Pivots + Round Numbers + price pills + 2-bar AlertStopLine + QuickLot loader."
 #property indicator_chart_window
 #property indicator_plots 0
@@ -70,7 +70,7 @@ bool     g_scaleFixDone = false;
 datetime g_lastBar0     = 0;
 int      g_chartW       = 0;
 int      g_chartH       = 0;
-int      g_timerMode    = 0;   // 0=unset, 1=1s idle, 2=200ms close-snap, 3=16ms anim
+int      g_timerMode    = 0;   // 0=unset, 1=1s idle, 2=200ms close-snap, 3=33ms anim
 ulong    g_last1sMs     = 0;
 
 //+------------------------------------------------------------------+
@@ -88,7 +88,7 @@ void SchSyncTimer()
       return;
    bool ok = false;
    if(want == 3)
-      ok = EventSetMillisecondTimer(16);
+      ok = EventSetMillisecondTimer(33);
    else if(want == 2)
       ok = EventSetMillisecondTimer(200);
    else
@@ -218,7 +218,7 @@ int OnInit()
              InpShowLabels, InpShowPrices, InpShowBias, InpShowYesterday,
              8, clrGold, SCH_CLR_BEAR, SCH_CLR_BULL,
              InpShowRound, InpShowHalf, InpRoundDist, InpShowRoundBox, InpShowCloseBtn,
-             InpShowPdhPdl, InpPdhPdlColor, InpShowQuickLotBtn, InpPanelY);
+             InpShowPdhPdl, InpPdhPdlColor, InpShowQuickLotBtn, InpPanelY, InpEnableHotkeys);
    SchPnInit(InpPanelMode, InpPanelX, InpPanelY, InpPanelFont, InpMinSpread, g_chartW);
    SchPnSetZen(SchPvIsZen());
 
@@ -326,7 +326,10 @@ int OnCalculate(const int rates_total,
    if(SchPvUpdate(false, bar0, curD1, g_chartW, g_chartH)) dirty = true;
    if(SchApplyScaleFix())                                  dirty = true;
    if(dirty)
+     {
+      g_last1sMs = GetTickCount64();
       ChartRedraw(0);
+     }
 
    return(rates_total);
   }
@@ -339,9 +342,13 @@ void OnChartEvent(const int id,
   {
    if(id == CHARTEVENT_CUSTOM + 7702)
      {
-      SchPvBringToFront();
-      SchPnBringToFront();
-      ChartRedraw(0);
+      bool b1 = SchPvBringToFront();
+      bool b2 = SchPnBringToFront();
+      if(b1 || b2)
+        {
+         EventChartCustom(0, 7703, 0, 0, "");
+         ChartRedraw(0);
+        }
       return;
      }
 
@@ -349,13 +356,21 @@ void OnChartEvent(const int id,
      {
       g_chartW = (int)ChartGetInteger(0, CHART_WIDTH_IN_PIXELS, 0);
       g_chartH = (int)ChartGetInteger(0, CHART_HEIGHT_IN_PIXELS, 0);
+      SchPvEnsureCanvas();
+      SchPnEnsureCanvas();
      }
 
    datetime curBar0 = (id == CHARTEVENT_CHART_CHANGE || id == CHARTEVENT_OBJECT_ENDEDIT || id == CHARTEVENT_KEYDOWN)
                       ? iTime(_Symbol, _Period, 0) : g_lastBar0;
    bool dirty = false;
 
-   if(InpEnableHotkeys && id == CHARTEVENT_KEYDOWN && !SchPvIsEditFocused())
+   // Always pass Esc to pivots so edit focus clears even when hotkeys are disabled
+   if(id == CHARTEVENT_KEYDOWN && lparam == 27)
+     {
+      if(SchPvOnEvent(id, sparam, curBar0, g_chartW, g_chartH, lparam))
+         dirty = true;
+     }
+   else if(InpEnableHotkeys && id == CHARTEVENT_KEYDOWN && !SchPvIsEditFocused())
      {
       bool noMod = (TerminalInfoInteger(TERMINAL_KEYSTATE_CONTROL) >= 0 &&
                     TerminalInfoInteger(TERMINAL_KEYSTATE_MENU) >= 0 &&
@@ -381,6 +396,8 @@ void OnChartEvent(const int id,
             if(SchPvOnKey(lparam))
               {
                SchPnSetZen(SchPvIsZen());
+               SchSyncLayout();
+               SchCdUpdate(curBar0, g_chartW, g_chartH, true);
                dirty = true;
               }
            }
@@ -392,8 +409,8 @@ void OnChartEvent(const int id,
         }
      }
 
-   if(SchPnOnEvent(id, sparam, g_chartW))                        dirty = true;
-   if(SchPvOnEvent(id, sparam, curBar0, g_chartW, g_chartH))     dirty = true;
+   if(SchPnOnEvent(id, sparam, g_chartW))                              dirty = true;
+   if(SchPvOnEvent(id, sparam, curBar0, g_chartW, g_chartH, lparam))   dirty = true;
 
    if(id == CHARTEVENT_CHART_CHANGE || dirty)
      {
