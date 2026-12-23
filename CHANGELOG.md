@@ -4,6 +4,11 @@ Versions match `#property version` in each `.mq5`.
 
 ## SesChart
 
+### 1.31 (2026-12-23)
+- **Restore Scale Fix for free vertical chart dragging (`InpScaleFix = true`):**
+  - Automatically sets `CHART_FIXED_MIN`, `CHART_FIXED_MAX`, and `CHART_SCALEFIX = true` once MT5 has framed the symbol's real visible candles (verified against the middle visible bar so stale template bounds can never lock the axis).
+  - Runs once per `OnInit()` so manually turning Scale Fix off via Chart Properties is respected; works across all 5 templates without needing hardcoded symbol bounds in `.tpl`.
+
 ### 1.30 (2026-12-23)
 - **Zero-flicker QuickLot toggle (Instant Standby Mode):**
   - Pre-attaches `QuickLot Panel 1.30` in `Templates/SES Chart (clean).tpl` with `StartHidden=true` (0 objects, 0 timer, ~0 CPU until requested).

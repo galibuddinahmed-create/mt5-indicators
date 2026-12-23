@@ -9,7 +9,7 @@
 //|  Display-only: zero signal math, zero alerts, zero CSV writes.   |
 //+------------------------------------------------------------------+
 #property copyright   "Galib"
-#property version     "1.30"
+#property version     "1.31"
 #property description "Unified fast SES chart overlay: Auto CSM/FMM/IMM panel + countdown + Daily Pivots + Round Numbers + 2-bar AlertStopLine + QuickLot loader."
 #property indicator_chart_window
 #property indicator_plots 0
@@ -50,6 +50,7 @@ input double              InpRoundDist     = 0.0;                 // Override ro
 input bool                InpShowRoundBox  = true;                // Show round step edit box
 input bool                InpShowCloseBtn    = true;              // Show Close chart button
 input bool                InpShowQuickLotBtn = true;              // Show QuickLot EA button
+input bool                InpScaleFix        = true;              // Auto-enable Scale Fix (free vertical dragging)
 
 //--- Alert Stop Line (2-candle swing stop on SES alert candle only)
 input group "=== Alert Stop Line ==="
@@ -63,10 +64,46 @@ input int                 InpSlBarsSpan    = 2;                   // Line width 
 input color               InpSlSellColor   = C'240,84,84';        // SELL stop line color (2-bar high)
 input color               InpSlBuyColor    = C'86,156,255';       // BUY stop line color (2-bar low)
 
-bool     g_booted   = false;
-datetime g_lastBar0 = 0;
-int      g_chartW   = 0;
-int      g_chartH   = 0;
+bool     g_booted       = false;
+bool     g_scaleFixDone = false;
+datetime g_lastBar0     = 0;
+int      g_chartW       = 0;
+int      g_chartH       = 0;
+
+//+------------------------------------------------------------------+
+//| Enable CHART_SCALEFIX once MT5 frames the symbol's real candles  |
+//| (avoids hardcoded template bounds and lets you drag up/down).    |
+//+------------------------------------------------------------------+
+bool SchApplyScaleFix()
+  {
+   if(!InpScaleFix || g_scaleFixDone)
+      return(false);
+   if(ChartGetInteger(0, CHART_SCALEFIX, 0) != 0)
+     {
+      g_scaleFixDone = true;
+      return(false);
+     }
+   double pMin = ChartGetDouble(0, CHART_PRICE_MIN, 0);
+   double pMax = ChartGetDouble(0, CHART_PRICE_MAX, 0);
+   if(pMax <= pMin || (pMax - pMin) <= _Point)
+      return(false);
+
+   int firstVis = (int)ChartGetInteger(0, CHART_FIRST_VISIBLE_BAR, 0);
+   int visBars  = (int)ChartGetInteger(0, CHART_VISIBLE_BARS, 0);
+   int refBar   = MathMax(0, firstVis - visBars / 2);
+   double px    = iClose(_Symbol, _Period, refBar);
+   if(px <= 0.0)
+      return(false);
+   double span = pMax - pMin;
+   if(px < pMin - span || px > pMax + span)
+      return(false);
+
+   ChartSetDouble(0, CHART_FIXED_MIN, pMin);
+   ChartSetDouble(0, CHART_FIXED_MAX, pMax);
+   ChartSetInteger(0, CHART_SCALEFIX, true);
+   g_scaleFixDone = true;
+   return(true);
+  }
 
 //+------------------------------------------------------------------+
 int OnInit()
@@ -98,8 +135,11 @@ int OnInit()
    SchPnUpdate(true, g_chartW);
    ChartRedraw(0);
 
-   g_booted   = true;
-   g_lastBar0 = curBar0;
+   g_booted       = true;
+   g_scaleFixDone = false;
+   g_lastBar0     = curBar0;
+   if(SchApplyScaleFix())
+      ChartRedraw(0);
    EventSetTimer(1);
    return(INIT_SUCCEEDED);
   }
@@ -124,6 +164,7 @@ void OnTimer()
    if(SchPvUpdate(false, curBar0, curD1, g_chartW, g_chartH))  dirty = true;
    if(SchCdUpdate(curBar0, g_chartW, g_chartH, false))         dirty = true;
    if(SchPnUpdate(slChg, g_chartW))                            dirty = true;
+   if(SchApplyScaleFix())                                      dirty = true;
 
    if(dirty)
       ChartRedraw(0);
@@ -156,6 +197,7 @@ int OnCalculate(const int rates_total,
    bool dirty = false;
    if(SchSlUpdate(bar0))                                   dirty = true;
    if(SchPvUpdate(false, bar0, curD1, g_chartW, g_chartH)) dirty = true;
+   if(SchApplyScaleFix())                                  dirty = true;
    if(dirty)
       ChartRedraw(0);
 
