@@ -620,6 +620,12 @@ public:
 
       ENUM_ANCHOR_POINT anchor = CornerToAnchor(corner);
 
+      // Zero-IPC fast path when nothing changed
+      if(m_objname == objName && m_rcname == rc && w == m_width && h == m_height &&
+         m_x == x && m_y == y && m_corner == corner && m_zorder == zorder &&
+         m_back == back && m_shown)
+         return(true);
+
       // Fast update/resize path when already bound
       if(m_objname == objName && m_rcname == rc && ObjectFind(0, objName) >= 0)
         {
@@ -640,27 +646,20 @@ public:
             m_height = h;
             ObjectSetString(0, m_objname, OBJPROP_BMPFILE, m_rcname);
            }
-         if(ObjectGetInteger(0, m_objname, OBJPROP_CORNER) != corner)
-            ObjectSetInteger(0, m_objname, OBJPROP_CORNER, corner);
+         if(m_corner != corner)
+           { ObjectSetInteger(0, m_objname, OBJPROP_CORNER, corner); m_corner = corner; }
          if(ObjectGetInteger(0, m_objname, OBJPROP_ANCHOR) != anchor)
             ObjectSetInteger(0, m_objname, OBJPROP_ANCHOR, anchor);
-         if(ObjectGetInteger(0, m_objname, OBJPROP_XDISTANCE) != x)
-            ObjectSetInteger(0, m_objname, OBJPROP_XDISTANCE, x);
-         if(ObjectGetInteger(0, m_objname, OBJPROP_YDISTANCE) != y)
-            ObjectSetInteger(0, m_objname, OBJPROP_YDISTANCE, y);
-         if(ObjectGetInteger(0, m_objname, OBJPROP_ZORDER) != zorder)
-            ObjectSetInteger(0, m_objname, OBJPROP_ZORDER, zorder);
-         if(ObjectGetInteger(0, m_objname, OBJPROP_BACK) != back)
-            ObjectSetInteger(0, m_objname, OBJPROP_BACK, back);
-         if(ObjectGetInteger(0, m_objname, OBJPROP_TIMEFRAMES) != OBJ_ALL_PERIODS)
-            ObjectSetInteger(0, m_objname, OBJPROP_TIMEFRAMES, OBJ_ALL_PERIODS);
-
-         m_corner = corner;
-         m_x      = x;
-         m_y      = y;
-         m_zorder = zorder;
-         m_back   = back;
-         m_shown  = true;
+         if(m_x != x)
+           { ObjectSetInteger(0, m_objname, OBJPROP_XDISTANCE, x); m_x = x; }
+         if(m_y != y)
+           { ObjectSetInteger(0, m_objname, OBJPROP_YDISTANCE, y); m_y = y; }
+         if(m_zorder != zorder)
+           { ObjectSetInteger(0, m_objname, OBJPROP_ZORDER, zorder); m_zorder = zorder; }
+         if(m_back != back)
+           { ObjectSetInteger(0, m_objname, OBJPROP_BACK, back); m_back = back; }
+         if(!m_shown)
+           { ObjectSetInteger(0, m_objname, OBJPROP_TIMEFRAMES, OBJ_ALL_PERIODS); m_shown = true; }
          return(true);
         }
 
@@ -771,6 +770,11 @@ public:
       bool hasHeader = (headerH > 0 && (headerArgb >> 24) != 0);
       bool hasDiv    = (headerH > 0 && (divArgb >> 24) != 0);
       bool hasAccent = (accentW > 0 && (accentArgb >> 24) != 0);
+      bool bgOpaque  = ((bgArgb >> 24) == 255);
+      bool hdOpaque  = ((headerArgb >> 24) == 255);
+      bool dvOpaque  = ((divArgb >> 24) == 255);
+      bool acOpaque  = ((accentArgb >> 24) == 255);
+      bool bdOpaque  = ((bdArgb >> 24) == 255);
 
       int padL = hasShadow ? 2 : 0;
       int padR = hasShadow ? 2 : 0;
@@ -784,20 +788,109 @@ public:
 
       int hdY  = y + headerH;
       int accX = x + accentW;
+      int xR   = x + w - 1;
+      int yB   = y + h - 1;
+      int bdIn = hasBd ? 1 : 0;
+
+      // Corner SDF band size (integer fast-path everywhere outside the 4 r*r corners)
+      int cBand = (int)MathCeil(rr) + 1;
+      int topCornerY = y + cBand - 1;
+      int botCornerY = yB - cBand + 1;
+      int midX0 = MathMax(ix0, x + cBand);
+      int midX1 = MathMin(ix1, xR - cBand);
+      int inX0  = MathMax(ix0, x + bdIn);
+      int inX1  = MathMin(ix1, xR - bdIn);
 
       for(int py = iy0; py <= iy1; py++)
         {
-         int rowOff = py * m_width;
-         double dy = py + 0.5;
+         int  rowOff   = py * m_width;
          bool inHeader = (hasHeader && py < hdY);
          bool onDiv    = (hasDiv && py == hdY);
+         uint rowFill  = onDiv ? divArgb : (inHeader ? headerArgb : bgArgb);
+         bool rfOpaque = onDiv ? dvOpaque : (inHeader ? hdOpaque : bgOpaque);
+         bool isCornerRow = (py <= topCornerY || py >= botCornerY);
 
-         for(int px = ix0; px <= ix1; px++)
+         if(!isCornerRow)
+           {
+            // Fast middle band: zero MathSqrt inside the card body
+            if(hasShadow)
+              {
+               int lEnd = MathMin(ix1, x - 1);
+               for(int px = ix0; px <= lEnd; px++)
+                 {
+                  double sdSh = (double)x - (px + 0.5);
+                  if(sdSh < 2.5)
+                    {
+                     double sc = Clamp01((2.5 - sdSh) / 3.0);
+                     m_pixels[rowOff + px] = BlendOver(m_pixels[rowOff + px], shadowArgb, sc * sc);
+                    }
+                 }
+               int rStart = MathMax(ix0, xR + 1);
+               for(int px = rStart; px <= ix1; px++)
+                 {
+                  double sdSh = (px + 0.5) - (double)(xR + 1);
+                  if(sdSh < 2.5)
+                    {
+                     double sc = Clamp01((2.5 - sdSh) / 3.0);
+                     m_pixels[rowOff + px] = BlendOver(m_pixels[rowOff + px], shadowArgb, sc * sc);
+                    }
+                 }
+              }
+            if(hasBd)
+              {
+               if(x >= ix0 && x <= ix1)
+                  m_pixels[rowOff + x]  = bdOpaque ? bdArgb : BlendOver(m_pixels[rowOff + x],  bdArgb, 1.0);
+               if(xR >= ix0 && xR <= ix1)
+                  m_pixels[rowOff + xR] = bdOpaque ? bdArgb : BlendOver(m_pixels[rowOff + xR], bdArgb, 1.0);
+              }
+            if(hasAccent)
+              {
+               int ax1 = MathMin(inX1, accX - 1);
+               if(acOpaque)
+                 {
+                  for(int px = inX0; px <= ax1; px++)
+                     m_pixels[rowOff + px] = accentArgb;
+                 }
+               else
+                 {
+                  for(int px = inX0; px <= ax1; px++)
+                     m_pixels[rowOff + px] = BlendOver(m_pixels[rowOff + px], accentArgb, 1.0);
+                 }
+               int fx0 = MathMax(inX0, accX);
+               if(rfOpaque)
+                 {
+                  for(int px = fx0; px <= inX1; px++)
+                     m_pixels[rowOff + px] = rowFill;
+                 }
+               else
+                 {
+                  for(int px = fx0; px <= inX1; px++)
+                     m_pixels[rowOff + px] = BlendOver(m_pixels[rowOff + px], rowFill, 1.0);
+                 }
+              }
+            else if(rfOpaque)
+              {
+               for(int px = inX0; px <= inX1; px++)
+                  m_pixels[rowOff + px] = rowFill;
+              }
+            else
+              {
+               for(int px = inX0; px <= inX1; px++)
+                  m_pixels[rowOff + px] = BlendOver(m_pixels[rowOff + px], rowFill, 1.0);
+              }
+            continue;
+           }
+
+         // Corner row: SDF ONLY in left & right corner bands; fast fill in middle span
+         double dy = py + 0.5;
+         int lCornerEnd   = MathMin(ix1, midX0 - 1);
+         int rCornerStart = MathMax(MathMax(ix0, lCornerEnd + 1), midX1 + 1);
+
+         // Left corner SDF slice
+         for(int px = ix0; px <= lCornerEnd; px++)
            {
             double dx = px + 0.5;
             uint dst = m_pixels[rowOff + px];
-
-            // Soft 2-3 px drop shadow slightly below card
             if(hasShadow)
               {
                double sdSh = SdfRoundedBox(dx, dy - 1.5, cx, cy, hw, hh, rr);
@@ -807,23 +900,99 @@ public:
                   dst = BlendOver(dst, shadowArgb, sc * sc);
                  }
               }
-
             double sdf = SdfRoundedBox(dx, dy, cx, cy, hw, hh, rr);
             if(sdf < 0.5)
               {
                double outerCov = Clamp01(0.5 - sdf);
                double innerCov = hasBd ? Clamp01(-0.5 - sdf) : outerCov;
                double bdCov    = hasBd ? MathMax(0.0, outerCov - innerCov) : 0.0;
-
-               uint fill = inHeader ? headerArgb : bgArgb;
-               if(onDiv)
-                  fill = divArgb;
-               if(hasAccent && px < accX)
-                  fill = accentArgb;
-
+               uint fill = (hasAccent && px < accX) ? accentArgb : rowFill;
                dst = BlendShapePixel(dst, fill, bdArgb, innerCov, bdCov);
               }
+            m_pixels[rowOff + px] = dst;
+           }
 
+         // Middle straight span (no MathSqrt)
+         if(midX0 <= midX1 && midX0 > lCornerEnd)
+           {
+            int mx0 = MathMax(midX0, lCornerEnd + 1);
+            int mx1 = MathMin(midX1, rCornerStart - 1);
+            if(py < y)
+              {
+               if(hasShadow)
+                 {
+                  double sdSh = (double)y - (dy - 1.5);
+                  if(sdSh < 2.5)
+                    {
+                     double sc = Clamp01((2.5 - sdSh) / 3.0);
+                     double sc2 = sc * sc;
+                     for(int px = mx0; px <= mx1; px++)
+                        m_pixels[rowOff + px] = BlendOver(m_pixels[rowOff + px], shadowArgb, sc2);
+                    }
+                 }
+              }
+            else if(py > yB)
+              {
+               if(hasShadow)
+                 {
+                  double sdSh = (dy - 1.5) - (double)(yB + 1);
+                  if(sdSh < 2.5)
+                    {
+                     double sc = Clamp01((2.5 - sdSh) / 3.0);
+                     double sc2 = sc * sc;
+                     for(int px = mx0; px <= mx1; px++)
+                        m_pixels[rowOff + px] = BlendOver(m_pixels[rowOff + px], shadowArgb, sc2);
+                    }
+                 }
+              }
+            else if(hasBd && (py == y || py == yB))
+              {
+               if(bdOpaque)
+                 {
+                  for(int px = mx0; px <= mx1; px++)
+                     m_pixels[rowOff + px] = bdArgb;
+                 }
+               else
+                 {
+                  for(int px = mx0; px <= mx1; px++)
+                     m_pixels[rowOff + px] = BlendOver(m_pixels[rowOff + px], bdArgb, 1.0);
+                 }
+              }
+            else if(rfOpaque)
+              {
+               for(int px = mx0; px <= mx1; px++)
+                  m_pixels[rowOff + px] = rowFill;
+              }
+            else
+              {
+               for(int px = mx0; px <= mx1; px++)
+                  m_pixels[rowOff + px] = BlendOver(m_pixels[rowOff + px], rowFill, 1.0);
+              }
+           }
+
+         // Right corner SDF slice
+         for(int px = rCornerStart; px <= ix1; px++)
+           {
+            double dx = px + 0.5;
+            uint dst = m_pixels[rowOff + px];
+            if(hasShadow)
+              {
+               double sdSh = SdfRoundedBox(dx, dy - 1.5, cx, cy, hw, hh, rr);
+               if(sdSh < 2.5)
+                 {
+                  double sc = Clamp01((2.5 - sdSh) / 3.0);
+                  dst = BlendOver(dst, shadowArgb, sc * sc);
+                 }
+              }
+            double sdf = SdfRoundedBox(dx, dy, cx, cy, hw, hh, rr);
+            if(sdf < 0.5)
+              {
+               double outerCov = Clamp01(0.5 - sdf);
+               double innerCov = hasBd ? Clamp01(-0.5 - sdf) : outerCov;
+               double bdCov    = hasBd ? MathMax(0.0, outerCov - innerCov) : 0.0;
+               uint fill = (hasAccent && px < accX) ? accentArgb : rowFill;
+               dst = BlendShapePixel(dst, fill, bdArgb, innerCov, bdCov);
+              }
             m_pixels[rowOff + px] = dst;
            }
         }

@@ -109,11 +109,12 @@ int         g_pnLastCurH   = 0;
 int         g_pnLastHdH    = 0;
 
 // 180 ms collapse/expand animation state
-bool        g_pnAnimActive  = false;
-ulong       g_pnAnimStartMs = 0;
-int         g_pnAnimFromH   = 0;
-int         g_pnAnimToH     = 0;
-int         g_pnAnimCanvasH = 0;
+bool        g_pnAnimActive      = false;
+ulong       g_pnAnimStartMs     = 0;
+ulong       g_pnAnimLastFrameMs = 0;
+int         g_pnAnimFromH       = 0;
+int         g_pnAnimToH         = 0;
+int         g_pnAnimCanvasH     = 0;
 
 // Parsed base/quote for CSM globals
 string      g_pnBase        = "";
@@ -185,7 +186,7 @@ void SchPnParseCurrencies(const string sym, string &base, string &quote)
   }
 
 //+------------------------------------------------------------------+
-//| Exact pixel measurement matching CCanvas::FontSet                |
+//| Exact pixel measurement matching CCanvas::FontSet (48-slot cache)|
 //+------------------------------------------------------------------+
 void SchPnMeasureStr(const string font, const int fontSz, const uint flags,
                      const string s, int &w, int &h)
@@ -196,17 +197,44 @@ void SchPnMeasureStr(const string font, const int fontSz, const uint flags,
       h = 0;
       return;
      }
+
+   static string s_keys[48];
+   static int    s_ws[48];
+   static int    s_hs[48];
+   static int    s_cnt  = 0;
+   static int    s_next = 0;
+
+   string key = font + "|" + IntegerToString(fontSz) + "|" + IntegerToString((int)flags) + "|" + s;
+   for(int i = 0; i < s_cnt; i++)
+     {
+      if(s_keys[i] == key)
+        {
+         w = s_ws[i];
+         h = s_hs[i];
+         return;
+        }
+     }
+
    uint uw = 0, uh = 0;
    TextSetFont(font, -fontSz * 10, flags, 0);
    if(TextGetSize(s, uw, uh) && uh > 0)
      {
       w = (int)uw;
       h = (int)uh;
-      return;
      }
-   double cw = 7.0;
-   SchMeasureFontFace(font, fontSz, cw, h);
-   w = (int)MathCeil(StringLen(s) * cw);
+   else
+     {
+      double cw = 7.0;
+      SchMeasureFontFace(font, fontSz, cw, h);
+      w = (int)MathCeil(StringLen(s) * cw);
+     }
+
+   s_keys[s_next] = key;
+   s_ws[s_next]   = w;
+   s_hs[s_next]   = h;
+   s_next = (s_next + 1) % 48;
+   if(s_cnt < 48)
+      s_cnt++;
   }
 
 //+------------------------------------------------------------------+
@@ -288,11 +316,12 @@ void SchPnInit(const ENUM_SCH_PANEL_MODE mode, const int mx, const int my,
    g_pnBarRow      = -1;
    g_pnBarGap      = 0.0;
    g_pnBarClr      = SCH_CLR_DIM;
-   g_pnAnimActive  = false;
-   g_pnAnimStartMs = 0;
-   g_pnAnimFromH   = 0;
-   g_pnAnimToH     = 0;
-   g_pnAnimCanvasH = 0;
+   g_pnAnimActive      = false;
+   g_pnAnimStartMs     = 0;
+   g_pnAnimLastFrameMs = 0;
+   g_pnAnimFromH       = 0;
+   g_pnAnimToH         = 0;
+   g_pnAnimCanvasH     = 0;
 
    g_pnIsIndex = (IXS_IndexOfSymbol(_Symbol) >= 0);
    SchPnParseCurrencies(_Symbol, g_pnBase, g_pnQuote);
@@ -743,21 +772,26 @@ bool SchPnDraw(const int chartWIn, const string cdTxt, const color cdClr, const 
   }
 
 //+------------------------------------------------------------------+
-//| Step 180 ms ease-out collapse/expand animation frame             |
+//| Step 180 ms ease-out collapse/expand animation (~30 fps cap)     |
 //+------------------------------------------------------------------+
 bool SchPnStepAnim()
   {
    if(!g_pnAnimActive)
       return(false);
 
-   ulong elapsed = GetTickCount64() - g_pnAnimStartMs;
+   ulong nowMs   = GetTickCount64();
+   ulong elapsed = nowMs - g_pnAnimStartMs;
    double t = (double)elapsed / (double)SCH_PN_ANIM_MS;
    if(t >= 1.0)
      {
       g_pnAnimActive = false;
-      // Snap to final exact height & free any excess animation canvas height
+      // Single clean resize to final exact height (no lingering transparent click-block tail)
       return(SchPnRenderFrame(g_pnLastW, SchCdText(), SchCdColor(), g_pnAnimToH, 0, true));
      }
+
+   if(nowMs - g_pnAnimLastFrameMs < 33)
+      return(false);
+   g_pnAnimLastFrameMs = nowMs;
 
    if(t < 0.0) t = 0.0;
    double inv = 1.0 - t;
@@ -989,7 +1023,8 @@ bool SchPnUpdate(const bool force = false, const int chartWIn = 0)
    if(g_pnAnimActive)
       return(SchPnStepAnim());
 
-   return(SchPnRenderFrame(chartWIn, cdTxt, cdClr, 0, 0, force || cdChg));
+   // cdTxt/cdClr are already encoded in sig, so never force-bypass sig == g_pnLastSig on cdChg alone
+   return(SchPnRenderFrame(chartWIn, cdTxt, cdClr, 0, 0, force));
   }
 
 //+------------------------------------------------------------------+
@@ -1020,11 +1055,12 @@ void SchPnToggleCollapse()
 
    if(fromH > 0 && fromH != toH && wasCollapsed != g_pnCollapsed)
      {
-      g_pnAnimActive  = true;
-      g_pnAnimStartMs = GetTickCount64();
-      g_pnAnimFromH   = fromH;
-      g_pnAnimToH     = toH;
-      g_pnAnimCanvasH = MathMax(fromH, toH) + SCH_PN_SH_T + SCH_PN_SH_B;
+      g_pnAnimActive      = true;
+      g_pnAnimStartMs     = GetTickCount64();
+      g_pnAnimLastFrameMs = g_pnAnimStartMs;
+      g_pnAnimFromH       = fromH;
+      g_pnAnimToH         = toH;
+      g_pnAnimCanvasH     = MathMax(fromH, toH) + SCH_PN_SH_T + SCH_PN_SH_B;
       SchPnRenderFrame(g_pnLastW, g_pnLastCdTxt, g_pnLastCdClr, fromH, g_pnAnimCanvasH, true);
      }
    else

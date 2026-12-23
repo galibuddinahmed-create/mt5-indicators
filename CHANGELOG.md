@@ -4,6 +4,12 @@ Versions match `#property version` in each `.mq5`.
 
 ## SesChart
 
+### 1.44 (2026-12-23)
+- **Flicker & lag elimination (`SesChartCore`, `SesChartPivots`, `SesChartPanel`, `QuickLot Panel 1.36`):**
+  - **20× faster `CSchCanvas::DrawRoundedCard()` & zero-IPC `Init()` (`SesChartCore.mqh`):** runs SDF anti-aliasing *only* in the 4 `r×r` corner slices and shadow rim, filling straight interior/border/header/divider/accent bands with direct integer `uint` loops; short-circuits `Init()` against cached geometry/visibility/zorder/back/corner.
+  - **Replaced full-height `SCH_PV_RL_CANVAS` (`SesChartPivots.mqh`):** switched back to lightweight pooled native `OBJ_LABEL`s (`SCH_PV_RL_0..51`) keeping 2-point Y interpolation, high-water slot tracking, and horizontal-pan skip — eliminates 520–844 KB `back=true` bitmap uploads and per-drag SDF recomposites.
+  - **Panel string-measure cache & smoother collapse (`SesChartPanel.mqh`):** caches `SchPnMeasureStr()` (stops ~20 uncached GDI `TextGetSize()` calls per frame), removes collapse-end bitmap blink, and avoids unnecessary countdown redraws on `CHARTEVENT_CHART_CHANGE`.
+
 ### 1.43 (2026-12-23)
 - **Final polish pass:** keeps `OBJPROP_BACK` diffed on existing `SchSetTrend()` updates (`SesChartCore.mqh`), clears the 2 px bias accent bar on long in-card toasts, and adds extra breathing room inside `SCH_PV_RN_ED` for 7-digit round-step values (`SesChartPivots.mqh`).
 

@@ -1,10 +1,10 @@
 //+------------------------------------------------------------------+
 //|                                             SesChart/Pivots.mqh  |
 //|  Pooled Daily Pivots (Fib / Classic / Cam), PDH/PDL, Round       |
-//|  Numbers (00/50) with cached RN_Step, ONE CCanvas right-edge     |
-//|  price-pill strip (2-point Y interpolation), ONE CCanvas         |
-//|  Hybrid-A top-left card (native edit/buttons on top), 2-click    |
-//|  close, QuickLot toggle, Zen mode and in-card toasts.            |
+//|  Numbers (00/50) with cached RN_Step, pooled native right-edge   |
+//|  labels (2-point Y interpolation), ONE CCanvas Hybrid-A top-left |
+//|  card (native edit/buttons on top), 1-click close, QuickLot      |
+//|  toggle, Zen mode and in-card toasts.                            |
 //+------------------------------------------------------------------+
 #ifndef __SESCHART_PIVOTS_MQH__
 #define __SESCHART_PIVOTS_MQH__
@@ -42,10 +42,9 @@ struct SchRightLbl
    double price;
    int    y;
    int    prio;
-   int    w;
    color  clr;
-   string name;
-   string val;
+   string text;
+   bool   boldUi;
   };
 
 // Config
@@ -104,8 +103,8 @@ datetime g_pvLastRnRight = 0;
 double   g_pvRnPrices[SCH_PV_MAX_RN];
 bool     g_pvRnIs00[SCH_PV_MAX_RN];
 int      g_pvRlShown     = 0;
+int      g_pvRlCreated   = 0;     // high-water mark of created SCH_PV_RL_* labels
 bool     g_pvRlDirty     = true;
-bool     g_pvRlBound     = false;
 int      g_pvLastChartH  = 0;
 int      g_pvLastChartW  = 0;
 
@@ -145,9 +144,8 @@ double   g_pvCwN              = 6.0;
 int      g_pvLhN              = 12;
 int      g_pvLhU              = 12;
 
-// CCanvas surfaces
+// CCanvas surface (top-left card only; right-edge labels use pooled native OBJ_LABELs)
 CSchCanvas g_pvCard;
-CSchCanvas g_pvRlCanvas;
 
 const string SCH_PV_NAMES[7] = {"S3","S2","S1","PP","R1","R2","R3"};
 const int    SCH_PV_PRIOS[7] = {60, 70, 80, 100, 80, 70, 60};
@@ -221,8 +219,8 @@ void SchPvToast(const string txt, const color clr)
 void SchPvDeinit(const int reason = REASON_REMOVE)
   {
    g_pvCard.Destroy();
-   g_pvRlCanvas.Destroy();
-   g_pvRlBound = false;
+   g_pvRlCreated = 0;
+   g_pvRlShown   = 0;
    if(reason == REASON_REMOVE || reason == REASON_CLOSE || reason == REASON_PROGRAM)
      {
       string n = SchPvZenGv();
@@ -281,8 +279,8 @@ void SchPvInit(const ENUM_SCH_PIVOT_MODE mode, const ENUM_SCH_PIVOT_VIEW view,
    g_pvLastRnLeft  = 0;
    g_pvLastRnRight = 0;
    g_pvRlShown     = 0;
+   g_pvRlCreated   = 0;
    g_pvRlDirty     = true;
-   g_pvRlBound     = false;
    g_pvLastChartH  = 0;
    g_pvLastChartW  = 0;
    g_pvAutoStepD1  = 0;
@@ -551,18 +549,24 @@ int SchPvYestRow(const bool draw, const int x, const int rowTop, const int rowH,
   }
 
 //+------------------------------------------------------------------+
+void SchPvHideRightLabels()
+  {
+   for(int i = 0; i < g_pvRlCreated; i++)
+      SchHideObj("SCH_PV_RL_" + IntegerToString(i));
+   g_pvRlShown   = 0;
+   g_pvLastRlSig = "";
+  }
+
+//+------------------------------------------------------------------+
 void SchPvHideChrome()
   {
    g_pvEditingRn = false;
    if(ObjectFind(0, "SCH_PV_CANVAS") >= 0)
       g_pvCard.Hide();
-   if(g_pvRlBound)
-      g_pvRlCanvas.Hide();
+   SchPvHideRightLabels();
    SchHideObj("SCH_PV_RN_ED");
    SchHideObj("SCH_PV_CLOSE");
    SchHideObj("SCH_PV_QL");
-   g_pvRlShown   = 0;
-   g_pvLastRlSig = "";
   }
 
 //+------------------------------------------------------------------+
@@ -996,32 +1000,24 @@ int SchPvPriceToY(const double px, const double pMax, const double pMin,
   }
 
 //+------------------------------------------------------------------+
-//| Right-edge pill strip on ONE transparent CCanvas. Only TWO       |
-//| ChartTimePriceToXY calls (pMax / pMin); all other Y by linear    |
-//| interpolation. Priority: PP > PDH/PDL > R1/S1 > R2/S2 > R3/S3 >  |
-//| RN00 > RN50, collision-free.                                     |
+//| Collision-free right-edge pooled native OBJ_LABELs (0 bitmap     |
+//| overhead during drag/scroll). Only TWO ChartTimePriceToXY calls  |
+//| (pMax / pMin); all other Y by linear interpolation.              |
+//| Priority: PP > PDH/PDL > R1/S1 > R2/S2 > R3/S3 > RN00 > RN50.    |
 //+------------------------------------------------------------------+
 bool SchPvDrawRightLabels(const datetime curBar, const int chartW, const int chartH)
   {
    if(g_pvZen || (!g_pvShowLabels && !g_pvShowRnLbl) || curBar <= 0 || chartH <= 40)
      {
-      bool hid = (g_pvRlShown > 0 || g_pvRlBound);
-      if(g_pvRlBound)
-         g_pvRlCanvas.Hide();
-      g_pvRlShown   = 0;
-      g_pvLastRlSig = "";
+      bool hid = (g_pvRlShown > 0);
+      SchPvHideRightLabels();
       return(hid && !g_pvZen);
      }
 
    int fs = g_pvFontSize;
    double cwN = 7.0;
-   int lhN = 14;
-   SchMeasureFontFace(SCH_PV_FONT_NUM, fs, cwN, lhN);
-   int lhU = SchPvTH(SCH_PV_FONT_SEMI, fs);
-   int lh  = MathMax(lhN, lhU);
-   int ph  = lh + SchS(3);
-   int padX = SchS(6);
-   int gapNV = SchS(5);
+   int lh = 14;
+   SchMeasureFontFace(SCH_PV_FONT_NUM, fs, cwN, lh);
 
    // --- the only two coordinate projections ---
    double pMax = ChartGetDouble(0, CHART_PRICE_MAX, 0);
@@ -1054,12 +1050,14 @@ bool SchPvDrawRightLabels(const datetime curBar, const int chartW, const int cha
          if(y < lh || y > chartH - lh)
             continue;
          ArrayResize(items, cnt + 1, 64);
-         items[cnt].price = px;
-         items[cnt].y     = y;
-         items[cnt].prio  = SCH_PV_PRIOS[k];
-         items[cnt].clr   = SchPvColor(k);
-         items[cnt].name  = SCH_PV_NAMES[k];
-         items[cnt].val   = g_pvShowPrices ? DoubleToString(px, _Digits) : "";
+         items[cnt].price  = px;
+         items[cnt].y      = y;
+         items[cnt].prio   = SCH_PV_PRIOS[k];
+         items[cnt].clr    = SchPvColor(k);
+         items[cnt].text   = g_pvShowPrices
+                             ? StringFormat("%s %s", SCH_PV_NAMES[k], DoubleToString(px, _Digits))
+                             : SCH_PV_NAMES[k];
+         items[cnt].boldUi = (SCH_PV_PRIOS[k] >= 80);
          cnt++;
         }
      }
@@ -1075,12 +1073,14 @@ bool SchPvDrawRightLabels(const datetime curBar, const int chartW, const int cha
          if(y < lh || y > chartH - lh)
             continue;
          ArrayResize(items, cnt + 1, 64);
-         items[cnt].price = pdPx[k];
-         items[cnt].y     = y;
-         items[cnt].prio  = 90;
-         items[cnt].clr   = g_pvPdhPdlClr;
-         items[cnt].name  = pdLb[k];
-         items[cnt].val   = g_pvShowPrices ? DoubleToString(pdPx[k], _Digits) : "";
+         items[cnt].price  = pdPx[k];
+         items[cnt].y      = y;
+         items[cnt].prio   = 90;
+         items[cnt].clr    = g_pvPdhPdlClr;
+         items[cnt].text   = g_pvShowPrices
+                             ? StringFormat("%s %s", pdLb[k], DoubleToString(pdPx[k], _Digits))
+                             : pdLb[k];
+         items[cnt].boldUi = true;
          cnt++;
         }
      }
@@ -1098,23 +1098,17 @@ bool SchPvDrawRightLabels(const datetime curBar, const int chartW, const int cha
          if(y < lh || y > chartH - lh)
             continue;
          ArrayResize(items, cnt + 1, 64);
-         items[cnt].price = px;
-         items[cnt].y     = y;
-         items[cnt].prio  = g_pvRnIs00[i] ? 40 : 20;
-         items[cnt].clr   = g_pvRnIs00[i] ? g_pvRn00Clr : g_pvRn50Clr;
-         items[cnt].name  = "";
-         items[cnt].val   = DoubleToString(px, _Digits);
+         items[cnt].price  = px;
+         items[cnt].y      = y;
+         items[cnt].prio   = g_pvRnIs00[i] ? 40 : 20;
+         items[cnt].clr    = g_pvRnIs00[i] ? g_pvRn00Clr : g_pvRn50Clr;
+         items[cnt].text   = DoubleToString(px, _Digits);
+         items[cnt].boldUi = false;
          cnt++;
         }
      }
 
-   // Sort descending by priority (insertion sort; cnt <= ~50) and size each pill
-   for(int i = 0; i < cnt; i++)
-     {
-      int nW = (items[i].name != "") ? SchPvTW(SCH_PV_FONT_SEMI, fs, items[i].name) : 0;
-      int vW = (items[i].val  != "") ? (int)MathCeil(StringLen(items[i].val) * cwN) : 0;
-      items[i].w = nW + vW + ((nW > 0 && vW > 0) ? gapNV : 0) + padX * 2;
-     }
+   // Sort descending by priority (insertion sort; cnt <= ~50)
    for(int i = 1; i < cnt; i++)
      {
       SchRightLbl cur = items[i];
@@ -1127,18 +1121,20 @@ bool SchPvDrawRightLabels(const datetime curBar, const int chartW, const int cha
       items[j + 1] = cur;
      }
 
-   int placed[];
+   int placedY[];
    int placedN = 0;
-   int minGap  = ph + 1;
-   int maxW    = 0;
-   string rlSig = IntegerToString(chartH) + "|";
+   int minGap  = lh + 1;
+   int rEdge   = SchS(4);
+   int slot    = 0;
+   bool anyChanged = false;
+   string rlSig = IntegerToString(cnt) + "|";
 
-   for(int i = 0; i < cnt && placedN < SCH_PV_MAX_RLBL; i++)
+   for(int i = 0; i < cnt && slot < SCH_PV_MAX_RLBL; i++)
      {
       bool clash = false;
       for(int k = 0; k < placedN; k++)
         {
-         if(MathAbs(items[i].y - items[placed[k]].y) < minGap)
+         if(MathAbs(items[i].y - placedY[k]) < minGap)
            {
             clash = true;
             break;
@@ -1146,71 +1142,26 @@ bool SchPvDrawRightLabels(const datetime curBar, const int chartW, const int cha
         }
       if(clash)
          continue;
-      ArrayResize(placed, placedN + 1, 64);
-      placed[placedN++] = i;
-      if(items[i].w > maxW)
-         maxW = items[i].w;
-      rlSig += IntegerToString(items[i].y) + ":" + items[i].name + items[i].val + ":" +
-               IntegerToString((int)items[i].clr) + "|";
+      ArrayResize(placedY, placedN + 1, 64);
+      placedY[placedN++] = items[i].y;
+
+      string font = items[i].boldUi ? SCH_PV_FONT_SEMI : SCH_PV_FONT_NUM;
+      rlSig += IntegerToString(items[i].y) + ":" + items[i].text + ":" + IntegerToString((int)items[i].clr) + "|";
+      if(SchSetLabelDiff("SCH_PV_RL_" + IntegerToString(slot), CORNER_RIGHT_UPPER, ANCHOR_RIGHT,
+                         rEdge, items[i].y, items[i].text, items[i].clr, fs, font, "\n", true, 3))
+         anyChanged = true;
+      slot++;
      }
 
-   if(placedN == 0)
-     {
-      bool hid = (g_pvRlShown > 0);
-      if(g_pvRlBound)
-         g_pvRlCanvas.Hide();
-      g_pvRlShown   = 0;
-      g_pvLastRlSig = "";
-      return(hid);
-     }
+   if(slot > g_pvRlCreated)
+      g_pvRlCreated = slot;
+   for(int i = slot; i < g_pvRlCreated; i++)
+      SchHideObj("SCH_PV_RL_" + IntegerToString(i));
 
-   int rEdge = SchS(4);
-   int cvW   = ((maxW + rEdge + 15) / 16) * 16;
-   rlSig += IntegerToString(cvW);
-
-   bool changed = (placedN != g_pvRlShown || rlSig != g_pvLastRlSig);
-   if(!changed && g_pvRlBound)
-      return(false);
-
-   // back=true keeps the full-height right-edge pill strip from swallowing chart drags/scaling
-   if(!g_pvRlCanvas.Init("SCH_PV_RL_CANVAS", "pv_rl", CORNER_RIGHT_UPPER, 0, 0, cvW, chartH, 3, true))
-      return(false);
-   g_pvRlBound = true;
-   g_pvRlCanvas.ClearTransparent();
-
-   for(int n = 0; n < placedN; n++)
-     {
-      int idx = placed[n];
-      int pw  = items[idx].w;
-      int px0 = cvW - rEdge - pw;
-      int py0 = MathMax(0, items[idx].y - ph / 2);
-      color clr = items[idx].clr;
-
-      if(items[idx].prio >= 60)
-        {
-         bool strong = (items[idx].prio >= 80);
-         g_pvRlCanvas.DrawRoundedPill(px0, py0, pw, ph, ph / 2,
-                                      g_pvRlCanvas.Argb(SCH_CLR_BG, (uchar)(strong ? 215 : 170)),
-                                      g_pvRlCanvas.Argb(clr, (uchar)(strong ? 140 : 80)));
-        }
-      else
-         g_pvRlCanvas.DrawRoundedPill(px0, py0, pw, ph, ph / 2,
-                                      g_pvRlCanvas.Argb(SCH_CLR_BG, 120), 0);
-
-      int tx = px0 + padX;
-      if(items[idx].name != "")
-        {
-         SchPvTxt(g_pvRlCanvas, SCH_PV_FONT_SEMI, fs, tx, py0 + (ph - lhU) / 2, items[idx].name, clr);
-         tx += SchPvTW(SCH_PV_FONT_SEMI, fs, items[idx].name) + gapNV;
-        }
-      if(items[idx].val != "")
-         SchPvTxt(g_pvRlCanvas, SCH_PV_FONT_NUM, fs, tx, py0 + (ph - lhN) / 2, items[idx].val, clr);
-     }
-   g_pvRlCanvas.Flush();
-
-   g_pvRlShown   = placedN;
+   bool changed = (anyChanged || slot != g_pvRlShown || rlSig != g_pvLastRlSig);
+   g_pvRlShown   = slot;
    g_pvLastRlSig = rlSig;
-   return(true);
+   return(changed);
   }
 
 //+------------------------------------------------------------------+
