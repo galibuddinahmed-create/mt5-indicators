@@ -26,8 +26,8 @@
 //|  1.18: JP225 and AUS200 gone with SES 1.56 (6 indices).          |
 //+------------------------------------------------------------------+
 #property copyright   "Galib"
-#property version     "1.21"
-#define   SCP_VERSION "1.21"   // keep equal to #property version
+#property version     "1.22"
+#define   SCP_VERSION "1.22"   // keep equal to #property version
 #property description "SmaEngulfScanner's alert hours (the pairs' window and each index's cash session) and today's"
 #property description "economic news for its currencies (MT5's calendar, high and medium impact). Click a row for details."
 #property indicator_chart_window
@@ -61,6 +61,12 @@ input int           InpNewsPast      = 3;               // Released events kept 
 input group "Phone sync (Market Hours app)"
 input bool   InpPhoneExport     = true;                    // Save the calendar for the Market Hours phone app
 input string InpPhoneCurrencies = "NOK,SEK,SGD,MXN,ZAR";   // Currencies to save (the ones ForexFactory lacks)
+input group "Ledger sync (trade journal)"
+input bool   InpLedgerExport       = true;                                         // Save the calendar for Ledger (calendar-ledger.json)
+input string InpLedgerCurrencies   = "USD,EUR,GBP,JPY,AUD,NZD,CAD,CHF,SGD,MXN";    // Currencies to save for Ledger
+input int    InpLedgerBack         = 35;                                           // Days before today (server date)
+input int    InpLedgerAhead        = 14;                                           // Days after today (server date)
+input int    InpLedgerBackfillDays = 0;                                            // One-time historical seed (>0 runs once on start, e.g. 180)
 input group "Display"
 input ENUM_BASE_CORNER InpCorner     = CORNER_RIGHT_UPPER; // Panel corner
 input int              InpX          = 10;            // Gap from the chart's side (px)
@@ -96,13 +102,15 @@ input color            InpAccentColor = C'86,156,255'; // Accent (title bar)
 #define FETCH_EVERY   60         // s between calendar reads
 #define FETCH_FAST    10         // s between reads after an event, until its actual is in
 #define FAST_FOR      600        // s after an event's time that reads stay fast
-#define EXPORT_DIR    "SesCompanion"
-#define EXPORT_FILE   "SesCompanion\\calendar.json"   // in Terminal\Common\Files
-#define EXPORT_TMP    "SesCompanion\\calendar.tmp"
-#define EXPORT_EVERY  120        // s between calendar exports
-#define EXPORT_BEAT   3600       // rewrite at least this often, so the app can tell the data is fresh
-#define EXPORT_BACK   1          // days before today (server date)
-#define EXPORT_AHEAD  10         // days after today
+#define EXPORT_DIR        "SesCompanion"
+#define EXPORT_FILE       "SesCompanion\\calendar.json"          // in Terminal\Common\Files (phone app)
+#define EXPORT_TMP        "SesCompanion\\calendar.tmp"
+#define LEDGER_FILE       "SesCompanion\\calendar-ledger.json"   // in Terminal\Common\Files (Ledger)
+#define LEDGER_TMP        "SesCompanion\\calendar-ledger.tmp"
+#define EXPORT_EVERY      120        // s between calendar exports
+#define EXPORT_BEAT       3600       // rewrite at least this often, so the app can tell the data is fresh
+#define EXPORT_BACK       1          // days before today (server date)
+#define EXPORT_AHEAD      10         // days after today
 
 string g_ccy[CCY_N] = {"USD", "EUR", "GBP", "JPY", "AUD", "NZD", "CAD", "CHF", "SGD", "MXN"};   // SES's currencies (gold has no calendar)
 
@@ -158,10 +166,15 @@ double   g_cw = 7.0;
 int      g_lh = 16, g_lhs = 12, g_fsS = 7;
 string   g_bkName[];
 string   g_bkUpper[];
-datetime g_lastExport  = 0;      // local time of the last export attempt
-datetime g_lastWritten = 0;      // local time the file was last written
-string   g_lastEvents  = "";     // the events part of the last file written
-bool     g_expLogged   = false;
+datetime g_lastExport       = 0;      // local time of the last phone export attempt
+datetime g_lastWritten      = 0;      // local time the phone file was last written
+string   g_lastEvents       = "";     // the events part of the last phone file written
+bool     g_expLogged        = false;
+datetime g_lastLedgerExport = 0;      // local time of the last Ledger export attempt
+datetime g_lastLedgerWrite  = 0;      // local time the Ledger file was last written
+string   g_lastLedgerEvents = "";     // the events part of the last Ledger file written
+bool     g_ledgerLogged     = false;
+bool     g_ledgerBackfilled = false;  // one-time InpLedgerBackfillDays run completed
 
 bool     g_booted      = false;
 string   g_lastDrawSig = "";
@@ -189,9 +202,10 @@ string DrawSig()
 //+------------------------------------------------------------------+
 int OnInit()
   {
-   if(InpNewsRows < 1 || InpNewsPast < 0 || InpStartMinutes < 0 || InpStopBefore < 0 || InpMxnStartMinutes < 0)
+   if(InpNewsRows < 1 || InpNewsPast < 0 || InpStartMinutes < 0 || InpStopBefore < 0 || InpMxnStartMinutes < 0
+      || InpLedgerBack < 0 || InpLedgerAhead < 0 || InpLedgerBackfillDays < 0)
      {
-      Print("SesCompanion: news rows 1 or more, released rows 0 or more, start / stop minutes 0 or more.");
+      Print("SesCompanion: news rows 1 or more, released rows 0 or more, start / stop minutes and Ledger days 0 or more.");
       return(INIT_PARAMETERS_INCORRECT);
      }
    ObjectsDeleteAll(0, g_prefix);             // a template may have saved a stale copy
@@ -230,6 +244,8 @@ void OnTimer()
       FetchNews();
       if(InpPhoneExport)
          ExportCalendar();
+      if(InpLedgerExport)
+         ExportLedgerCalendar();
      }
    else
      {
@@ -237,6 +253,8 @@ void OnTimer()
          FetchNews();
       if(InpPhoneExport && (long)TimeLocal() - (long)g_lastExport >= EXPORT_EVERY)
          ExportCalendar();
+      if(InpLedgerExport && (long)TimeLocal() - (long)g_lastLedgerExport >= EXPORT_EVERY)
+         ExportLedgerCalendar();
      }
    string sig = DrawSig();
    if(force || sig != g_lastDrawSig)
@@ -703,19 +721,20 @@ long ServerToUtc(const datetime srv)
 //| the Market Hours app. The file is only rewritten when the events  |
 //| change, or hourly so the app can see the data is fresh.          |
 //+------------------------------------------------------------------+
-void ExportCalendar()
+bool ExportCalendarFile(const string currencies, const int backDays, const int aheadDays,
+                        const string outFile, const string tmpFile, const string label,
+                        datetime &lastWritten, string &lastEvents, bool &logged)
   {
-   g_lastExport = TimeLocal();
    // Right after MT5 starts the server's clock isn't known yet, and the times would come out
    // as server time instead of UTC: wait for the connection, and take the offset fresh.
    if(!TerminalInfoInteger(TERMINAL_CONNECTED))
-      return;
+      return(false);
    UpdateServerOffset();
    string codes[];
-   int nc = StringSplit(InpPhoneCurrencies, ',', codes);
+   int nc = StringSplit(currencies, ',', codes);
    datetime today = DayStart(TimeTradeServer());
-   datetime from  = (datetime)((long)today - EXPORT_BACK * 86400);
-   datetime to    = (datetime)((long)today + (EXPORT_AHEAD + 1) * 86400);
+   datetime from  = (datetime)((long)today - (long)backDays * 86400);
+   datetime to    = (datetime)((long)today + (long)(aheadDays + 1) * 86400);
    string items = "";
    int    n     = 0;
    bool   anyOk = false;
@@ -758,34 +777,60 @@ void ExportCalendar()
         }
      }
    if(!anyOk)
-      return;                                 // the calendar isn't ready: keep the last file
+      return(false);                          // the calendar isn't ready: keep the last file
    string events = StringFormat("\"from\":%I64d,\"to\":%I64d,\"events\":[\n%s]", ServerToUtc(from), ServerToUtc(to), items);
-   if(events == g_lastEvents && (long)TimeLocal() - (long)g_lastWritten < EXPORT_BEAT)
-      return;
+   if(events == lastEvents && (long)TimeLocal() - (long)lastWritten < EXPORT_BEAT)
+      return(true);
    string body = StringFormat("{\"v\":1,\"source\":%s,\"server\":%s,\"generated\":%I64d,%s}\n",
                               JsonStr("MT5 calendar via SesCompanion " + SCP_VERSION),
                               JsonStr(AccountInfoString(ACCOUNT_SERVER)), (long)TimeGMT(), events);
    FolderCreate(EXPORT_DIR, FILE_COMMON);
-   int h = FileOpen(EXPORT_TMP, FILE_WRITE | FILE_TXT | FILE_ANSI | FILE_COMMON, 0, CP_UTF8);
+   int h = FileOpen(tmpFile, FILE_WRITE | FILE_TXT | FILE_ANSI | FILE_COMMON, 0, CP_UTF8);
    if(h == INVALID_HANDLE)
      {
-      if(!g_expLogged)
-         PrintFormat("SesCompanion: can't write the phone calendar file (error %d)", GetLastError());
-      g_expLogged = true;
-      return;
+      if(!logged)
+         PrintFormat("SesCompanion: can't write the %s calendar file (error %d)", label, GetLastError());
+      logged = true;
+      return(false);
      }
    FileWriteString(h, body);
    FileClose(h);
-   if(!FileMove(EXPORT_TMP, FILE_COMMON, EXPORT_FILE, FILE_COMMON | FILE_REWRITE))
+   if(!FileMove(tmpFile, FILE_COMMON, outFile, FILE_COMMON | FILE_REWRITE))
      {
-      if(!g_expLogged)
-         PrintFormat("SesCompanion: can't replace the phone calendar file (error %d)", GetLastError());
-      g_expLogged = true;
-      return;
+      if(!logged)
+         PrintFormat("SesCompanion: can't replace the %s calendar file (error %d)", label, GetLastError());
+      logged = true;
+      return(false);
      }
-   g_expLogged   = false;
-   g_lastEvents  = events;
-   g_lastWritten = TimeLocal();
+   logged      = false;
+   lastEvents  = events;
+   lastWritten = TimeLocal();
+   return(true);
+  }
+
+void ExportCalendar()
+  {
+   g_lastExport = TimeLocal();
+   ExportCalendarFile(InpPhoneCurrencies, EXPORT_BACK, EXPORT_AHEAD,
+                      EXPORT_FILE, EXPORT_TMP, "phone",
+                      g_lastWritten, g_lastEvents, g_expLogged);
+  }
+
+void ExportLedgerCalendar()
+  {
+   g_lastLedgerExport = TimeLocal();
+   int back = InpLedgerBack;
+   bool seed = (!g_ledgerBackfilled && InpLedgerBackfillDays > back);
+   if(seed)
+      back = InpLedgerBackfillDays;
+   bool ok = ExportCalendarFile(InpLedgerCurrencies, back, InpLedgerAhead,
+                                LEDGER_FILE, LEDGER_TMP, "Ledger",
+                                g_lastLedgerWrite, g_lastLedgerEvents, g_ledgerLogged);
+   if(seed && ok)
+     {
+      g_ledgerBackfilled = true;
+      PrintFormat("SesCompanion: seeded Ledger calendar %d days back to %d days ahead.", back, InpLedgerAhead);
+     }
   }
 
 //+------------------------------------------------------------------+

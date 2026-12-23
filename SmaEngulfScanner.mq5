@@ -15,8 +15,8 @@
 //|  Design notes: docs/SmaEngulfScanner.md.                         |
 //+------------------------------------------------------------------+
 #property copyright   "Galib"
-#property version     "2.08"
-#define   SES_VERSION   "2.08"   // keep equal to #property version: the heartbeat tells Ledger which copy runs
+#property version     "2.09"
+#define   SES_VERSION   "2.09"   // keep equal to #property version: the heartbeat tells Ledger which copy runs
 #property description "The 28 FX pairs, the SGD pairs, gold, silver, the MXN pairs and IMM's indices on the timeframes you pick: pullbacks to the SMA 20, then an engulfing or outside bar"
 #property description "in the daily bias' direction (CandleSetups' rules), with StochDivergence's blue line at or below 20 (BUY) /"
 #property description "at or above 80 (SELL), and below / above 50 on the signal candle. Alerts on a new one, optionally"
@@ -519,6 +519,8 @@ struct Cell
    double            sigEma;    // the EMA filter's line when the signal closed, 0 = filter off
    double            sigR2;     // signed R^2 on the signal candle in sigDir's direction (1.58)
    double            sigRngAtr; // signal candle range in ATR(14) (1.59)
+   bool              sigPdhHasRoom; // yesterday H/L room computed (2.09)
+   double            sigPdhRoomR;   // room to yesterday's high / low in R at alert time (2.09)
    double            sigPx, sigHi, sigLo; // the signal candle's close, high and low
    int               tlState;   // trendline break in the pattern (1.24): TL_NONE / TL_WEAK / TL_STRONG
    int               tlBars;    // candles from the line's start to the break
@@ -2367,6 +2369,8 @@ void EvalCell(const PairRow &pr, const ENUM_TIMEFRAMES tf, const MqlRates &r[], 
    c.sigEma  = 0.0;
    c.sigR2   = 0.0;
    c.sigRngAtr = 0.0;
+   c.sigPdhHasRoom = false;
+   c.sigPdhRoomR = 0.0;
    c.sigPx   = 0.0;
    c.sigHi   = 0.0;
    c.sigLo   = 0.0;
@@ -2419,6 +2423,7 @@ void EvalCell(const PairRow &pr, const ENUM_TIMEFRAMES tf, const MqlRates &r[], 
          c.sigEma  = emaX;
          c.sigR2   = r2X;
          c.sigRngAtr = rngX;
+         c.sigPdhRoomR = PdhRoomR(r, pdh, pdl, i, dir, c.sigPdhHasRoom);
          c.sigPx   = r[i].close;
          c.sigHi   = r[i].high;
          c.sigLo   = r[i].low;
@@ -2772,6 +2777,23 @@ bool TriggerSizeOk(const MqlRates &r[], const double &atr[], const int i, double
 //|   PDH_BEYOND_ONLY: BUY must close > yesterday high, SELL < low.   |
 //|   PDH_BLOCK_1R   : block only if < 1R room to yesterday H/L.      |
 //+------------------------------------------------------------------+
+double PdhRoomR(const MqlRates &r[], const double &pdh[], const double &pdl[], const int i, const int dir, bool &ok)
+  {
+   ok = false;
+   if(dir == 0)
+      return(0.0);
+   double lvl = (dir > 0) ? pdh[i] : pdl[i];
+   if(lvl <= 0.0)
+      return(0.0);
+   double stop = (dir > 0) ? ((i > 0) ? MathMin(r[i].low, r[i - 1].low) : r[i].low)
+                           : ((i > 0) ? MathMax(r[i].high, r[i - 1].high) : r[i].high);
+   double risk = dir * (r[i].close - stop);
+   if(risk <= 0.0)
+      return(0.0);
+   ok = true;
+   return(dir * (lvl - r[i].close) / risk);
+  }
+
 bool PrevDayHlOk(const MqlRates &r[], const double &pdh[], const double &pdl[], const int i, const int dir)
   {
    if(InpPdhMode == PDH_OFF || dir == 0)
@@ -2781,12 +2803,10 @@ bool PrevDayHlOk(const MqlRates &r[], const double &pdh[], const double &pdl[], 
       return(true);
    if(InpPdhMode == PDH_BEYOND_ONLY)
       return(dir > 0 ? r[i].close > lvl : r[i].close < lvl);
-   double stop = (dir > 0) ? ((i > 0) ? MathMin(r[i].low, r[i - 1].low) : r[i].low)
-                           : ((i > 0) ? MathMax(r[i].high, r[i - 1].high) : r[i].high);
-   double risk = dir * (r[i].close - stop);
-   if(risk <= 0.0)
+   bool hasRoom = false;
+   double roomR = PdhRoomR(r, pdh, pdl, i, dir, hasRoom);
+   if(!hasRoom)
       return(true);
-   double roomR = dir * (lvl - r[i].close) / risk;
    return(roomR < 0.0 || roomR >= InpPdhMinRoomR - 1e-9);
   }
 
@@ -3182,7 +3202,7 @@ void LogAlert(const int p, const int t)
    int      dir  = g_cells[k].sigDir;
    datetime sent = TimeGMT();
    bool     ix   = g_rows[p].isIndex;              // 1.42: csm 0, fmm column = IMM's; list_mode "IMM + TODAY" (1.43; "IMM list" in 1.42)
-   string line = StringFormat("%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%.0f,%s,%s,%.1f,%s,%s,%s,%s\r\n",
+   string line = StringFormat("%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%.0f,%s,%s,%.1f,%s,%s,%s,%s,%s\r\n",
                                    id, IsoTime(sent), IsoTime(TimeLocal()), IsoTime(btUtc),
                                    g_rows[p].name, g_rows[p].sym, TfName(g_tfs[t]), dir > 0 ? "BUY" : "SELL",
                                    TriggerText(g_cells[k].sigKind, g_cells[k].sigMid),
@@ -3191,7 +3211,8 @@ void LogAlert(const int p, const int t)
                                    InpEmaFilter ? DoubleToString(g_cells[k].sigEma, dg) : "", g_cells[k].sigSto,
                                    DoubleToString(g_cells[k].sigPP, dg), ix ? "0" : LogList(g_csmLive, g_rows[p].csm),
                                    ix ? LogList(g_immLive, g_rows[p].imm) : "0",
-                                   ix ? "IMM + TODAY" : ModeText());
+                                   ix ? "IMM + TODAY" : ModeText(),
+                                   g_cells[k].sigPdhHasRoom ? DoubleToString(g_cells[k].sigPdhRoomR, 2) : "");
    int n = ArraySize(g_csv);
    if(ArrayResize(g_csv,n+1) != n+1)
      {
@@ -3262,7 +3283,7 @@ void RestoreAlertLog()
 bool CommitRow(const int h,const QueuedCsv &item,bool &added)
   {
    const string header="alert_id,alert_utc,alert_pc,candle_open_utc,pair,symbol,tf,side,trigger,close,high,low,"
-                       "close_pct,sma,ema,stoch,pp,csm,fmm,list_mode\r\n";
+                       "close_pct,sma,ema,stoch,pp,csm,fmm,list_mode,pdh_room_r\r\n";
    uchar prefix[],chunk[];
    int width=StringToCharArray(item.id+",",prefix,0,WHOLE_ARRAY,CP_ACP)-1;
    ulong end=FileSize(h), rowStart=0, pos=0;
