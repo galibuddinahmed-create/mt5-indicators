@@ -15,8 +15,8 @@
 //|  Design notes: docs/SmaEngulfScanner.md.                         |
 //+------------------------------------------------------------------+
 #property copyright   "Galib"
-#property version     "2.09"
-#define   SES_VERSION   "2.09"   // keep equal to #property version: the heartbeat tells Ledger which copy runs
+#property version     "2.10"
+#define   SES_VERSION   "2.10"   // keep equal to #property version: the heartbeat tells Ledger which copy runs
 #property description "The 28 FX pairs, the SGD pairs, gold, silver, the MXN pairs and IMM's indices on the timeframes you pick: pullbacks to the SMA 20, then an engulfing or outside bar"
 #property description "in the daily bias' direction (CandleSetups' rules), with StochDivergence's blue line at or below 20 (BUY) /"
 #property description "at or above 80 (SELL), and below / above 50 on the signal candle. Alerts on a new one, optionally"
@@ -262,7 +262,7 @@ namespace SesCsm
    const double          InpScaleCap      = 10.0;       // Output clamp (+/-)
    const double          InpMinRawSd      = 0.50;       // Min raw cross-currency SD before z-scoring (matches CSM 3.40)
    const int             InpSmoothPeriod  = 3;          // EMA smoothing on strength (bars)
-   const string          InpSuffix        = "";         // Broker symbol suffix
+   string                InpSuffix        = "";         // Broker symbol suffix (synced from InpSymbolSuffix in InitLists)
    const double          InpMinSpread     = 1.0;        // Potential trade: min strength gap (strong - weak)
 #include <CurrencyStrengthCore.mqh>
 #include <CurrencyStrengthExtra.mqh>
@@ -558,8 +558,9 @@ datetime        g_immBeat      = 0;      // ...its heartbeat, as CSM's
 datetime        g_immLost      = 0;      // ...first seen not live, 0 while live
 datetime        g_immInit      = 0;      // ...when it started loading (its 60 s timeout)
 //--- Coil early-warning detector (2.06): 3+ distinct pairs sharing a currency in CELL_TOUCH
-const int InpCoilMin      = 3;      // Minimum distinct pairs sharing the same currency + direction bias
-const int InpCoilCooldown = 1800;   // Seconds between repeat popup/push alerts for the same currency+side
+const int InpCoilMin          = 3;      // Minimum distinct pairs sharing the same currency + direction bias
+const int InpCoilCooldown     = 1800;   // Seconds between repeat dashboard/CSV log events for the same currency+side
+const int InpCoilPushCooldown = 2700;   // Seconds (45m) global cooldown for popup/push (instant override on higher 4+)
 
 //--- Globals for COIL 3+ strip & dedup
 struct CoilGroup
@@ -573,6 +574,8 @@ CoilGroup g_coils[];
 int       g_coilN = 0;
 datetime  g_coilAlertAt[24];   // [ccyIdx * 2 + (side > 0 ? 0 : 1)] last alert time (server)
 bool      g_coilAlerted[24];
+datetime  g_coilPushAt  = 0;   // last global COIL popup/push time (server)
+int       g_coilPushMax = 0;   // highest COIL count pushed in the current cooldown window
 
 bool            g_listsInit    = false;  // InitLists ran: handles to release
 bool            g_pauseShown   = false;
@@ -620,6 +623,7 @@ struct QueuedCoil { string name,line; };
 QueuedCoil      g_coilCsv[];
 bool            g_coilCsvWarned = false;
 long            g_origMouseScroll, g_origKeyboard, g_origMouseMove, g_origWheel, g_origObjDelete;
+bool            g_origSaved    = false;
 bool            g_viewEligible = true;   // 1.62: true = Eligible/Active view, false = All
 DispItem        g_disp[];                // 1.62: ordered display items for the grid
 int             g_dispN        = 0;
@@ -741,6 +745,7 @@ int OnInit()
    g_origMouseMove   = ChartGetInteger(0, CHART_EVENT_MOUSE_MOVE);
    g_origWheel       = ChartGetInteger(0, CHART_EVENT_MOUSE_WHEEL);
    g_origObjDelete   = ChartGetInteger(0, CHART_EVENT_OBJECT_DELETE);
+   g_origSaved       = true;
    ChartSetInteger(0, CHART_EVENT_MOUSE_MOVE, true);
    ChartSetInteger(0, CHART_EVENT_MOUSE_WHEEL, true);
    ChartSetInteger(0, CHART_EVENT_OBJECT_DELETE, true);
@@ -770,11 +775,14 @@ void OnDeinit(const int reason)
    FlushCoilLog();
    if(ArraySize(g_csv)>0) PrintFormat("SES: %d CSV alerts awaiting retry on shutdown",ArraySize(g_csv));
    if(ArraySize(g_coilCsv)>0) PrintFormat("SES: %d COIL CSV events awaiting retry on shutdown",ArraySize(g_coilCsv));
-   ChartSetInteger(0, CHART_MOUSE_SCROLL, g_origMouseScroll);
-   ChartSetInteger(0, CHART_KEYBOARD_CONTROL, g_origKeyboard);
-   ChartSetInteger(0, CHART_EVENT_MOUSE_MOVE, g_origMouseMove);
-   ChartSetInteger(0, CHART_EVENT_MOUSE_WHEEL, g_origWheel);
-   ChartSetInteger(0, CHART_EVENT_OBJECT_DELETE, g_origObjDelete);
+   if(g_origSaved)
+     {
+      ChartSetInteger(0, CHART_MOUSE_SCROLL, g_origMouseScroll);
+      ChartSetInteger(0, CHART_KEYBOARD_CONTROL, g_origKeyboard);
+      ChartSetInteger(0, CHART_EVENT_MOUSE_MOVE, g_origMouseMove);
+      ChartSetInteger(0, CHART_EVENT_MOUSE_WHEEL, g_origWheel);
+      ChartSetInteger(0, CHART_EVENT_OBJECT_DELETE, g_origObjDelete);
+     }
    if(reason == REASON_REMOVE)
      {
       GlobalVariableDel(ScrollGv());
@@ -837,7 +845,7 @@ bool CloseSeconds()
   {
    MqlDateTime t;
    TimeToStruct(TimeTradeServer(), t);
-   return(t.sec < CLOSE_SECONDS);
+   return(t.sec <= CLOSE_SECONDS);
   }
 
 //+------------------------------------------------------------------+
@@ -888,6 +896,7 @@ void OnChartEvent(const int id, const long &lparam, const double &dparam, const 
         {
          g_viewEligible = true;
          g_scroll = 0;
+         SaveScrollGv();
          SaveViewGv();
          DrawPanel();
         }
@@ -899,6 +908,7 @@ void OnChartEvent(const int id, const long &lparam, const double &dparam, const 
         {
          g_viewEligible = false;
          g_scroll = 0;
+         SaveScrollGv();
          SaveViewGv();
          DrawPanel();
         }
@@ -955,6 +965,8 @@ void OnChartEvent(const int id, const long &lparam, const double &dparam, const 
 
    // a timeframe cell (or its pill) opens that timeframe, the rest of the row the first one
    string part = StringSubstr(sparam, us + 1);
+   if(part == "z")
+      return;
    int t = 0;
    if(StringSubstr(part, 0, 2) == "pt")
       t = (int)StringToInteger(StringSubstr(part, 2));
@@ -1374,6 +1386,7 @@ void ParseSymbols()
 //+------------------------------------------------------------------+
 void InitLists()
   {
+   SesCsm::InpSuffix = Trim(InpSymbolSuffix);
    SesCsm::CS_Init(true, false);
    SesCsm::CSX_Init(true, true);
    SesFmm::IMC_Setup();
@@ -2030,6 +2043,12 @@ void UpdateCoils()
    g_coilN = 0;
    datetime nowSrv = TimeTradeServer();
    bool allowAlert = !g_firstScan && !MondayOff() && (!InpAlertWindow || InAlertWindow());
+   int    bestCooledCnt = 0;
+   string bestCooledMsg = "";
+   int    bestAnyCnt    = 0;
+   string bestAnyMsg    = "";
+   int    bestAnySlot   = -1;
+   bool   bestAnyLogged = false;
    for(int s = 0; s < 24; s++)
      {
       if(cnt[s] < InpCoilMin)
@@ -2047,21 +2066,74 @@ void UpdateCoils()
       datetime gvAt = GlobalVariableCheck(cgv) ? (datetime)GlobalVariableGet(cgv) : 0;
       datetime lastAt = MathMax(g_coilAlertAt[s], gvAt);
       bool cooled = (lastAt == 0 || nowSrv < lastAt || nowSrv - lastAt >= InpCoilCooldown);
+      string msg = StringFormat("COIL %s%s (%d): %s", ccys[cIdx], side > 0 ? "+" : "-", cnt[s], names[s]);
+      bool loggedHere = false;
       if(allowAlert && cooled)
         {
          g_coilAlerted[s] = true;
          g_coilAlertAt[s] = nowSrv;
          GlobalVariableSet(cgv, (double)nowSrv);
-         string msg = StringFormat("COIL %s%s (%d): %s", ccys[cIdx], side > 0 ? "+" : "-", cnt[s], names[s]);
-         if(InpAlerts)
-            Alert("SMA engulf: ", msg);
-         if(InpPush)
-            QueuePush(msg, nowSrv + 300);
          if(InpPrintToLog)
             Print("SmaEngulfScanner: ", msg);
          string csvPairs = names[s];
          StringReplace(csvPairs, ", ", "|");
          LogCoil(ccys[cIdx], side, cnt[s], csvPairs);
+         loggedHere = true;
+         if(cnt[s] > bestCooledCnt)
+           {
+            bestCooledCnt = cnt[s];
+            bestCooledMsg = msg;
+           }
+        }
+      if(allowAlert && cnt[s] > bestAnyCnt)
+        {
+         bestAnyCnt    = cnt[s];
+         bestAnyMsg    = msg;
+         bestAnySlot   = s;
+         bestAnyLogged = loggedHere;
+        }
+     }
+   // Global popup/push throttle (Option A, 2.10): at most 1 push per 45 min across all currencies,
+   // overriding immediately only when a cluster escalates to 4+ and exceeds the last pushed count.
+   if(allowAlert && bestAnyCnt >= InpCoilMin)
+     {
+      datetime pushGvAt = GlobalVariableCheck("SES_CP_AT") ? (datetime)GlobalVariableGet("SES_CP_AT") : 0;
+      datetime lastPush = MathMax(g_coilPushAt, pushGvAt);
+      int lastMax = g_coilPushMax;
+      if(GlobalVariableCheck("SES_CP_MAX"))
+        {
+         int gvMax = (int)GlobalVariableGet("SES_CP_MAX");
+         if(pushGvAt >= g_coilPushAt)
+            lastMax = gvMax;
+        }
+      bool pushDue   = (bestCooledCnt >= InpCoilMin && (lastPush == 0 || nowSrv < lastPush || nowSrv - lastPush >= InpCoilPushCooldown));
+      bool escalated = (bestAnyCnt >= 4 && bestAnyCnt > lastMax);
+      if(pushDue || escalated)
+        {
+         int    fireCnt = escalated ? bestAnyCnt : bestCooledCnt;
+         string fireMsg = escalated ? bestAnyMsg : bestCooledMsg;
+         if(escalated && !bestAnyLogged && bestAnySlot >= 0)
+           {
+            int ecIdx = bestAnySlot / 2;
+            int eSide = (bestAnySlot % 2 == 0) ? 1 : -1;
+            string ecgv = "SES_CL_" + ccys[ecIdx] + (eSide > 0 ? "_P" : "_N");
+            g_coilAlerted[bestAnySlot] = true;
+            g_coilAlertAt[bestAnySlot] = nowSrv;
+            GlobalVariableSet(ecgv, (double)nowSrv);
+            if(InpPrintToLog)
+               Print("SmaEngulfScanner: ", fireMsg);
+            string csvPairs = names[bestAnySlot];
+            StringReplace(csvPairs, ", ", "|");
+            LogCoil(ccys[ecIdx], eSide, fireCnt, csvPairs);
+           }
+         g_coilPushAt  = nowSrv;
+         g_coilPushMax = fireCnt;
+         GlobalVariableSet("SES_CP_AT", (double)nowSrv);
+         GlobalVariableSet("SES_CP_MAX", (double)fireCnt);
+         if(InpAlerts)
+            Alert("SMA engulf: ", fireMsg);
+         if(InpPush)
+            QueuePush(fireMsg, nowSrv + 300);
         }
      }
    for(int i = 0; i < g_coilN - 1; i++)
@@ -4132,6 +4204,17 @@ void DrawPanel()
       string cline = StringFormat("COIL  %s%s (%d)  %s", g_coils[ci].ccy, g_coils[ci].side > 0 ? "+" : "-", g_coils[ci].count, g_coils[ci].pairs);
       textW = MathMax(textW, CX(StringLen(cline) + 2));
      }
+   for(int ri = 0; ri < g_recentN; ri++)
+     {
+      RecentAlert ra = g_recent[ri];
+      string srcTag = ra.isIndex ? (ra.csmOk && ra.immOk ? "IMM+TODAY" : "IMM") : (ra.csmOk ? "C" : "-");
+      string gapTag = ra.isIndex ? StringFormat("val %+.1f", ra.gap) : StringFormat("gap %+.1f", ra.gap);
+      string tlTag  = (ra.tlState == TL_STRONG ? "+" : (ra.tlState == TL_WEAK ? "~" : ""));
+      string rline  = StringFormat("%s %s  %-7s %-4s %-5s  %s · R2 %.2f · %s  OPEN >",
+                                   (ri == 0 ? "LAST" : "    "), TimeToString(ra.timeLocal, TIME_MINUTES),
+                                   ra.pair, ra.tfName, (ra.dir > 0 ? "BUY" : "SELL") + tlTag, srcTag, ra.r2, gapTag);
+      textW = MathMax(textW, CX(StringLen(rline) + 1));
+     }
    uint mw = 0, mh = 0;
    if(TextGetSize(legend, mw, mh)) textW = MathMax(textW, (int)mw);
    if(foot != "" && TextGetSize(foot, mw, mh)) textW = MathMax(textW, (int)mw);
@@ -4583,6 +4666,7 @@ void CreateRect(const string name, int x, int y, int w, int h, const color bg, c
    ObjectSetInteger(0, name, OBJPROP_SELECTABLE, false);
    ObjectSetInteger(0, name, OBJPROP_HIDDEN, true);
    ObjectSetInteger(0, name, OBJPROP_ZORDER, zorder);
+   ObjectSetString(0, name, OBJPROP_TOOLTIP, "\n");
   }
 
 //+------------------------------------------------------------------+
@@ -4605,6 +4689,7 @@ void CreateButton(const string name, int x, int y, int w, int h, const string te
    ObjectSetInteger(0, name, OBJPROP_SELECTABLE, false);
    ObjectSetInteger(0, name, OBJPROP_HIDDEN, true);
    ObjectSetInteger(0, name, OBJPROP_ZORDER, 2);
+   ObjectSetString(0, name, OBJPROP_TOOLTIP, "\n");
   }
 
 //+------------------------------------------------------------------+
@@ -4730,6 +4815,15 @@ bool InPanel(const int x, const int y)
 string ViewGv()
   {
    return(GV_VIEW + IntegerToString(ChartID()));
+  }
+
+//+------------------------------------------------------------------+
+void SaveScrollGv()
+  {
+   string gv = ScrollGv();
+   if(!GlobalVariableCheck(gv))
+      GlobalVariableTemp(gv);
+   GlobalVariableSet(gv, g_scroll);
   }
 
 //+------------------------------------------------------------------+

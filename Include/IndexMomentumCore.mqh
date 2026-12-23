@@ -135,8 +135,13 @@ bool IMC_CreateHandles(IMC_State &s, const string sym, const bool needMoveState 
       s.hAdx = iADX(sym, g_tfPrim, InpADXPeriod);
       s.hEma = iMA(sym, g_tfPrim, InpExtEMA, 0, MODE_EMA, PRICE_CLOSE);
      }
-   return(!(s.hAtrP == INVALID_HANDLE || (g_useMTF && s.hAtrC == INVALID_HANDLE) ||
-            (needMoveState && (s.hAdx == INVALID_HANDLE || s.hEma == INVALID_HANDLE))));
+   if(s.hAtrP == INVALID_HANDLE || (g_useMTF && s.hAtrC == INVALID_HANDLE) ||
+      (needMoveState && (s.hAdx == INVALID_HANDLE || s.hEma == INVALID_HANDLE)))
+     {
+      IMC_Release(s);
+      return(false);
+     }
+   return(true);
   }
 //+------------------------------------------------------------------+
 void IMC_Release(IMC_State &s)
@@ -280,26 +285,30 @@ void IMC_CalcMove(IMC_State &s, const string sym)
    ArraySetAsSeries(adx, true);
    if(CopyBuffer(s.hAdx, MAIN_LINE, 0, g_adxSlope + 1, adx) < g_adxSlope + 1)
       return;
+   if(adx[0] == EMPTY_VALUE || adx[g_adxSlope] == EMPTY_VALUE)
+      return;
    if(CopyBuffer(s.hAdx, PLUSDI_LINE, 0, 1, pdi) < 1 || CopyBuffer(s.hAdx, MINUSDI_LINE, 0, 1, ndi) < 1)
+      return;
+   if(pdi[0] == EMPTY_VALUE || ndi[0] == EMPTY_VALUE)
       return;
 
    if(s.hEma == INVALID_HANDLE || BarsCalculated(s.hEma) < 1)
       return;
    double ema[];
    ArraySetAsSeries(ema, true);
-   if(CopyBuffer(s.hEma, 0, 0, 1, ema) < 1)
+   if(CopyBuffer(s.hEma, 0, 0, 1, ema) < 1 || ema[0] == EMPTY_VALUE || ema[0] <= 0.0)
       return;
 
    if(s.hAtrP == INVALID_HANDLE || BarsCalculated(s.hAtrP) < 1)
       return;
    double atr[];
    ArraySetAsSeries(atr, true);
-   if(CopyBuffer(s.hAtrP, 0, 0, 1, atr) < 1 || atr[0] <= 0.0)
+   if(CopyBuffer(s.hAtrP, 0, 0, 1, atr) < 1 || atr[0] == EMPTY_VALUE || atr[0] <= 0.0)
       return;
 
    double c[];
    ArraySetAsSeries(c, true);
-   if(CopyClose(sym, tf, 0, 1, c) < 1)
+   if(CopyClose(sym, tf, 0, 1, c) < 1 || c[0] <= 0.0)
       return;
 
    int dir     = (s.value >= 0.0) ? 1 : -1;

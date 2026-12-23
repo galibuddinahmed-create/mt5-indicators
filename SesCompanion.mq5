@@ -26,8 +26,8 @@
 //|  1.18: JP225 and AUS200 gone with SES 1.56 (6 indices).          |
 //+------------------------------------------------------------------+
 #property copyright   "Galib"
-#property version     "1.22"
-#define   SCP_VERSION "1.22"   // keep equal to #property version
+#property version     "1.23"
+#define   SCP_VERSION "1.23"   // keep equal to #property version
 #property description "SmaEngulfScanner's alert hours (the pairs' window and each index's cash session) and today's"
 #property description "economic news for its currencies (MT5's calendar, high and medium impact). Click a row for details."
 #property indicator_chart_window
@@ -175,6 +175,8 @@ datetime g_lastLedgerWrite  = 0;      // local time the Ledger file was last wri
 string   g_lastLedgerEvents = "";     // the events part of the last Ledger file written
 bool     g_ledgerLogged     = false;
 bool     g_ledgerBackfilled = false;  // one-time InpLedgerBackfillDays run completed
+datetime g_ledgerSeededAt   = 0;      // local time backfill was written (kept on disk >= 1h)
+bool     g_selfDeleting     = false;  // suppresses redundant OBJECT_DELETE redraw during collapse toggle
 
 bool     g_booted      = false;
 string   g_lastDrawSig = "";
@@ -268,9 +270,16 @@ void OnTimer()
 void OnChartEvent(const int id, const long &lparam, const double &dparam, const string &sparam)
   {
    if(id == CHARTEVENT_CHART_CHANGE)
+     {
+      if(DrawSig() != g_lastDrawSig)
+         DrawPanel();
+      return;
+     }
+   if(id == CHARTEVENT_OBJECT_DELETE && sparam == g_prefix + "bg" && !g_selfDeleting)
+     {
       DrawPanel();
-   if(id == CHARTEVENT_OBJECT_DELETE && sparam == g_prefix + "bg")
-      DrawPanel();
+      return;
+     }
    if(id == CHARTEVENT_OBJECT_CLICK && StringFind(sparam, g_prefix) == 0)
       OnPanelClick(sparam);
   }
@@ -322,9 +331,17 @@ bool BuildRows()
       g_rows[g_nRows].name   = ix[i];
       g_rows[g_nRows].sym    = sym;
       g_rows[g_nRows].pairs  = false;
-      g_rows[g_nRows].always = !InpIndexCashOnly;
-      IXS_ResetSession(g_rows[g_nRows].ss);
-      ParseSessSpec(g_kSess[known], g_rows[g_nRows].ss);
+      if(InpIndexCashOnly)
+        {
+         g_rows[g_nRows].always = false;
+         IXS_ResetSession(g_rows[g_nRows].ss);
+         ParseSessSpec(g_kSess[known], g_rows[g_nRows].ss);
+        }
+      else
+        {
+         g_rows[g_nRows].always = !InpAlertWindow;
+         g_rows[g_nRows].ss     = g_rows[0].ss;
+        }
       g_nRows++;
      }
    ArrayFree(g_bkName);
@@ -437,10 +454,10 @@ string ResolveIndex(const string name, const int known)
 //+------------------------------------------------------------------+
 //| Sessions                                                          |
 //+------------------------------------------------------------------+
-// the pairs' window opening on a Monday that is off (InpMondays)
+// a window opening on a Monday that is off (InpMondays applies to both pairs and indices in SES)
 bool MondayOff(const HourRow &r, const datetime srvOpen)
   {
-   if(!r.pairs || InpMondays)
+   if(InpMondays)
       return(false);
    datetime gmt = (datetime)((long)srvOpen - g_srvOff);
    datetime lon = (datetime)((long)gmt + ZoneOffsetSec(Z_LON, DayStart(gmt)));
@@ -810,25 +827,26 @@ bool ExportCalendarFile(const string currencies, const int backDays, const int a
 
 void ExportCalendar()
   {
-   g_lastExport = TimeLocal();
-   ExportCalendarFile(InpPhoneCurrencies, EXPORT_BACK, EXPORT_AHEAD,
-                      EXPORT_FILE, EXPORT_TMP, "phone",
-                      g_lastWritten, g_lastEvents, g_expLogged);
+   bool ok = ExportCalendarFile(InpPhoneCurrencies, EXPORT_BACK, EXPORT_AHEAD,
+                                EXPORT_FILE, EXPORT_TMP, "phone",
+                                g_lastWritten, g_lastEvents, g_expLogged);
+   g_lastExport = ok ? TimeLocal() : (datetime)((long)TimeLocal() - EXPORT_EVERY + 15);
   }
 
 void ExportLedgerCalendar()
   {
-   g_lastLedgerExport = TimeLocal();
    int back = InpLedgerBack;
    bool seed = (!g_ledgerBackfilled && InpLedgerBackfillDays > back);
-   if(seed)
+   if(seed || (g_ledgerBackfilled && InpLedgerBackfillDays > back && g_ledgerSeededAt > 0 && (long)TimeLocal() - (long)g_ledgerSeededAt < 3600))
       back = InpLedgerBackfillDays;
    bool ok = ExportCalendarFile(InpLedgerCurrencies, back, InpLedgerAhead,
                                 LEDGER_FILE, LEDGER_TMP, "Ledger",
                                 g_lastLedgerWrite, g_lastLedgerEvents, g_ledgerLogged);
+   g_lastLedgerExport = ok ? TimeLocal() : (datetime)((long)TimeLocal() - EXPORT_EVERY + 15);
    if(seed && ok)
      {
       g_ledgerBackfilled = true;
+      g_ledgerSeededAt   = TimeLocal();
       PrintFormat("SesCompanion: seeded Ledger calendar %d days back to %d days ahead.", back, InpLedgerAhead);
      }
   }
@@ -964,7 +982,9 @@ void OnPanelClick(const string name)
      {
       g_collapsed = !g_collapsed;
       if(g_collapsed) g_detail = DET_NONE;
+      g_selfDeleting = true;
       ObjectsDeleteAll(0, g_prefix);
+      g_selfDeleting = false;
       DrawPanel();
       return;
      }
@@ -976,6 +996,8 @@ void OnPanelClick(const string name)
      }
    if(s == "s2_imp" || s == "s2_imp_t")
      {
+      if(InpMinImportance == SCP_NEWS_HIGH)
+         return;
       g_highOnly = !g_highOnly;
       g_newsScroll = 0;
       DrawPanel();
@@ -1003,7 +1025,11 @@ void OnPanelClick(const string name)
    int det = DET_NONE, idx = -1;
    ulong id = 0;
    if(StringFind(s, "hd_") == 0)
+     {
+      if(g_collapsed)
+         return;
       det = DET_ABOUT;
+     }
    else if(StringGetCharacter(s, 0) == 'h' || StringGetCharacter(s, 0) == 'n')
      {
       int us = StringFind(s, "_");
@@ -1144,7 +1170,10 @@ void MakePill(const string bgName, const string txtName,
               const color bg, const color bd, const string text, const color tc,
               const int fontSize, const string font, const string tip, const long z = 4)
   {
+   bool bgNew = (ObjectFind(0, bgName) < 0);
    MakeRect(bgName, x, y, w, h, bg, bd, tip, z);
+   if(bgNew && ObjectFind(0, txtName) >= 0)
+      ObjectDelete(0, txtName);   // keep label newer in creation order so it paints above the pill rect
    int tx = x + w / 2;
    int ty = y + (h - (fontSize == g_fsS ? g_lhs : g_lh)) / 2;
    MakeLabel(txtName, tx, ty, text, tc, fontSize, font, ANCHOR_UPPER, tip, z + 1);
@@ -1224,6 +1253,7 @@ void DrawPanel()
                 TimeToString(lt, TIME_MINUTES), CLR_MUTED, g_fsS, FONT_MONO, ANCHOR_RIGHT_UPPER, tip, 3);
       MakePill(P + "min", P + "min_t", x0 + pw - pad - minW, y0 + (hdrH - pillH) / 2 + 1, minW, pillH,
                cPillBg, cPillBd, "+", clrWhite, g_fsS, FONT_BOLD, "Expand panel", 4);
+      g_lastDrawSig = DrawSig();
       ChartRedraw();
       return;
      }
@@ -1371,15 +1401,17 @@ void DrawPanel()
       y += gap;
       MakeRect(P + "div1", x0 + 1, y, pw - 2, 1, cDiv, clrNONE, "", 1);
       y += 5;
-      string impLabel = g_highOnly ? "HIGH" : (InpMinImportance == SCP_NEWS_HIGH ? "HIGH" : (InpMinImportance == SCP_NEWS_ALL ? "ALL" : "H+M"));
+      bool impLocked = (InpMinImportance == SCP_NEWS_HIGH);
+      bool impHigh   = (g_highOnly || impLocked);
+      string impLabel = impHigh ? "HIGH" : (InpMinImportance == SCP_NEWS_ALL ? "ALL" : "H+M");
       MakeLabel(P + "s2", cx, y + (secH - g_lhs) / 2, "NEWS today", CLR_MUTED, g_fsS, FONT_BOLD, ANCHOR_LEFT_UPPER,
                 "MT5's economic calendar for SES's currencies today on your local clock.");
       int impW = CX(6.2);
       MakePill(P + "s2_imp", P + "s2_imp_t", cx + CX(11.5), y + (secH - pillH) / 2, impW, pillH,
-               g_highOnly ? Mix(cBg, CLR_HIGH, 0.25) : Mix(cBg, InpAccentColor, 0.18),
-               g_highOnly ? CLR_HIGH : InpAccentColor,
-               impLabel, g_highOnly ? clrWhite : CLR_TEXT, g_fsS, FONT_BOLD,
-               "Click to toggle High-impact only / default impact", 4);
+               impHigh ? Mix(cBg, CLR_HIGH, 0.25) : Mix(cBg, InpAccentColor, 0.18),
+               impHigh ? CLR_HIGH : InpAccentColor,
+               impLabel, impHigh ? clrWhite : CLR_TEXT, g_fsS, FONT_BOLD,
+               impLocked ? "High-impact only (set by input)" : "Click to toggle High-impact only / default impact", 4);
 
       bool scroll = (nFiltNews > g_newsFit);
       datetime srv = TimeTradeServer();
@@ -1450,6 +1482,7 @@ void DrawPanel()
 
    ObjectSetInteger(0, P + "bg", OBJPROP_YSIZE, ph);
    DrawDetail(x0, y0, pw, ph, chartH);
+   g_lastDrawSig = DrawSig();
    ChartRedraw();
   }
 

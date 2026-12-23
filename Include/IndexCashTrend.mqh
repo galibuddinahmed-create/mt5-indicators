@@ -39,6 +39,7 @@ struct ICT_State
    int      dir;                  // +1 UP, -1 DOWN, 0 mixed
    datetime since;                // when the current reading began (close of its first M1 bar)
    // Incremental cache (closed bars in the current cash session never change)
+   datetime firstBar;             // open time of the earliest M1 bar folded into this session
    datetime closedBar;            // open time of the newest closed M1 bar folded into closed*
    double   closedPv;
    double   closedVv;
@@ -53,7 +54,7 @@ void ICT_Reset(ICT_State &s)
    s.state = ICT_NONE; s.sOpen = 0; s.rangeEnd = 0; s.open = 0.0;
    s.rangeHi = 0.0; s.rangeLo = 0.0; s.vwap = 0.0; s.price = 0.0;
    s.orb = 0; s.side = 0; s.dir = 0; s.since = 0;
-   s.closedBar = 0; s.closedPv = 0.0; s.closedVv = 0.0;
+   s.firstBar = 0; s.closedBar = 0; s.closedPv = 0.0; s.closedVv = 0.0;
    s.closedRun = 0; s.closedRunStart = 0; s.closedRanged = false;
   }
 //+------------------------------------------------------------------+
@@ -85,6 +86,13 @@ void ICT_Update(ICT_State &s, const string sym, const IXS_Session &ss)
    datetime newRangeEnd = (datetime)((long)ss.sOpen + (long)ICT_RangeMin() * 60);
    bool canInc = (s.sOpen == ss.sOpen && s.rangeEnd == newRangeEnd && s.closedBar >= ss.sOpen &&
                   s.open > 0.0 && (s.state == ICT_OK || s.state == ICT_WAIT));
+   // If the first fetch missed opening M1 bars while history was still syncing, rebuild once they arrive
+   if(canInc && s.firstBar > (datetime)((long)ss.sOpen + 60))
+     {
+      MqlRates probe[];
+      if(CopyRates(sym, ICT_TF, ss.sOpen, (datetime)((long)s.firstBar - 1), probe) > 0)
+         canInc = false;
+     }
 
    s.sOpen    = ss.sOpen;
    s.rangeEnd = newRangeEnd;
@@ -101,6 +109,7 @@ void ICT_Update(ICT_State &s, const string sym, const IXS_Session &ss)
          s.dir   = 0;
          return;
         }
+      s.firstBar       = r[0].time;
       s.open           = r[0].open;
       s.rangeHi        = r[0].high;
       s.rangeLo        = r[0].low;

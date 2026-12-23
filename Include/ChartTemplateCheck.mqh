@@ -65,7 +65,7 @@ bool TCK_ColoursOk(const long chart)
    long down = ChartGetInteger(chart, CHART_COLOR_CHART_DOWN);
    long bull = ChartGetInteger(chart, CHART_COLOR_CANDLE_BULL);
    long bear = ChartGetInteger(chart, CHART_COLOR_CANDLE_BEAR);
-   return(up == bull && down == bear);
+   return(up >= 0 && down >= 0 && bull >= 0 && bear >= 0 && up == bull && down == bear && bull != bear);
   }
 //+------------------------------------------------------------------+
 void TCK_Remove(const int i)
@@ -100,18 +100,27 @@ void TCK_Check()
         }
       if(g_tckTries[i] == 0)
         {
-         // Always repair in-place using matching body/outline colours (never tear down indicators/EA).
+         // Repair in-place: prefer the intact template pair (up/down or bull/bear), falling back to standard turquoise/red
+         long up   = ChartGetInteger(id, CHART_COLOR_CHART_UP);
+         long down = ChartGetInteger(id, CHART_COLOR_CHART_DOWN);
          long bull = ChartGetInteger(id, CHART_COLOR_CANDLE_BULL);
          long bear = ChartGetInteger(id, CHART_COLOR_CANDLE_BEAR);
-         if(bull == bear)
+         long useBull = TCK_DEF_BULL;
+         long useBear = TCK_DEF_BEAR;
+         if(up == TCK_DEF_BULL && down == TCK_DEF_BEAR)
            {
-            bull = TCK_DEF_BULL;
-            bear = TCK_DEF_BEAR;
+            useBull = up;
+            useBear = down;
            }
-         ChartSetInteger(id, CHART_COLOR_CHART_UP,    bull);
-         ChartSetInteger(id, CHART_COLOR_CANDLE_BULL, bull);
-         ChartSetInteger(id, CHART_COLOR_CHART_DOWN,  bear);
-         ChartSetInteger(id, CHART_COLOR_CANDLE_BEAR, bear);
+         else if(bull >= 0 && bear >= 0 && bull != bear && !(bull == TCK_DEF_BEAR && bear == TCK_DEF_BULL))
+           {
+            useBull = bull;
+            useBear = bear;
+           }
+         ChartSetInteger(id, CHART_COLOR_CHART_UP,    useBull);
+         ChartSetInteger(id, CHART_COLOR_CANDLE_BULL, useBull);
+         ChartSetInteger(id, CHART_COLOR_CHART_DOWN,  useBear);
+         ChartSetInteger(id, CHART_COLOR_CANDLE_BEAR, useBear);
          ChartRedraw(id);
          g_tckTries[i] = 1;
          g_tckDue[i]   = now + TCK_DELAY_MS;

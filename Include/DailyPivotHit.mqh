@@ -51,6 +51,8 @@ bool PivotHit(const string sym, const int dir,
 
    pp      = s_pp;
    extreme = (dir >= 0) ? iHigh(sym, PERIOD_D1, 0) : iLow(sym, PERIOD_D1, 0);
+   if(extreme <= 0.0)
+      return(false);
    level   = 0;
    for(int i = 0; i < 3; i++)
      {

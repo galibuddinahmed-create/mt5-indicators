@@ -168,6 +168,13 @@ Versions match `#property version` in each `.mq5`.
 
 ## SesCompanion
 
+### 1.23 (2026-12-23)
+- **Bug & glitch fixes:**
+  - Fixed `"OPEN"` / `"STALE"` pill text hiding behind its own rectangle when a closed row transitions to open (`MakePill()` recreates the label above a newly created background rect).
+  - Kept the one-time `InpLedgerBackfillDays` calendar export on disk for 1 hour (`g_ledgerSeededAt`) instead of overwriting it back to `InpLedgerBack` 120 s later, and fast-retried failed startup calendar exports after 15 s instead of 120 s.
+  - Stopped full `DrawPanel()` redraws on chart pan/zoom (`CHARTEVENT_CHART_CHANGE` checks `DrawSig()`), suppressed duplicate `OBJECT_DELETE` redraws during collapse, and updated `g_lastDrawSig` at the end of `DrawPanel()`.
+  - Aligned index alert-hours with `SmaEngulfScanner` (`InpIndexCashOnly = false` follows pairs' window when `InpAlertWindow` is on; `InpMondays = false` applies to indices too), ignored collapsed header clicks (no latched `ABOUT` popup on expand), and locked the `HIGH` pill when `InpMinImportance == SCP_NEWS_HIGH`.
+
 ### 1.21 (2026-12-17)
 - **Visual & UX polish:**
   - **Compact session grouping (default):** groups the 4 identical NY-session US indices into `US IDX` and the 2 identical oil rows into `OIL` (5 clean rows instead of 9, freeing 4 full rows for today's news). Click the pill to cycle **Compact → Open → Full**.
@@ -411,6 +418,13 @@ Versions match `#property version` in each `.mq5`.
 - Object prefix `FXV_`. Needs `Include/IndexSessions.mqh`.
 
 ## SmaEngulfScanner
+
+### 2.10 (2026-12-23)
+- **Global COIL push throttle & SES audit fixes (plus shared include hardening):**
+  - **COIL 4+ escalation fix:** decoupled global 45-min push throttle & 4+ escalation override from the 30-min per-currency cooldown so escalating clusters (e.g. 3 → 4+) actually fire and log immediately.
+  - **Suffixed broker support:** synced `SesCsm::InpSuffix` from `InpSymbolSuffix` in `InitLists()`.
+  - **Reliability & UI polish:** guarded `OnDeinit()` chart flag restoration with `g_origSaved` so failed `OnInit()` never wipes chart mouse/keyboard settings; included `:15` in `CloseSeconds()` (`<= CLOSE_SECONDS`) so deferred `:13`–`:14` signals don't expire; included Recent Alerts width in `textW` (no overlap with `OPEN ›`); suppressed raw object-name tooltips on `CreateRect()` / `CreateButton()`; ignored zebra row-background clicks (`part == "z"`); persisted `g_scroll = 0` on Eligible/All view toggle.
+  - **Shared SES includes:** guarded `DailyPivotHit` against `extreme <= 0.0`, added `EMPTY_VALUE` & handle-leak guards in `IndexMomentumCore`, added mid-open M1 history backfill detection in `IndexCashTrend`, and hardened `ChartTemplateCheck` colour repair against monochrome or inverted candle glitches.
 
 ### 2.08 (2026-12-23)
 - **Bug-fix pass across COIL alerts, Ledger CSV recovery, eligibility, and UI:**
