@@ -15,8 +15,8 @@
 //|  Design notes: docs/SmaEngulfScanner.md.                         |
 //+------------------------------------------------------------------+
 #property copyright   "Galib"
-#property version     "2.06"
-#define   SES_VERSION   "2.06"   // keep equal to #property version: the heartbeat tells Ledger which copy runs
+#property version     "2.07"
+#define   SES_VERSION   "2.07"   // keep equal to #property version: the heartbeat tells Ledger which copy runs
 #property description "The 28 FX pairs, the SGD pairs, gold, silver, the MXN pairs and IMM's indices on the timeframes you pick: pullbacks to the SMA 20, then an engulfing or outside bar"
 #property description "in the daily bias' direction (CandleSetups' rules), with StochDivergence's blue line at or below 20 (BUY) /"
 #property description "at or above 80 (SELL), and below / above 50 on the signal candle. Alerts on a new one, optionally"
@@ -2042,6 +2042,9 @@ void UpdateCoils()
             QueuePush(msg, nowSrv + 300);
          if(InpPrintToLog)
             Print("SmaEngulfScanner: ", msg);
+         string csvPairs = names[s];
+         StringReplace(csvPairs, ", ", "|");
+         LogCoil(ccys[cIdx], side, cnt[s], csvPairs);
         }
      }
    for(int i = 0; i < g_coilN - 1; i++)
@@ -3331,6 +3334,26 @@ void AlertLogged(const string id,const datetime sent)
    g_alertsToday++;
    if(InpLedgerLink)
       WriteStatus();
+  }
+
+// Append a COIL 3+ event to Common\Files\LOG_DIR\<trade server>_coils.csv for Ledger.
+void LogCoil(const string ccy, const int side, const int count, const string pairs)
+  {
+   string name = LOG_DIR + "\\" + LogServer() + "_coils.csv";
+   int h = FileOpen(name, FILE_READ | FILE_WRITE | FILE_BIN | FILE_COMMON | FILE_SHARE_READ);
+   if(h == INVALID_HANDLE)
+      return;
+   ulong sz = FileSize(h);
+   string payload = (sz == 0 ? "coil_utc,ccy,side,count,pairs\r\n" : "")
+                    + StringFormat("%s,%s,%s,%d,%s\r\n", IsoTime(TimeGMT()), ccy, side > 0 ? "+" : "-", count, pairs);
+   uchar bytes[];
+   int len = StringToCharArray(payload, bytes, 0, WHOLE_ARRAY, CP_ACP) - 1;
+   if(len > 0 && (sz == 0 || FileSeek(h, 0, SEEK_END)))
+     {
+      FileWriteArray(h, bytes, 0, len);
+      FileFlush(h);
+     }
+   FileClose(h);
   }
 
 //+------------------------------------------------------------------+
