@@ -332,7 +332,7 @@ bool SchPnDraw(const int chartWIn, const string cdTxt, const color cdClr, const 
 
    string sig = StringFormat("%d|%d|%d|%d|%d|%s|%d|", xLeft, y0, cardW, cardH, g_pnCollapsed ? 1 : 0, cdTxt, (int)cdClr);
    for(int i = 0; i < nRows; i++)
-      sig += g_pnKTxt[i] + "=" + g_pnVTxt[i] + ":" + IntegerToString((int)g_pnVClr[i]) + "|";
+      sig += g_pnKTxt[i] + "=" + g_pnVTxt[i] + ":" + IntegerToString((int)g_pnVClr[i]) + ":" + g_pnVTip[i] + "|";
 
    if(!force && sig == g_pnLastSig && xLeft == g_pnLastXLeft && y0 == g_pnLastY0 &&
       cardW == g_pnLastCardW && cardH == g_pnLastCardH)
@@ -392,6 +392,14 @@ bool SchPnDraw(const int chartWIn, const string cdTxt, const color cdClr, const 
   }
 
 //+------------------------------------------------------------------+
+bool SchPnLayout(const int chartWIn = 0)
+  {
+   if(g_pnActiveMode == SCH_PANEL_NONE)
+      return(false);
+   return(SchPnDraw(chartWIn, SchCdText(), SchCdColor(), false));
+  }
+
+//+------------------------------------------------------------------+
 bool SchPnUpdate(const bool force = false, const int chartWIn = 0)
   {
    if(g_pnActiveMode == SCH_PANEL_NONE)
@@ -418,8 +426,10 @@ bool SchPnUpdate(const bool force = false, const int chartWIn = 0)
      {
       g_pnLastCdTxt = cdTxt;
       g_pnLastCdClr = cdClr;
-      ObjectSetInteger(0, "SCH_PN_CD", OBJPROP_TIMEFRAMES, OBJ_ALL_PERIODS);
-      ObjectSetInteger(0, "SCH_PN_CD", OBJPROP_COLOR, cdClr);
+      if(ObjectGetInteger(0, "SCH_PN_CD", OBJPROP_TIMEFRAMES) != OBJ_ALL_PERIODS)
+         ObjectSetInteger(0, "SCH_PN_CD", OBJPROP_TIMEFRAMES, OBJ_ALL_PERIODS);
+      if(ObjectGetInteger(0, "SCH_PN_CD", OBJPROP_COLOR) != cdClr)
+         ObjectSetInteger(0, "SCH_PN_CD", OBJPROP_COLOR, cdClr);
       if(ObjectGetString(0, "SCH_PN_CD", OBJPROP_TEXT) != cdTxt)
          ObjectSetString(0, "SCH_PN_CD", OBJPROP_TEXT, cdTxt);
       return(true);
@@ -552,7 +562,7 @@ bool SchPnUpdate(const bool force = false, const int chartWIn = 0)
          if(dist > 0.0 && _Point > 0.0)
            {
             bool isMetal = (g_pnBase == "XAU" || g_pnBase == "XAG");
-            bool isFx    = (!g_pnIsIndex && !isMetal && g_pnBase != "" && g_pnQuote != "");
+            bool isFx    = (!g_pnIsIndex && !isMetal && RN_IsForex(_Symbol));
             if(isFx)
               {
                double pip = (_Digits == 5 || _Digits == 3) ? (_Point * 10.0) : _Point;

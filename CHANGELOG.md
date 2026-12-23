@@ -4,6 +4,14 @@ Versions match `#property version` in each `.mq5`.
 
 ## SesChart
 
+### 2.01 (2026-12-23)
+- **Audit fixes & simplifications (`#121`, `#122`):**
+  - **Countdown idle throttle (`SesChartCountdown.mqh`):** keeps `00:00` warning color at `rem == 0` while gating the 1 Hz Y-poll bypass and `moved` check on `pollFast = (g_cdWarnSec > 0 && rem > 0 && rem <= g_cdWarnSec)` so weekends/stale feeds don't spin at 1 Hz.
+  - **Pivots, layout & dead GV cleanup (`SesChartPivots.mqh`, `SesChart.mq5`):** removes unused `SCH_QL_POS_X/Y_<ChartID>` GVs (in-memory only, single writer via `SchSyncQlAnchor()`), removes `SchPvDeinit()`, triggers immediate layout-only `SchPnLayout()` when `SchPvRight()`/`SchPvBottom()` changes, caches `g_pvLastRlPMin`/`PMax` inside `SchPvDrawRightLabels()`, anchors RN trendlines with `tRight = tLeft + PeriodSeconds(_Period)` (stops per-bar 40-object churn), formats saved round steps with `MathMax(6, _Digits)`, deduplicates CSV reads via `SchPvReadUserDistCsv()`, extracts `SchPvSyncQlState()`, and updates countdown + QuickLot anchor on new bar in `OnCalculate()`.
+  - **Panel & exotic FX pips (`SesChartPanel.mqh`):** uses `RN_IsForex(_Symbol)` for `SL` pip formatting on exotic FX pairs, includes `g_pnVTip[i]` in `SchPnDraw()`'s `sig`, diffs `OBJPROP_TIMEFRAMES`/`OBJPROP_COLOR` in the countdown fast path, and exposes `SchPnLayout()`.
+  - **QuickLot attach safety (`SesChartQuickLot.mqh`):** adds 2 s failure cooldown (`GetTickCount64()`) on `ChartSaveTemplate()`/`FileOpen()` errors and suppresses modal `Alert()` on `error 4101` (`PrintFormat` only); normalizes injected `<expert>` block EOL to template EOL; matches `NAME=SCH_` case-insensitively; strips `0x200B`/`0xFEFF` in `SchQlAttachedName()`.
+  - **Stop-line, Core & TemplateCheck (`SesChartStopLine.mqh`, `SesChartCore.mqh`, `ChartTemplateCheck.mqh`):** retries transient `iBarShift == -1` up to 5 times while history syncs (unless older than bar 12); sets `OBJPROP_TOOLTIP = "\n"` in `SchSetRect()` and deletes dead `SchShowObj()`/`SchSetText()`; adds header guard and chart-ID dedup to `ChartTemplateCheck.mqh`.
+
 ### 2.00 (2026-12-23)
 - **Clean native rebuild on `1.32` (zero `CCanvas`, zero burst timer, zero `7702`/`7703` card restack, zero Zen/hotkey traps):**
   - **Simple, rock-solid native MT5 UI (`SesChartCore`, `SesChartPivots`, `SesChartPanel`):** pure `OBJ_RECTANGLE_LABEL` / `OBJ_LABEL` / `OBJ_BUTTON` / `OBJ_EDIT` created in strict back-to-front order with single `EventSetTimer(1)`, exact `QuickLot Panel 2.00` dark-slate palette parity, `SchS()` cached DPI scaling, and compact cards (`~180×60 px` top-left, `~170×70 px` top-right @ 100% DPI).

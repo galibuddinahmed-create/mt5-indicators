@@ -170,14 +170,6 @@ void SchHideObj(const string name)
   }
 
 //+------------------------------------------------------------------+
-void SchShowObj(const string name, const int tfMask = OBJ_ALL_PERIODS)
-  {
-   if(ObjectFind(0, name) >= 0 &&
-      ObjectGetInteger(0, name, OBJPROP_TIMEFRAMES) != tfMask)
-      ObjectSetInteger(0, name, OBJPROP_TIMEFRAMES, tfMask);
-  }
-
-//+------------------------------------------------------------------+
 //| Diffed pooled rectangle label                                    |
 //+------------------------------------------------------------------+
 bool SchSetRect(const string name, const ENUM_BASE_CORNER corner,
@@ -197,6 +189,7 @@ bool SchSetRect(const string name, const ENUM_BASE_CORNER corner,
       ObjectSetInteger(0, name, OBJPROP_ZORDER,      0);
       ObjectSetInteger(0, name, OBJPROP_CORNER,      corner);
       ObjectSetInteger(0, name, OBJPROP_TIMEFRAMES,  OBJ_ALL_PERIODS);
+      ObjectSetString(0,  name, OBJPROP_TOOLTIP,     "\n");
       created = true;
      }
    else if(ObjectGetInteger(0, name, OBJPROP_TIMEFRAMES) != OBJ_ALL_PERIODS)
@@ -388,53 +381,6 @@ bool SchSetTrend(const string name, const datetime t1, const double p1,
       if(ObjectGetString(0, name, OBJPROP_TOOLTIP) != tip)
          ObjectSetString(0, name, OBJPROP_TOOLTIP, tip);
      }
-   return(true);
-  }
-
-//+------------------------------------------------------------------+
-//| Diffed pooled chart-anchored text (BACK=true so never over cards)|
-//+------------------------------------------------------------------+
-bool SchSetText(const string name, const datetime t, const double price,
-                const string text, const color clr, const int fontSize = 8,
-                const ENUM_ANCHOR_POINT anchor = ANCHOR_LEFT_LOWER,
-                const string font = "Consolas", const bool back = true)
-  {
-   bool created = false;
-   if(ObjectFind(0, name) < 0)
-     {
-      if(!ObjectCreate(0, name, OBJ_TEXT, 0, t, price))
-         return(false);
-      ObjectSetInteger(0, name, OBJPROP_BACK,       back);
-      ObjectSetInteger(0, name, OBJPROP_SELECTABLE, false);
-      ObjectSetInteger(0, name, OBJPROP_SELECTED,   false);
-      ObjectSetInteger(0, name, OBJPROP_HIDDEN,     true);
-      ObjectSetString(0,  name, OBJPROP_TOOLTIP,    "\n");
-      ObjectSetInteger(0, name, OBJPROP_TIMEFRAMES, OBJ_ALL_PERIODS);
-      ObjectSetInteger(0, name, OBJPROP_ANCHOR,     anchor);
-      ObjectSetInteger(0, name, OBJPROP_FONTSIZE,   fontSize);
-      ObjectSetString(0,  name, OBJPROP_FONT,       font);
-      created = true;
-     }
-   else
-     {
-      if((datetime)ObjectGetInteger(0, name, OBJPROP_TIME, 0) != t ||
-         MathAbs(ObjectGetDouble(0, name, OBJPROP_PRICE, 0) - price) > _Point * 0.05)
-         ObjectMove(0, name, 0, t, price);
-      if(ObjectGetInteger(0, name, OBJPROP_BACK) != back)
-         ObjectSetInteger(0, name, OBJPROP_BACK, back);
-      if(ObjectGetInteger(0, name, OBJPROP_TIMEFRAMES) != OBJ_ALL_PERIODS)
-         ObjectSetInteger(0, name, OBJPROP_TIMEFRAMES, OBJ_ALL_PERIODS);
-      if(ObjectGetInteger(0, name, OBJPROP_ANCHOR) != anchor)
-         ObjectSetInteger(0, name, OBJPROP_ANCHOR, anchor);
-      if(ObjectGetInteger(0, name, OBJPROP_FONTSIZE) != fontSize)
-         ObjectSetInteger(0, name, OBJPROP_FONTSIZE, fontSize);
-      if(ObjectGetString(0, name, OBJPROP_FONT) != font)
-         ObjectSetString(0, name, OBJPROP_FONT, font);
-     }
-   if(created || ObjectGetInteger(0, name, OBJPROP_COLOR) != clr)
-      ObjectSetInteger(0, name, OBJPROP_COLOR, clr);
-   if(created || ObjectGetString(0, name, OBJPROP_TEXT) != text)
-      ObjectSetString(0, name, OBJPROP_TEXT, text);
    return(true);
   }
 

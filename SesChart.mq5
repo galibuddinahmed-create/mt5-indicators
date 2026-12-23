@@ -10,7 +10,7 @@
 //|  Display-only: zero signal math, zero alerts, zero CSV writes.   |
 //+------------------------------------------------------------------+
 #property copyright   "Galib"
-#property version     "2.00"
+#property version     "2.01"
 #property description "Clean native SES chart overlay: compact CSM/FMM/IMM & QuickLot cards + live countdown + Daily Pivots + Round Numbers + 2-bar AlertStopLine."
 #property indicator_chart_window
 #property indicator_plots 0
@@ -161,7 +161,6 @@ void OnDeinit(const int reason)
   {
    EventKillTimer();
    SchPnDeinit(reason);
-   SchPvDeinit(reason);
    SchDeleteAll();
   }
 
@@ -174,9 +173,12 @@ void OnTimer()
 
    bool slChg = SchSlUpdate(curBar0);
    if(slChg)                                                   dirty = true;
+   int prevPvR = SchPvRight(), prevPvB = SchPvBottom();
    if(SchPvUpdate(false, curBar0, curD1, g_chartW, g_chartH))  dirty = true;
    if(SchCdUpdate(curBar0, g_chartW, g_chartH, false))         dirty = true;
+   bool pvGeomChg = (SchPvRight() != prevPvR || SchPvBottom() != prevPvB);
    if(SchPnUpdate(slChg, g_chartW))                            dirty = true;
+   else if(pvGeomChg && SchPnLayout(g_chartW))                 dirty = true;
    if(dirty)                                                   SchSyncQlAnchor();
    if(SchApplyScaleFix())                                      dirty = true;
 
@@ -210,7 +212,12 @@ int OnCalculate(const int rates_total,
    datetime curD1 = iTime(_Symbol, PERIOD_D1, 0);
    bool dirty = false;
    if(SchSlUpdate(bar0))                                   dirty = true;
+   int prevPvR = SchPvRight(), prevPvB = SchPvBottom();
    if(SchPvUpdate(false, bar0, curD1, g_chartW, g_chartH)) dirty = true;
+   if(SchCdUpdate(bar0, g_chartW, g_chartH, false))        dirty = true;
+   if((SchPvRight() != prevPvR || SchPvBottom() != prevPvB) && SchPnLayout(g_chartW))
+      dirty = true;
+   if(dirty)                                               SchSyncQlAnchor();
    if(SchApplyScaleFix())                                  dirty = true;
    if(dirty)
       ChartRedraw(0);
@@ -234,7 +241,10 @@ void OnChartEvent(const int id,
                       ? iTime(_Symbol, _Period, 0) : g_lastBar0;
    bool dirty = false;
    if(SchPnOnEvent(id, sparam, g_chartW))                        dirty = true;
+   int prevPvR = SchPvRight(), prevPvB = SchPvBottom();
    if(SchPvOnEvent(id, sparam, curBar0, g_chartW, g_chartH))     dirty = true;
+   if((SchPvRight() != prevPvR || SchPvBottom() != prevPvB) && SchPnLayout(g_chartW))
+      dirty = true;
    if(dirty)                                                     SchSyncQlAnchor();
    if(id == CHARTEVENT_CHART_CHANGE && SchCdUpdate(curBar0, g_chartW, g_chartH, false))
       dirty = true;

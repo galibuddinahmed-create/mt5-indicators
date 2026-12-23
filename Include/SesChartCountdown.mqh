@@ -132,8 +132,9 @@ bool SchCdUpdate(const datetime barOpenIn = 0, const int chartWIn = 0, const int
                       MathAbs(pMin - g_cdLastPMin) > _Point * 0.5 ||
                       MathAbs(pMax - g_cdLastPMax) > _Point * 0.5);
 
-   // Outside warning window, skip iClose + ChartTimePriceToXY on idle ticks
-   if(!force && !inWarn && !textDirty && !viewChg && g_cdObjShown)
+   // Outside active warning window (rem > 0), skip iClose + ChartTimePriceToXY on idle ticks
+   bool pollFast = (g_cdWarnSec > 0 && rem > 0 && rem <= g_cdWarnSec);
+   if(!force && !pollFast && !textDirty && !viewChg && g_cdObjShown)
       return(false);
 
    g_cdLastPollBar  = barOpen;
@@ -167,8 +168,8 @@ bool SchCdUpdate(const datetime barOpenIn = 0, const int chartWIn = 0, const int
    if(y < 14)              y = 14;
    if(y > chartH - lh - 6) y = chartH - lh - 6;
 
-   bool moved = (inWarn ? (x != g_cdLastX || y != g_cdLastY)
-                        : (x != g_cdLastX || MathAbs(y - g_cdLastY) >= 2));
+   bool moved = (pollFast ? (x != g_cdLastX || y != g_cdLastY)
+                          : (x != g_cdLastX || MathAbs(y - g_cdLastY) >= 2));
    if(!force && !textDirty && !moved && g_cdObjShown)
       return(false);
 

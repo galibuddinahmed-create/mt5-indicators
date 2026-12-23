@@ -16,6 +16,9 @@
 //|   Use: TCK_Add(chart, templatePath) after ChartApplyTemplate on a |
 //|   chart from ChartOpen; TCK_Check() from OnTimer. Names: TCK_.    |
 //+------------------------------------------------------------------+
+#ifndef __CHART_TEMPLATE_CHECK_MQH__
+#define __CHART_TEMPLATE_CHECK_MQH__
+
 #define TCK_DELAY_FIRST_MS 1200  // ms after opening before fast in-place colour check
 #define TCK_DELAY_MS       3000  // ms after repair/retry before re-checking
 #define TCK_RETRIES        1     // times the template is applied again (only if no QuickLot EA)
@@ -33,6 +36,16 @@ int   g_tckTries[];
 void TCK_Add(const long chart, const string tpl)
   {
    int n = ArraySize(g_tckChart);
+   for(int i = 0; i < n; i++)
+     {
+      if(g_tckChart[i] == chart)
+        {
+         g_tckTpl[i]   = tpl;
+         g_tckDue[i]   = GetTickCount64() + TCK_DELAY_FIRST_MS;
+         g_tckTries[i] = 0;
+         return;
+        }
+     }
    ArrayResize(g_tckChart, n + 1);
    ArrayResize(g_tckTpl, n + 1);
    ArrayResize(g_tckDue, n + 1);
@@ -132,4 +145,5 @@ void TCK_Check()
       TCK_Remove(i);
      }
   }
+#endif // __CHART_TEMPLATE_CHECK_MQH__
 //+------------------------------------------------------------------+

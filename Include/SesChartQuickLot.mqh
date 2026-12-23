@@ -14,8 +14,9 @@
 #define SCH_QL_EVENT_ID 7701
 #define SCH_QL_GV       "SCH_QL_STATE_"
 
-bool     g_qlReloading = false;
-datetime g_qlReloadAt  = 0;
+bool     g_qlReloading           = false;
+datetime g_qlReloadAt            = 0;
+ulong    g_qlFailCooldownUntilMs = 0;
 
 //+------------------------------------------------------------------+
 string SchQlGvName()
@@ -83,7 +84,7 @@ string SchQlAttachedName()
       ushort ch = StringGetCharacter(ea, i);
       if(ch == 0)
          break;
-      if(ch > 32 && ch != 0xFEFF)
+      if(ch > 32 && ch != 0xFEFF && ch != 0x200B)
         {
          clean += ShortToString(ch);
          lastSpace = false;
@@ -181,7 +182,8 @@ bool SchQlBuildPatchedTemplate(const string src, const string expertBlock,
             string trimmed = raw;
             StringTrimLeft(trimmed);
             StringTrimRight(trimmed);
-            if(StringFind(trimmed, "name=SCH_") == 0 || StringFind(trimmed, "NAME=SCH_") == 0)
+            StringToUpper(trimmed);
+            if(StringFind(trimmed, "NAME=SCH_") == 0)
                objIsSch = true;
            }
          if(c0 == '<' || c0 == ' ' || c0 == '\t')
@@ -277,8 +279,11 @@ bool SchQlBuildPatchedTemplate(const string src, const string expertBlock,
       return(false);
 
    // Pre-size final buffer and assemble strictly in O(N) via StringAdd
+   string block = expertBlock;
+   if(eol != "\r\n")
+      StringReplace(block, "\r\n", eol);
    int eolLen   = StringLen(eol);
-   int totalLen = StringLen(expertBlock) + eolLen * outN + 16;
+   int totalLen = StringLen(block) + eolLen * outN + 16;
    for(int i = 0; i < outN; i++)
       totalLen += StringLen(out[i]);
 
@@ -288,7 +293,7 @@ bool SchQlBuildPatchedTemplate(const string src, const string expertBlock,
       if(i > 0)
          StringAdd(outText, eol);
       if(i == closeIdx)
-         StringAdd(outText, expertBlock);
+         StringAdd(outText, block);
       StringAdd(outText, out[i]);
      }
    return(true);
@@ -301,6 +306,8 @@ bool SchQlBuildPatchedTemplate(const string src, const string expertBlock,
 bool SchQlAttach(const int panelX, const int panelY)
   {
    if(SchQlIsReloading())
+      return(false);
+   if(g_qlFailCooldownUntilMs > 0 && GetTickCount64() < g_qlFailCooldownUntilMs)
       return(false);
 
    string curEa = SchQlAttachedName();
@@ -322,8 +329,10 @@ bool SchQlAttach(const int panelX, const int panelY)
    if(!ChartSaveTemplate(0, saveRel))
      {
       int err = GetLastError();
+      g_qlFailCooldownUntilMs = GetTickCount64() + 2000;
       PrintFormat("SesChart: failed to save chart template for QuickLot (error %d)", err);
-      Alert("SesChart: could not save chart template to load QuickLot (error ", err, ").");
+      if(err != 4101)
+         Alert("SesChart: could not save chart template to load QuickLot (error ", err, ").");
       return(false);
      }
 
@@ -341,6 +350,7 @@ bool SchQlAttach(const int panelX, const int panelY)
    if(hr == INVALID_HANDLE)
      {
       int err = GetLastError();
+      g_qlFailCooldownUntilMs = GetTickCount64() + 2000;
       SchQlCleanupTemp();
       PrintFormat("SesChart: failed to open saved template %s (error %d)", fileName, err);
       return(false);
@@ -423,6 +433,7 @@ bool SchQlAttach(const int panelX, const int panelY)
    if(hw == INVALID_HANDLE)
      {
       int err = GetLastError();
+      g_qlFailCooldownUntilMs = GetTickCount64() + 2000;
       SchQlCleanupTemp();
       PrintFormat("SesChart: failed to write template %s (error %d)", fileName, err);
       return(false);
@@ -471,11 +482,13 @@ bool SchQlAttach(const int panelX, const int panelY)
       g_qlReloading = false;
       g_qlReloadAt  = 0;
       int err = GetLastError();
+      g_qlFailCooldownUntilMs = GetTickCount64() + 2000;
       SchQlCleanupTemp();
       PrintFormat("SesChart: ChartApplyTemplate failed for QuickLot (error %d)", err);
       Alert("SesChart: could not attach QuickLot Panel (error ", err, "). Check Experts tab.");
       return(false);
      }
+   g_qlFailCooldownUntilMs = 0;
    return(true);
   }
 

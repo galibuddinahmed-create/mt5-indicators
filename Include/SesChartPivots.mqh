@@ -126,33 +126,10 @@ int SchPvRight()  { return(g_pvCardRight);  }
 int SchPvBottom() { return(g_pvCardBottom); }
 
 //+------------------------------------------------------------------+
-string SchPvQlPosXName() { return("SCH_QL_POS_X_" + IntegerToString(ChartID())); }
-string SchPvQlPosYName() { return("SCH_QL_POS_Y_" + IntegerToString(ChartID())); }
-
-//+------------------------------------------------------------------+
 void SchPvSetQlAnchor(const int x, const int y)
   {
    g_pvQlX = MathMax(0, x);
    g_pvQlY = MathMax(0, y);
-   if(g_pvShowQl)
-     {
-      GlobalVariableTemp(SchPvQlPosXName());
-      GlobalVariableSet(SchPvQlPosXName(), (double)g_pvQlX);
-      GlobalVariableTemp(SchPvQlPosYName());
-      GlobalVariableSet(SchPvQlPosYName(), (double)g_pvQlY);
-     }
-  }
-
-//+------------------------------------------------------------------+
-void SchPvDeinit(const int reason)
-  {
-   if(reason == REASON_REMOVE || reason == REASON_CLOSE || reason == REASON_PROGRAM)
-     {
-      string gx = SchPvQlPosXName();
-      string gy = SchPvQlPosYName();
-      if(GlobalVariableCheck(gx)) GlobalVariableDel(gx);
-      if(GlobalVariableCheck(gy)) GlobalVariableDel(gy);
-     }
   }
 
 //+------------------------------------------------------------------+
@@ -230,36 +207,56 @@ void SchPvInit(const ENUM_SCH_PIVOT_MODE mode, const ENUM_SCH_PIVOT_VIEW view,
   }
 
 //+------------------------------------------------------------------+
-void SchPvLoadUserDist()
+int SchPvReadUserDistCsv(string &keys[], double &vals[])
   {
-   g_pvUserDist = 0.0;
+   ArrayResize(keys, 0);
+   ArrayResize(vals, 0);
    if(!FileIsExist(SCH_PV_DIST_FILE, FILE_COMMON))
-      return;
+      return(0);
    int h = FileOpen(SCH_PV_DIST_FILE, FILE_READ | FILE_CSV | FILE_ANSI | FILE_COMMON | FILE_SHARE_READ | FILE_SHARE_WRITE, ',');
    if(h == INVALID_HANDLE)
-      return;
-   string myKey = _Symbol;
-   StringToUpper(myKey);
+      return(0);
+   int n = 0;
    while(!FileIsEnding(h))
      {
-      string sym  = FileReadString(h);
-      string dist = FileIsLineEnding(h) ? "" : FileReadString(h);
+      string sym = FileReadString(h);
+      string ds  = FileIsLineEnding(h) ? "" : FileReadString(h);
       while(!FileIsLineEnding(h) && !FileIsEnding(h))
          FileReadString(h);
       StringTrimLeft(sym);
       StringTrimRight(sym);
-      double v = StringToDouble(dist);
+      double v = StringToDouble(ds);
       if(sym == "" || v <= 0.0)
          continue;
-      string k = sym;
+      ArrayResize(keys, n + 1, 32);
+      ArrayResize(vals, n + 1, 32);
+      keys[n] = sym;
+      vals[n] = v;
+      n++;
+     }
+   FileClose(h);
+   return(n);
+  }
+
+//+------------------------------------------------------------------+
+void SchPvLoadUserDist()
+  {
+   g_pvUserDist = 0.0;
+   string keys[];
+   double vals[];
+   int n = SchPvReadUserDistCsv(keys, vals);
+   string myKey = _Symbol;
+   StringToUpper(myKey);
+   for(int i = 0; i < n; i++)
+     {
+      string k = keys[i];
       StringToUpper(k);
       if(k == myKey)
         {
-         g_pvUserDist = v;
+         g_pvUserDist = vals[i];
          break;
         }
      }
-   FileClose(h);
   }
 
 //+------------------------------------------------------------------+
@@ -267,33 +264,7 @@ bool SchPvSaveUserDist(const double dist)
   {
    string keys[];
    double vals[];
-   int n = 0;
-
-   if(FileIsExist(SCH_PV_DIST_FILE, FILE_COMMON))
-     {
-      int h = FileOpen(SCH_PV_DIST_FILE, FILE_READ | FILE_CSV | FILE_ANSI | FILE_COMMON | FILE_SHARE_READ | FILE_SHARE_WRITE, ',');
-      if(h != INVALID_HANDLE)
-        {
-         while(!FileIsEnding(h))
-           {
-            string sym = FileReadString(h);
-            string ds  = FileIsLineEnding(h) ? "" : FileReadString(h);
-            while(!FileIsLineEnding(h) && !FileIsEnding(h))
-               FileReadString(h);
-            StringTrimLeft(sym);
-            StringTrimRight(sym);
-            double v = StringToDouble(ds);
-            if(sym == "" || v <= 0.0)
-               continue;
-            ArrayResize(keys, n + 1, 32);
-            ArrayResize(vals, n + 1, 32);
-            keys[n] = sym;
-            vals[n] = v;
-            n++;
-           }
-         FileClose(h);
-        }
-     }
+   int n = SchPvReadUserDistCsv(keys, vals);
 
    string myKey = _Symbol;
    StringToUpper(myKey);
@@ -322,11 +293,12 @@ bool SchPvSaveUserDist(const double dist)
    int hw = FileOpen(tmpFile, FILE_WRITE | FILE_CSV | FILE_ANSI | FILE_COMMON, ',');
    if(hw == INVALID_HANDLE)
       return(false);
+   int prec = MathMax(6, _Digits);
    FileWrite(hw, "symbol", "distance between round lines");
    for(int i = 0; i < n; i++)
      {
       if(vals[i] > 0.0)
-         FileWrite(hw, keys[i], DoubleToString(vals[i], 6));
+         FileWrite(hw, keys[i], DoubleToString(vals[i], prec));
      }
    ResetLastError();
    FileFlush(hw);
@@ -518,7 +490,6 @@ void SchPvDrawTopLeftUI(const bool syncRoundBox = false)
    int cardH = (yCur - y0) + padY;
    g_pvCardRight  = x0 + cardW;
    g_pvCardBottom = y0 + cardH;
-   SchPvSetQlAnchor(x0, y0 + cardH + SchS(5));
 
    // Strict back-to-front creation order: BG -> accent -> labels -> buttons/edit
    SchSetRect("SCH_PV_BG",  CORNER_LEFT_UPPER, x0, y0, cardW, cardH, SCH_CLR_BG, SCH_CLR_CARD_BD, 1);
@@ -675,7 +646,7 @@ bool SchPvDrawRoundNumbers(const bool force, const datetime curD1 = 0)
    if(bars <= 0)
       return(false);
    datetime tLeft  = iTime(_Symbol, _Period, MathMin(bars - 1, 200));
-   datetime tRight = iTime(_Symbol, _Period, 0) + (datetime)(PeriodSeconds(_Period) * 4);
+   datetime tRight = tLeft + (datetime)PeriodSeconds(_Period);
    if(tLeft <= 0)
       return(false);
 
@@ -866,9 +837,65 @@ bool SchPvDrawRightLabels(const datetime curBar, const int chartW, const int cha
    for(int i = slot; i < g_pvRlCreated; i++)
       SchHideObj("SCH_PV_RL_" + IntegerToString(i));
    bool changed = (slot != g_pvRlShown || rlSig != g_pvLastRlSig);
-   g_pvRlShown   = slot;
-   g_pvLastRlSig = rlSig;
+   g_pvRlShown    = slot;
+   g_pvLastRlSig  = rlSig;
+   g_pvLastRlPMin = pMin;
+   g_pvLastRlPMax = pMax;
    return(changed);
+  }
+
+//+------------------------------------------------------------------+
+bool SchPvSyncQlState(const bool verifyEa, const bool checkFallbackNow)
+  {
+   if(!g_pvShowQl)
+      return(false);
+   datetime nowLoc = TimeLocal();
+   ulong    nowMs  = GetTickCount64();
+   int      curSt  = SchQlState();
+   if(curSt >= 0 && verifyEa && nowLoc - g_pvQlEaVerifyAt >= 5)
+     {
+      // Periodically verify EA wasn't removed leaving an orphaned GV
+      g_pvQlEaVerifyAt = nowLoc;
+      if(!SchQlIsAttached())
+        {
+         GlobalVariableDel(SchQlGvName());
+         curSt = -1;
+        }
+     }
+   if(curSt >= 0)
+     {
+      if(g_pvQlPendingTarget >= 0)
+        {
+         if(curSt == g_pvQlPendingTarget)
+            g_pvQlPendingTarget = -1;
+         else if(nowMs < g_pvQlPendingUntilMs)
+            curSt = g_pvQlPendingTarget; // Hold optimistic state until EA acknowledges
+         else
+            g_pvQlPendingTarget = -1;
+        }
+      bool curQl = (curSt == 1);
+      if(curSt != g_pvQlState || curQl != g_pvQlOn)
+        {
+         g_pvQlState     = curSt;
+         g_pvQlOn        = curQl;
+         g_pvQlCheckedAt = nowLoc;
+         return(true);
+        }
+      return(false);
+     }
+   if(checkFallbackNow || g_pvQlState >= 0 || nowLoc - g_pvQlCheckedAt >= 5)
+     {
+      g_pvQlCheckedAt     = nowLoc;
+      g_pvQlPendingTarget = -1;
+      bool curQl = SchQlIsAttached();
+      if(g_pvQlState != -1 || curQl != g_pvQlOn)
+        {
+         g_pvQlState = -1;
+         g_pvQlOn    = curQl;
+         return(true);
+        }
+     }
+   return(false);
   }
 
 //+------------------------------------------------------------------+
@@ -996,57 +1023,8 @@ bool SchPvUpdate(const bool force = false, const datetime curBarIn = 0, const da
       if(dir != g_pvBiasDir)
          needUi = true;
      }
-   if(!needUi && g_pvShowQl)
-     {
-      datetime nowLoc = TimeLocal();
-      ulong nowMs = GetTickCount64();
-      int curSt = SchQlState();
-      if(curSt >= 0)
-        {
-         // Periodically verify EA wasn't removed leaving an orphaned GV
-         if(nowLoc - g_pvQlEaVerifyAt >= 5)
-           {
-            g_pvQlEaVerifyAt = nowLoc;
-            if(!SchQlIsAttached())
-              {
-               GlobalVariableDel(SchQlGvName());
-               curSt = -1;
-              }
-           }
-        }
-      if(curSt >= 0)
-        {
-         if(g_pvQlPendingTarget >= 0)
-           {
-            if(curSt == g_pvQlPendingTarget)
-               g_pvQlPendingTarget = -1;
-            else if(nowMs < g_pvQlPendingUntilMs)
-               curSt = g_pvQlPendingTarget; // Hold optimistic state until EA acknowledges
-            else
-               g_pvQlPendingTarget = -1;
-           }
-         bool curQl = (curSt == 1);
-         if(curSt != g_pvQlState || curQl != g_pvQlOn)
-           {
-            g_pvQlState     = curSt;
-            g_pvQlOn        = curQl;
-            g_pvQlCheckedAt = nowLoc;
-            needUi          = true;
-           }
-        }
-      else if(force || g_pvQlState >= 0 || nowLoc - g_pvQlCheckedAt >= 5)
-        {
-         g_pvQlCheckedAt     = nowLoc;
-         g_pvQlPendingTarget = -1;
-         bool curQl = SchQlIsAttached();
-         if(g_pvQlState != -1 || curQl != g_pvQlOn)
-           {
-            g_pvQlState = -1;
-            g_pvQlOn    = curQl;
-            needUi      = true;
-           }
-        }
-     }
+   if(!needUi && SchPvSyncQlState(true, force))
+      needUi = true;
 
    if(needUi)
      {
@@ -1152,27 +1130,10 @@ bool SchPvOnEvent(const int id, const string &sparam, const datetime curBar = 0,
          if(SchPvDrawRightLabels(cbNow, cwNow, chNow))
             chg = true;
         }
-      if(g_pvShowQl)
+      if(SchPvSyncQlState(false, true))
         {
-         int curSt = SchQlState();
-         if(curSt >= 0 && g_pvQlPendingTarget >= 0)
-           {
-            if(curSt == g_pvQlPendingTarget)
-               g_pvQlPendingTarget = -1;
-            else if(GetTickCount64() < g_pvQlPendingUntilMs)
-               curSt = g_pvQlPendingTarget;
-            else
-               g_pvQlPendingTarget = -1;
-           }
-         bool curQl = (curSt >= 0) ? (curSt == 1) : SchQlIsAttached();
-         g_pvQlCheckedAt = TimeLocal();
-         if(curSt != g_pvQlState || curQl != g_pvQlOn)
-           {
-            g_pvQlState = curSt;
-            g_pvQlOn    = curQl;
-            SchPvDrawTopLeftUI(false);
-            chg = true;
-           }
+         SchPvDrawTopLeftUI(false);
+         chg = true;
         }
       return(chg);
      }

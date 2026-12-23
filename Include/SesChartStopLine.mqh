@@ -31,6 +31,10 @@ double   g_slEntryRef   = 0.0;
 datetime g_slLastBar0   = 0;
 datetime g_slLastGvT    = 0;
 int      g_slLastGvD    = 0;
+datetime g_slMissGvT    = 0;
+int      g_slMissGvD    = 0;
+datetime g_slMissBar0   = 0;
+int      g_slMissCount  = 0;
 
 //+------------------------------------------------------------------+
 bool   SchSlActive() { return(g_slDrawnTime > 0 && g_slDrawnPrice > 0.0); }
@@ -62,6 +66,10 @@ void SchSlInit(const bool m5, const bool m6, const bool m10, const bool allTf,
    g_slLastBar0   = 0;
    g_slLastGvT    = 0;
    g_slLastGvD    = 0;
+   g_slMissGvT    = 0;
+   g_slMissGvD    = 0;
+   g_slMissBar0   = 0;
+   g_slMissCount  = 0;
   }
 
 //+------------------------------------------------------------------+
@@ -87,6 +95,10 @@ bool SchSlClear()
    g_slLastGvT    = 0;
    g_slLastGvD    = 0;
    g_slLastBar0   = 0;
+   g_slMissGvT    = 0;
+   g_slMissGvD    = 0;
+   g_slMissBar0   = 0;
+   g_slMissCount  = 0;
    return(wasActive);
   }
 
@@ -117,8 +129,43 @@ bool SchSlUpdate(const datetime curBar0In = 0)
    int totalBars = iBars(_Symbol, _Period);
    if(totalBars <= 0)
       return(false);
-   // Expire stale stop lines once the alert candle is older than 12 bars of the chart TF
-   if(idx < 0 || idx > 12 || idx + g_slLookback - 1 >= totalBars)
+   // Expire stale stop lines once the alert candle is older than 12 bars of the chart TF.
+   // On transient iBarShift == -1 while history may still be syncing, retry up to 5 times
+   // per (alertTime, alertDir, curBar0) unless alertTime is already older than bar 12.
+   if(idx < 0)
+     {
+      datetime b12 = (totalBars > 12) ? iTime(_Symbol, _Period, 12) : 0;
+      bool definitelyOld = (b12 > 0 && alertTime < b12);
+      if(!definitelyOld)
+        {
+         if(alertTime != g_slMissGvT || alertDir != g_slMissGvD || curBar0 != g_slMissBar0)
+           {
+            g_slMissGvT   = alertTime;
+            g_slMissGvD   = alertDir;
+            g_slMissBar0  = curBar0;
+            g_slMissCount = 1;
+           }
+         else
+            g_slMissCount++;
+        }
+      if(definitelyOld || g_slMissCount >= 5)
+        {
+         g_slLastGvT   = alertTime;
+         g_slLastGvD   = alertDir;
+         g_slLastBar0  = curBar0;
+         g_slMissCount = 0;
+        }
+      bool chg = (g_slDrawnTime != 0);
+      if(chg)
+         SchHideObj(SCH_SL_OBJ);
+      g_slDrawnTime  = 0;
+      g_slDrawnDir   = 0;
+      g_slDrawnPrice = 0.0;
+      g_slEntryRef   = 0.0;
+      return(chg);
+     }
+   g_slMissCount = 0;
+   if(idx > 12 || idx + g_slLookback - 1 >= totalBars)
      {
       g_slLastGvT  = alertTime;
       g_slLastGvD  = alertDir;
