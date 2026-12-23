@@ -89,19 +89,29 @@ bool SchCdUpdate()
    int x = 0, y = 0;
    if(barOpen <= 0 || price <= 0.0 || !ChartTimePriceToXY(0, 0, barOpen, price, x, y))
      {
+      bool wasVisible = (ObjectFind(0, SCH_CD_OBJ) >= 0 &&
+                         ObjectGetInteger(0, SCH_CD_OBJ, OBJPROP_TIMEFRAMES) != OBJ_NO_PERIODS);
       SchHideObj(SCH_CD_OBJ);
-      return(dirty);
+      g_cdLastX = -9999;
+      g_cdLastY = -9999;
+      return(dirty || wasVisible);
      }
+
+   double cw = 7.0;
+   int    lh = 14;
+   SchMeasureFont(g_cdFontSz, cw, lh);
+   int txtW = (int)MathCeil(StringLen(g_cdText) * cw) + 12;
 
    x += g_cdOffset;
    int chartW = (int)ChartGetInteger(0, CHART_WIDTH_IN_PIXELS, 0);
    int chartH = (int)ChartGetInteger(0, CHART_HEIGHT_IN_PIXELS, 0);
-   if(x > chartW - 65) x = chartW - 65;
-   if(x < 10)          x = 10;
-   if(y < 14)          y = 14;
-   if(y > chartH - 18) y = chartH - 18;
+   if(x > chartW - txtW) x = chartW - txtW;
+   if(x < 10)            x = 10;
+   if(y < 14)            y = 14;
+   if(y > chartH - 18)   y = chartH - 18;
 
-   if(!dirty && x == g_cdLastX && y == g_cdLastY && ObjectFind(0, SCH_CD_OBJ) >= 0)
+   if(!dirty && x == g_cdLastX && y == g_cdLastY && ObjectFind(0, SCH_CD_OBJ) >= 0 &&
+      ObjectGetInteger(0, SCH_CD_OBJ, OBJPROP_TIMEFRAMES) != OBJ_NO_PERIODS)
       return(false);
 
    g_cdLastX = x;

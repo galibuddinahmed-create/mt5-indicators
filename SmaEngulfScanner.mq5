@@ -15,8 +15,8 @@
 //|  Design notes: docs/SmaEngulfScanner.md.                         |
 //+------------------------------------------------------------------+
 #property copyright   "Galib"
-#property version     "2.07"
-#define   SES_VERSION   "2.07"   // keep equal to #property version: the heartbeat tells Ledger which copy runs
+#property version     "2.08"
+#define   SES_VERSION   "2.08"   // keep equal to #property version: the heartbeat tells Ledger which copy runs
 #property description "The 28 FX pairs, the SGD pairs, gold, silver, the MXN pairs and IMM's indices on the timeframes you pick: pullbacks to the SMA 20, then an engulfing or outside bar"
 #property description "in the daily bias' direction (CandleSetups' rules), with StochDivergence's blue line at or below 20 (BUY) /"
 #property description "at or above 80 (SELL), and below / above 50 on the signal candle. Alerts on a new one, optionally"
@@ -614,7 +614,10 @@ int             g_thumbY       = 0;
 int             g_slotRow[];             // visible row slot -> index in g_rows (-1 for dividers/messages)
 string          g_used[];                // object names in the current layout
 bool            g_hover        = false;
-long            g_origMouseScroll, g_origKeyboard, g_origMouseMove, g_origWheel;
+struct QueuedCoil { string name,line; };
+QueuedCoil      g_coilCsv[];
+bool            g_coilCsvWarned = false;
+long            g_origMouseScroll, g_origKeyboard, g_origMouseMove, g_origWheel, g_origObjDelete;
 bool            g_viewEligible = true;   // 1.62: true = Eligible/Active view, false = All
 DispItem        g_disp[];                // 1.62: ordered display items for the grid
 int             g_dispN        = 0;
@@ -735,6 +738,7 @@ int OnInit()
    g_origKeyboard    = ChartGetInteger(0, CHART_KEYBOARD_CONTROL);
    g_origMouseMove   = ChartGetInteger(0, CHART_EVENT_MOUSE_MOVE);
    g_origWheel       = ChartGetInteger(0, CHART_EVENT_MOUSE_WHEEL);
+   g_origObjDelete   = ChartGetInteger(0, CHART_EVENT_OBJECT_DELETE);
    ChartSetInteger(0, CHART_EVENT_MOUSE_MOVE, true);
    ChartSetInteger(0, CHART_EVENT_MOUSE_WHEEL, true);
    ChartSetInteger(0, CHART_EVENT_OBJECT_DELETE, true);
@@ -761,11 +765,14 @@ void OnDeinit(const int reason)
   {
    EventKillTimer();
    FlushAlertLog();
+   FlushCoilLog();
    if(ArraySize(g_csv)>0) PrintFormat("SES: %d CSV alerts awaiting retry on shutdown",ArraySize(g_csv));
+   if(ArraySize(g_coilCsv)>0) PrintFormat("SES: %d COIL CSV events awaiting retry on shutdown",ArraySize(g_coilCsv));
    ChartSetInteger(0, CHART_MOUSE_SCROLL, g_origMouseScroll);
    ChartSetInteger(0, CHART_KEYBOARD_CONTROL, g_origKeyboard);
    ChartSetInteger(0, CHART_EVENT_MOUSE_MOVE, g_origMouseMove);
    ChartSetInteger(0, CHART_EVENT_MOUSE_WHEEL, g_origWheel);
+   ChartSetInteger(0, CHART_EVENT_OBJECT_DELETE, g_origObjDelete);
    if(reason == REASON_REMOVE)
      {
       GlobalVariableDel(ScrollGv());
@@ -804,6 +811,7 @@ void OnTimer()
    // each minute, when candles close, otherwise every InpRescanSeconds
    // (at most 5 s while history for some pairs is still downloading)
    FlushAlertLog();
+   FlushCoilLog();
    LinkTick();
    TCK_Check();                               // 1.57: charts opened from the grid
    int  normal  = MathMax(InpRescanSeconds, 2);
@@ -1560,7 +1568,7 @@ bool EligibleDir(const int p, const int dir)
       return(false);
    if(InpPivotStop && g_rows[p].extHit)
       return(false);
-   if(InpEmaFilter && g_rows[p].emaOk && g_rows[p].emaNow > 0.0 && g_rows[p].emaSide != dir)
+   if(InpEmaFilter && (!g_rows[p].emaOk || g_rows[p].emaNow <= 0.0 || g_rows[p].emaSide != dir))
       return(false);
    return(true);
   }
@@ -1975,6 +1983,8 @@ void UpdateCoils()
      {
       if(!g_rows[p].ok || g_rows[p].isIndex)
          continue;
+      if(InpAlertWindow && IsMxnRow(p) && !MxnStarted())
+         continue;
       string nm = g_rows[p].name;
       if(StringLen(nm) != 6)
          continue;
@@ -2031,10 +2041,15 @@ void UpdateCoils()
       g_coils[g_coilN].pairs = names[s];
       g_coilN++;
 
-      if(allowAlert && (!g_coilAlerted[s] || nowSrv - g_coilAlertAt[s] >= InpCoilCooldown))
+      string cgv = "SES_CL_" + ccys[cIdx] + (side > 0 ? "_P" : "_N");
+      datetime gvAt = GlobalVariableCheck(cgv) ? (datetime)GlobalVariableGet(cgv) : 0;
+      datetime lastAt = MathMax(g_coilAlertAt[s], gvAt);
+      bool cooled = (lastAt == 0 || nowSrv < lastAt || nowSrv - lastAt >= InpCoilCooldown);
+      if(allowAlert && cooled)
         {
          g_coilAlerted[s] = true;
          g_coilAlertAt[s] = nowSrv;
+         GlobalVariableSet(cgv, (double)nowSrv);
          string msg = StringFormat("COIL %s%s (%d): %s", ccys[cIdx], side > 0 ? "+" : "-", cnt[s], names[s]);
          if(InpAlerts)
             Alert("SMA engulf: ", msg);
@@ -3269,16 +3284,74 @@ bool CommitRow(const int h,const QueuedCsv &item,bool &added)
         }
      }
    if(found) return(true);
+   static string   s_badTailFile = "";
+   static ulong    s_badTailEnd  = 0;
+   static datetime s_badTailAt   = 0;
    string payload=(rowStart==0 ? header : "")+item.line;
    uchar bytes[];
    int length=StringToCharArray(payload,bytes,0,WHOLE_ARRAY,CP_ACP)-1;
    ulong partial=end-rowStart;
-   if(length<=0 || partial>=(ulong)length) return(false);
+   if(length<=0) return(false);
    if(partial>0)
      {
-      if(!FileSeek(h,(long)rowStart,SEEK_SET) ||
-         FileReadArray(h,chunk,0,(int)partial)!=(uint)partial) return(false);
-      for(int i=0;i<(int)partial;i++) if(chunk[i]!=bytes[i]) return(false);
+      bool prefixMatch=(partial<(ulong)length);
+      if(prefixMatch)
+        {
+         if(!FileSeek(h,(long)rowStart,SEEK_SET) ||
+            FileReadArray(h,chunk,0,(int)partial)!=(uint)partial) return(false);
+         for(int i=0;i<(int)partial;i++) if(chunk[i]!=bytes[i]) { prefixMatch=false; break; }
+        }
+      else
+        {
+         if(!FileSeek(h,(long)rowStart,SEEK_SET) ||
+            FileReadArray(h,chunk,0,(int)partial)!=(uint)partial) return(false);
+        }
+      if(!prefixMatch)
+        {
+         // Wait up to 60 s in case another queued receipt matches this partial tail.
+         for(int q=0;q<ArraySize(g_csv);q++)
+           {
+            if(g_csv[q].name!=item.name || g_csv[q].id==item.id) continue;
+            uchar qb[];
+            int ql=StringToCharArray(g_csv[q].line,qb,0,WHOLE_ARRAY,CP_ACP)-1;
+            if((ulong)ql>partial)
+              {
+               bool qm=true;
+               for(int i=0;i<(int)partial;i++) if(chunk[i]!=qb[i]) { qm=false; break; }
+               if(qm) return(false);
+              }
+           }
+         if(s_badTailFile!=item.name || s_badTailEnd!=end)
+           {
+            s_badTailFile=item.name;
+            s_badTailEnd=end;
+            s_badTailAt=TimeLocal();
+            return(false);
+           }
+         if(TimeLocal()-s_badTailAt<60) return(false);
+         uchar crlf[2]={13,10};
+         if(!FileSeek(h,0,SEEK_END) || (int)FileWriteArray(h,crlf,0,2)!=2) return(false);
+         PrintFormat("SES: closed orphaned partial line in %s to unblock alert log",item.name);
+         s_badTailFile="";
+         s_badTailEnd=0;
+         s_badTailAt=0;
+         payload=item.line;
+         length=StringToCharArray(payload,bytes,0,WHOLE_ARRAY,CP_ACP)-1;
+         if(length<=0) return(false);
+         partial=0;
+        }
+      else if(s_badTailFile==item.name)
+        {
+         s_badTailFile="";
+         s_badTailEnd=0;
+         s_badTailAt=0;
+        }
+     }
+   else if(s_badTailFile==item.name)
+     {
+      s_badTailFile="";
+      s_badTailEnd=0;
+      s_badTailAt=0;
      }
    int count=length-(int)partial;
    if((int)FileWriteArray(h,bytes,(int)partial,count)!=count) return(false);
@@ -3336,24 +3409,52 @@ void AlertLogged(const string id,const datetime sent)
       WriteStatus();
   }
 
-// Append a COIL 3+ event to Common\Files\LOG_DIR\<trade server>_coils.csv for Ledger.
+// Append a COIL 3+ event to Common\Files\LOG_DIR\<trade server>_coils.csv for Ledger, retrying on lock.
 void LogCoil(const string ccy, const int side, const int count, const string pairs)
   {
-   string name = LOG_DIR + "\\" + LogServer() + "_coils.csv";
-   int h = FileOpen(name, FILE_READ | FILE_WRITE | FILE_BIN | FILE_COMMON | FILE_SHARE_READ);
-   if(h == INVALID_HANDLE)
+   int n = ArraySize(g_coilCsv);
+   if(ArrayResize(g_coilCsv, n + 1) != n + 1)
       return;
-   ulong sz = FileSize(h);
-   string payload = (sz == 0 ? "coil_utc,ccy,side,count,pairs\r\n" : "")
-                    + StringFormat("%s,%s,%s,%d,%s\r\n", IsoTime(TimeGMT()), ccy, side > 0 ? "+" : "-", count, pairs);
-   uchar bytes[];
-   int len = StringToCharArray(payload, bytes, 0, WHOLE_ARRAY, CP_ACP) - 1;
-   if(len > 0 && (sz == 0 || FileSeek(h, 0, SEEK_END)))
+   g_coilCsv[n].name = LOG_DIR + "\\" + LogServer() + "_coils.csv";
+   g_coilCsv[n].line = StringFormat("%s,%s,%s,%d,%s\r\n", IsoTime(TimeGMT()), ccy, side > 0 ? "+" : "-", count, pairs);
+   FlushCoilLog();
+  }
+
+void FlushCoilLog()
+  {
+   for(int i = 0; i < ArraySize(g_coilCsv);)
      {
-      FileWriteArray(h, bytes, 0, len);
-      FileFlush(h);
+      int h = FileOpen(g_coilCsv[i].name, FILE_READ | FILE_WRITE | FILE_BIN | FILE_COMMON | FILE_SHARE_READ);
+      if(h == INVALID_HANDLE)
+        {
+         if(!g_coilCsvWarned)
+            PrintFormat("SES: retrying COIL CSV write (%s, error %d)", g_coilCsv[i].name, GetLastError());
+         g_coilCsvWarned = true;
+         i++;
+         continue;
+        }
+      ulong sz = FileSize(h);
+      string payload = (sz == 0 ? "coil_utc,ccy,side,count,pairs\r\n" : "") + g_coilCsv[i].line;
+      uchar bytes[];
+      int len = StringToCharArray(payload, bytes, 0, WHOLE_ARRAY, CP_ACP) - 1;
+      ResetLastError();
+      bool ok = (len > 0 && (sz == 0 || FileSeek(h, 0, SEEK_END)) && (int)FileWriteArray(h, bytes, 0, len) == len);
+      if(ok)
+         FileFlush(h);
+      int err = GetLastError();
+      FileClose(h);
+      if(!ok || err != 0)
+        {
+         if(!g_coilCsvWarned)
+            PrintFormat("SES: retrying COIL CSV write (%s, error %d)", g_coilCsv[i].name, err);
+         g_coilCsvWarned = true;
+         i++;
+         continue;
+        }
+      ArrayRemove(g_coilCsv, i, 1);
      }
-   FileClose(h);
+   if(ArraySize(g_coilCsv) == 0)
+      g_coilCsvWarned = false;
   }
 
 //+------------------------------------------------------------------+
@@ -3862,7 +3963,7 @@ void BuildDisplayList()
 
    if(ArraySize(grpIx) > 0)
      {
-      AddDispItem(DISP_SEP, -1, "INDICES & OIL  (C = TODAY \x00B7 F = IMM)");
+      AddDispItem(DISP_SEP, -1, "INDICES & OIL  (C = TODAY \x00B7 I = IMM)");
       for(int i = 0; i < ArraySize(grpIx); i++)
          AddDispItem(DISP_ROW, grpIx[i], "");
      }
@@ -4362,7 +4463,7 @@ void DrawPanel()
    else
       legendTip += "\x25B2 / \x25BC / \x2500: direction up / down / none. ";
    legendTip += "D: daily bias. C: CurrencyStrengthMatrix's list, built in"
-                + string(g_hasIndex ? "; on an index (after the pairs) C is IndexMomentumMatrix's TODAY and F its momentum" : "")
+                + string(g_hasIndex ? "; on an index (after the pairs) C is IndexMomentumMatrix's TODAY and I its momentum" : "")
                 + ". GAP: CSM spread (IMM VALUE on indices). Grey: not on the lists (no alert).";
    CreateLabelEx(PREFIX + "legend", x, y, legend, InpInfoColor, legendTip, g_fsS, FONT_NAME, ANCHOR_LEFT_UPPER, 2);
    y += g_lineH;
@@ -4836,7 +4937,7 @@ color TodayColor(const int p)
 string TodayTip(const int p)
   {
    return("IndexMomentumMatrix's TODAY (built in). " + ICT_Tip(g_rows[p].ct, g_rows[p].name, g_rows[p].sym)
-          + " A BUY needs UP, a SELL DOWN, with IMM's momentum (F) the same way.");
+          + " A BUY needs UP, a SELL DOWN, with IMM's momentum (I) the same way.");
   }
 
 //+------------------------------------------------------------------+

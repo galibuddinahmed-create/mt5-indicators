@@ -5,11 +5,11 @@
 //|   - Deferred first draw (candles paint immediately on chart open)|
 //|   - Unified top-right card: Auto CSM/FMM/IMM + live countdown    |
 //|   - Pooled Daily Pivots (Fib/Classic/Cam), Bias, Round Numbers   |
-//|   - Pooled 2-candle AlertStopLine (M5/M6/M10 SES alerts only)    |
+//|   - Pooled 2-candle AlertStopLine (all timeframes by default)    |
 //|  Display-only: zero signal math, zero alerts, zero CSV writes.   |
 //+------------------------------------------------------------------+
 #property copyright   "Galib"
-#property version     "1.06"
+#property version     "1.07"
 #property description "Unified fast SES chart overlay: Auto CSM/FMM/IMM panel + countdown + Daily Pivots + Round Numbers + 2-bar AlertStopLine."
 #property indicator_chart_window
 #property indicator_plots 0

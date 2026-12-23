@@ -1,7 +1,7 @@
 //+------------------------------------------------------------------+
 //|                                           SesChart/StopLine.mqh  |
 //|  Pooled 2-candle swing stop line on the latest SES alert candle  |
-//|  only (2-bar high on SELL, 2-bar low on BUY; M5/M6/M10 default). |
+//|  only (2-bar high on SELL, 2-bar low on BUY; all TFs default).   |
 //+------------------------------------------------------------------+
 #ifndef __SESCHART_STOPLINE_MQH__
 #define __SESCHART_STOPLINE_MQH__
@@ -15,7 +15,7 @@
 bool            g_slM5       = true;
 bool            g_slM6       = true;
 bool            g_slM10      = true;
-bool            g_slAllTf    = false;
+bool            g_slAllTf    = true;
 int             g_slLookback = 2;
 int             g_slBuffer   = 0;
 int             g_slSpan     = 1;
@@ -75,47 +75,38 @@ bool SchSlTfEnabled(const ENUM_TIMEFRAMES tf)
   }
 
 //+------------------------------------------------------------------+
+bool SchSlClear()
+  {
+   bool wasActive = (g_slDrawnTime != 0);
+   if(wasActive)
+      SchHideObj(SCH_SL_OBJ);
+   g_slDrawnTime  = 0;
+   g_slDrawnDir   = 0;
+   g_slDrawnPrice = 0.0;
+   g_slEntryRef   = 0.0;
+   g_slLastGvT    = 0;
+   g_slLastGvD    = 0;
+   g_slLastBar0   = 0;
+   return(wasActive);
+  }
+
+//+------------------------------------------------------------------+
 bool SchSlUpdate()
   {
    if(!SchSlTfEnabled(_Period))
-     {
-      if(g_slDrawnTime != 0)
-        {
-         SchHideObj(SCH_SL_OBJ);
-         g_slDrawnTime = 0;
-         return(true);
-        }
-      return(false);
-     }
+      return(SchSlClear());
 
    string key    = _Symbol + "_" + IntegerToString((int)_Period);
    string gvTime = SCH_GV_TIME + key;
    string gvDir  = SCH_GV_DIR  + key;
 
    if(!GlobalVariableCheck(gvTime) || !GlobalVariableCheck(gvDir))
-     {
-      if(g_slDrawnTime != 0)
-        {
-         SchHideObj(SCH_SL_OBJ);
-         g_slDrawnTime = 0;
-         return(true);
-        }
-      return(false);
-     }
+      return(SchSlClear());
 
    datetime alertTime = (datetime)GlobalVariableGet(gvTime);
    int      alertDir  = (int)MathRound(GlobalVariableGet(gvDir));
    if(alertTime <= 0 || (alertDir != 1 && alertDir != -1))
-     {
-      if(g_slDrawnTime != 0)
-        {
-         SchHideObj(SCH_SL_OBJ);
-         g_slDrawnTime  = 0;
-         g_slDrawnPrice = 0.0;
-         return(true);
-        }
-      return(false);
-     }
+      return(SchSlClear());
 
    // Fast idle skip: if neither the alert global nor the current chart bar changed, do zero bar lookups
    datetime curBar0 = iTime(_Symbol, _Period, 0);
@@ -130,14 +121,13 @@ bool SchSlUpdate()
    // Expire stale stop lines once the alert candle is older than 12 bars of the chart TF
    if(idx < 0 || idx > 12 || idx + g_slLookback - 1 >= totalBars)
      {
-      if(g_slDrawnTime != 0)
-        {
+      bool chg = (g_slDrawnTime != 0);
+      if(chg)
          SchHideObj(SCH_SL_OBJ);
-         g_slDrawnTime  = 0;
-         g_slDrawnPrice = 0.0;
-         return(true);
-        }
-      return(false);
+      g_slDrawnTime  = 0;
+      g_slDrawnPrice = 0.0;
+      g_slEntryRef   = 0.0;
+      return(chg);
      }
 
    double price = 0.0;

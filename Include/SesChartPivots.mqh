@@ -197,7 +197,8 @@ bool SchPvSaveUserDist(const double dist)
       n++;
      }
 
-   int hw = FileOpen(SCH_PV_DIST_FILE, FILE_WRITE | FILE_CSV | FILE_ANSI | FILE_COMMON, ',');
+   string tmpFile = SCH_PV_DIST_FILE + "." + IntegerToString(ChartID()) + ".tmp";
+   int hw = FileOpen(tmpFile, FILE_WRITE | FILE_CSV | FILE_ANSI | FILE_COMMON, ',');
    if(hw == INVALID_HANDLE)
       return(false);
    FileWrite(hw, "symbol", "distance between round lines");
@@ -206,7 +207,15 @@ bool SchPvSaveUserDist(const double dist)
       if(vals[i] > 0.0)
          FileWrite(hw, keys[i], DoubleToString(vals[i], 6));
      }
+   ResetLastError();
+   FileFlush(hw);
+   int err = GetLastError();
    FileClose(hw);
+   if(err != 0 || !FileMove(tmpFile, FILE_COMMON, SCH_PV_DIST_FILE, FILE_COMMON | FILE_REWRITE))
+     {
+      FileDelete(tmpFile, FILE_COMMON);
+      return(false);
+     }
    g_pvUserDist = dist;
    return(true);
   }
@@ -266,7 +275,7 @@ color SchPvColor(const int k)
   }
 
 //+------------------------------------------------------------------+
-void SchPvDrawTopLeftUI()
+void SchPvDrawTopLeftUI(const bool syncRoundBox = false)
   {
    bool hasBias  = (g_pvShowBias && g_pvTodayPP > 0.0);
    bool hasYest  = (hasBias && g_pvShowYest && g_pvYestH > 0.0);
@@ -382,6 +391,7 @@ void SchPvDrawTopLeftUI()
       SchSetLabel("SCH_PV_RN_CAP", CORNER_LEFT_UPPER, ANCHOR_LEFT_UPPER, ix, yRound + 3,
                   rnCap, SCH_CLR_MUTED, g_pvFontSize, "Consolas");
       string edName = "SCH_PV_RN_ED";
+      bool edCreated = false;
       if(ObjectFind(0, edName) < 0)
         {
          ObjectCreate(0, edName, OBJ_EDIT, 0, 0, 0);
@@ -395,13 +405,18 @@ void SchPvDrawTopLeftUI()
          ObjectSetInteger(0, edName, OBJPROP_SELECTABLE,   false);
          ObjectSetInteger(0, edName, OBJPROP_HIDDEN,       true);
          ObjectSetInteger(0, edName, OBJPROP_ZORDER,       10);
+         edCreated = true;
         }
       ObjectSetInteger(0, edName, OBJPROP_TIMEFRAMES, OBJ_ALL_PERIODS);
       ObjectSetInteger(0, edName, OBJPROP_XDISTANCE,  ix + rnCapW + 6);
       ObjectSetInteger(0, edName, OBJPROP_YDISTANCE,  yRound);
       ObjectSetInteger(0, edName, OBJPROP_XSIZE,      rnEdW);
       ObjectSetInteger(0, edName, OBJPROP_YSIZE,      btnH);
-      if(ObjectGetString(0, edName, OBJPROP_TEXT) != rnFmt)
+      ObjectSetString(0,  edName, OBJPROP_TOOLTIP,
+                      g_pvRoundDist > 0.0
+                      ? "Overridden by input InpRoundDist (set InpRoundDist = 0 to edit here)"
+                      : "Distance between round-number lines (0 = auto)");
+      if((edCreated || syncRoundBox) && ObjectGetString(0, edName, OBJPROP_TEXT) != rnFmt)
          ObjectSetString(0, edName, OBJPROP_TEXT, rnFmt);
      }
    else
@@ -455,9 +470,13 @@ bool SchPvDrawRoundNumbers(const bool force)
       hi = lo + SCH_PV_MAX_RN - 1;
      }
 
-   datetime tLeft  = iTime(_Symbol, _Period, MathMin(iBars(_Symbol, _Period) - 1, 200));
+   int bars = iBars(_Symbol, _Period);
+   if(bars <= 0)
+      return(false);
+   datetime tLeft  = iTime(_Symbol, _Period, MathMin(bars - 1, 200));
    datetime tRight = iTime(_Symbol, _Period, 0) + (datetime)(PeriodSeconds(_Period) * 4);
    if(tLeft <= 0) tLeft = iTime(_Symbol, _Period, 0);
+   if(tLeft <= 0) return(false);
 
    int slot = 0;
    for(long idx = lo; idx <= hi && slot < SCH_PV_MAX_RN; idx++)
@@ -529,7 +548,8 @@ bool SchPvUpdate(const bool force = false)
             g_pvTodayPP = lv[3];
 
          datetime t1 = d1[d].time;
-         datetime t2 = (d == 0) ? (curBar + (datetime)(PeriodSeconds(_Period) * 3)) : d1[d - 1].time;
+         datetime anchor = (curBar > 0) ? curBar : d1[0].time;
+         datetime t2 = (d == 0) ? (anchor + (datetime)(PeriodSeconds(_Period) * 3)) : d1[d - 1].time;
          bool ray    = (d == 0);
 
          for(int k = 0; k < 7; k++)
@@ -563,7 +583,8 @@ bool SchPvUpdate(const bool force = false)
       if(g_pvShowPdhPdl && g_pvYestH > 0.0 && g_pvYestL > 0.0)
         {
          datetime t1 = d1[0].time;
-         datetime t2 = curBar + (datetime)(PeriodSeconds(_Period) * 3);
+         datetime anchor = (curBar > 0) ? curBar : d1[0].time;
+         datetime t2 = anchor + (datetime)(PeriodSeconds(_Period) * 3);
          double pdhPx = NormalizeDouble(g_pvYestH, _Digits);
          double pdlPx = NormalizeDouble(g_pvYestL, _Digits);
          SchSetTrend("SCH_PV_PDH_L", t1, pdhPx, t2, pdhPx, g_pvPdhPdlClr, STYLE_DASHDOT, 1, true);
@@ -590,7 +611,7 @@ bool SchPvUpdate(const bool force = false)
         }
 
       g_pvLastBar = curBar;
-      SchPvDrawTopLeftUI();
+      SchPvDrawTopLeftUI(force);
       dirty = true;
      }
    else if(curBar != g_pvLastBar && curBar > 0)
@@ -651,6 +672,12 @@ bool SchPvOnEvent(const int id, const string &sparam)
      }
    if(id == CHARTEVENT_OBJECT_ENDEDIT && sparam == "SCH_PV_RN_ED")
      {
+      if(g_pvRoundDist > 0.0)
+        {
+         Print("SesChart: InpRoundDist override is active; set InpRoundDist = 0 to save a custom round step.");
+         SchPvDrawTopLeftUI(true);
+         return(true);
+        }
       string txt = ObjectGetString(0, "SCH_PV_RN_ED", OBJPROP_TEXT);
       StringTrimLeft(txt);
       StringTrimRight(txt);
@@ -658,7 +685,7 @@ bool SchPvOnEvent(const int id, const string &sparam)
       if(v >= 0.0)
         {
          SchPvSaveUserDist(v);
-         SchPvDrawTopLeftUI();
+         SchPvDrawTopLeftUI(true);
          SchPvDrawRoundNumbers(true);
          return(true);
         }

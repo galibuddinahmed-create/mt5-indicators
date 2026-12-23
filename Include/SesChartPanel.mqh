@@ -26,10 +26,10 @@ const int                 InpATRPeriod     = 14;
 const int                 InpSmoothPeriod  = 3;
 const int                 InpADXPeriod     = 14;
 const int                 InpADXSlope      = 3;
-const double              InpADXTrend      = 25.0;
-const int                 InpExtEMA        = 20;
-const double              InpStretchEarly  = 1.5;
-const double              InpStretchMax    = 3.0;
+const double              InpADXTrend      = 23.0;
+const int                 InpExtEMA        = 50;
+const double              InpStretchEarly  = 3.0;
+const double              InpStretchMax    = 5.5;
 const double              InpMinValue      = 0.5;
 const double              InpPrimaryWeight = 0.65;
 const int                 InpRangeMinutes  = 30;
@@ -246,8 +246,8 @@ bool SchPnUpdate(const bool force = false)
    int hdTxtW = (int)MathCeil((StringLen(hd) + 1) * cw);
    int cdTxtW = (int)MathCeil((MathMax(StringLen(cdTxt), 5) + 1) * cw);
 
-   // Fast path: only countdown text changed
-   if(!needBody && ObjectFind(0, "SCH_PN_CD") >= 0)
+   // Fast path: only countdown text changed (keep full layout if length changed so width adjusts)
+   if(!needBody && StringLen(cdTxt) == StringLen(g_pnLastCdTxt) && ObjectFind(0, "SCH_PN_CD") >= 0)
      {
       g_pnLastCdTxt = cdTxt;
       g_pnLastCdClr = cdClr;
@@ -303,7 +303,10 @@ bool SchPnUpdate(const bool force = false)
 
             color pClr = SCH_CLR_MUTED;
             kTxt[2] = "Pivot";
-            vTxt[2] = SchPnPivotText(dir >= 0 ? 1 : -1, pClr);
+            if(dir == 0)
+               vTxt[2] = "neutral (flat)";
+            else
+               vTxt[2] = SchPnPivotText(dir, pClr);
             vClr[2] = pClr;
             nRows = 3;
            }
@@ -333,13 +336,18 @@ bool SchPnUpdate(const bool force = false)
 
             color pClr = SCH_CLR_MUTED;
             kTxt[2] = "Pivot";
-            vTxt[2] = SchPnPivotText(dir >= 0 ? 1 : -1, pClr);
+            if(dir == 0)
+               vTxt[2] = "neutral (flat)";
+            else
+               vTxt[2] = SchPnPivotText(dir, pClr);
             vClr[2] = pClr;
             nRows = 3;
 
             if(g_pnActiveMode == SCH_PANEL_INDEX && g_pnSess.hasSess)
               {
                g_now = TimeTradeServer();
+               UpdateServerOffset();
+               UpdateSession(g_pnSess, _Symbol);
                ICT_Update(g_pnIct, _Symbol, g_pnSess);
                kTxt[3] = "Today";
                vTxt[3] = ICT_Text(g_pnIct);

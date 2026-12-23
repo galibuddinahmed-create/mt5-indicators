@@ -4,6 +4,14 @@ Versions match `#property version` in each `.mq5`.
 
 ## SesChart
 
+### 1.07 (2026-12-23)
+- **Bug-fix pass across all `SesChart` modules:**
+  - **Index/oil `Today` row fixed (`SesChartPanel.mqh`):** calls `UpdateServerOffset()` and `UpdateSession(g_pnSess, _Symbol)` before `ICT_Update(...)` so `Today` shows live opening-range + VWAP status instead of always `—`.
+  - **Flat pivot status fixed (`SesChartPanel.mqh`):** when score/spread is `FLAT` (`dir == 0`), the Pivot row displays `neutral (flat)` instead of falsely reporting `R1–R3`.
+  - **Countdown label visibility & width fixes (`SesChartCountdown.mqh`, `SesChartPanel.mqh`):** resets cached `(x, y)` and forces redraw when hiding `SCH_CD_OBJ` so it always reappears; clamps to measured text width so `HH:MM:SS` never clips off the right edge; skips the panel countdown fast path when text length changes so header width resizes immediately.
+  - **Pivot & round-number safety (`SesChartPivots.mqh`):** writes `DailyPivots_RoundLines.csv` atomically via temp file + `FileMove`; guards `curBar <= 0` / `iBars <= 0` on initial load; warns instead of silently ignoring edits when `InpRoundDist > 0`; avoids overwriting `SCH_PV_RN_ED` mid-edit on PP cross.
+  - **Stop-line cache cleanup & IMM constants (`SesChartStopLine.mqh`, `SesChartPanel.mqh`, `SesChart.mq5`):** `SchSlClear()` resets all cached stop-line state when cleared; aligned unused IMM move-state constants (`23.0 / 50 / 3.0 / 5.5`) and stale comments noting `InpSlAllTf = true` default.
+
 ### 1.06 (2026-12-21)
 - **Yesterday's High (`PDH`) & Low (`PDL`) chart lines:** `SesChart` now draws yesterday's daily high and low as lavender dash-dot horizontal rays across today's session with right-side `PDH <price>` and `PDL <price>` labels (`InpShowPdhPdl = true`, `InpPdhPdlColor = C'215,150,255'`). Uses the D1 bar already loaded for Daily Pivots (zero extra overhead) and appears automatically on all charts opened from SES.
 
@@ -292,6 +300,13 @@ Versions match `#property version` in each `.mq5`.
 - Object prefix `FXV_`. Needs `Include/IndexSessions.mqh`.
 
 ## SmaEngulfScanner
+
+### 2.08 (2026-12-23)
+- **Bug-fix pass across COIL alerts, Ledger CSV recovery, eligibility, and UI:**
+  - **COIL 3+ reliability (`UpdateCoils`, `LogCoil`, `FlushCoilLog`):** persists the 30-min COIL cooldown in terminal global variables (`SES_CL_<CCY>_<P|N>`) so timeframe switches/recompiles don't re-alert or duplicate CSV rows; retries locked `<server>_coils.csv` writes every timer tick instead of silently dropping events; excludes `USDMXN` / `EURMXN` before MXN alert hours.
+  - **Alert CSV deadlock guard (`CommitRow`):** if an orphaned partial trailing line belongs to no queued receipt and persists for 60 s, appends `\r\n` with a log warning so subsequent alerts are never permanently blocked.
+  - **Stricter `EligibleDir`:** when `InpEmaFilter` is on, requires `emaOk` and `emaNow > 0.0` before counting a symbol as eligible.
+  - **UI & cleanup:** updated remaining `F` references for the `IMM` column to `I` (section separator, legend tooltip, `TodayTip`); saves and restores `CHART_EVENT_OBJECT_DELETE` in `OnInit` / `OnDeinit`.
 
 ### 2.04 (2026-12-21)
 - **Editable minimum room to yesterday's high / low (`InpPdhMinRoomR`, default `1.5` R):**
