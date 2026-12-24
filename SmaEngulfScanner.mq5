@@ -15,8 +15,8 @@
 //|  Design notes: docs/SmaEngulfScanner.md.                         |
 //+------------------------------------------------------------------+
 #property copyright   "Galib"
-#property version     "2.11"
-#define   SES_VERSION   "2.11"   // keep equal to #property version: the heartbeat tells Ledger which copy runs
+#property version     "2.12"
+#define   SES_VERSION   "2.12"   // keep equal to #property version: the heartbeat tells Ledger which copy runs
 #property description "The 28 FX pairs, the SGD pairs, gold, silver, the MXN pairs and IMM's indices on the timeframes you pick: pullbacks to the SMA 20, then an engulfing or outside bar"
 #property description "in the daily bias' direction (CandleSetups' rules), with StochDivergence's blue line at or below 20 (BUY) /"
 #property description "at or above 80 (SELL), and below / above 50 on the signal candle. Alerts on a new one, optionally"
@@ -160,16 +160,6 @@ input double InpTrendR2Min    = 0.30;      // Minimum R^2 in trade direction (0.
 //--- Trend quality filter
 input bool   InpMaxTriggerFilter  = true;   // Skip oversized trigger candles (chasing a giant spike)
 input double InpMaxTriggerAtr     = 1.50;   // Maximum trigger candle range, in ATR(14)
-
-enum ENUM_PDH_FILTER
-  {
-   PDH_OFF         = 0,  // Off
-   PDH_BLOCK_1R    = 1,  // Skip if not enough room to yesterday's high / low
-   PDH_BEYOND_ONLY = 2   // Only beyond yesterday's high (BUY) / low (SELL)
-  };
-// renamed from InpPdhFilter in 2.05 so existing charts switch from saved PDH_BEYOND_ONLY (2) to PDH_BLOCK_1R (1)
-input ENUM_PDH_FILTER InpPdhMode     = PDH_BLOCK_1R; // Yesterday high / low filter (2.05)
-input double          InpPdhMinRoomR = 1.5;          // Minimum room to yesterday's high / low, in R (2.04)
 
 input group "Scanning & alerts"
 const int   InpRescanSeconds   = 5;        // Rescan every N seconds
@@ -2447,8 +2437,6 @@ void EvalCell(const PairRow &pr, const ENUM_TIMEFRAMES tf, const MqlRates &r[], 
          dir = 0;                            // choppy / sideways price action (1.58)
       if(dir != 0 && !TriggerSizeOk(r, atr, i, rngX))
          dir = 0;                            // oversized trigger candle (1.59)
-      if(dir != 0 && !PrevDayHlOk(r, pdh, pdl, i, dir))
-         dir = 0;                            // inside yesterday's high/low (2.02)
       if(dir != 0)
         {
          c.state   = CELL_SIGNAL;
@@ -2479,7 +2467,6 @@ void EvalCell(const PairRow &pr, const ENUM_TIMEFRAMES tf, const MqlRates &r[], 
    if(c.trend != 0 && !(InpPivotStop && pr.extHit)
       && EmaSideOk(pr, r[n - 1].time + PeriodSeconds(tf), r[n - 1].close, c.trend, emaNow)
       && TrendR2Ok(r, n - 1, c.trend, r2Now)
-      && PrevDayHlOk(r, pdh, pdl, n - 1, c.trend)
       && StochReached(sto, n - 1, c.trend, InpStochBars, stoNow))
       for(int s = 0; s < InpTouchBars; s++)
          if(Touched(r, sma, atr, n - 1 - s, c.trend))
@@ -2703,9 +2690,8 @@ bool TriggerSizeOk(const MqlRates &r[], const double &atr[], const int i, double
   }
 
 //+------------------------------------------------------------------+
-//| Yesterday's high/low filter (2.02):                               |
-//|   PDH_BEYOND_ONLY: BUY must close > yesterday high, SELL < low.   |
-//|   PDH_BLOCK_1R   : block only if < 1R room to yesterday H/L.      |
+//| Room to yesterday's high/low in 1-bar trigger-wick R (alert-log  |
+//| telemetry only since 2.12; no longer blocks signals or touches). |
 //+------------------------------------------------------------------+
 double PdhRoomR(const MqlRates &r[], const double &pdh[], const double &pdl[], const int i, const int dir, bool &ok)
   {
@@ -2715,29 +2701,12 @@ double PdhRoomR(const MqlRates &r[], const double &pdh[], const double &pdl[], c
    double lvl = (dir > 0) ? pdh[i] : pdl[i];
    if(lvl <= 0.0)
       return(0.0);
-   double stop = (dir > 0) ? ((i > 0) ? MathMin(r[i].low, r[i - 1].low) : r[i].low)
-                           : ((i > 0) ? MathMax(r[i].high, r[i - 1].high) : r[i].high);
+   double stop = (dir > 0) ? r[i].low : r[i].high;
    double risk = dir * (r[i].close - stop);
    if(risk <= 0.0)
       return(0.0);
    ok = true;
    return(dir * (lvl - r[i].close) / risk);
-  }
-
-bool PrevDayHlOk(const MqlRates &r[], const double &pdh[], const double &pdl[], const int i, const int dir)
-  {
-   if(InpPdhMode == PDH_OFF || dir == 0)
-      return(true);
-   double lvl = (dir > 0) ? pdh[i] : pdl[i];
-   if(lvl <= 0.0)
-      return(true);
-   if(InpPdhMode == PDH_BEYOND_ONLY)
-      return(dir > 0 ? r[i].close > lvl : r[i].close < lvl);
-   bool hasRoom = false;
-   double roomR = PdhRoomR(r, pdh, pdl, i, dir, hasRoom);
-   if(!hasRoom)
-      return(true);
-   return(roomR < 0.0 || roomR >= InpPdhMinRoomR - 1e-9);
   }
 
 //+------------------------------------------------------------------+
