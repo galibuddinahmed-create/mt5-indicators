@@ -10,8 +10,8 @@
 //|  Display-only: zero signal math, zero alerts, zero CSV writes.   |
 //+------------------------------------------------------------------+
 #property copyright   "Galib"
-#property version     "2.02"
-#property description "Clean native SES chart overlay: compact CSM/FMM/IMM & QuickLot cards + live countdown + Daily Pivots + Round Numbers + 2-bar AlertStopLine."
+#property version     "2.03"
+#property description "Clean native SES chart overlay: compact CSM/FMM/IMM & QuickLot cards + live countdown + Daily Pivots + Round Numbers + trigger-wick AlertStopLine."
 #property indicator_chart_window
 #property indicator_plots 0
 
@@ -53,17 +53,17 @@ input bool                InpShowCloseBtn    = true;              // Show Close 
 input bool                InpShowQuickLotBtn = true;              // Show QuickLot EA button
 input bool                InpScaleFix        = true;              // Auto-enable Scale Fix (free vertical dragging)
 
-//--- Alert Stop Line (2-candle swing stop on SES alert candle only)
+//--- Alert Stop Line (trigger candle wick stop on SES alert candle only)
 input group "=== Alert Stop Line ==="
 input bool                InpSlM5          = true;                // Show on M5
 input bool                InpSlM6          = true;                // Show on M6
 input bool                InpSlM10         = true;                // Show on M10
 input bool                InpSlAllTf       = true;                // Show on all timeframes
-input int                 InpSlLookback    = 2;                   // Candles in swing stop (2 = alert + prev)
+input int                 InpSlBars        = 1;                   // Candles in stop (1 = trigger candle wick)
 input int                 InpSlBufferPts   = 0;                   // Extra buffer in points (0 = exact wick)
 input int                 InpSlBarsSpan    = 2;                   // Line width in bars across alert candle
-input color               InpSlSellColor   = C'240,84,84';        // SELL stop line color (2-bar high)
-input color               InpSlBuyColor    = C'86,156,255';       // BUY stop line color (2-bar low)
+input color               InpSlSellColor   = C'240,84,84';        // SELL stop line color (trigger high)
+input color               InpSlBuyColor    = C'86,156,255';       // BUY stop line color (trigger low)
 
 bool     g_booted       = false;
 bool     g_scaleFixDone = false;
@@ -130,7 +130,7 @@ int OnInit()
 
    SchCdInit(InpCdNextToBar, InpCdOffset, InpCdWarnSec, 10, clrSilver, SCH_CLR_BEAR);
    SchSlInit(InpSlM5, InpSlM6, InpSlM10, InpSlAllTf,
-             InpSlLookback, InpSlBufferPts, InpSlBarsSpan,
+             InpSlBars, InpSlBufferPts, InpSlBarsSpan,
              InpSlSellColor, InpSlBuyColor, STYLE_SOLID, 2);
    SchPvInit(InpPivotMode, InpPivotView, InpPivotDays, InpShowLevel3,
              InpShowLabels, InpShowPrices, InpShowBias, InpShowYesterday,

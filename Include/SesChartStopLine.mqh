@@ -1,7 +1,7 @@
 //+------------------------------------------------------------------+
 //|                                           SesChart/StopLine.mqh  |
-//|  Pooled 2-candle swing stop line on the latest SES alert candle  |
-//|  only (2-bar high on SELL, 2-bar low on BUY; all TFs default).   |
+//|  Pooled trigger-candle wick stop line on the latest SES alert    |
+//|  candle only (trigger high on SELL, trigger low on BUY; all TFs).|
 //+------------------------------------------------------------------+
 #ifndef __SESCHART_STOPLINE_MQH__
 #define __SESCHART_STOPLINE_MQH__
@@ -16,7 +16,7 @@ bool            g_slM5       = true;
 bool            g_slM6       = true;
 bool            g_slM10      = true;
 bool            g_slAllTf    = true;
-int             g_slLookback = 2;
+int             g_slLookback = 1;
 int             g_slBuffer   = 0;
 int             g_slSpan     = 2;
 color           g_slSellClr  = SCH_CLR_BEAR;
@@ -206,9 +206,10 @@ bool SchSlUpdate(const datetime curBar0In = 0)
       return(false);
 
    datetime endTm = alertTime + (datetime)(PeriodSeconds(_Period) * g_slSpan);
-   string   tip   = StringFormat("SES %d-bar %s stop: %s",
-                                 g_slLookback, alertDir < 0 ? "SELL" : "BUY",
-                                 DoubleToString(price, _Digits));
+   string   side  = (alertDir < 0) ? "SELL" : "BUY";
+   string   tip   = (g_slLookback == 1)
+                    ? StringFormat("SES trigger %s stop: %s", side, DoubleToString(price, _Digits))
+                    : StringFormat("SES %d-bar %s stop: %s", g_slLookback, side, DoubleToString(price, _Digits));
 
    SchSetTrend(SCH_SL_OBJ, alertTime, price, endTm, price,
                alertDir < 0 ? g_slSellClr : g_slBuyClr,
