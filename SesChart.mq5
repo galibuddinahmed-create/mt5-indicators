@@ -5,12 +5,12 @@
 //|   - Unified top-right card: Auto CSM/FMM/IMM + live countdown    |
 //|   - Compact native top-left card + muted 1-click x close         |
 //|   - QuickLot 2.00 instant standby (7701) + anchor GVs            |
-//|   - 2-point Y-interpolated right-edge pivot/PDH/PDL/RN labels    |
+//|   - 2-point Y-interpolated right-edge pivot/RN labels            |
 //|   - Pure native MT5 objects: zero CCanvas, zero burst timer      |
 //|  Display-only: zero signal math, zero alerts, zero CSV writes.   |
 //+------------------------------------------------------------------+
 #property copyright   "Galib"
-#property version     "2.03"
+#property version     "2.04"
 #property description "Clean native SES chart overlay: compact CSM/FMM/IMM & QuickLot cards + live countdown + Daily Pivots + Round Numbers + trigger-wick AlertStopLine."
 #property indicator_chart_window
 #property indicator_plots 0
@@ -42,9 +42,7 @@ input bool                InpShowLevel3    = true;                // Show R3 / S
 input bool                InpShowLabels    = true;                // Show pivot level labels
 input bool                InpShowPrices    = true;                // Include prices on pivot labels
 input bool                InpShowBias      = true;                // Show daily bias (top-left)
-input bool                InpShowYesterday = true;                // Show yesterday C (or H/L/C when PDH/PDL off)
-input bool                InpShowPdhPdl    = true;                // Draw yesterday's high (PDH) & low (PDL) lines
-input color               InpPdhPdlColor   = C'215,150,255';      // PDH / PDL line & label color
+input bool                InpShowYesterday = true;                // Show yesterday H / L / C
 input bool                InpShowRound     = true;                // Show round numbers (00 / 50)
 input bool                InpShowHalf      = true;                // Include 50 levels
 input double              InpRoundDist     = 0.0;                 // Override round step (0 = saved / auto)
@@ -136,7 +134,7 @@ int OnInit()
              InpShowLabels, InpShowPrices, InpShowBias, InpShowYesterday,
              8, clrGold, SCH_CLR_BEAR, SCH_CLR_BULL,
              InpShowRound, InpShowHalf, InpRoundDist, InpShowRoundBox, InpShowCloseBtn,
-             InpShowPdhPdl, InpPdhPdlColor, InpShowQuickLotBtn, InpPanelY);
+             InpShowQuickLotBtn, InpPanelY);
    SchPnInit(InpPanelMode, InpPanelX, InpPanelY, InpPanelFont, InpMinSpread, g_chartW);
 
    // Immediate UI paint (countdown BEFORE panel so header never flashes --:--)

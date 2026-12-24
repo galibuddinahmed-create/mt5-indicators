@@ -1,7 +1,7 @@
 //+------------------------------------------------------------------+
 //|                                             SesChart/Pivots.mqh  |
-//|  Pooled Daily Pivots (Fib / Classic / Cam), PDH/PDL, Round       |
-//|  Numbers (00/50) with cached RN_Step, collision-free right-edge |
+//|  Pooled Daily Pivots (Fib / Classic / Cam), Round Numbers        |
+//|  (00/50) with cached RN_Step, collision-free right-edge          |
 //|  priority labels, compact top-left card matching QuickLot width, |
 //|  Close chart button, and QuickLot EA loader button.              |
 //+------------------------------------------------------------------+
@@ -48,8 +48,6 @@ bool                g_pvShowLabels  = true;
 bool                g_pvShowPrices  = true;
 bool                g_pvShowBias    = true;
 bool                g_pvShowYest    = true;
-bool                g_pvShowPdhPdl  = true;
-color               g_pvPdhPdlClr   = C'215,150,255';
 int                 g_pvFontSize    = 8;
 int                 g_pvY0          = 18;
 color               g_pvPPClr       = clrGold;
@@ -139,7 +137,6 @@ void SchPvInit(const ENUM_SCH_PIVOT_MODE mode, const ENUM_SCH_PIVOT_VIEW view,
                const int fontSz, const color ppClr, const color rClr,
                const color sClr, const bool showRound, const bool showHalf,
                const double rnDist, const bool showRnBox, const bool showClose,
-               const bool showPdhPdl = true, const color pdhPdlClr = C'215,150,255',
                const bool showQl = true, const int topY = 18)
   {
    g_pvMode        = mode;
@@ -150,8 +147,6 @@ void SchPvInit(const ENUM_SCH_PIVOT_MODE mode, const ENUM_SCH_PIVOT_VIEW view,
    g_pvShowPrices  = showPx;
    g_pvShowBias    = showBias;
    g_pvShowYest    = showYest;
-   g_pvShowPdhPdl  = showPdhPdl;
-   g_pvPdhPdlClr   = pdhPdlClr;
    g_pvFontSize    = fontSz;
    g_pvY0          = topY;
    g_pvPPClr       = ppClr;
@@ -383,7 +378,7 @@ color SchPvColor(const int k)
 //+------------------------------------------------------------------+
 //| Compact native top-left card (~180x60 px @ 100% DPI):            |
 //|   Row 1: BULL · PP                         [×] (1-click muted)   |
-//|   Row 2: C <px> (when PDH/PDL on) / H L C                        |
+//|   Row 2: H <h>  L <l>  C <c>                                     |
 //|   Row 3: RN: [0.00500]                     [QuickLot]            |
 //+------------------------------------------------------------------+
 void SchPvDrawTopLeftUI(const bool syncRoundBox = false)
@@ -442,15 +437,10 @@ void SchPvDrawTopLeftUI(const bool syncRoundBox = false)
 
    string yTxt = "";
    if(hasYest)
-     {
-      if(g_pvShowPdhPdl)
-         yTxt = "C " + DoubleToString(g_pvYestC, _Digits);
-      else
-         yTxt = StringFormat("H %s  L %s  C %s",
-                             DoubleToString(g_pvYestH, _Digits),
-                             DoubleToString(g_pvYestL, _Digits),
-                             DoubleToString(g_pvYestC, _Digits));
-     }
+      yTxt = StringFormat("H %s  L %s  C %s",
+                          DoubleToString(g_pvYestH, _Digits),
+                          DoubleToString(g_pvYestL, _Digits),
+                          DoubleToString(g_pvYestC, _Digits));
 
    string rnCap = "RN:";
    string rnFmt = "";
@@ -687,8 +677,8 @@ bool SchPvDrawRoundNumbers(const bool force, const datetime curD1 = 0)
   }
 
 //+------------------------------------------------------------------+
-//| Collision-free right-edge pixel labels for PP/R/S, PDH/PDL & RN. |
-//| Priority: PP > PDH/PDL > R1/S1 > R2/S2 > R3/S3 > RN00 > RN50.    |
+//| Collision-free right-edge pixel labels for PP/R/S & RN.          |
+//| Priority: PP > R1/S1 > R2/S2 > R3/S3 > RN00 > RN50.              |
 //+------------------------------------------------------------------+
 bool SchPvDrawRightLabels(const datetime curBar, const int chartW, const int chartH)
   {
@@ -747,29 +737,7 @@ bool SchPvDrawRightLabels(const datetime curBar, const int chartW, const int cha
         }
      }
 
-   // 2. PDH / PDL
-   if(g_pvShowLabels && g_pvShowPdhPdl && g_pvYestH > 0.0 && g_pvYestL > 0.0)
-     {
-      double pdPx[2] = {NormalizeDouble(g_pvYestH, _Digits), NormalizeDouble(g_pvYestL, _Digits)};
-      string pdLb[2] = {"PDH", "PDL"};
-      for(int k = 0; k < 2; k++)
-        {
-         int y = (int)MathRound(yTop + (pMax - pdPx[k]) * yScale);
-         if(y < lh || y > chartH - lh)
-            continue;
-         ArrayResize(items, cnt + 1, 64);
-         items[cnt].price = pdPx[k];
-         items[cnt].y     = y;
-         items[cnt].prio  = 90;
-         items[cnt].clr   = g_pvPdhPdlClr;
-         items[cnt].text  = g_pvShowPrices
-                            ? StringFormat("%s %s", pdLb[k], DoubleToString(pdPx[k], _Digits))
-                            : pdLb[k];
-         cnt++;
-        }
-     }
-
-   // 3. Round-number levels (skip half-levels when tightly packed to keep chart airy)
+   // 2. Round-number levels (skip half-levels when tightly packed to keep chart airy)
    if(g_pvShowRound && g_pvShowRnLbl && g_pvRnCount > 0)
      {
       bool showHalfLbl = (g_pvRnCount <= 22);
@@ -959,21 +927,6 @@ bool SchPvUpdate(const bool force = false, const datetime curBarIn = 0, const da
                double px = NormalizeDouble(lv[k], _Digits);
                SchSetTrend(lName, t1, px, t2, px, c, s, w, ray);
               }
-           }
-
-         // Yesterday's High (PDH) & Low (PDL) horizontal rays for today
-         if(g_pvShowPdhPdl && g_pvYestH > 0.0 && g_pvYestL > 0.0)
-           {
-            datetime t1 = d1[0].time;
-            datetime anchor = (curBar > 0) ? curBar : d1[0].time;
-            datetime t2 = anchor + (datetime)(PeriodSeconds(_Period) * 3);
-            SchSetTrend("SCH_PV_PDH_L", t1, NormalizeDouble(g_pvYestH, _Digits), t2, NormalizeDouble(g_pvYestH, _Digits), g_pvPdhPdlClr, STYLE_DASHDOT, 1, true);
-            SchSetTrend("SCH_PV_PDL_L", t1, NormalizeDouble(g_pvYestL, _Digits), t2, NormalizeDouble(g_pvYestL, _Digits), g_pvPdhPdlClr, STYLE_DASHDOT, 1, true);
-           }
-         else
-           {
-            SchHideObj("SCH_PV_PDH_L");
-            SchHideObj("SCH_PV_PDL_L");
            }
 
          g_pvLastBar = curBar;
