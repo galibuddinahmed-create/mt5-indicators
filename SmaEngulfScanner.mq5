@@ -15,8 +15,8 @@
 //|  Design notes: docs/SmaEngulfScanner.md.                         |
 //+------------------------------------------------------------------+
 #property copyright   "Galib"
-#property version     "2.12"
-#define   SES_VERSION   "2.12"   // keep equal to #property version: the heartbeat tells Ledger which copy runs
+#property version     "2.13"
+#define   SES_VERSION   "2.13"   // keep equal to #property version: the heartbeat tells Ledger which copy runs
 #property description "The 28 FX pairs, the SGD pairs, gold, silver, the MXN pairs and IMM's indices on the timeframes you pick: pullbacks to the SMA 20, then an engulfing or outside bar"
 #property description "in the daily bias' direction (CandleSetups' rules), with StochDivergence's blue line at or below 20 (BUY) /"
 #property description "at or above 80 (SELL), and below / above 50 on the signal candle. Alerts on a new one, optionally"
@@ -1948,6 +1948,30 @@ void Scan()
   }
 
 //+------------------------------------------------------------------+
+//| Publish COIL alert timestamps & count to terminal GVs for        |
+//| cooldown persistence (SES_CL_*) and SesChart's 2h COIL row       |
+//| (SES_CLG_* GMT time, SES_CLN_* cluster count, SES_CLM_* member). |
+//+------------------------------------------------------------------+
+void PublishCoilGvs(const string ccy, const int side, const int count, const string pairs, const datetime nowSrv)
+  {
+   string   tag    = ccy + (side > 0 ? "_P" : "_N");
+   datetime nowGmt = TimeGMT();
+   GlobalVariableSet("SES_CL_"  + tag, (double)nowSrv);
+   GlobalVariableSet("SES_CLG_" + tag, (double)nowGmt);
+   GlobalVariableSet("SES_CLN_" + tag, (double)count);
+   string list[];
+   int n = StringSplit(pairs, ',', list);
+   for(int i = 0; i < n; i++)
+     {
+      string sym = list[i];
+      StringTrimLeft(sym);
+      StringTrimRight(sym);
+      if(StringLen(sym) == 6)
+         GlobalVariableSet("SES_CLM_" + sym, (double)nowGmt);
+     }
+  }
+
+//+------------------------------------------------------------------+
 //| COIL 3+ detector (2.06): counts distinct non-index pairs sharing |
 //| a currency & bias that are currently in CELL_TOUCH (waiting only |
 //| for an engulfing close). Alerts popup + phone + dashboard strip. |
@@ -2039,7 +2063,7 @@ void UpdateCoils()
         {
          g_coilAlerted[s] = true;
          g_coilAlertAt[s] = nowSrv;
-         GlobalVariableSet(cgv, (double)nowSrv);
+         PublishCoilGvs(ccys[cIdx], side, cnt[s], names[s], nowSrv);
          if(InpPrintToLog)
             Print("SmaEngulfScanner: ", msg);
          string csvPairs = names[s];
@@ -2083,10 +2107,9 @@ void UpdateCoils()
            {
             int ecIdx = bestAnySlot / 2;
             int eSide = (bestAnySlot % 2 == 0) ? 1 : -1;
-            string ecgv = "SES_CL_" + ccys[ecIdx] + (eSide > 0 ? "_P" : "_N");
             g_coilAlerted[bestAnySlot] = true;
             g_coilAlertAt[bestAnySlot] = nowSrv;
-            GlobalVariableSet(ecgv, (double)nowSrv);
+            PublishCoilGvs(ccys[ecIdx], eSide, fireCnt, names[bestAnySlot], nowSrv);
             if(InpPrintToLog)
                Print("SmaEngulfScanner: ", fireMsg);
             string csvPairs = names[bestAnySlot];

@@ -47,7 +47,7 @@ enum ENUM_SCH_PANEL_MODE
    SCH_PANEL_NONE  = 4   // Off
   };
 
-#define SCH_PN_ROWS 5
+#define SCH_PN_ROWS 6
 
 // Config
 ENUM_SCH_PANEL_MODE g_pnActiveMode = SCH_PANEL_CSM;
@@ -57,6 +57,7 @@ int                 g_pnMarginX    = 10;
 int                 g_pnMarginY    = 18;
 int                 g_pnFontSize   = 9;
 double              g_pnMinSpread  = 1.0;
+int                 g_pnCoilMins   = 120;
 
 // Cached momentum & layout state
 IMC_State   g_pnImc;
@@ -174,12 +175,14 @@ void SchPnDeinit(const int reason)
 
 //+------------------------------------------------------------------+
 void SchPnInit(const ENUM_SCH_PANEL_MODE mode, const int mx, const int my,
-               const int fontSz, const double minSpread, const int chartWInit = 0)
+               const int fontSz, const double minSpread, const int chartWInit = 0,
+               const int coilMins = 120)
   {
    g_pnMarginX   = mx;
    g_pnMarginY   = my;
    g_pnFontSize  = fontSz;
    g_pnMinSpread = minSpread;
+   g_pnCoilMins  = MathMax(0, coilMins);
    g_pnLastCalc  = 0;
    g_pnLastIctAt = 0;
    g_pnLastIctM1 = 0;
@@ -258,6 +261,102 @@ void SchPnHideAll()
    SchHideObj("SCH_PN_MODE");
    SchHideObj("SCH_PN_MIN");
    SchPnHideBody();
+  }
+
+//+------------------------------------------------------------------+
+string SchPnFmtAge(const long ageSec)
+  {
+   long mins = MathMax(0, ageSec) / 60;
+   if(mins <= 0) return("now");
+   if(mins < 60) return(StringFormat("%dm", (int)mins));
+   int h = (int)(mins / 60);
+   int m = (int)(mins % 60);
+   return(m > 0 ? StringFormat("%dh%02dm", h, m) : StringFormat("%dh", h));
+  }
+
+//+------------------------------------------------------------------+
+//| Check SES COIL 3+ GVs for either currency of _Symbol within      |
+//| g_pnCoilMins minutes. Uses SES_CLG_* (GMT) when present, falling |
+//| back to legacy SES_CL_* (server time).                           |
+//+------------------------------------------------------------------+
+bool SchPnCheckCoil(const int refDir, string &outVal, string &outTip, color &outClr)
+  {
+   if(g_pnCoilMins <= 0 || g_pnBase == "" || g_pnQuote == "")
+      return(false);
+
+   long maxAge = (long)g_pnCoilMins * 60;
+   datetime nowGmt = TimeGMT();
+   datetime nowSrv = TimeTradeServer();
+
+   string ccys[4]  = {g_pnBase, g_pnBase, g_pnQuote, g_pnQuote};
+   int    sides[4] = {1, -1, 1, -1};
+   int    pDirs[4] = {1, -1, -1, 1}; // implied pair direction (+1 BUY, -1 SELL)
+
+   long   bestAge     = maxAge + 1;
+   string bestTag     = "";
+   int    bestCnt     = 0;
+   int    bestPairDir = 0;
+   string tipParts    = "";
+
+   for(int i = 0; i < 4; i++)
+     {
+      string suf = ccys[i] + (sides[i] > 0 ? "_P" : "_N");
+      string gGmt = "SES_CLG_" + suf;
+      string gSrv = "SES_CL_"  + suf;
+      long age = -1;
+      bool found = false;
+      if(GlobalVariableCheck(gGmt))
+        {
+         long at = (long)GlobalVariableGet(gGmt);
+         if(at > 0) { age = (long)nowGmt - at; found = true; }
+        }
+      else if(GlobalVariableCheck(gSrv))
+        {
+         long at = (long)GlobalVariableGet(gSrv);
+         if(at > 0) { age = (long)nowSrv - at; found = true; }
+        }
+      if(!found || age < -60 || age > maxAge)
+         continue;
+      if(age < 0) age = 0;
+
+      int cnt = GlobalVariableCheck("SES_CLN_" + suf) ? (int)MathRound(GlobalVariableGet("SES_CLN_" + suf)) : 0;
+      string tag = ccys[i] + (sides[i] > 0 ? "+" : "-");
+      string item = (cnt >= 3)
+                    ? StringFormat("%s (%d) %s", tag, cnt, SchPnFmtAge(age))
+                    : StringFormat("%s %s", tag, SchPnFmtAge(age));
+      tipParts += (tipParts == "" ? "COIL " : " | ") + item + (pDirs[i] > 0 ? " [BUY]" : " [SELL]");
+
+      if(age < bestAge)
+        {
+         bestAge     = age;
+         bestTag     = tag;
+         bestCnt     = cnt;
+         bestPairDir = pDirs[i];
+        }
+     }
+
+   if(bestTag == "")
+      return(false);
+
+   bool directMember = false;
+   string gMem = "SES_CLM_" + g_pnBase + g_pnQuote;
+   if(GlobalVariableCheck(gMem))
+     {
+      long mAt = (long)GlobalVariableGet(gMem);
+      long mAge = (long)nowGmt - mAt;
+      if(mAt > 0 && mAge >= -60 && mAge <= maxAge)
+         directMember = true;
+     }
+
+   outVal = (bestCnt >= 3)
+            ? StringFormat("%s (%d) %s", bestTag, bestCnt, SchPnFmtAge(bestAge))
+            : StringFormat("%s %s", bestTag, SchPnFmtAge(bestAge));
+
+   bool opposite = (refDir != 0 && bestPairDir != refDir);
+   outClr = opposite ? SCH_CLR_MUTED : SCH_CLR_WARN;
+   outTip = tipParts + (directMember ? (" (" + g_pnBase + g_pnQuote + " in coil)") : "")
+            + (opposite ? " (opposite to current bias)" : "");
+   return(true);
   }
 
 //+------------------------------------------------------------------+
@@ -440,6 +539,7 @@ bool SchPnUpdate(const bool force = false, const int chartWIn = 0)
    g_pnLastCdClr = cdClr;
 
    int nRows = 0;
+   int panelDir = 0;
    for(int i = 0; i < SCH_PN_ROWS; i++)
       g_pnVTip[i] = "\n";
    if(!g_pnCollapsed)
@@ -467,6 +567,7 @@ bool SchPnUpdate(const bool force = false, const int chartWIn = 0)
             double sq  = GlobalVariableGet(gvQ);
             double gap = sb - sq;
             int dir = (gap >= g_pnMinSpread) ? 1 : (gap <= -g_pnMinSpread ? -1 : 0);
+            panelDir = dir;
 
             g_pnKTxt[0] = g_pnBase + "/" + g_pnQuote;
             g_pnVTxt[0] = StringFormat("%+.2f/%+.2f", sb, sq);
@@ -498,6 +599,7 @@ bool SchPnUpdate(const bool force = false, const int chartWIn = 0)
            {
             double sc = g_pnImc.value;
             int dir = (sc > 0.25) ? 1 : (sc < -0.25 ? -1 : 0);
+            panelDir = dir;
             g_pnKTxt[0] = "Scr";
             g_pnVTxt[0] = StringFormat("%+.2f %s", sc,
                                        dir > 0 ? "BULL" : (dir < 0 ? "BEAR" : "FLAT"));
@@ -575,6 +677,21 @@ bool SchPnUpdate(const bool force = false, const int chartWIn = 0)
          g_pnVTxt[nRows] = DoubleToString(SchSlPrice(), _Digits) + distTxt;
          g_pnVClr[nRows] = (SchSlDir() < 0) ? SCH_CLR_BEAR : SCH_CLR_ACCENT;
          nRows++;
+        }
+
+      if(nRows < SCH_PN_ROWS)
+        {
+         string cVal = "", cTip = "\n";
+         color  cClr = SCH_CLR_WARN;
+         int refDir = SchSlActive() ? SchSlDir() : panelDir;
+         if(SchPnCheckCoil(refDir, cVal, cTip, cClr))
+           {
+            g_pnKTxt[nRows] = "Coil";
+            g_pnVTxt[nRows] = cVal;
+            g_pnVTip[nRows] = cTip;
+            g_pnVClr[nRows] = cClr;
+            nRows++;
+           }
         }
      }
 

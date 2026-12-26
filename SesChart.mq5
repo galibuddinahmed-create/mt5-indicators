@@ -10,7 +10,7 @@
 //|  Display-only: zero signal math, zero alerts, zero CSV writes.   |
 //+------------------------------------------------------------------+
 #property copyright   "Galib"
-#property version     "2.04"
+#property version     "2.05"
 #property description "Clean native SES chart overlay: compact CSM/FMM/IMM & QuickLot cards + live countdown + Daily Pivots + Round Numbers + trigger-wick AlertStopLine."
 #property indicator_chart_window
 #property indicator_plots 0
@@ -32,6 +32,7 @@ input int                 InpPanelFont     = 9;              // Panel font size
 input bool                InpCdNextToBar   = true;           // Also show countdown next to live candle
 input int                 InpCdOffset      = 25;             // Countdown gap right of candle (px)
 input int                 InpCdWarnSec     = 30;             // Countdown warning threshold (seconds)
+input int                 InpCoilMins      = 120;            // Show COIL alert within N min (0 = off)
 
 //--- Daily Pivots & Round Numbers
 input group "=== Daily Pivots & Round Numbers ==="
@@ -135,7 +136,7 @@ int OnInit()
              8, clrGold, SCH_CLR_BEAR, SCH_CLR_BULL,
              InpShowRound, InpShowHalf, InpRoundDist, InpShowRoundBox, InpShowCloseBtn,
              InpShowQuickLotBtn, InpPanelY);
-   SchPnInit(InpPanelMode, InpPanelX, InpPanelY, InpPanelFont, InpMinSpread, g_chartW);
+   SchPnInit(InpPanelMode, InpPanelX, InpPanelY, InpPanelFont, InpMinSpread, g_chartW, InpCoilMins);
 
    // Immediate UI paint (countdown BEFORE panel so header never flashes --:--)
    datetime curBar0 = iTime(_Symbol, _Period, 0);
