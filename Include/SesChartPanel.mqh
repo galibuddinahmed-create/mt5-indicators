@@ -47,17 +47,19 @@ enum ENUM_SCH_PANEL_MODE
    SCH_PANEL_NONE  = 4   // Off
   };
 
-#define SCH_PN_ROWS 6
+#define SCH_PN_ROWS 7
 
 // Config
-ENUM_SCH_PANEL_MODE g_pnActiveMode = SCH_PANEL_CSM;
-bool                g_pnIsIndex    = false;
-bool                g_pnCollapsed  = false;
-int                 g_pnMarginX    = 10;
-int                 g_pnMarginY    = 18;
-int                 g_pnFontSize   = 9;
-double              g_pnMinSpread  = 1.0;
-int                 g_pnCoilMins   = 120;
+ENUM_SCH_PANEL_MODE g_pnActiveMode  = SCH_PANEL_CSM;
+bool                g_pnIsIndex     = false;
+bool                g_pnCollapsed   = false;
+int                 g_pnMarginX     = 10;
+int                 g_pnMarginY     = 18;
+int                 g_pnFontSize    = 9;
+double              g_pnMinSpread   = 1.0;
+int                 g_pnCoilMins    = 120;
+int                 g_pnNewsBefore  = 60;
+int                 g_pnNewsAfter   = 10;
 
 // Cached momentum & layout state
 IMC_State   g_pnImc;
@@ -73,9 +75,14 @@ int         g_pnLastW      = 0;
 string      g_pnLastSig    = "";
 int         g_pnLastRows   = 0;
 string      g_pnKTxt[SCH_PN_ROWS];
+color       g_pnKClr[SCH_PN_ROWS];
 string      g_pnVTxt[SCH_PN_ROWS];
 string      g_pnVTip[SCH_PN_ROWS];
 color       g_pnVClr[SCH_PN_ROWS];
+bool        g_pnNewsActive = false;
+string      g_pnNewsTip    = "\n";
+ulong       g_pnNewsEvId   = 0;
+string      g_pnNewsTitle  = "";
 int         g_pnLastXLeft  = -1;
 int         g_pnLastY0     = -1;
 int         g_pnLastCardW  = 0;
@@ -176,13 +183,19 @@ void SchPnDeinit(const int reason)
 //+------------------------------------------------------------------+
 void SchPnInit(const ENUM_SCH_PANEL_MODE mode, const int mx, const int my,
                const int fontSz, const double minSpread, const int chartWInit = 0,
-               const int coilMins = 120)
+               const int coilMins = 120, const int newsBefore = 60, const int newsAfter = 10)
   {
-   g_pnMarginX   = mx;
-   g_pnMarginY   = my;
-   g_pnFontSize  = fontSz;
-   g_pnMinSpread = minSpread;
-   g_pnCoilMins  = MathMax(0, coilMins);
+   g_pnMarginX    = mx;
+   g_pnMarginY    = my;
+   g_pnFontSize   = fontSz;
+   g_pnMinSpread  = minSpread;
+   g_pnCoilMins   = MathMax(0, coilMins);
+   g_pnNewsBefore = MathMax(0, newsBefore);
+   g_pnNewsAfter  = MathMax(0, newsAfter);
+   g_pnNewsActive = false;
+   g_pnNewsTip    = "\n";
+   g_pnNewsEvId   = 0;
+   g_pnNewsTitle  = "";
    g_pnLastCalc  = 0;
    g_pnLastIctAt = 0;
    g_pnLastIctM1 = 0;
@@ -198,7 +211,10 @@ void SchPnInit(const ENUM_SCH_PANEL_MODE mode, const int mx, const int my,
    g_pnLastCdTxt = "";
    g_pnLastCdClr = clrSilver;
    for(int i = 0; i < SCH_PN_ROWS; i++)
+     {
+      g_pnKClr[i] = SCH_CLR_MUTED;
       g_pnVTip[i] = "\n";
+     }
 
    g_pnIsIndex = (IXS_IndexOfSymbol(_Symbol) >= 0);
    SchPnParseCurrencies(_Symbol, g_pnBase, g_pnQuote);
@@ -360,6 +376,173 @@ bool SchPnCheckCoil(const int refDir, string &outVal, string &outTip, color &out
   }
 
 //+------------------------------------------------------------------+
+//| Calendar currencies relevant to _Symbol (FX, Metals, Indices/Oil)|
+//+------------------------------------------------------------------+
+int SchPnNewsCurrencies(string &out[])
+  {
+   ArrayResize(out, 0);
+   if(g_pnBase != "" && g_pnQuote != "")
+     {
+      if(g_pnBase != "XAU" && g_pnBase != "XAG")
+        { int n = ArraySize(out); ArrayResize(out, n + 1); out[n] = g_pnBase; }
+      if(g_pnQuote != "XAU" && g_pnQuote != "XAG")
+        { int n = ArraySize(out); ArrayResize(out, n + 1); out[n] = g_pnQuote; }
+      if((g_pnBase == "XAU" || g_pnBase == "XAG") && g_pnQuote != "USD")
+        { int n = ArraySize(out); ArrayResize(out, n + 1); out[n] = "USD"; }
+      return(ArraySize(out));
+     }
+   int ki = IXS_IndexOfSymbol(_Symbol);
+   string ccy = "";
+   if(ki >= 0)
+     {
+      string kn = g_kName[ki];
+      if(kn == "US500" || kn == "NAS100" || kn == "US30" || kn == "US2000" || kn == "XTIUSD" || kn == "XBRUSD")
+         ccy = "USD";
+      else if(kn == "GER40" || kn == "EU50" || kn == "FRA40" || kn == "E35" || kn == "NETH25")
+         ccy = "EUR";
+      else if(kn == "UK100")  ccy = "GBP";
+      else if(kn == "JP225")  ccy = "JPY";
+      else if(kn == "AUS200") ccy = "AUD";
+      else if(kn == "CA60")   ccy = "CAD";
+      else if(kn == "SWI20")  ccy = "CHF";
+     }
+   if(ccy == "")
+     {
+      string pc = SymbolInfoString(_Symbol, SYMBOL_CURRENCY_PROFIT);
+      StringToUpper(pc);
+      if(StringLen(pc) == 3)
+         ccy = pc;
+     }
+   if(ccy != "")
+     {
+      ArrayResize(out, 1);
+      out[0] = ccy;
+     }
+   return(ArraySize(out));
+  }
+
+//+------------------------------------------------------------------+
+//| Format countdown for red news: "in 42m", "in <1m", "NOW", "+4m"  |
+//+------------------------------------------------------------------+
+string SchPnFmtNewsLeft(const long leftSec)
+  {
+   if(leftSec > 0)
+     {
+      if(leftSec < 60) return("in <1m");
+      int m = (int)((leftSec + 59) / 60);
+      if(m >= 60)
+        {
+         int h = m / 60, r = m % 60;
+         return(r > 0 ? StringFormat("in %dh%02dm", h, r) : StringFormat("in %dh", h));
+        }
+      return(StringFormat("in %dm", m));
+     }
+   long past = -leftSec;
+   if(past < 60) return("NOW");
+   return(StringFormat("+%dm", (int)(past / 60)));
+  }
+
+//+------------------------------------------------------------------+
+//| Check SesCompanion RED news GVs within [-after, +before] mins.   |
+//+------------------------------------------------------------------+
+bool SchPnCheckNews(string &outVal, string &outTitle, string &outTip)
+  {
+   outVal = ""; outTitle = ""; outTip = "\n";
+   if(g_pnNewsBefore <= 0 && g_pnNewsAfter <= 0)
+      return(false);
+   if(!GlobalVariableCheck("SCP_RN_HB"))
+      return(false);
+   datetime nowGmt = TimeGMT();
+   long hb = (long)GlobalVariableGet("SCP_RN_HB");
+   if(hb <= 0 || MathAbs((long)nowGmt - hb) > 300)
+      return(false);
+
+   string ccys[];
+   int nC = SchPnNewsCurrencies(ccys);
+   if(nC <= 0)
+      return(false);
+
+   long beforeSec = (long)g_pnNewsBefore * 60;
+   long afterSec  = (long)g_pnNewsAfter  * 60;
+
+   string bestCcy  = "";
+   long   bestLeft = 0;
+   long   bestAbs  = beforeSec + afterSec + 1;
+   ulong  bestEv   = 0;
+   int    bestCnt  = 0;
+   string tipAll   = "";
+
+   for(int i = 0; i < nC; i++)
+     {
+      string ccy = ccys[i];
+      string gT  = "SCP_RN_T_" + ccy;
+      if(!GlobalVariableCheck(gT))
+         continue;
+      long evUtc = (long)GlobalVariableGet(gT);
+      if(evUtc <= 0)
+         continue;
+      long left = evUtc - (long)nowGmt;
+      if(left > beforeSec || left < -afterSec)
+         continue;
+      ulong evId = GlobalVariableCheck("SCP_RN_E_" + ccy) ? (ulong)MathRound(GlobalVariableGet("SCP_RN_E_" + ccy)) : 0;
+      int   cnt  = GlobalVariableCheck("SCP_RN_N_" + ccy) ? (int)MathRound(GlobalVariableGet("SCP_RN_N_" + ccy)) : 1;
+      if(cnt < 1) cnt = 1;
+
+      string evName = "";
+      if(evId > 0)
+        {
+         if(evId == g_pnNewsEvId)
+            evName = g_pnNewsTitle;
+         else
+           {
+            MqlCalendarEvent ev;
+            if(CalendarEventById(evId, ev))
+               evName = ev.name;
+           }
+        }
+      string piece = ccy + (evName != "" ? (" " + evName) : " High-Impact")
+                     + (cnt > 1 ? StringFormat(" (+%d)", cnt - 1) : "")
+                     + " " + SchPnFmtNewsLeft(left);
+      tipAll += (tipAll == "" ? "RED NEWS: " : " | ") + piece;
+
+      long a = MathAbs(left);
+      if(bestCcy == "" || a < bestAbs)
+        {
+         bestCcy  = ccy;
+         bestLeft = left;
+         bestAbs  = a;
+         bestEv   = evId;
+         bestCnt  = cnt;
+        }
+     }
+
+   if(bestCcy == "")
+      return(false);
+
+   if(bestEv > 0 && bestEv != g_pnNewsEvId)
+     {
+      MqlCalendarEvent ev;
+      g_pnNewsEvId  = bestEv;
+      g_pnNewsTitle = CalendarEventById(bestEv, ev) ? ev.name : "";
+     }
+   else if(bestEv == 0)
+     {
+      g_pnNewsEvId  = 0;
+      g_pnNewsTitle = "";
+     }
+
+   outVal = bestCcy + (bestCnt > 1 ? StringFormat(" x%d ", bestCnt) : " ") + SchPnFmtNewsLeft(bestLeft);
+   if(g_pnNewsTitle != "")
+     {
+      outTitle = g_pnNewsTitle;
+      if(StringLen(outTitle) > 19)
+         outTitle = StringSubstr(outTitle, 0, 18) + ".";
+     }
+   outTip = tipAll;
+   return(true);
+  }
+
+//+------------------------------------------------------------------+
 string SchPnPivotText(const int dir, color &outClr)
   {
    int level = 0;
@@ -429,9 +612,9 @@ bool SchPnDraw(const int chartWIn, const string cdTxt, const color cdClr, const 
       g_pnStacked = true;
      }
 
-   string sig = StringFormat("%d|%d|%d|%d|%d|%s|%d|", xLeft, y0, cardW, cardH, g_pnCollapsed ? 1 : 0, cdTxt, (int)cdClr);
+   string sig = StringFormat("%d|%d|%d|%d|%d|%d|%s|%d|", xLeft, y0, cardW, cardH, g_pnCollapsed ? 1 : 0, g_pnNewsActive ? 1 : 0, cdTxt, (int)cdClr);
    for(int i = 0; i < nRows; i++)
-      sig += g_pnKTxt[i] + "=" + g_pnVTxt[i] + ":" + IntegerToString((int)g_pnVClr[i]) + ":" + g_pnVTip[i] + "|";
+      sig += g_pnKTxt[i] + ":" + IntegerToString((int)g_pnKClr[i]) + "=" + g_pnVTxt[i] + ":" + IntegerToString((int)g_pnVClr[i]) + ":" + g_pnVTip[i] + "|";
 
    if(!force && sig == g_pnLastSig && xLeft == g_pnLastXLeft && y0 == g_pnLastY0 &&
       cardW == g_pnLastCardW && cardH == g_pnLastCardH)
@@ -443,10 +626,13 @@ bool SchPnDraw(const int chartWIn, const string cdTxt, const color cdClr, const 
    g_pnLastCardW = cardW;
    g_pnLastCardH = cardH;
 
+   color bdClr  = g_pnNewsActive ? SCH_CLR_BEAR : SCH_CLR_CARD_BD;
+   color accClr = g_pnNewsActive ? SCH_CLR_BEAR : SCH_CLR_ACCENT;
+
    // Strict back-to-front creation order: BG -> header strip -> accent -> divider -> labels -> buttons
-   SchSetRect("SCH_PN_BG",    CORNER_LEFT_UPPER, xLeft, y0, cardW, cardH, SCH_CLR_BG, SCH_CLR_CARD_BD, 1);
+   SchSetRect("SCH_PN_BG",    CORNER_LEFT_UPPER, xLeft, y0, cardW, cardH, SCH_CLR_BG, bdClr, 1);
    SchSetRect("SCH_PN_HD_BG", CORNER_LEFT_UPPER, xLeft + 1, y0 + 1, cardW - 2, g_pnCollapsed ? (hdH - 2) : (hdH - 1), SCH_CLR_HEADER, SCH_CLR_HEADER, 0);
-   SchSetRect("SCH_PN_ACC",   CORNER_LEFT_UPPER, xLeft, y0 + 1, accW, cardH - 2, SCH_CLR_ACCENT, SCH_CLR_ACCENT, 0);
+   SchSetRect("SCH_PN_ACC",   CORNER_LEFT_UPPER, xLeft, y0 + 1, accW, cardH - 2, accClr, accClr, 0);
    if(!g_pnCollapsed)
       SchSetRect("SCH_PN_DIV", CORNER_LEFT_UPPER, xLeft + accW, y0 + hdH, cardW - accW - 1, 1, SCH_CLR_DIV, SCH_CLR_DIV, 0);
    else
@@ -459,7 +645,7 @@ bool SchPnDraw(const int chartWIn, const string cdTxt, const color cdClr, const 
    int xCd   = xMode - SchS(8);
 
    SchSetLabel("SCH_PN_HD", CORNER_LEFT_UPPER, ANCHOR_LEFT_UPPER,
-               xLeft + padX + accW, txtY, hd, SCH_CLR_TEXT, fs, "Consolas Bold");
+               xLeft + padX + accW, txtY, hd, g_pnNewsActive ? SCH_CLR_BEAR : SCH_CLR_TEXT, fs, "Consolas Bold", g_pnNewsActive ? g_pnNewsTip : "\n");
    SchSetLabel("SCH_PN_CD", CORNER_LEFT_UPPER, ANCHOR_RIGHT_UPPER,
                xCd, txtY, cdTxt, cdClr, fs, "Consolas Bold");
 
@@ -475,7 +661,7 @@ bool SchPnDraw(const int chartWIn, const string cdTxt, const color cdClr, const 
         }
       int ry = y0 + hdH + SchS(3) + i * rowH + (rowH - lh) / 2;
       SchSetLabel(kn, CORNER_LEFT_UPPER, ANCHOR_LEFT_UPPER,
-                  xLeft + padX + accW, ry, g_pnKTxt[i], SCH_CLR_MUTED, fs, "Consolas", g_pnVTip[i]);
+                  xLeft + padX + accW, ry, g_pnKTxt[i], g_pnKClr[i], fs, g_pnKClr[i] == SCH_CLR_BEAR ? "Consolas Bold" : "Consolas", g_pnVTip[i]);
       SchSetLabel(vn, CORNER_LEFT_UPPER, ANCHOR_RIGHT_UPPER,
                   xLeft + cardW - padX, ry, g_pnVTxt[i], g_pnVClr[i], fs, "Consolas Bold", g_pnVTip[i]);
      }
@@ -541,7 +727,15 @@ bool SchPnUpdate(const bool force = false, const int chartWIn = 0)
    int nRows = 0;
    int panelDir = 0;
    for(int i = 0; i < SCH_PN_ROWS; i++)
+     {
+      g_pnKClr[i] = SCH_CLR_MUTED;
       g_pnVTip[i] = "\n";
+     }
+
+   string newsVal = "", newsTitle = "", newsTip = "\n";
+   g_pnNewsActive = SchPnCheckNews(newsVal, newsTitle, newsTip);
+   g_pnNewsTip    = newsTip;
+
    if(!g_pnCollapsed)
      {
       if(g_pnActiveMode == SCH_PANEL_CSM)
@@ -690,6 +884,25 @@ bool SchPnUpdate(const bool force = false, const int chartWIn = 0)
             g_pnVTxt[nRows] = cVal;
             g_pnVTip[nRows] = cTip;
             g_pnVClr[nRows] = cClr;
+            nRows++;
+           }
+        }
+
+      if(g_pnNewsActive && nRows < SCH_PN_ROWS)
+        {
+         g_pnKTxt[nRows] = "NEWS";
+         g_pnKClr[nRows] = SCH_CLR_BEAR;
+         g_pnVTxt[nRows] = newsVal;
+         g_pnVTip[nRows] = newsTip;
+         g_pnVClr[nRows] = SCH_CLR_BEAR;
+         nRows++;
+         if(newsTitle != "" && nRows < SCH_PN_ROWS)
+           {
+            g_pnKTxt[nRows] = "!";
+            g_pnKClr[nRows] = SCH_CLR_BEAR;
+            g_pnVTxt[nRows] = newsTitle;
+            g_pnVTip[nRows] = newsTip;
+            g_pnVClr[nRows] = SCH_CLR_TEXT;
             nRows++;
            }
         }

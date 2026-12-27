@@ -26,8 +26,8 @@
 //|  1.18: JP225 and AUS200 gone with SES 1.56 (6 indices).          |
 //+------------------------------------------------------------------+
 #property copyright   "Galib"
-#property version     "1.23"
-#define   SCP_VERSION "1.23"   // keep equal to #property version
+#property version     "1.24"
+#define   SCP_VERSION "1.24"   // keep equal to #property version
 #property description "SmaEngulfScanner's alert hours (the pairs' window and each index's cash session) and today's"
 #property description "economic news for its currencies (MT5's calendar, high and medium impact). Click a row for details."
 #property indicator_chart_window
@@ -126,6 +126,7 @@ struct HourRow
 struct NewsItem
   {
    ulong    id;          // MqlCalendarValue.id
+   ulong    eventId;     // MqlCalendarEvent.id (1.24: shared with SesChart)
    datetime t;           // server time
    string   ccy;
    string   country;     // its code
@@ -149,6 +150,7 @@ bool     g_calOk    = false;     // the last read worked for at least one curren
 int      g_calErr   = 0;
 bool     g_calLogged = false;
 datetime g_lastFetch = 0;        // local time
+datetime g_lastNewsPub = 0;      // local time of last red-news GV publish (1.24)
 datetime g_fetchDay  = 0;        // local date of the last read
 int      g_newsScroll = 0;       // rows moved from the automatic start
 int      g_newsFit    = 14;      // 1.17: news rows that fit the chart's height (at most InpNewsRows)
@@ -253,6 +255,8 @@ void OnTimer()
      {
       if(NeedFetch())
          FetchNews();
+      else if((long)TimeLocal() - (long)g_lastNewsPub >= 15)
+         PublishRedNews();
       if(InpPhoneExport && (long)TimeLocal() - (long)g_lastExport >= EXPORT_EVERY)
          ExportCalendar();
       if(InpLedgerExport && (long)TimeLocal() - (long)g_lastLedgerExport >= EXPORT_EVERY)
@@ -665,6 +669,7 @@ void FetchNews()
          MqlCalendarCountry co;
          ArrayResize(got, n + 1);
          got[n].id       = v[i].id;
+         got[n].eventId  = v[i].event_id;
          got[n].t        = v[i].time;
          got[n].ccy      = g_ccy[c];
          got[n].country  = CalendarCountryById(ev.country_id, co) ? co.code : "";
@@ -707,6 +712,64 @@ void FetchNews()
      }
    if(anyOk)
       g_calLogged = false;
+   PublishRedNews();
+  }
+
+//+------------------------------------------------------------------+
+//| 1.24: publish active/upcoming RED (high-impact) news per         |
+//| currency to terminal GVs for SesChart's chart warning            |
+//| (SCP_RN_T_<CCY> UTC time, SCP_RN_E_<CCY> event_id,               |
+//|  SCP_RN_N_<CCY> simultaneous count, SCP_RN_HB GMT heartbeat).    |
+//+------------------------------------------------------------------+
+void PublishRedNews()
+  {
+   g_lastNewsPub = TimeLocal();
+   if(!InpNews || !g_calOk)
+      return;
+   datetime nowSrv = TimeTradeServer();
+   for(int c = 0; c < CCY_N; c++)
+     {
+      string ccy = g_ccy[c];
+      datetime bestT = 0;
+      ulong    bestE = 0;
+      int      bestN = 0;
+      for(int i = 0; i < g_nNews; i++)
+        {
+         if(g_news[i].ccy != ccy || g_news[i].imp < 3 || g_news[i].timeMode != CALENDAR_TIMEMODE_DATETIME)
+            continue;
+         long left = (long)g_news[i].t - (long)nowSrv;
+         if(left < -600)
+            continue;
+         if(left > 7200)
+            break;
+         if(bestT == 0)
+           {
+            bestT = g_news[i].t;
+            bestE = g_news[i].eventId;
+            bestN = 1;
+           }
+         else if(g_news[i].t == bestT)
+            bestN++;
+         else
+            break;
+        }
+      string gT = "SCP_RN_T_" + ccy;
+      string gE = "SCP_RN_E_" + ccy;
+      string gN = "SCP_RN_N_" + ccy;
+      if(bestT > 0)
+        {
+         GlobalVariableSet(gT, (double)ServerToUtc(bestT));
+         GlobalVariableSet(gE, (double)bestE);
+         GlobalVariableSet(gN, (double)bestN);
+        }
+      else
+        {
+         GlobalVariableSet(gT, 0.0);
+         GlobalVariableSet(gE, 0.0);
+         GlobalVariableSet(gN, 0.0);
+        }
+     }
+   GlobalVariableSet("SCP_RN_HB", (double)TimeGMT());
   }
 
 //+------------------------------------------------------------------+
