@@ -10,7 +10,7 @@
 //|  Display-only: zero signal math, zero alerts, zero CSV writes.   |
 //+------------------------------------------------------------------+
 #property copyright   "Galib"
-#property version     "2.06"
+#property version     "2.07"
 #property description "Clean native SES chart overlay: compact CSM/FMM/IMM & QuickLot cards + live countdown + Daily Pivots + Round Numbers + trigger-wick AlertStopLine."
 #property indicator_chart_window
 #property indicator_plots 0
@@ -66,11 +66,44 @@ input int                 InpSlBarsSpan    = 2;                   // Line width 
 input color               InpSlSellColor   = C'240,84,84';        // SELL stop line color (trigger high)
 input color               InpSlBuyColor    = C'86,156,255';       // BUY stop line color (trigger low)
 
-bool     g_booted       = false;
-bool     g_scaleFixDone = false;
-datetime g_lastBar0     = 0;
-int      g_chartW       = 0;
-int      g_chartH       = 0;
+bool     g_booted        = false;
+bool     g_scaleFixDone  = false;
+int      g_scaleFixTries = 0;
+int      g_clrCheckLeft  = 5;
+datetime g_lastBar0      = 0;
+int      g_chartW        = 0;
+int      g_chartH        = 0;
+
+//+------------------------------------------------------------------+
+//| Repair MT5's ChartApplyTemplate() candle-colour swap bug         |
+//| (Bar up & Bear candle crossed -> turquoise bodies + red outlines |
+//| on every candle) in-place without reloading the template.        |
+//+------------------------------------------------------------------+
+bool SchFixCandleColors()
+  {
+   if(g_clrCheckLeft <= 0)
+      return(false);
+   g_clrCheckLeft--;
+
+   long up   = ChartGetInteger(0, CHART_COLOR_CHART_UP);
+   long down = ChartGetInteger(0, CHART_COLOR_CHART_DOWN);
+   long bull = ChartGetInteger(0, CHART_COLOR_CANDLE_BULL);
+   long bear = ChartGetInteger(0, CHART_COLOR_CANDLE_BEAR);
+   if(up >= 0 && down >= 0 && bull >= 0 && bear >= 0 && up == bull && down == bear && bull != bear)
+      return(false);
+
+   // Standard SES turquoise bull / red bear palette (matches SES Chart (clean).tpl)
+   const long defBull = 13749760;
+   const long defBear = 255;
+   long useBull = (up == defBull && down == defBear) ? up : defBull;
+   long useBear = (up == defBull && down == defBear) ? down : defBear;
+
+   ChartSetInteger(0, CHART_COLOR_CHART_UP,    useBull);
+   ChartSetInteger(0, CHART_COLOR_CANDLE_BULL, useBull);
+   ChartSetInteger(0, CHART_COLOR_CHART_DOWN,  useBear);
+   ChartSetInteger(0, CHART_COLOR_CANDLE_BEAR, useBear);
+   return(true);
+  }
 
 //+------------------------------------------------------------------+
 //| Enable CHART_SCALEFIX once MT5 frames the symbol's real candles  |
@@ -81,6 +114,11 @@ bool SchApplyScaleFix()
    if(!InpScaleFix || g_scaleFixDone)
       return(false);
    if(ChartGetInteger(0, CHART_SCALEFIX, 0) != 0 || ChartGetInteger(0, CHART_SCALEFIX_11, 0) != 0)
+     {
+      g_scaleFixDone = true;
+      return(false);
+     }
+   if(g_scaleFixTries >= 10)
      {
       g_scaleFixDone = true;
       return(false);
@@ -102,14 +140,14 @@ bool SchApplyScaleFix()
    if(px < pMin - span * 0.1 || px > pMax + span * 0.1)
       return(false);
 
-   if(ChartSetDouble(0, CHART_FIXED_MIN, pMin) &&
-      ChartSetDouble(0, CHART_FIXED_MAX, pMax) &&
-      ChartSetInteger(0, CHART_SCALEFIX, true))
-     {
-      g_scaleFixDone = true;
-      return(true);
-     }
-   return(false);
+   // Enable CHART_SCALEFIX first, then set bounds; do not mark done until a
+   // subsequent tick reads back CHART_SCALEFIX != 0 (prevents ChartApplyTemplate
+   // from overwriting scale_fix=0 after OnInit).
+   g_scaleFixTries++;
+   ChartSetInteger(0, CHART_SCALEFIX, true);
+   ChartSetDouble(0, CHART_FIXED_MIN, pMin);
+   ChartSetDouble(0, CHART_FIXED_MAX, pMax);
+   return(true);
   }
 
 //+------------------------------------------------------------------+
@@ -149,10 +187,12 @@ int OnInit()
    SchCdUpdate(curBar0, g_chartW, g_chartH, true);
    SchPnUpdate(true, g_chartW);
    SchSyncQlAnchor();
-   g_booted       = true;
-   g_scaleFixDone = false;
-   g_lastBar0     = curBar0;
-   SchApplyScaleFix();
+   g_booted        = true;
+   g_scaleFixDone  = false;
+   g_scaleFixTries = 0;
+   g_clrCheckLeft  = 5;
+   g_lastBar0      = curBar0;
+   SchFixCandleColors();
    ChartRedraw(0);
    EventSetTimer(1);
    return(INIT_SUCCEEDED);
@@ -182,6 +222,7 @@ void OnTimer()
    if(SchPnUpdate(slChg, g_chartW))                            dirty = true;
    else if(pvGeomChg && SchPnLayout(g_chartW))                 dirty = true;
    if(dirty)                                                   SchSyncQlAnchor();
+   if(SchFixCandleColors())                                    dirty = true;
    if(SchApplyScaleFix())                                      dirty = true;
 
    if(dirty)

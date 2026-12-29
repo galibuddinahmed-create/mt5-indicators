@@ -173,7 +173,7 @@ double   g_contentChars = CONTENT_CHARS;
 double   g_figRight     = FIG_RIGHT;
 double   g_markAt       = MARK_AT;
 int      g_tx = 0, g_ty = 0, g_tw = 0, g_th = 0;
-int      g_lastMx = 0, g_lastMy = 0;
+int      g_lastMx = 0, g_lastMy = 0, g_lastCW = 0, g_lastCH = 0;
 string   g_bkName[];
 string   g_bkUpper[];
 datetime g_lastExport       = 0;      // local time of the last phone export attempt
@@ -203,12 +203,15 @@ int      g_rowH        = 20;     // 1.21: airy row height (g_lh + 4)
 string DrawSig()
   {
    long now = (long)TimeLocal();
-   return(StringFormat("%I64d|%d|%I64d|%d|%d|%I64u|%d|%d|%d|%d|%I64d|%I64d",
+   int cw = (int)ChartGetInteger(0, CHART_WIDTH_IN_PIXELS);
+   int ch = (int)ChartGetInteger(0, CHART_HEIGHT_IN_PIXELS, 0);
+   if(InpDashSlot != DASH_OFF)
+      DashEffectiveSize(InpDashSlot, g_lastCW, g_lastCH, cw, ch);
+   return(StringFormat("%I64d|%d|%I64d|%d|%d|%I64u|%d|%d|%d|%d|%d|%d",
                        now / 60, g_nNews, (long)g_lastFetch,
                        g_detail, g_detIdx, g_detId,
                        g_collapsed ? 1 : 0, g_hourMode, g_highOnly ? 1 : 0, g_newsScroll,
-                       ChartGetInteger(0, CHART_WIDTH_IN_PIXELS),
-                       ChartGetInteger(0, CHART_HEIGHT_IN_PIXELS, 0)));
+                       cw, ch));
   }
 
 //+------------------------------------------------------------------+
@@ -309,8 +312,7 @@ void OnChartEvent(const int id, const long &lparam, const double &dparam, const 
      {
       if(InpDashSlot != DASH_OFF)
         {
-         int cw = 0, ch = 0;
-         if(!DashChartSize(cw, ch))
+         if(!DashNeedsResize(InpDashSlot, g_lastCW, g_lastCH))
             return;
         }
       if(DrawSig() != g_lastDrawSig)
@@ -1323,9 +1325,12 @@ void DrawPanel()
    int  tx = 0, ty = 0, tw = 0, th = 0;
    if(docked)
      {
+      if(!DashEffectiveSize(InpDashSlot, g_lastCW, g_lastCH, chartW, chartH))
+         return;
       if(!DashTileRect(InpDashSlot, chartW, chartH, tx, ty, tw, th))
          return;
       g_tx = tx; g_ty = ty; g_tw = tw; g_th = th;
+      g_lastCW = chartW; g_lastCH = chartH;
       g_collapsed = false;
       int fitFs = DashFitFont(InpFontSize, tw - 12, 46.0, FONT_MONO, 6);
       MeasureFont(fitFs);

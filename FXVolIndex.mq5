@@ -3027,6 +3027,8 @@ void DrawPanel()
    int  dtx = 0, dty = 0, dtw = 0, dth = 0;
    if(docked)
      {
+      if(!DashEffectiveSize(InpDashSlot, g_lastCW, g_lastCH, chartW, chartH))
+         return;
       if(!DashTileRect(InpDashSlot, chartW, chartH, dtx, dty, dtw, dth))
          return;
      }

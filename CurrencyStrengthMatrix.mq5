@@ -245,11 +245,12 @@ void OnTimer()
    // 1-second resize watchdog in dock mode so all 6 tiles stay aligned
    if(DashNeedsResize(InpDashSlot, g_lastCW, g_lastCH))
       DrawPanel();
-   // poll every second while loading (fast start after a template or
-   // TF change) and, in standalone mode, as candles close; in dock mode
-   // keep the normal staggered cadence so the shared chart thread stays smooth
+   // poll every second while loading in standalone (every 3 s when docked
+   // to avoid startup CPU storms across 6 tiles on one chart); in dock mode
+   // keep the staggered refresh cadence so the shared chart thread stays smooth
    bool closePoll = (InpDashSlot == DASH_OFF) && CloseSeconds();
-   if(++g_tick >= MathMax(1, InpRefreshSeconds) || g_csLoading || closePoll) Recalc();
+   bool loadDue   = g_csLoading && (InpDashSlot == DASH_OFF || g_tick >= 2);
+   if(++g_tick >= MathMax(1, InpRefreshSeconds) || loadDue || closePoll) Recalc();
   }
 //+------------------------------------------------------------------+
 void Recalc()
@@ -894,6 +895,8 @@ void DrawPanel()
    int  chartH = (int)ChartGetInteger(0, CHART_HEIGHT_IN_PIXELS, 0);
    if(docked)
      {
+      if(!DashEffectiveSize(InpDashSlot, g_lastCW, g_lastCH, chartW, chartH))
+         return;
       if(!DashTileRect(InpDashSlot, chartW, chartH, dtx, dty, dtw, dth))
          return;
      }

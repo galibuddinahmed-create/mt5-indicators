@@ -138,17 +138,75 @@ bool DashChartSize(int &cw, int &ch)
   }
 
 //+------------------------------------------------------------------+
-//| True when docked and the chart has a valid new size different    |
-//| from (lastW, lastH).                                             |
+//| Effective chart size for docked tiles with 1.2 s shrink debounce |
+//| so transient window-restore / popup-close frames never squash    |
+//| the 3x2 grid into an overlapping half-height layout.             |
+//| Initial sizing and growing apply immediately (0 ms lag).         |
+//+------------------------------------------------------------------+
+bool DashEffectiveSize(const int slot, const int lastW, const int lastH,
+                       int &outW, int &outH)
+  {
+   static int   s_pendW  = 0;
+   static int   s_pendH  = 0;
+   static ulong s_pendMs = 0;
+
+   int cw = 0, ch = 0;
+   if(!DashChartSize(cw, ch))
+     {
+      s_pendW = 0; s_pendH = 0; s_pendMs = 0;
+      if(lastW >= 400 && lastH >= 200)
+        {
+         outW = lastW; outH = lastH;
+         return(true);
+        }
+      return(false);
+     }
+   if(slot == DASH_OFF || lastW <= 0 || lastH <= 0)
+     {
+      s_pendW = 0; s_pendH = 0; s_pendMs = 0;
+      outW = cw; outH = ch;
+      return(true);
+     }
+   bool bigShrink = (cw < (int)(lastW * 0.90) || ch < (int)(lastH * 0.90));
+   if(!bigShrink)
+     {
+      s_pendW = 0; s_pendH = 0; s_pendMs = 0;
+      outW = cw; outH = ch;
+      return(true);
+     }
+   ulong now = GetTickCount64();
+   if(cw == s_pendW && ch == s_pendH)
+     {
+      if(now - s_pendMs >= 1200)
+        {
+         s_pendW = 0; s_pendH = 0; s_pendMs = 0;
+         outW = cw; outH = ch;
+         return(true);
+        }
+     }
+   else
+     {
+      s_pendW  = cw;
+      s_pendH  = ch;
+      s_pendMs = now;
+     }
+   outW = lastW;
+   outH = lastH;
+   return(true);
+  }
+
+//+------------------------------------------------------------------+
+//| True when docked and the debounced chart size differs from       |
+//| (lastW, lastH).                                                  |
 //+------------------------------------------------------------------+
 bool DashNeedsResize(const int slot, const int lastW, const int lastH)
   {
    if(slot == DASH_OFF)
       return(false);
-   int cw = 0, ch = 0;
-   if(!DashChartSize(cw, ch))
+   int ew = 0, eh = 0;
+   if(!DashEffectiveSize(slot, lastW, lastH, ew, eh))
       return(false);
-   return(cw != lastW || ch != lastH);
+   return(ew != lastW || eh != lastH);
   }
 
 //+------------------------------------------------------------------+

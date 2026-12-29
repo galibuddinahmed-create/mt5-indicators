@@ -4,6 +4,11 @@ Versions match `#property version` in each `.mq5`.
 
 ## Single-Chart 3x2 SES Command Center Dashboard
 
+### 2026-12-29
+- **Dashboard resize debounce & CPU reduction (`Include/DashGrid.mqh`, all 6 docked tiles, `Templates/SES Dashboard (clean).tpl`):**
+  - Added `DashEffectiveSize()` with a **1.2 s shrink debounce** wired into all 6 tiles so transient window-restore frames when opening/closing popup charts never squash the bottom row onto the top row (growing/maximizing remains 0 ms immediate).
+  - Throttled docked startup loading retries in `CSM`, `FMM`, and `IMM` from 1 s to 3 s, and tuned docked steady-state refresh intervals in `SES Dashboard (clean).tpl` (`CSM` 15 s, `FMM` 15 s, `IMM` 10 s; `SmaEngulfScanner` kept at 5 s).
+
 ### 2026-12-28
 - **New shared dock layout (`Include/DashGrid.mqh`) & template (`Templates/SES Dashboard (clean).tpl`):**
   - Combines all 6 scanner/context indicators onto one clean dark-canvas MT5 chart in an asymmetric **3x2 grid** (`31% / 31% / 38%` width, `50% / 50%` height, `6 px` padding and gutters) with automatic DPI-aware font fitting (`DashFitFont`), per-tile mouse-wheel routing (`DashHitTile` / `DashWheelXY`), and shared-chart event discipline (`DashInitChart`, zero `CHART_MOUSE_SCROLL` hover fighting).
@@ -17,6 +22,9 @@ Versions match `#property version` in each `.mq5`.
   - **Shared-chart stability & anti-flicker fixes:** monotonic initial-load latches + last-valid-value retention on transient `BarsCalculated(-1)` and history-sync `CopyRates` misses (`CurrencyStrengthCore`, `CurrencyStrengthExtra`, `IndexMomentumCore`, `FxMomentumMatrix`, `IndexMomentumMatrix`, `SmaEngulfScanner` `Scan()` D1/EMA retention); shared `DashChartSize`/`DashNeedsResize` 1 s resize watchdogs with `< 400x200` minimize/close guards and immediate scale-hide redraw flush; docked `CloseSeconds()` CPU-storm removal (`CSM`/`FMM` staggered 5 s, `SES` 2 s throttle during close seconds); staggered timer phases, diff-checked `OBJPROP_*` updates (including `FMM` scrollbar buttons), stable row zebra rects in SES, and complete `g_lastDrawSig` short-circuits across all 6 indicators (zero idle object writes / `ChartRedraw()`).
 
 ## SesChart
+
+### 2.07 (2026-12-29)
+- **Automatic MT5 crossed-candle-colour repair & reliable Scale Fix (`SesChart.mq5`):** detects MT5's `ChartApplyTemplate()` candle-colour swap bug (turquoise bodies with red outlines on every candle when `Bar up` and `Bear candle` get crossed) on init and the first 5 timer ticks and repairs the 4 chart candle colours in-place without reloading the template. Also defers `SchApplyScaleFix()` to `OnTimer()` (after `ChartApplyTemplate()` finishes applying `scale_fix=0`), sets `CHART_SCALEFIX` before `CHART_FIXED_MIN`/`MAX`, and confirms `CHART_SCALEFIX != 0` on a subsequent tick before marking done so newly opened charts never get stuck without vertical dragging.
 
 ### 2.02 (2026-12-23)
 - **Button reliability & QuickLot sync fixes (`SesChartCore`, `SesChartPivots`, `SesChartPanel`, `SesChart.mq5`):**

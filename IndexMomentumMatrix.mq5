@@ -253,8 +253,9 @@ void OnTimer()
    // 1-second resize watchdog in dock mode so all 6 tiles stay aligned
    if(DashNeedsResize(InpDashSlot, g_lastCW, g_lastCH))
       DrawPanel();
-   // every second while data loads, then every InpRefreshSec seconds
-   if(++g_tick >= MathMax(1, InpRefreshSec) || g_loading)
+   // every second while data loads in standalone (every 3 s when docked), then every InpRefreshSec
+   bool loadDue = g_loading && (InpDashSlot == DASH_OFF || g_tick >= 2);
+   if(++g_tick >= MathMax(1, InpRefreshSec) || loadDue)
       Recalc();
   }
 //+------------------------------------------------------------------+
@@ -1142,6 +1143,8 @@ void DrawPanel()
    int  chartH = (int)ChartGetInteger(0, CHART_HEIGHT_IN_PIXELS, 0);
    if(docked)
      {
+      if(!DashEffectiveSize(InpDashSlot, g_lastCW, g_lastCH, chartW, chartH))
+         return;
       if(!DashTileRect(InpDashSlot, chartW, chartH, tx, ty, tw, th))
          return;
      }

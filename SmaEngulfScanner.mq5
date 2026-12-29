@@ -4033,6 +4033,8 @@ void DrawPanel()
    bool docked = (InpDashSlot != DASH_OFF);
    if(docked)
      {
+      if(!DashEffectiveSize(InpDashSlot, g_lastCW, g_lastCH, chartW, chartH))
+         return;
       if(!DashTileRect(InpDashSlot, chartW, chartH, tx, ty, tw, th))
          return;
       g_lastCW = chartW;
