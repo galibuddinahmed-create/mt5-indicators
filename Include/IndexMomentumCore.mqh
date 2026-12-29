@@ -236,9 +236,10 @@ void IMC_CalcMomentum(IMC_State &s, const string sym)
    int m = IMC_SmoothBars();
    double ret[];
    double c0 = 0.0, cN = 0.0, a0 = 0.0;
-   s.primOk = IMC_ReturnSeries(sym, g_tfPrim, s.hAtrP, m, ret, c0, cN, a0);
-   if(s.primOk)
+   bool okP = IMC_ReturnSeries(sym, g_tfPrim, s.hAtrP, m, ret, c0, cN, a0);
+   if(okP)
      {
+      s.primOk  = true;
       s.vPrim   = IMC_SmoothSeries(ret, m);
       s.rawPrim = ret[0];
       s.c0      = c0;
@@ -246,17 +247,22 @@ void IMC_CalcMomentum(IMC_State &s, const string sym)
       s.atr0    = a0;
      }
 
-   s.confOk = false;
+   bool okC = false;
    if(g_useMTF)
      {
       double rc[];
       double d0 = 0.0, dN = 0.0, b0 = 0.0;
-      s.confOk = IMC_ReturnSeries(sym, g_tfConf, s.hAtrC, m, rc, d0, dN, b0);
-      if(s.confOk)
-         s.vConf = IMC_SmoothSeries(rc, m);
+      okC = IMC_ReturnSeries(sym, g_tfConf, s.hAtrC, m, rc, d0, dN, b0);
+      if(okC)
+        {
+         s.confOk = true;
+         s.vConf  = IMC_SmoothSeries(rc, m);
+        }
      }
+   else
+      s.confOk = false;
 
-   if(s.primOk)
+   if(s.primOk && (okP || okC))
       s.value = (g_useMTF && s.confOk) ? g_w * s.vPrim + (1.0 - g_w) * s.vConf : s.vPrim;
   }
 //+------------------------------------------------------------------+
@@ -271,10 +277,12 @@ void IMC_CalcMomentum(IMC_State &s, const string sym)
 //+------------------------------------------------------------------+
 void IMC_CalcMove(IMC_State &s, const string sym)
   {
-   s.move   = MV_WAIT;
-   s.diPull = false;
    if(!s.primOk)
+     {
+      s.move   = MV_WAIT;
+      s.diPull = false;
       return;
+     }
    ENUM_TIMEFRAMES tf = g_tfPrim;
    if(!IMC_SeriesReady(sym, tf, 0))
       return;
@@ -312,6 +320,7 @@ void IMC_CalcMove(IMC_State &s, const string sym)
       return;
 
    int dir     = (s.value >= 0.0) ? 1 : -1;
+   s.diPull    = false;
    s.adx       = adx[0];
    s.adxRising = (adx[0] > adx[g_adxSlope]);
    s.pdi       = pdi[0];

@@ -56,6 +56,7 @@ bool     g_valid[CCY_COUNT];
 int      g_readyPairs    = 0;
 int      g_resolvedPairs = 0;
 bool     g_csLoading     = true;
+bool     g_csEverLoaded  = false;
 datetime g_csInitTime    = 0;
 
 //+------------------------------------------------------------------+
@@ -92,6 +93,7 @@ void CS_Init(const bool needPrimATR, const bool chartTF = false)
    ArrayInitialize(g_strength, 0.0);
    ArrayInitialize(g_valid, false);
    g_csLoading     = true;
+   g_csEverLoaded  = false;
    g_csInitTime    = TimeLocal();
    g_resolvedPairs = 0;
 
@@ -283,10 +285,20 @@ void CalculateStrength()
 
    bool complete = (g_readyPairs >= g_resolvedPairs);
    bool timedOut = (TimeLocal() - g_csInitTime >= CS_LOAD_TIMEOUT);
-   if(primN < 3 || (!complete && !timedOut))
+   if(!g_csEverLoaded)
      {
-      g_csLoading = true;
-      ArrayInitialize(g_valid, false);
+      if(primN < 3 || (!complete && !timedOut))
+        {
+         g_csLoading = true;
+         ArrayInitialize(g_valid, false);
+         return;
+        }
+      g_csEverLoaded = true;
+     }
+   else if(primN < 3)
+     {
+      // transient BarsCalculated(-1) hiccup on a tick: keep last valid readings
+      g_csLoading = false;
       return;
      }
    g_csLoading = false;
@@ -297,8 +309,12 @@ void CalculateStrength()
 
    for(int i = 0; i < CCY_COUNT; i++)
      {
-      g_valid[i] = primHas[i];
-      if(!primHas[i]) { g_strength[i] = 0.0; continue; }
+      if(!primHas[i])
+        {
+         if(!g_valid[i]) g_strength[i] = 0.0;
+         continue;
+        }
+      g_valid[i] = true;
       g_strength[i] = (blend && confHas[i]) ? w*prim[i] + (1.0-w)*conf[i] : prim[i];
      }
   }

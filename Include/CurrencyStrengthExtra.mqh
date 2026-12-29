@@ -467,20 +467,22 @@ void CSX_Calculate()
       g_strAll[i]   = g_strength[i];
       g_validAll[i] = g_valid[i];
      }
-   for(int s = 0; s < CSX_COUNT; s++)
-     {
-      g_strAll[CCY_COUNT + s]   = 0.0;
-      g_validAll[CCY_COUNT + s] = false;
-     }
    g_xReadyPairs = 0;
-   if(!g_xOn) return;
+   if(!g_xOn || g_csLoading)
+     {
+      for(int s = 0; s < CSX_COUNT; s++)
+        {
+         g_strAll[CCY_COUNT + s]   = 0.0;
+         g_validAll[CCY_COUNT + s] = false;
+        }
+      return;
+     }
 
    int m = CS_SmoothBars();
    for(int x = 0; x < CSX_PAIRS; x++)
       if(g_resolvedX[x] && SeriesReady(g_symX[x], g_tfPrim, InpROCPeriod + m)
          && (!g_useMTF || SeriesReady(g_symX[x], g_tfConf, InpROCPeriod + m)))
          g_xReadyPairs++;
-   if(g_csLoading) return;
 
    double prim[CSX_COUNT], conf[CSX_COUNT];
    bool   primHas[CSX_COUNT], confHas[CSX_COUNT];
@@ -502,10 +504,10 @@ void CSX_Calculate()
    for(int s = 0; s < CSX_COUNT; s++)
      {
       g_xLinksOk[s] = g_useMTF ? MathMin(primOk[s], confOk[s]) : primOk[s];
-      bool complete = (g_xLinksOk[s] >= g_xLinksBuilt[s]);
-      if(!primHas[s] || (!complete && !timedOut)) continue;
-
       int i = CCY_COUNT + s;
+      bool complete = (g_xLinksOk[s] >= g_xLinksBuilt[s]);
+      if(!primHas[s] || (!g_validAll[i] && !complete && !timedOut)) continue;
+
       g_validAll[i] = true;
       g_strAll[i]   = (blend && confHas[s]) ? w*prim[s] + (1.0-w)*conf[s] : prim[s];
      }

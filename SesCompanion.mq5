@@ -26,8 +26,8 @@
 //|  1.18: JP225 and AUS200 gone with SES 1.56 (6 indices).          |
 //+------------------------------------------------------------------+
 #property copyright   "Galib"
-#property version     "1.24"
-#define   SCP_VERSION "1.24"   // keep equal to #property version
+#property version     "1.25"
+#define   SCP_VERSION "1.25"   // keep equal to #property version
 #property description "SmaEngulfScanner's alert hours (the pairs' window and each index's cash session) and today's"
 #property description "economic news for its currencies (MT5's calendar, high and medium impact). Click a row for details."
 #property indicator_chart_window
@@ -67,7 +67,10 @@ input string InpLedgerCurrencies   = "USD,EUR,GBP,JPY,AUD,NZD,CAD,CHF,SGD,MXN"; 
 input int    InpLedgerBack         = 35;                                           // Days before today (server date)
 input int    InpLedgerAhead        = 14;                                           // Days after today (server date)
 input int    InpLedgerBackfillDays = 0;                                            // One-time historical seed (>0 runs once on start, e.g. 180)
+#include <DashGrid.mqh>            // 1.25: 3x2 single-chart dashboard dock layout
+
 input group "Display"
+input ENUM_DASH_SLOT   InpDashSlot   = DASH_OFF;      // Dashboard slot (0 = standalone)
 input ENUM_BASE_CORNER InpCorner     = CORNER_RIGHT_UPPER; // Panel corner
 input int              InpX          = 10;            // Gap from the chart's side (px)
 input int              InpY          = 20;            // Gap from the chart's top / bottom (px)
@@ -165,7 +168,12 @@ string   g_dlText[];
 color    g_dlClr[];
 int      g_dlN      = 0;
 double   g_cw = 7.0;
-int      g_lh = 16, g_lhs = 12, g_fsS = 7;
+int      g_lh = 16, g_lhs = 12, g_fs = 9, g_fsS = 7;
+double   g_contentChars = CONTENT_CHARS;
+double   g_figRight     = FIG_RIGHT;
+double   g_markAt       = MARK_AT;
+int      g_tx = 0, g_ty = 0, g_tw = 0, g_th = 0;
+int      g_lastMx = 0, g_lastMy = 0;
 string   g_bkName[];
 string   g_bkUpper[];
 datetime g_lastExport       = 0;      // local time of the last phone export attempt
@@ -200,7 +208,7 @@ string DrawSig()
                        g_detail, g_detIdx, g_detId,
                        g_collapsed ? 1 : 0, g_hourMode, g_highOnly ? 1 : 0, g_newsScroll,
                        ChartGetInteger(0, CHART_WIDTH_IN_PIXELS),
-                       ChartGetInteger(0, CHART_HEIGHT_IN_PIXELS)));
+                       ChartGetInteger(0, CHART_HEIGHT_IN_PIXELS, 0)));
   }
 
 //+------------------------------------------------------------------+
@@ -213,7 +221,10 @@ int OnInit()
       return(INIT_PARAMETERS_INCORRECT);
      }
    ObjectsDeleteAll(0, g_prefix);             // a template may have saved a stale copy
-   ChartSetInteger(0, CHART_EVENT_OBJECT_DELETE, true);
+   if(InpDashSlot != DASH_OFF)
+      DashInitChart(InpDashSlot);
+   else
+      ChartSetInteger(0, CHART_EVENT_OBJECT_DELETE, true);
    IndicatorSetString(INDICATOR_SHORTNAME, "SesCompanion");
    UpdateServerOffset();
    if(!BuildRows())
@@ -262,25 +273,53 @@ void OnTimer()
       if(InpLedgerExport && (long)TimeLocal() - (long)g_lastLedgerExport >= EXPORT_EVERY)
          ExportLedgerCalendar();
      }
-   string sig = DrawSig();
-   if(force || sig != g_lastDrawSig)
+   if(InpDashSlot != DASH_OFF)
      {
-      g_lastDrawSig = sig;
-      DrawPanel();
+      int cw = 0, ch = 0;
+      if(!DashChartSize(cw, ch))
+         return;
      }
+   string sig = DrawSig();
+   if(force || sig != g_lastDrawSig || ObjectFind(0, g_prefix + "bg") < 0)
+      DrawPanel();
   }
 
 //+------------------------------------------------------------------+
 void OnChartEvent(const int id, const long &lparam, const double &dparam, const string &sparam)
   {
+   if(id == CHARTEVENT_MOUSE_MOVE)
+     {
+      g_lastMx = (int)lparam;
+      g_lastMy = (int)dparam;
+      return;
+     }
+   if(id == CHARTEVENT_MOUSE_WHEEL && InpDashSlot != DASH_OFF)
+     {
+      int mx = 0, my = 0;
+      DashWheelXY(lparam, g_lastMx, g_lastMy, mx, my);
+      if(DashHitTile(mx, my, g_tx, g_ty, g_tw, g_th))
+        {
+         g_newsScroll += (dparam > 0) ? -2 : 2;
+         g_lastDrawSig = "";
+         DrawPanel();
+        }
+      return;
+     }
    if(id == CHARTEVENT_CHART_CHANGE)
      {
+      if(InpDashSlot != DASH_OFF)
+        {
+         int cw = 0, ch = 0;
+         if(!DashChartSize(cw, ch))
+            return;
+        }
       if(DrawSig() != g_lastDrawSig)
          DrawPanel();
       return;
      }
    if(id == CHARTEVENT_OBJECT_DELETE && sparam == g_prefix + "bg" && !g_selfDeleting)
      {
+      g_lastDrawSig = "";
       DrawPanel();
       return;
      }
@@ -1127,12 +1166,13 @@ void OnPanelClick(const string name)
 //+------------------------------------------------------------------+
 //| Drawing                                                           |
 //+------------------------------------------------------------------+
-void MeasureFont()
+void MeasureFont(const int fs = 0)
   {
-   g_fsS = MathMax(7, InpFontSize - 1);
+   g_fs  = (fs > 0) ? fs : InpFontSize;
+   g_fsS = MathMax(6, g_fs - 1);
    uint w = 0, h = 0;
-   double px = InpFontSize * TerminalInfoInteger(TERMINAL_SCREEN_DPI) / 72.0;
-   TextSetFont(FONT_MONO, -InpFontSize * 10);
+   double px = g_fs * TerminalInfoInteger(TERMINAL_SCREEN_DPI) / 72.0;
+   TextSetFont(FONT_MONO, -g_fs * 10);
    if(TextGetSize("0000000000", w, h) && w > 0)
      {
       g_cw = w / 10.0;
@@ -1171,49 +1211,59 @@ void MakeLabel(const string name, const int x, const int y, const string text, c
       ObjectDelete(0, name);                  // an empty label shows "Label"
       return;
      }
-   if(ObjectFind(0, name) < 0)
+   bool isNew = (ObjectFind(0, name) < 0);
+   if(isNew)
+     {
       ObjectCreate(0, name, OBJ_LABEL, 0, 0, 0);
-   ObjectSetInteger(0, name, OBJPROP_CORNER, CORNER_LEFT_UPPER);
-   ObjectSetInteger(0, name, OBJPROP_ANCHOR, anchor);
-   ObjectSetInteger(0, name, OBJPROP_XDISTANCE, x);
-   ObjectSetInteger(0, name, OBJPROP_YDISTANCE, y);
-   ObjectSetInteger(0, name, OBJPROP_COLOR, clr);
-   ObjectSetInteger(0, name, OBJPROP_FONTSIZE, fontSize);
-   ObjectSetString(0, name, OBJPROP_FONT, font);
-   ObjectSetString(0, name, OBJPROP_TEXT, text);
-   ObjectSetString(0, name, OBJPROP_TOOLTIP, (tip == "") ? "\n" : tip);
-   ObjectSetInteger(0, name, OBJPROP_SELECTABLE, false);
-   ObjectSetInteger(0, name, OBJPROP_HIDDEN, true);
-   ObjectSetInteger(0, name, OBJPROP_BACK, false);
-   ObjectSetInteger(0, name, OBJPROP_ZORDER, zorder);
+      ObjectSetInteger(0, name, OBJPROP_CORNER, CORNER_LEFT_UPPER);
+      ObjectSetInteger(0, name, OBJPROP_SELECTABLE, false);
+      ObjectSetInteger(0, name, OBJPROP_HIDDEN, true);
+      ObjectSetInteger(0, name, OBJPROP_BACK, false);
+     }
+   if(isNew || ObjectGetInteger(0, name, OBJPROP_ANCHOR)    != anchor)   ObjectSetInteger(0, name, OBJPROP_ANCHOR, anchor);
+   if(isNew || ObjectGetInteger(0, name, OBJPROP_XDISTANCE) != x)        ObjectSetInteger(0, name, OBJPROP_XDISTANCE, x);
+   if(isNew || ObjectGetInteger(0, name, OBJPROP_YDISTANCE) != y)        ObjectSetInteger(0, name, OBJPROP_YDISTANCE, y);
+   if(isNew || ObjectGetInteger(0, name, OBJPROP_COLOR)     != clr)      ObjectSetInteger(0, name, OBJPROP_COLOR, clr);
+   if(isNew || ObjectGetInteger(0, name, OBJPROP_FONTSIZE)  != fontSize) ObjectSetInteger(0, name, OBJPROP_FONTSIZE, fontSize);
+   if(isNew || ObjectGetInteger(0, name, OBJPROP_ZORDER)    != zorder)   ObjectSetInteger(0, name, OBJPROP_ZORDER, zorder);
+   if(isNew || ObjectGetString(0, name, OBJPROP_FONT)       != font)     ObjectSetString(0, name, OBJPROP_FONT, font);
+   if(isNew || ObjectGetString(0, name, OBJPROP_TEXT)       != text)     ObjectSetString(0, name, OBJPROP_TEXT, text);
+   string tipVal = (tip == "") ? "\n" : tip;
+   if(isNew || ObjectGetString(0, name, OBJPROP_TOOLTIP)    != tipVal)   ObjectSetString(0, name, OBJPROP_TOOLTIP, tipVal);
   }
 
 //+------------------------------------------------------------------+
 void MakeRect(const string name, const int x, const int y, const int w, const int h, const color bg,
               const color border = clrNONE, const string tip = "", const long zorder = 0)
   {
-   if(ObjectFind(0, name) < 0)
+   bool isNew = (ObjectFind(0, name) < 0);
+   int rw = MathMax(1, w), rh = MathMax(1, h);
+   color bd = (border == clrNONE) ? bg : border;
+   string tipVal = (tip == "") ? "\n" : tip;
+   if(isNew)
+     {
       ObjectCreate(0, name, OBJ_RECTANGLE_LABEL, 0, 0, 0);
-   ObjectSetInteger(0, name, OBJPROP_CORNER, CORNER_LEFT_UPPER);
-   ObjectSetInteger(0, name, OBJPROP_XDISTANCE, x);
-   ObjectSetInteger(0, name, OBJPROP_YDISTANCE, y);
-   ObjectSetInteger(0, name, OBJPROP_XSIZE, MathMax(1, w));
-   ObjectSetInteger(0, name, OBJPROP_YSIZE, MathMax(1, h));
-   ObjectSetInteger(0, name, OBJPROP_BGCOLOR, bg);
-   ObjectSetInteger(0, name, OBJPROP_BORDER_TYPE, BORDER_FLAT);
-   ObjectSetInteger(0, name, OBJPROP_COLOR, (border == clrNONE) ? bg : border);
-   ObjectSetString(0, name, OBJPROP_TOOLTIP, (tip == "") ? "\n" : tip);
-   ObjectSetInteger(0, name, OBJPROP_SELECTABLE, false);
-   ObjectSetInteger(0, name, OBJPROP_HIDDEN, true);
-   ObjectSetInteger(0, name, OBJPROP_BACK, false);
-   ObjectSetInteger(0, name, OBJPROP_ZORDER, zorder);
+      ObjectSetInteger(0, name, OBJPROP_CORNER, CORNER_LEFT_UPPER);
+      ObjectSetInteger(0, name, OBJPROP_BORDER_TYPE, BORDER_FLAT);
+      ObjectSetInteger(0, name, OBJPROP_SELECTABLE, false);
+      ObjectSetInteger(0, name, OBJPROP_HIDDEN, true);
+      ObjectSetInteger(0, name, OBJPROP_BACK, false);
+     }
+   if(isNew || ObjectGetInteger(0, name, OBJPROP_XDISTANCE) != x)      ObjectSetInteger(0, name, OBJPROP_XDISTANCE, x);
+   if(isNew || ObjectGetInteger(0, name, OBJPROP_YDISTANCE) != y)      ObjectSetInteger(0, name, OBJPROP_YDISTANCE, y);
+   if(isNew || ObjectGetInteger(0, name, OBJPROP_XSIZE)     != rw)     ObjectSetInteger(0, name, OBJPROP_XSIZE, rw);
+   if(isNew || ObjectGetInteger(0, name, OBJPROP_YSIZE)     != rh)     ObjectSetInteger(0, name, OBJPROP_YSIZE, rh);
+   if(isNew || ObjectGetInteger(0, name, OBJPROP_BGCOLOR)   != bg)     ObjectSetInteger(0, name, OBJPROP_BGCOLOR, bg);
+   if(isNew || ObjectGetInteger(0, name, OBJPROP_COLOR)     != bd)     ObjectSetInteger(0, name, OBJPROP_COLOR, bd);
+   if(isNew || ObjectGetInteger(0, name, OBJPROP_ZORDER)    != zorder) ObjectSetInteger(0, name, OBJPROP_ZORDER, zorder);
+   if(isNew || ObjectGetString(0, name, OBJPROP_TOOLTIP)    != tipVal) ObjectSetString(0, name, OBJPROP_TOOLTIP, tipVal);
   }
 
 //+------------------------------------------------------------------+
-// a row's figure: small, right-aligned at FIG_RIGHT
+// a row's figure: small, right-aligned at g_figRight
 void Fig(const string name, const int cx, const int y, const string text, const color clr)
   {
-   MakeLabel(name, cx + CX(FIG_RIGHT), y + (g_lh - g_lhs) * 3 / 4, text, clr, g_fsS, FONT_MONO,
+   MakeLabel(name, cx + CX(g_figRight), y + (g_lh - g_lhs) * 3 / 4, text, clr, g_fsS, FONT_MONO,
              ANCHOR_RIGHT_UPPER, "Click for details");
   }
 
@@ -1221,8 +1271,8 @@ void Fig(const string name, const int cx, const int y, const string text, const 
 // the click mark: a dim > , or an accent < while the row's box is open
 void Mark(const string name, const int cx, const int y, const bool open)
   {
-   MakeLabel(name, cx + CX(MARK_AT), y, open ? "\x2039" : "\x203A", open ? InpAccentColor : CLR_DIM,
-             InpFontSize, open ? FONT_BOLD : FONT_MONO, ANCHOR_LEFT_UPPER, open ? "Click to close" : "Click for details");
+   MakeLabel(name, cx + CX(g_markAt), y, open ? "\x2039" : "\x203A", open ? InpAccentColor : CLR_DIM,
+             g_fs, open ? FONT_BOLD : FONT_MONO, ANCHOR_LEFT_UPPER, open ? "Click to close" : "Click for details");
   }
 
 //+------------------------------------------------------------------+
@@ -1264,32 +1314,57 @@ int NextImminentHigh()
 //+------------------------------------------------------------------+
 void DrawPanel()
   {
-   MeasureFont();
+   int chartW = (int)ChartGetInteger(0, CHART_WIDTH_IN_PIXELS);
+   int chartH = (int)ChartGetInteger(0, CHART_HEIGHT_IN_PIXELS, 0);
+   if(chartW <= 0 || chartH <= 0)
+      return;                                 // chart not laid out yet
+
+   bool docked = (InpDashSlot != DASH_OFF);
+   int  tx = 0, ty = 0, tw = 0, th = 0;
+   if(docked)
+     {
+      if(!DashTileRect(InpDashSlot, chartW, chartH, tx, ty, tw, th))
+         return;
+      g_tx = tx; g_ty = ty; g_tw = tw; g_th = th;
+      g_collapsed = false;
+      int fitFs = DashFitFont(InpFontSize, tw - 12, 46.0, FONT_MONO, 6);
+      MeasureFont(fitFs);
+     }
+   else
+      MeasureFont(InpFontSize);
+
    UpdateServerOffset();
-   g_rowH        = g_lh + 4;
+   g_rowH        = docked ? (g_lh + (th < 280 ? 2 : 3)) : (g_lh + 4);
    color cBg     = InpBgColor;
    color cHead   = Mix(cBg, clrWhite, 0.06);
    color cBorder = Mix(cBg, clrWhite, 0.16);
    color cDiv    = Mix(cBg, clrWhite, 0.10);
    color cPillBg = Mix(cBg, clrWhite, 0.07);
    color cPillBd = Mix(cBg, clrWhite, 0.22);
-   int   pad     = MathMax(7, CX(1.0));
-   int   vpad    = MathMax(4, g_lh / 3);
-   int   gap     = MathMax(5, g_lh / 3);
-   int   W       = CX(CONTENT_CHARS);
-   int   pw      = W + 2 * pad;
-   int   pillH   = g_lhs + 6;
+   int   pad     = docked ? 6 : MathMax(7, CX(1.0));
+   int   vpad    = docked ? 3 : MathMax(4, g_lh / 3);
+   int   gap     = docked ? 3 : MathMax(5, g_lh / 3);
+   int   W       = docked ? (tw - 2 * pad) : CX(CONTENT_CHARS);
+   int   pw      = docked ? tw : (W + 2 * pad);
+   if(docked)
+     {
+      g_contentChars = W / MathMax(1.0, g_cw);
+      g_markAt       = g_contentChars - 1.0;
+      g_figRight     = g_contentChars - 2.0;
+     }
+   else
+     {
+      g_contentChars = CONTENT_CHARS;
+      g_figRight     = FIG_RIGHT;
+      g_markAt       = MARK_AT;
+     }
+   int   pillH   = g_lhs + (docked ? 4 : 6);
    int   hdrH    = MathMax(g_lh, pillH) + 2 * vpad;
-
-   int chartW = (int)ChartGetInteger(0, CHART_WIDTH_IN_PIXELS);
-   int chartH = (int)ChartGetInteger(0, CHART_HEIGHT_IN_PIXELS, 0);
-   if(chartW <= 0 || chartH <= 0)
-      return;                                 // chart not laid out yet
 
    string P   = g_prefix;
    string tip = "Click for details";
-   bool right  = (InpCorner == CORNER_RIGHT_UPPER || InpCorner == CORNER_RIGHT_LOWER);
-   bool bottom = (InpCorner == CORNER_LEFT_LOWER || InpCorner == CORNER_RIGHT_LOWER);
+   bool right  = (!docked) && (InpCorner == CORNER_RIGHT_UPPER || InpCorner == CORNER_RIGHT_LOWER);
+   bool bottom = (!docked) && (InpCorner == CORNER_LEFT_LOWER || InpCorner == CORNER_RIGHT_LOWER);
 
    // Collapsed 1-line mode (1.20/1.21)
    if(g_collapsed)
@@ -1306,7 +1381,7 @@ void DrawPanel()
       int titleY = y0 + (hdrH - g_lh) / 2 + 1;
       datetime o0 = 0, c0 = 0;
       bool pOpen = (g_nRows > 0 && (g_rows[0].always || RowOpen(0, o0, c0)));
-      MakeLabel(P + "hd_t", cx + 2, titleY, "SES HOURS + NEWS", clrWhite, InpFontSize, FONT_BOLD, ANCHOR_LEFT_UPPER, tip);
+      MakeLabel(P + "hd_t", cx + 2, titleY, "SES HOURS + NEWS", clrWhite, g_fs, FONT_BOLD, ANCHOR_LEFT_UPPER, tip);
       MakePill(P + "hd_st_b", P + "hd_st", cx + CX(18.5), y0 + (hdrH - pillH) / 2 + 1, CX(11.5), pillH,
                pOpen ? Mix(cBg, CLR_OPEN, 0.20) : cPillBg, pOpen ? CLR_OPEN : cPillBd,
                pOpen ? "PAIRS OPEN" : "CLOSED", pOpen ? CLR_OPEN : CLR_DIM, g_fsS, FONT_BOLD, tip, 3);
@@ -1380,16 +1455,27 @@ void DrawPanel()
    // Imminent high-impact news banner (within 2h)
    int bnIdx = NextImminentHigh();
    g_bannerId = (bnIdx >= 0 ? g_news[bnIdx].id : 0);
-   int bnH = (bnIdx >= 0) ? (g_rowH + 4) : 0;
+   int bnH = (bnIdx >= 0) ? (g_rowH + (docked ? 2 : 4)) : 0;
 
-   int secH  = MathMax(g_lh, pillH) + 3;
+   int secH  = MathMax(g_lh, pillH) + (docked ? 2 : 3);
+   if(docked)
+     {
+      // keep at least 1 news row visible even if user switches hours to Full on a short tile
+      int baseFixed = hdrH + (bnH > 0 ? bnH + gap : 0) + gap + secH
+                      + (InpNews ? gap + 4 + secH + g_rowH : 0) + 4;
+      int maxH = MathMax(1, (th - baseFixed) / g_rowH);
+      if(nVisH > maxH)
+         nVisH = maxH;
+     }
    int fixed = hdrH + (bnH > 0 ? bnH + gap : 0) + gap + secH + nVisH * g_rowH
-               + (InpNews ? gap + 5 + secH : 0) + pad;
-   g_newsFit = MathMax(1, MathMin(InpNewsRows, (chartH - 2 * InpY - fixed) / g_rowH));
+               + (InpNews ? gap + (docked ? 4 : 5) + secH : 0) + (docked ? 4 : pad);
+   g_newsFit = docked
+               ? MathMax(1, MathMin(InpNewsRows, (th - fixed) / g_rowH))
+               : MathMax(1, MathMin(InpNewsRows, (chartH - 2 * InpY - fixed) / g_rowH));
    int nNewsRows = InpNews ? MathMin(g_newsFit, MathMax(1, nFiltNews)) : 0;
-   int ph = fixed + nNewsRows * g_rowH;
-   int x0 = right ? MathMax(0, chartW - InpX - pw) : InpX;
-   int y0 = bottom ? MathMax(0, chartH - InpY - ph) : InpY;
+   int ph = docked ? th : (fixed + nNewsRows * g_rowH);
+   int x0 = docked ? tx : (right ? MathMax(0, chartW - InpX - pw) : InpX);
+   int y0 = docked ? ty : (bottom ? MathMax(0, chartH - InpY - ph) : InpY);
    int cx = x0 + pad;
 
    // objects draw in creation order: a new background means rebuilding the rest on top
@@ -1403,14 +1489,24 @@ void DrawPanel()
    MakeRect(P + "hd_strip", x0 + 1, y0 + 1, pw - 2, hdrH - 1, cHead, clrNONE, tip, 1);
    MakeRect(P + "hd_acc", x0 + 1, y0 + 1, 3, hdrH - 1, InpAccentColor, clrNONE, tip, 1);
    int titleY = y0 + (hdrH - g_lh) / 2;
-   MakeLabel(P + "hd_t", cx + 2, titleY, "SES HOURS + NEWS", clrWhite, InpFontSize, FONT_BOLD, ANCHOR_LEFT_UPPER, tip);
+   MakeLabel(P + "hd_t", cx + 2, titleY, "SES HOURS + NEWS", clrWhite, g_fs, FONT_BOLD, ANCHOR_LEFT_UPPER, tip);
    datetime lt = TimeLocal();
-   int minW = CX(3.0);
-   int minX = x0 + pw - pad - minW;
-   MakePill(P + "min", P + "min_t", minX, y0 + (hdrH - pillH) / 2, minW, pillH,
-            cPillBg, cPillBd, "-", CLR_TEXT, g_fsS, FONT_BOLD, "Collapse panel", 4);
-   MakeLabel(P + "hd_f", minX - 8, y0 + (hdrH - g_lhs) / 2,
-             DateText(lt) + " " + TimeToString(lt, TIME_MINUTES), CLR_MUTED, g_fsS, FONT_MONO, ANCHOR_RIGHT_UPPER, tip, 3);
+   if(docked)
+     {
+      ObjectDelete(0, P + "min");
+      ObjectDelete(0, P + "min_t");
+      MakeLabel(P + "hd_f", x0 + pw - pad, y0 + (hdrH - g_lhs) / 2,
+                DateText(lt) + " " + TimeToString(lt, TIME_MINUTES), CLR_MUTED, g_fsS, FONT_MONO, ANCHOR_RIGHT_UPPER, tip, 3);
+     }
+   else
+     {
+      int minW = CX(3.0);
+      int minX = x0 + pw - pad - minW;
+      MakePill(P + "min", P + "min_t", minX, y0 + (hdrH - pillH) / 2, minW, pillH,
+               cPillBg, cPillBd, "-", CLR_TEXT, g_fsS, FONT_BOLD, "Collapse panel", 4);
+      MakeLabel(P + "hd_f", minX - 8, y0 + (hdrH - g_lhs) / 2,
+                DateText(lt) + " " + TimeToString(lt, TIME_MINUTES), CLR_MUTED, g_fsS, FONT_MONO, ANCHOR_RIGHT_UPPER, tip, 3);
+     }
    ObjectDelete(0, P + "hd_c");
    int y = y0 + hdrH;
    MakeRect(P + "div0", x0 + 1, y, pw - 2, 1, cDiv, clrNONE, "", 1);
@@ -1427,7 +1523,8 @@ void DrawPanel()
       string bnTip = "Upcoming high-impact news — click for details";
       MakeRect(P + "bn_bg", cx - CX(0.3), y, W + CX(0.6), bnH - 2, bnBg, bnBd, bnTip, 1);
       MakeRect(P + "bn_acc", cx - CX(0.3), y, 3, bnH - 2, bnBase, clrNONE, bnTip, 2);
-      string bnTitle = "\x25CF NEXT HIGH: " + g_news[bnIdx].ccy + " " + Cut(g_news[bnIdx].name, 22);
+      int bnMaxName = MathMax(10, (int)g_contentChars - 26);
+      string bnTitle = "\x25CF NEXT HIGH: " + g_news[bnIdx].ccy + " " + Cut(g_news[bnIdx].name, bnMaxName);
       string bnRight = "in " + Left(leftSec);
       int by = y + (bnH - 2 - g_lhs) / 2;
       MakeLabel(P + "bn_t", cx + 6, by, bnTitle, urgent ? clrWhite : bnBase, g_fsS, FONT_BOLD, ANCHOR_LEFT_UPPER, bnTip, 3);
@@ -1463,7 +1560,7 @@ void DrawPanel()
      {
       y += gap;
       MakeRect(P + "div1", x0 + 1, y, pw - 2, 1, cDiv, clrNONE, "", 1);
-      y += 5;
+      y += (docked ? 4 : 5);
       bool impLocked = (InpMinImportance == SCP_NEWS_HIGH);
       bool impHigh   = (g_highOnly || impLocked);
       string impLabel = impHigh ? "HIGH" : (InpMinImportance == SCP_NEWS_ALL ? "ALL" : "H+M");
@@ -1532,8 +1629,9 @@ void DrawPanel()
       if(shown == 0)
         {
          ObjectsDeleteAll(0, P + "n0_");
-         MakeLabel(P + "n0_v", cx, y + 2, g_calOk ? (g_highOnly ? "No high-impact news today for these currencies" : "No news at this impact today for these currencies")
-                   : "Waiting for MT5's calendar (Toolbox > Calendar)", CLR_DIM, InpFontSize);
+         string noneMsg = g_calOk ? (g_highOnly ? "No high-impact news today" : "No news at this impact today")
+                                  : "Waiting for MT5 calendar";
+         MakeLabel(P + "n0_v", cx, y + 2, Cut(noneMsg, (int)g_contentChars - 2), CLR_DIM, g_fs);
          shown = 1;
         }
       else
@@ -1588,22 +1686,31 @@ void DrawHourRow(const int slot, const int i, const string dispName, const int c
    int ty = y + (g_rowH - g_lh) / 2;
 
    MakeRect(P + "_hit", cx - CX(0.3), y, W + CX(0.6), g_rowH, rowBg, rowBd, tip, 1);
-   MakeLabel(P + "_l", cx, ty, dispName, (g_rows[i].pairs || open) ? CLR_TEXT : CLR_MUTED, InpFontSize,
+   MakeLabel(P + "_l", cx, ty, dispName, (g_rows[i].pairs || open) ? CLR_TEXT : CLR_MUTED, g_fs,
              (g_rows[i].pairs || open) ? FONT_BOLD : FONT_MONO, ANCHOR_LEFT_UPPER, tip);
 
+   int figLeft = cx + CX(g_figRight) - CX(StringLen(fig) * 0.9) - 4;
    if(open)
      {
       int bW = CX(MathMax(StringLen(word) + 1.6, 5.6));
       int bH = g_lhs + 4;
       MakePill(P + "_pb", P + "_v", cx + CX(LABEL_CHARS), y + (g_rowH - bH) / 2, bW, bH,
                Mix(InpBgColor, wc, 0.22), Mix(InpBgColor, wc, 0.65), word, wc, g_fsS, FONT_BOLD, tip, 2);
-      MakeLabel(P + "_s", cx + CX(LABEL_CHARS) + bW + 6, y + (g_rowH - g_lhs) / 2, sess, CLR_DIM, g_fsS, FONT_MONO, ANCHOR_LEFT_UPPER, tip);
+      int sx = cx + CX(LABEL_CHARS) + bW + 6;
+      if(InpDashSlot == DASH_OFF || sx + CX(StringLen(sess) * 0.85) < figLeft)
+         MakeLabel(P + "_s", sx, y + (g_rowH - g_lhs) / 2, sess, CLR_DIM, g_fsS, FONT_MONO, ANCHOR_LEFT_UPPER, tip);
+      else
+         ObjectDelete(0, P + "_s");
      }
    else
      {
       ObjectDelete(0, P + "_pb");
-      MakeLabel(P + "_v", cx + CX(LABEL_CHARS), ty, word, wc, InpFontSize, FONT_MONO, ANCHOR_LEFT_UPPER, tip);
-      MakeLabel(P + "_s", cx + CX(LABEL_CHARS + 7.2), y + (g_rowH - g_lhs) / 2, sess, CLR_DIM, g_fsS, FONT_MONO, ANCHOR_LEFT_UPPER, tip);
+      MakeLabel(P + "_v", cx + CX(LABEL_CHARS), ty, word, wc, g_fs, FONT_MONO, ANCHOR_LEFT_UPPER, tip);
+      int sx = cx + CX(LABEL_CHARS + 7.2);
+      if(InpDashSlot == DASH_OFF || sx + CX(StringLen(sess) * 0.85) < figLeft)
+         MakeLabel(P + "_s", sx, y + (g_rowH - g_lhs) / 2, sess, CLR_DIM, g_fsS, FONT_MONO, ANCHOR_LEFT_UPPER, tip);
+      else
+         ObjectDelete(0, P + "_s");
      }
 
    Fig(P + "_f", cx, ty, fig, fc);
@@ -1624,7 +1731,7 @@ void DrawNewsRow(const int row, const int k, const int cx, const int y, const in
    bool   sel  = (g_detail == DET_NEWS && g_detId == g_news[k].id);
    color  nc   = past ? CLR_MUTED : (g_news[k].imp >= 3 ? CLR_TEXT : Mix(CLR_TEXT, CLR_MUTED, 0.35));
    int    nameAt = 13;                                         // "17:30 * USD  " then the name
-   int    room   = (int)FIG_RIGHT - nameAt - (int)MathCeil(StringLen(fig) * 0.9) - 1;
+   int    room   = (int)g_figRight - nameAt - (int)MathCeil(StringLen(fig) * 0.9) - 1;
    int    ty     = y + (g_rowH - g_lh) / 2;
 
    color rowBg = sel ? Mix(InpBgColor, InpAccentColor, 0.22)
@@ -1638,12 +1745,12 @@ void DrawNewsRow(const int row, const int k, const int cx, const int y, const in
    else
       ObjectDelete(0, P + "_now");
 
-   MakeLabel(P + "_t", cx, ty, NewsTime(g_news[k]), past ? CLR_DIM : CLR_MUTED, InpFontSize, FONT_MONO, ANCHOR_LEFT_UPPER, tip);
+   MakeLabel(P + "_t", cx, ty, NewsTime(g_news[k]), past ? CLR_DIM : CLR_MUTED, g_fs, FONT_MONO, ANCHOR_LEFT_UPPER, tip);
    MakeLabel(P + "_m", cx + CX(6), ty, g_news[k].imp >= 3 ? "\x25CF" : (g_news[k].imp == 2 ? "\x00B7" : ""),
-             g_news[k].imp >= 3 ? CLR_HIGH : CLR_MUTED, InpFontSize, FONT_MONO, ANCHOR_LEFT_UPPER, tip);
-   MakeLabel(P + "_cc", cx + CX(8), ty, g_news[k].ccy, past ? CLR_MUTED : CLR_TEXT, InpFontSize,
+             g_news[k].imp >= 3 ? CLR_HIGH : CLR_MUTED, g_fs, FONT_MONO, ANCHOR_LEFT_UPPER, tip);
+   MakeLabel(P + "_cc", cx + CX(8), ty, g_news[k].ccy, past ? CLR_MUTED : CLR_TEXT, g_fs,
              g_news[k].imp >= 3 && !past ? FONT_BOLD : FONT_MONO, ANCHOR_LEFT_UPPER, tip);
-   MakeLabel(P + "_nm", cx + CX(nameAt), ty, Cut(g_news[k].name, MathMax(6, room)), nc, InpFontSize, FONT_MONO,
+   MakeLabel(P + "_nm", cx + CX(nameAt), ty, Cut(g_news[k].name, MathMax(6, room)), nc, g_fs, FONT_MONO,
              ANCHOR_LEFT_UPPER, tip);
    Fig(P + "_f", cx, ty, fig, fc);
    Mark(P + "_c", cx, ty, sel);
@@ -1670,7 +1777,7 @@ void KV(const string label, const string value, const color clr = CLR_TEXT)
 //+------------------------------------------------------------------+
 void DLWrap(const string text, const color clr = CLR_MUTED)
   {
-   int    maxC = (int)CONTENT_CHARS - 1;
+   int    maxC = MathMax(20, (int)g_contentChars - 1);
    string w[];
    int    n = StringSplit(text, ' ', w);
    string line = "";
@@ -1837,7 +1944,14 @@ void DrawDetail(const int x0, const int y0, const int pw, const int ph, const in
    int bh   = hdrH + vpad + g_dlN * g_lh + pad;
    int y    = y0 + ph + DET_GAP;
    int bx   = x0;
-   if(y + bh > chartH)
+   if(InpDashSlot != DASH_OFF)
+     {
+      int chartW = (int)ChartGetInteger(0, CHART_WIDTH_IN_PIXELS);
+      if(y + bh > chartH - DASH_PAD)
+         y = MathMax(DASH_PAD, MathMin(y0 + hdrH, chartH - DASH_PAD - bh));
+      bx = MathMax(DASH_PAD, MathMin(x0, chartW - DASH_PAD - pw));
+     }
+   else if(y + bh > chartH)
      {
       if(y0 - DET_GAP - bh >= 0)
          y = y0 - DET_GAP - bh;
@@ -1849,16 +1963,17 @@ void DrawDetail(const int x0, const int y0, const int pw, const int ph, const in
      }
    int cx = bx + pad;
    int rx = cx + pw - 2 * pad;
-   MakeRect(P + "bg",  bx, y, pw, bh, cBg, cBorder, "", 3);
-   MakeRect(P + "hd",  bx + 1, y + 1, pw - 2, hdrH - 1, cHead, clrNONE, "", 3);
-   MakeRect(P + "acc", bx + 1, y + 1, 3, hdrH - 1, InpAccentColor, clrNONE, "", 3);
-   MakeLabel(P + "t", cx, y + vpad, g_dlTitle, clrWhite, InpFontSize, FONT_BOLD, ANCHOR_LEFT_UPPER, "", 4);
-   MakeRect(P + "xr", rx - CX(2.2), y + 1, CX(2.6), hdrH - 1, cHead, clrNONE, "Close", 4);
-   MakeLabel(P + "x", rx, y + vpad, "\x00D7", CLR_TEXT, InpFontSize, FONT_BOLD, ANCHOR_RIGHT_UPPER, "Close", 5);
+   long z0 = (InpDashSlot != DASH_OFF) ? 20 : 3;
+   MakeRect(P + "bg",  bx, y, pw, bh, cBg, cBorder, "", z0);
+   MakeRect(P + "hd",  bx + 1, y + 1, pw - 2, hdrH - 1, cHead, clrNONE, "", z0);
+   MakeRect(P + "acc", bx + 1, y + 1, 3, hdrH - 1, InpAccentColor, clrNONE, "", z0);
+   MakeLabel(P + "t", cx, y + vpad, g_dlTitle, clrWhite, g_fs, FONT_BOLD, ANCHOR_LEFT_UPPER, "", z0 + 1);
+   MakeRect(P + "xr", rx - CX(2.2), y + 1, CX(2.6), hdrH - 1, cHead, clrNONE, "Close", z0 + 1);
+   MakeLabel(P + "x", rx, y + vpad, "\x00D7", CLR_TEXT, g_fs, FONT_BOLD, ANCHOR_RIGHT_UPPER, "Close", z0 + 2);
    int ly = y + hdrH + vpad;
    for(int i = 0; i < g_dlN; i++)
      {
-      MakeLabel(P + "l" + (string)i, cx, ly, g_dlText[i], g_dlClr[i], InpFontSize, FONT_MONO, ANCHOR_LEFT_UPPER, "", 4);
+      MakeLabel(P + "l" + (string)i, cx, ly, g_dlText[i], g_dlClr[i], g_fs, FONT_MONO, ANCHOR_LEFT_UPPER, "", z0 + 1);
       ly += g_lh;
      }
   }

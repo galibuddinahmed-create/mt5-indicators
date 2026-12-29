@@ -48,7 +48,7 @@
 //|   Design notes: docs/IndexMomentumMatrix.md.                     |
 //+------------------------------------------------------------------+
 #property copyright   "Galib"
-#property version     "2.12"
+#property version     "2.13"
 #property description "CurrencyStrengthMatrix for equity indices: momentum value and move state (EARLY / RUN / PULL / EXT / RANGE) per index, around the clock. Insight only."
 #property indicator_chart_window
 #property indicator_buffers 1
@@ -110,7 +110,10 @@ input string InpSessions = "US500=NY 09:30-16:00;NAS100=NY 09:30-16:00;US30=NY 0
 input group "Today (cash hours): opening range + VWAP"
 input int    InpRangeMinutes = 30;          // Opening range: first N minutes of the cash session
 
+#include <DashGrid.mqh>            // 2.13: 3x2 single-chart dashboard dock layout
+
 input group "Display"
+input ENUM_DASH_SLOT   InpDashSlot    = DASH_OFF;            // Dashboard slot (0 = standalone)
 input ENUM_BASE_CORNER InpPanelCorner = CORNER_RIGHT_UPPER; // Panel corner (2.11: top-right)
 input int    InpX            = 10;          // Distance from the left / right edge (px)
 input int    InpY            = 22;          // Distance from the top / bottom edge (px)
@@ -164,10 +167,12 @@ int      g_order[];
 double   g_buf[];
 double   g_chartVal  = EMPTY_VALUE;
 bool     g_loading   = true;
+bool     g_everLoaded = false;
 int      g_found     = 0;       // indices found at this broker
 int      g_ready     = 0;       // ... with momentum on every timeframe in use
 int      g_tick      = 0;
 datetime g_initTime  = 0;
+string   g_lastDrawSig = "";
 ImmTheme g_th;
 string   g_bkName[];            // broker symbols, for the name scan at start-up
 string   g_bkUpper[];
@@ -179,7 +184,10 @@ int OnInit()
    // templates save chart objects: drop any stale panel copy that came
    // with the template so the panel is rebuilt fresh and correctly layered
    ObjectsDeleteAll(0, PREFIX);
-   ChartSetInteger(0, CHART_EVENT_OBJECT_DELETE, true);
+   if(InpDashSlot != DASH_OFF)
+      DashInitChart(InpDashSlot);
+   else
+      ChartSetInteger(0, CHART_EVENT_OBJECT_DELETE, true);
 
    SetIndexBuffer(0, g_buf, INDICATOR_DATA);
    PlotIndexSetInteger(0, PLOT_DRAW_TYPE, DRAW_NONE);
@@ -190,6 +198,9 @@ int OnInit()
    IMC_Setup();                                 // timeframes and periods (IndexMomentumCore.mqh)
    g_initTime = TimeLocal();
    g_loading  = true;
+   g_everLoaded = false;
+   g_lastDrawSig = "";
+   g_tick = (InpDashSlot != DASH_OFF) ? (InpDashSlot % 5) : 0;
    SetTheme();
    BuildTips();
 
@@ -239,6 +250,9 @@ int OnCalculate(const int rates_total, const int prev_calculated,
 //+------------------------------------------------------------------+
 void OnTimer()
   {
+   // 1-second resize watchdog in dock mode so all 6 tiles stay aligned
+   if(DashNeedsResize(InpDashSlot, g_lastCW, g_lastCH))
+      DrawPanel();
    // every second while data loads, then every InpRefreshSec seconds
    if(++g_tick >= MathMax(1, InpRefreshSec) || g_loading)
       Recalc();
@@ -252,11 +266,40 @@ void OnChartEvent(const int id, const long &lparam, const double &dparam,
    // a template swap can let the outgoing instance delete our panel
    if(id == CHARTEVENT_OBJECT_DELETE && sparam == PREFIX + "bg")
      {
+      g_lastDrawSig = "";
       DrawPanel();
+      return;
+     }
+   if(id == CHARTEVENT_MOUSE_MOVE)
+     {
+      g_lastMx = (int)lparam;
+      g_lastMy = (int)dparam;
+      return;
+     }
+   if(id == CHARTEVENT_MOUSE_WHEEL && InpDashSlot != DASH_OFF && g_scrollOn)
+     {
+      int mx = 0, my = 0;
+      DashWheelXY(lparam, g_lastMx, g_lastMy, mx, my);
+      if(DashHitTile(mx, my, g_dtx, g_dty, g_dtw, g_dth))
+        {
+         int f = MathMax(0, MathMin(g_n - g_visible, g_first + ((dparam > 0) ? -2 : 2)));
+         if(f != g_first)
+           {
+            g_first = f;
+            g_lastDrawSig = "";
+            DrawPanel();
+           }
+        }
       return;
      }
    if(id == CHARTEVENT_CHART_CHANGE)
      {
+      if(InpDashSlot != DASH_OFF)
+        {
+         if(DashNeedsResize(InpDashSlot, g_lastCW, g_lastCH))
+            DrawPanel();
+         return;
+        }
       if(InpPanelCorner != CORNER_LEFT_UPPER)
          DrawPanel();             // keep it pinned to its corner
       return;
@@ -271,9 +314,10 @@ void OnChartEvent(const int id, const long &lparam, const double &dparam,
    if(us <= StringLen(head))
       return;
    int k = (int)StringToInteger(StringSubstr(sparam, StringLen(head), us - StringLen(head)));
-   if(k < 0 || k >= ArraySize(g_order) || k >= g_n)
+   int ordIdx = g_first + k;
+   if(k < 0 || ordIdx < 0 || ordIdx >= ArraySize(g_order) || ordIdx >= g_n)
       return;
-   int i = g_order[k];
+   int i = g_order[ordIdx];
    if(g_rows[i].ok)
       OpenChart(g_rows[i].sym);
   }
@@ -309,7 +353,14 @@ void Recalc()
      }
    bool complete = (g_ready >= g_found);
    bool timedOut = (TimeLocal() - g_initTime >= LOAD_TIMEOUT);
-   g_loading = (g_found > 0 && (g_ready == 0 || (!complete && !timedOut)));
+   if(!g_everLoaded)
+     {
+      g_loading = (g_found > 0 && (g_ready == 0 || (!complete && !timedOut)));
+      if(!g_loading)
+         g_everLoaded = true;
+     }
+   else
+      g_loading = false;
 
    if(InpDebugLog && !g_loading)
       for(int i = 0; i < g_n; i++)
@@ -826,13 +877,23 @@ void BuildTips()
 double g_cw  = 8.0;   // char advance, main font (px)
 int    g_lh  = 15;    // line height, main font (px)
 int    g_lhs = 12;    // line height, small font (px)
+int    g_fs  = 9;     // active main font size (pt)
 int    g_fsS = 8;     // small font size (pt)
+double g_cRank = C_RANK, g_cName = C_NAME, g_cValue = C_VALUE;
+double g_cTrack0 = C_TRACK0, g_cTrack1 = C_TRACK1;
+double g_cArrow = C_ARROW, g_cMove = C_MOVE, g_cAdx = C_ADX;
+double g_cStr = C_STR, g_cPiv = C_PIV, g_cToday = C_TODAY, g_cCash = C_CASH, g_wChars = W_CHARS;
+int    g_first = 0, g_visible = 0;
+bool   g_scrollOn = false;
+int    g_dtx = 0, g_dty = 0, g_dtw = 0, g_dth = 0;
+int    g_lastMx = 0, g_lastMy = 0, g_lastCW = 0, g_lastCH = 0;
 
-void MeasureFont()
+void MeasureFont(const int fs = 0)
   {
-   g_fsS = MathMax(7, InpFontSize - 2);
+   g_fs  = (fs > 0) ? fs : InpFontSize;
+   g_fsS = (g_fs <= 7) ? MathMax(6, g_fs - 1) : MathMax(7, g_fs - 2);
    uint w = 0, h = 0;
-   TextSetFont(FONT_MONO, -InpFontSize * 10);
+   TextSetFont(FONT_MONO, -g_fs * 10);
    if(TextGetSize("0000000000", w, h) && w > 0)
      {
       g_cw = w / 10.0;
@@ -840,7 +901,7 @@ void MeasureFont()
      }
    else
      {
-      double px = InpFontSize * TerminalInfoInteger(TERMINAL_SCREEN_DPI) / 72.0;
+      double px = g_fs * TerminalInfoInteger(TERMINAL_SCREEN_DPI) / 72.0;
       g_cw = px * 0.55;
       g_lh = (int)MathRound(px * 1.25);
      }
@@ -901,40 +962,53 @@ void MakeLabel(const string name, const int x, const int y,
                const ENUM_ANCHOR_POINT anchor = ANCHOR_LEFT_UPPER,
                const string tip = "")
   {
-   if(ObjectFind(0, name) < 0) ObjectCreate(0, name, OBJ_LABEL, 0, 0, 0);
-   ObjectSetInteger(0, name, OBJPROP_CORNER, CORNER_LEFT_UPPER);
-   ObjectSetInteger(0, name, OBJPROP_ANCHOR, anchor);
-   ObjectSetInteger(0, name, OBJPROP_XDISTANCE, x);
-   ObjectSetInteger(0, name, OBJPROP_YDISTANCE, y);
-   ObjectSetInteger(0, name, OBJPROP_COLOR, clr);
-   ObjectSetInteger(0, name, OBJPROP_FONTSIZE, fontSize);
-   ObjectSetString(0, name, OBJPROP_FONT, font);
-   ObjectSetString(0, name, OBJPROP_TEXT, text);
-   ObjectSetString(0, name, OBJPROP_TOOLTIP, (tip == "") ? "\n" : tip);
-   ObjectSetInteger(0, name, OBJPROP_SELECTABLE, false);
-   ObjectSetInteger(0, name, OBJPROP_HIDDEN, true);
-   ObjectSetInteger(0, name, OBJPROP_BACK, false);
-   ObjectSetInteger(0, name, OBJPROP_ZORDER, 10);   // win clicks over lines behind the panel
+   bool isNew = (ObjectFind(0, name) < 0);
+   long zo = (InpDashSlot != DASH_OFF) ? 2 : 10;
+   string tipVal = (tip == "") ? "\n" : tip;
+   if(isNew)
+     {
+      ObjectCreate(0, name, OBJ_LABEL, 0, 0, 0);
+      ObjectSetInteger(0, name, OBJPROP_CORNER, CORNER_LEFT_UPPER);
+      ObjectSetInteger(0, name, OBJPROP_SELECTABLE, false);
+      ObjectSetInteger(0, name, OBJPROP_HIDDEN, true);
+      ObjectSetInteger(0, name, OBJPROP_BACK, false);
+     }
+   if(isNew || ObjectGetInteger(0, name, OBJPROP_ANCHOR)    != anchor)   ObjectSetInteger(0, name, OBJPROP_ANCHOR, anchor);
+   if(isNew || ObjectGetInteger(0, name, OBJPROP_XDISTANCE) != x)        ObjectSetInteger(0, name, OBJPROP_XDISTANCE, x);
+   if(isNew || ObjectGetInteger(0, name, OBJPROP_YDISTANCE) != y)        ObjectSetInteger(0, name, OBJPROP_YDISTANCE, y);
+   if(isNew || ObjectGetInteger(0, name, OBJPROP_COLOR)     != clr)      ObjectSetInteger(0, name, OBJPROP_COLOR, clr);
+   if(isNew || ObjectGetInteger(0, name, OBJPROP_FONTSIZE)  != fontSize) ObjectSetInteger(0, name, OBJPROP_FONTSIZE, fontSize);
+   if(isNew || ObjectGetInteger(0, name, OBJPROP_ZORDER)    != zo)       ObjectSetInteger(0, name, OBJPROP_ZORDER, zo);
+   if(isNew || ObjectGetString(0, name, OBJPROP_FONT)       != font)     ObjectSetString(0, name, OBJPROP_FONT, font);
+   if(isNew || ObjectGetString(0, name, OBJPROP_TEXT)       != text)     ObjectSetString(0, name, OBJPROP_TEXT, text);
+   if(isNew || ObjectGetString(0, name, OBJPROP_TOOLTIP)    != tipVal)   ObjectSetString(0, name, OBJPROP_TOOLTIP, tipVal);
   }
 //+------------------------------------------------------------------+
 void MakeRect(const string name, const int x, const int y,
               const int w, const int h, const color bg,
-              const color border = clrNONE)
+              const color border = clrNONE, const int zDock = 1)
   {
-   if(ObjectFind(0, name) < 0) ObjectCreate(0, name, OBJ_RECTANGLE_LABEL, 0, 0, 0);
-   ObjectSetInteger(0, name, OBJPROP_CORNER, CORNER_LEFT_UPPER);
-   ObjectSetInteger(0, name, OBJPROP_XDISTANCE, x);
-   ObjectSetInteger(0, name, OBJPROP_YDISTANCE, y);
-   ObjectSetInteger(0, name, OBJPROP_XSIZE, MathMax(1, w));
-   ObjectSetInteger(0, name, OBJPROP_YSIZE, MathMax(1, h));
-   ObjectSetInteger(0, name, OBJPROP_BGCOLOR, bg);
-   ObjectSetInteger(0, name, OBJPROP_BORDER_TYPE, BORDER_FLAT);
-   ObjectSetInteger(0, name, OBJPROP_COLOR, (border == clrNONE) ? bg : border);
-   ObjectSetString(0, name, OBJPROP_TOOLTIP, "\n");
-   ObjectSetInteger(0, name, OBJPROP_SELECTABLE, false);
-   ObjectSetInteger(0, name, OBJPROP_HIDDEN, true);
-   ObjectSetInteger(0, name, OBJPROP_BACK, false);
-   ObjectSetInteger(0, name, OBJPROP_ZORDER, 10);
+   bool isNew = (ObjectFind(0, name) < 0);
+   int rw = MathMax(1, w), rh = MathMax(1, h);
+   color bd = (border == clrNONE) ? bg : border;
+   long zo = (InpDashSlot != DASH_OFF) ? zDock : 10;
+   if(isNew)
+     {
+      ObjectCreate(0, name, OBJ_RECTANGLE_LABEL, 0, 0, 0);
+      ObjectSetInteger(0, name, OBJPROP_CORNER, CORNER_LEFT_UPPER);
+      ObjectSetInteger(0, name, OBJPROP_BORDER_TYPE, BORDER_FLAT);
+      ObjectSetString(0, name, OBJPROP_TOOLTIP, "\n");
+      ObjectSetInteger(0, name, OBJPROP_SELECTABLE, false);
+      ObjectSetInteger(0, name, OBJPROP_HIDDEN, true);
+      ObjectSetInteger(0, name, OBJPROP_BACK, false);
+     }
+   if(isNew || ObjectGetInteger(0, name, OBJPROP_XDISTANCE) != x)  ObjectSetInteger(0, name, OBJPROP_XDISTANCE, x);
+   if(isNew || ObjectGetInteger(0, name, OBJPROP_YDISTANCE) != y)  ObjectSetInteger(0, name, OBJPROP_YDISTANCE, y);
+   if(isNew || ObjectGetInteger(0, name, OBJPROP_XSIZE)     != rw) ObjectSetInteger(0, name, OBJPROP_XSIZE, rw);
+   if(isNew || ObjectGetInteger(0, name, OBJPROP_YSIZE)     != rh) ObjectSetInteger(0, name, OBJPROP_YSIZE, rh);
+   if(isNew || ObjectGetInteger(0, name, OBJPROP_BGCOLOR)   != bg) ObjectSetInteger(0, name, OBJPROP_BGCOLOR, bg);
+   if(isNew || ObjectGetInteger(0, name, OBJPROP_COLOR)     != bd) ObjectSetInteger(0, name, OBJPROP_COLOR, bd);
+   if(isNew || ObjectGetInteger(0, name, OBJPROP_ZORDER)    != zo) ObjectSetInteger(0, name, OBJPROP_ZORDER, zo);
   }
 //+------------------------------------------------------------------+
 void DelPrefix(const string p)
@@ -1062,25 +1136,96 @@ string TodayTip(const int i)
 //+------------------------------------------------------------------+
 void DrawPanel()
   {
-   MeasureFont();
-   int pad   = MathMax(8, CX(1.3));
-   int vpad  = MathMax(5, g_lh / 2);
-   int gap   = MathMax(4, g_lh / 3);
-   int rowH  = (InpRowHeight > 0) ? InpRowHeight : g_lh + MathMax(3, g_lh / 4);
-   int colH  = g_lhs + 4;
-   int subY0 = vpad + g_lh + 1;                  // subtitle offset from the top
-   int hdrH  = subY0 + g_lhs + vpad;
-   int pw    = pad * 2 + CX(W_CHARS);
-   int ph    = g_loading ? hdrH + gap + g_lh + pad
-                         : hdrH + gap + colH + g_n * rowH + pad / 2 + 2;
+   bool docked = (InpDashSlot != DASH_OFF);
+   int  tx = 0, ty = 0, tw = 0, th = 0;
+   int  chartW = (int)ChartGetInteger(0, CHART_WIDTH_IN_PIXELS);
+   int  chartH = (int)ChartGetInteger(0, CHART_HEIGHT_IN_PIXELS, 0);
+   if(docked)
+     {
+      if(!DashTileRect(InpDashSlot, chartW, chartH, tx, ty, tw, th))
+         return;
+     }
 
-   int x0 = InpX, y0 = InpY;
-   if(InpPanelCorner == CORNER_RIGHT_UPPER || InpPanelCorner == CORNER_RIGHT_LOWER)
-      x0 = (int)ChartGetInteger(0, CHART_WIDTH_IN_PIXELS) - pw - InpX;
-   if(InpPanelCorner == CORNER_LEFT_LOWER || InpPanelCorner == CORNER_RIGHT_LOWER)
-      y0 = (int)ChartGetInteger(0, CHART_HEIGHT_IN_PIXELS, 0) - ph - InpY;
-   if(x0 < 0) x0 = 0;
-   if(y0 < 0) y0 = 0;
+   // Skip redundant redraws when nothing visible changed
+   string sig = StringFormat("%d|%d|%d|%d|%d|%d|%s",
+                             chartW, chartH, g_loading ? 1 : 0, g_ready, g_found,
+                             g_first, TimeToString(g_now, TIME_MINUTES));
+   if(!g_loading)
+     {
+      for(int k = 0; k < g_n; k++)
+        {
+         int ri = g_order[k];
+         sig += StringFormat("|%d:%d:%d:%.2f:%d:%.0f:%.1f:%d:%d:%d:%d",
+                             ri, g_rows[ri].ok ? 1 : 0, g_rows[ri].m.primOk ? 1 : 0,
+                             g_rows[ri].m.value, g_rows[ri].m.move,
+                             g_rows[ri].m.adx, g_rows[ri].m.stretch, g_rows[ri].pivLevel,
+                             g_rows[ri].ct.state, g_rows[ri].ct.dir, g_rows[ri].ss.isOpen ? 1 : 0);
+        }
+     }
+   if(sig == g_lastDrawSig && ObjectFind(0, PREFIX + "bg") >= 0)
+      return;
+   g_lastDrawSig = sig;
+
+   if(docked)
+     {
+      g_dtx = tx; g_dty = ty; g_dtw = tw; g_dth = th;
+      g_lastCW = chartW; g_lastCH = chartH;
+      g_cRank = 1.6; g_cName = 2.4; g_cValue = 14.6;
+      g_cTrack0 = 15.6; g_cTrack1 = 25.4;
+      g_cArrow = 26.4; g_cMove = 27.8; g_cAdx = 36.2;
+      g_cStr = 42.2; g_cPiv = 44.2; g_cToday = 49.8; g_cCash = 55.6; g_wChars = 60.0;
+      int fitFs = DashFitFont(InpFontSize, tw - 12, g_wChars, FONT_MONO, 6);
+      MeasureFont(fitFs);
+     }
+   else
+     {
+      g_cRank = C_RANK; g_cName = C_NAME; g_cValue = C_VALUE;
+      g_cTrack0 = C_TRACK0; g_cTrack1 = C_TRACK1;
+      g_cArrow = C_ARROW; g_cMove = C_MOVE; g_cAdx = C_ADX;
+      g_cStr = C_STR; g_cPiv = C_PIV; g_cToday = C_TODAY; g_cCash = C_CASH; g_wChars = W_CHARS;
+      MeasureFont(InpFontSize);
+     }
+
+   bool tight = (docked && th < 250);
+   int pad   = docked ? 6 : MathMax(8, CX(1.3));
+   int vpad  = docked ? (tight ? 3 : 4) : MathMax(5, g_lh / 2);
+   int gap   = docked ? 3 : MathMax(4, g_lh / 3);
+   int colH  = g_lhs + (docked ? 3 : 4);
+   int subY0 = vpad + g_lh + 1;                  // subtitle offset from the top
+   int hdrH  = (docked && tight) ? (g_lh + 2 * vpad) : (subY0 + g_lhs + vpad);
+
+   int rowH  = (InpRowHeight > 0 && !docked) ? InpRowHeight : g_lh + MathMax(2, g_lh / 4);
+   if(docked && !g_loading)
+     {
+      int avail = MathMax(g_lh + 2, th - (hdrH + gap + colH + 4));
+      int fitR  = MathMax(g_lh + 2, MathMin(g_lh + 6, avail / MathMax(1, g_n)));
+      rowH      = fitR;
+      g_visible = MathMin(g_n, MathMax(1, avail / rowH));
+      g_scrollOn = (g_visible < g_n);
+      g_first    = g_scrollOn ? MathMax(0, MathMin(g_first, g_n - g_visible)) : 0;
+     }
+   else
+     {
+      g_visible  = g_n;
+      g_scrollOn = false;
+      g_first    = 0;
+     }
+
+   int pw = docked ? tw : (pad * 2 + CX(g_wChars));
+   int ph = docked ? th : (g_loading ? hdrH + gap + g_lh + pad
+                                     : hdrH + gap + colH + g_n * rowH + pad / 2 + 2);
+
+   int x0 = docked ? tx : InpX;
+   int y0 = docked ? ty : InpY;
+   if(!docked)
+     {
+      if(InpPanelCorner == CORNER_RIGHT_UPPER || InpPanelCorner == CORNER_RIGHT_LOWER)
+         x0 = (int)ChartGetInteger(0, CHART_WIDTH_IN_PIXELS) - pw - InpX;
+      if(InpPanelCorner == CORNER_LEFT_LOWER || InpPanelCorner == CORNER_RIGHT_LOWER)
+         y0 = (int)ChartGetInteger(0, CHART_HEIGHT_IN_PIXELS, 0) - ph - InpY;
+      if(x0 < 0) x0 = 0;
+      if(y0 < 0) y0 = 0;
+     }
 
    color cBg     = g_th.bg;
    color cHead   = Mix(cBg, g_th.text, 0.06);
@@ -1093,25 +1238,37 @@ void DrawPanel()
    // (re)created, rebuild everything so text never ends up beneath it
    if(ObjectFind(0, PREFIX + "bg") < 0)
       ObjectsDeleteAll(0, PREFIX);
-   MakeRect(PREFIX + "bg", x0, y0, pw, ph, cBg, cBorder);
+   MakeRect(PREFIX + "bg", x0, y0, pw, ph, cBg, cBorder, 0);
 
    //--- header ------------------------------------------------------
    int cx    = x0 + pad;
-   int right = cx + CX(W_CHARS);
-   MakeRect(PREFIX + "h_strip", x0 + 1, y0 + 1, pw - 2, hdrH - 1, cHead);
-   MakeRect(PREFIX + "h_acc",   x0 + 1, y0 + 1, 3,      hdrH - 1, g_th.accent);
-   MakeLabel(PREFIX + "h_title", cx, y0 + vpad, "INDEX MOMENTUM", g_th.text, InpFontSize, FONT_BOLD,
+   int right = docked ? (x0 + pw - pad) : (cx + CX(g_wChars));
+   MakeRect(PREFIX + "h_strip", x0 + 1, y0 + 1, pw - 2, hdrH - 1, cHead, clrNONE, 1);
+   MakeRect(PREFIX + "h_acc",   x0 + 1, y0 + 1, 3,      hdrH - 1, g_th.accent, clrNONE, 1);
+   MakeLabel(PREFIX + "h_title", cx, y0 + vpad, "INDEX MOMENTUM", g_th.text, g_fs, FONT_BOLD,
              ANCHOR_LEFT_UPPER, "IndexMomentumMatrix: where the momentum is, per equity index. Insight only.");
-   MakeLabel(PREFIX + "h_sub", cx, y0 + subY0,
-             StringFormat("%s%s \x00B7 LR%d \x00B7 ATR%d \x00B7 %s %s", IMC_TFLabel(), g_chartTF ? " chart" : "",
-                          g_roc, g_atrN, GmtText(), TimeToString(g_now, TIME_MINUTES)),
-             g_th.muted, g_fsS, FONT_MONO, ANCHOR_LEFT_UPPER,
-             StringFormat("%s %s, %d-bar log return in ATR(%d) units. Server time and its offset from GMT.",
-                          g_chartTF ? "Chart timeframe" : "Timeframes", IMC_TFLabel(), g_roc, g_atrN));
    bool allReady = (g_found > 0 && g_ready == g_found);
-   MakeLabel(PREFIX + "h_cnt", right, y0 + subY0, StringFormat("%d/%d", g_ready, g_found),
-             allReady ? Mix(g_th.pos, g_th.muted, 0.35) : g_th.warn, g_fsS, FONT_MONO, ANCHOR_RIGHT_UPPER,
-             "Indices with data / indices found at this broker");
+   if(docked && tight)
+     {
+      string subShort = StringFormat("%s \x00B7 %s %s  %d/%d", IMC_TFLabel(), GmtText(),
+                                     TimeToString(g_now, TIME_MINUTES), g_ready, g_found);
+      ObjectDelete(0, PREFIX + "h_sub");
+      MakeLabel(PREFIX + "h_cnt", right, y0 + vpad + (g_lh - g_lhs) / 2, subShort,
+                allReady ? g_th.muted : g_th.warn, g_fsS, FONT_MONO, ANCHOR_RIGHT_UPPER,
+                "Timeframes, server clock and ready indices");
+     }
+   else
+     {
+      MakeLabel(PREFIX + "h_sub", cx, y0 + subY0,
+                StringFormat("%s%s \x00B7 LR%d \x00B7 ATR%d \x00B7 %s %s", IMC_TFLabel(), g_chartTF ? " chart" : "",
+                             g_roc, g_atrN, GmtText(), TimeToString(g_now, TIME_MINUTES)),
+                g_th.muted, g_fsS, FONT_MONO, ANCHOR_LEFT_UPPER,
+                StringFormat("%s %s, %d-bar log return in ATR(%d) units. Server time and its offset from GMT.",
+                             g_chartTF ? "Chart timeframe" : "Timeframes", IMC_TFLabel(), g_roc, g_atrN));
+      MakeLabel(PREFIX + "h_cnt", right, y0 + subY0, StringFormat("%d/%d", g_ready, g_found),
+                allReady ? Mix(g_th.pos, g_th.muted, 0.35) : g_th.warn, g_fsS, FONT_MONO, ANCHOR_RIGHT_UPPER,
+                "Indices with data / indices found at this broker");
+     }
 
    int y = y0 + hdrH + gap;
 
@@ -1119,7 +1276,7 @@ void DrawPanel()
    if(g_loading)
      {
       MakeLabel(PREFIX + "load", cx, y, StringFormat("loading data\x2026 %d/%d indices", g_ready, g_found),
-                g_th.muted, InpFontSize);
+                g_th.muted, g_fs);
       DelPrefix("r");
       DelPrefix("c_");
       ObjectDelete(0, PREFIX + "axis");
@@ -1130,34 +1287,35 @@ void DrawPanel()
 
    //--- column headers (small font, aligned to the main-font grid) ---
    color ch = g_th.dim;
-   int trackX = cx + CX(C_TRACK0);
-   int trackW = CX(C_TRACK1) - CX(C_TRACK0);
-   MakeLabel(PREFIX + "c_n", cx + CX(C_RANK),  y, "#",     ch, g_fsS, FONT_MONO, ANCHOR_RIGHT_UPPER,
+   int trackX = cx + CX(g_cTrack0);
+   int trackW = CX(g_cTrack1) - CX(g_cTrack0);
+   MakeLabel(PREFIX + "c_n", cx + CX(g_cRank),  y, "#",     ch, g_fsS, FONT_MONO, ANCHOR_RIGHT_UPPER,
              (InpSortMode == IMM_SORT_FIXED) ? "Order of the symbol list" : "Strongest up first, strongest down last");
-   MakeLabel(PREFIX + "c_s", cx + CX(C_NAME),  y, "INDEX", ch, g_fsS, FONT_MONO, ANCHOR_LEFT_UPPER,
+   MakeLabel(PREFIX + "c_s", cx + CX(g_cName),  y, "INDEX", ch, g_fsS, FONT_MONO, ANCHOR_LEFT_UPPER,
              StringFormat("Click an index to open its %s chart", OpenTFName()));
-   MakeLabel(PREFIX + "c_v", cx + CX(C_VALUE), y, "VALUE", ch, g_fsS, FONT_MONO, ANCHOR_RIGHT_UPPER, g_tipValue);
-   MakeLabel(PREFIX + "c_d", trackX,           y, "DOWN",  ch, g_fsS, FONT_MONO, ANCHOR_LEFT_UPPER,  g_tipValue);
-   MakeLabel(PREFIX + "c_u", trackX + trackW,  y, "UP",    ch, g_fsS, FONT_MONO, ANCHOR_RIGHT_UPPER, g_tipValue);
-   MakeLabel(PREFIX + "c_m", cx + CX(C_ARROW), y, "MOVE",  ch, g_fsS, FONT_MONO, ANCHOR_LEFT_UPPER,  g_tipMove);
-   MakeLabel(PREFIX + "c_x", cx + CX(C_ADX),   y, "ADX",   ch, g_fsS, FONT_MONO, ANCHOR_RIGHT_UPPER, g_tipAdx);
-   MakeLabel(PREFIX + "c_r", cx + CX(C_STR),   y, "STR",   ch, g_fsS, FONT_MONO, ANCHOR_RIGHT_UPPER, g_tipStr);
-   MakeLabel(PREFIX + "c_p", cx + CX(C_PIV),   y, "PIVOT", ch, g_fsS, FONT_MONO, ANCHOR_LEFT_UPPER,  g_tipPiv);
-   MakeLabel(PREFIX + "c_o", cx + CX(C_TODAY), y, "TODAY", ch, g_fsS, FONT_MONO, ANCHOR_LEFT_UPPER,  g_tipToday);
-   MakeLabel(PREFIX + "c_c", cx + CX(C_CASH),  y, "CASH",  ch, g_fsS, FONT_MONO, ANCHOR_LEFT_UPPER,  g_tipCash);
+   MakeLabel(PREFIX + "c_v", cx + CX(g_cValue), y, "VALUE", ch, g_fsS, FONT_MONO, ANCHOR_RIGHT_UPPER, g_tipValue);
+   MakeLabel(PREFIX + "c_d", trackX,            y, docked ? "DN" : "DOWN", ch, g_fsS, FONT_MONO, ANCHOR_LEFT_UPPER,  g_tipValue);
+   MakeLabel(PREFIX + "c_u", trackX + trackW,   y, "UP",    ch, g_fsS, FONT_MONO, ANCHOR_RIGHT_UPPER, g_tipValue);
+   MakeLabel(PREFIX + "c_m", cx + CX(g_cArrow), y, "MOVE",  ch, g_fsS, FONT_MONO, ANCHOR_LEFT_UPPER,  g_tipMove);
+   MakeLabel(PREFIX + "c_x", cx + CX(g_cAdx),   y, "ADX",   ch, g_fsS, FONT_MONO, ANCHOR_RIGHT_UPPER, g_tipAdx);
+   MakeLabel(PREFIX + "c_r", cx + CX(g_cStr),   y, "STR",   ch, g_fsS, FONT_MONO, ANCHOR_RIGHT_UPPER, g_tipStr);
+   MakeLabel(PREFIX + "c_p", cx + CX(g_cPiv),   y, "PIVOT", ch, g_fsS, FONT_MONO, ANCHOR_LEFT_UPPER,  g_tipPiv);
+   MakeLabel(PREFIX + "c_o", cx + CX(g_cToday), y, "TODAY", ch, g_fsS, FONT_MONO, ANCHOR_LEFT_UPPER,  g_tipToday);
+   MakeLabel(PREFIX + "c_c", cx + CX(g_cCash),  y, "CASH",  ch, g_fsS, FONT_MONO, ANCHOR_LEFT_UPPER,  g_tipCash);
 
    //--- rows --------------------------------------------------------
    int rowsTop = y + colH;
-   for(int k = 0; k < g_n; k++)
+   for(int k = 0; k < g_visible; k++)
      {
+      int ordIdx = g_first + k;
       int ry = rowsTop + k * rowH;
-      DrawRow(k, g_order[k], cx, ry, rowH, x0, pw, (k % 2 == 1) ? cZebra : cBg, cTrack);
+      DrawRow(k, g_order[ordIdx], cx, ry, rowH, x0, pw, (k % 2 == 1) ? cZebra : cBg, cTrack, ordIdx + 1);
      }
-   if(g_n > 0)
-      MakeRect(PREFIX + "axis", trackX + trackW / 2, rowsTop + 2, 1, g_n * rowH - 4, cLine);
+   if(g_visible > 0)
+      MakeRect(PREFIX + "axis", trackX + trackW / 2, rowsTop + 2, 1, g_visible * rowH - 4, cLine, clrNONE, 1);
    else
       ObjectDelete(0, PREFIX + "axis");
-   for(int k = g_n; k < MAX_ROWS; k++)
+   for(int k = g_visible; k < MAX_ROWS; k++)
       DelPrefix("r" + IntegerToString(k) + "_");
    ChartRedraw();
   }
@@ -1167,7 +1325,7 @@ void Cell(const string name, const int x, const int y, const string text,
           const ENUM_ANCHOR_POINT anchor = ANCHOR_RIGHT_UPPER,
           const string font = FONT_MONO)
   {
-   MakeLabel(name, x, y, text, clr, InpFontSize, font, anchor, tip);
+   MakeLabel(name, x, y, text, clr, g_fs, font, anchor, tip);
   }
 //+------------------------------------------------------------------+
 //| Cells: z background (click target), n rank, s name, v value,      |
@@ -1175,18 +1333,18 @@ void Cell(const string name, const int x, const int y, const string text,
 //| o today, c cash.                                                  |
 //+------------------------------------------------------------------+
 void DrawRow(const int k, const int i, const int cx, const int ry, const int rowH,
-             const int x0, const int pw, const color rowBg, const color cTrack)
+             const int x0, const int pw, const color rowBg, const color cTrack, const int rankNum = 0)
   {
    string p       = PREFIX + "r" + IntegerToString(k) + "_";
    int    ty      = ry + (rowH - g_lh) / 2;
    int    barH    = MathMax(4, (g_lh * 11) / 20);
    int    by      = ry + (rowH - barH) / 2;
-   int    trackX  = cx + CX(C_TRACK0);
-   int    trackW  = CX(C_TRACK1) - CX(C_TRACK0);
+   int    trackX  = cx + CX(g_cTrack0);
+   int    trackW  = CX(g_cTrack1) - CX(g_cTrack0);
    int    midX    = trackX + trackW / 2;
    int    barHalf = trackW / 2 - 1;
 
-   MakeRect(p + "z", x0 + 1, ry, pw - 2, rowH, rowBg);
+   MakeRect(p + "z", x0 + 1, ry, pw - 2, rowH, rowBg, clrNONE, 1);
 
    if(!g_rows[i].ok)
      {
@@ -1194,16 +1352,16 @@ void DrawRow(const int k, const int i, const int cx, const int ry, const int row
       DelCells(p, gone);
       string why = StringFormat("%s isn't at this broker (tried %s). Add %s=BROKERSYMBOL to the symbol list.",
                                 g_rows[i].name, g_rows[i].tried, g_rows[i].name);
-      Cell(p + "n", cx + CX(C_RANK), ty, "-", g_th.dim, why);
-      Cell(p + "s", cx + CX(C_NAME), ty, g_rows[i].name, g_th.dim, why, ANCHOR_LEFT_UPPER);
-      Cell(p + "v", cx + CX(C_VALUE), ty, "N/A", g_th.dim, why);
+      Cell(p + "n", cx + CX(g_cRank), ty, "-", g_th.dim, why);
+      Cell(p + "s", cx + CX(g_cName), ty, g_rows[i].name, g_th.dim, why, ANCHOR_LEFT_UPPER);
+      Cell(p + "v", cx + CX(g_cValue), ty, "N/A", g_th.dim, why);
       return;
      }
 
-   MakeRect(p + "t", trackX, by, trackW, barH, cTrack);
-   Cell(p + "s", cx + CX(C_NAME), ty, g_rows[i].name, g_rows[i].m.primOk ? g_th.text : g_th.muted,
+   MakeRect(p + "t", trackX, by, trackW, barH, cTrack, clrNONE, 1);
+   Cell(p + "s", cx + CX(g_cName), ty, g_rows[i].name, g_rows[i].m.primOk ? g_th.text : g_th.muted,
         SymTip(i), ANCHOR_LEFT_UPPER);
-   Cell(p + "c", cx + CX(C_CASH) + CX(1.0), ty, g_rows[i].ss.isOpen ? "\x25CF" : "\x00B7",
+   Cell(p + "c", cx + CX(g_cCash) + CX(1.0), ty, g_rows[i].ss.isOpen ? "\x25CF" : "\x00B7",
         g_rows[i].ss.isOpen ? g_th.accent : g_th.dim, CashTip(i), ANCHOR_LEFT_UPPER);
 
    //--- TODAY: cash hours only, independent of the momentum data
@@ -1212,19 +1370,19 @@ void DrawRow(const int k, const int i, const int cx, const int ry, const int row
    bool   tb;
    double tdx;
    TodayCell(i, tt, tc, tb, tdx);
-   Cell(p + "o", cx + CX(C_TODAY + tdx), ty, tt, tc, TodayTip(i), ANCHOR_LEFT_UPPER, tb ? FONT_BOLD : FONT_MONO);
+   Cell(p + "o", cx + CX(g_cToday + tdx), ty, tt, tc, TodayTip(i), ANCHOR_LEFT_UPPER, tb ? FONT_BOLD : FONT_MONO);
 
    if(!g_rows[i].m.primOk)
      {
       string gone[] = {"b", "a"};
       DelCells(p, gone);
       string tip = g_rows[i].name + ": no data yet";
-      Cell(p + "n", cx + CX(C_RANK),  ty, "-",    g_th.dim, tip);
-      Cell(p + "v", cx + CX(C_VALUE), ty, "--",   g_th.dim, tip);
-      Cell(p + "m", cx + CX(C_MOVE),  ty, "WAIT", g_th.dim, tip, ANCHOR_LEFT_UPPER);
-      Cell(p + "x", cx + CX(C_ADX),   ty, "--",   g_th.dim, tip);
-      Cell(p + "r", cx + CX(C_STR),   ty, "--",   g_th.dim, tip);
-      Cell(p + "p", cx + CX(C_PIV),   ty, "--",   g_th.dim, tip, ANCHOR_LEFT_UPPER);
+      Cell(p + "n", cx + CX(g_cRank),  ty, "-",    g_th.dim, tip);
+      Cell(p + "v", cx + CX(g_cValue), ty, "--",   g_th.dim, tip);
+      Cell(p + "m", cx + CX(g_cMove),  ty, "WAIT", g_th.dim, tip, ANCHOR_LEFT_UPPER);
+      Cell(p + "x", cx + CX(g_cAdx),   ty, "--",   g_th.dim, tip);
+      Cell(p + "r", cx + CX(g_cStr),   ty, "--",   g_th.dim, tip);
+      Cell(p + "p", cx + CX(g_cPiv),   ty, "--",   g_th.dim, tip, ANCHOR_LEFT_UPPER);
       return;
      }
 
@@ -1232,8 +1390,8 @@ void DrawRow(const int k, const int i, const int cx, const int ry, const int row
    double v   = g_rows[i].m.value;
    color  vc  = ScaleColor(v, InpBarFull);
    string vt  = ValueTip(i);
-   Cell(p + "n", cx + CX(C_RANK),  ty, IntegerToString(k + 1), g_th.muted, "");
-   Cell(p + "v", cx + CX(C_VALUE), ty, StringFormat("%+.2f", v), vc, vt);
+   Cell(p + "n", cx + CX(g_cRank),  ty, IntegerToString(rankNum > 0 ? rankNum : (k + 1)), g_th.muted, "");
+   Cell(p + "v", cx + CX(g_cValue), ty, StringFormat("%+.2f", v), vc, vt);
    double frac = (InpBarFull > 0.0) ? MathAbs(v) / InpBarFull : 0.0;
    if(frac > 1.0)
       frac = 1.0;
@@ -1241,7 +1399,7 @@ void DrawRow(const int k, const int i, const int cx, const int ry, const int row
    if(len < 1 && MathAbs(v) > 0.0001)
       len = 1;
    if(len > 0)
-      MakeRect(p + "b", (v >= 0.0) ? midX + 1 : midX - len, by, len, barH, vc);
+      MakeRect(p + "b", (v >= 0.0) ? midX + 1 : midX - len, by, len, barH, vc, clrNONE, 1);
    else
       ObjectDelete(0, p + "b");
 
@@ -1254,23 +1412,23 @@ void DrawRow(const int k, const int i, const int cx, const int ry, const int row
    if(flat)
       ObjectDelete(0, p + "a");
    else
-      Cell(p + "a", cx + CX(C_ARROW), ty, (v >= 0.0) ? "\x2191" : "\x2193",
+      Cell(p + "a", cx + CX(g_cArrow), ty, (v >= 0.0) ? "\x2191" : "\x2193",
            (mv == MV_RANGE || !rdy) ? g_th.dim : (v >= 0.0) ? g_th.pos : g_th.neg, mt,
            ANCHOR_LEFT_UPPER, FONT_BOLD);
-   Cell(p + "m", cx + CX(C_MOVE), ty, IMC_MoveName(mv), MoveColor(mv), mt, ANCHOR_LEFT_UPPER,
+   Cell(p + "m", cx + CX(g_cMove), ty, IMC_MoveName(mv), MoveColor(mv), mt, ANCHOR_LEFT_UPPER,
         (rdy && !flat) ? FONT_BOLD : FONT_MONO);
-   Cell(p + "x", cx + CX(C_ADX), ty, rdy ? StringFormat("%.0f", g_rows[i].m.adx) : "--",
+   Cell(p + "x", cx + CX(g_cAdx), ty, rdy ? StringFormat("%.0f", g_rows[i].m.adx) : "--",
         !rdy ? g_th.dim : (!flat && g_rows[i].m.adx >= InpADXTrend) ? g_th.text : g_th.muted, mt);
-   Cell(p + "r", cx + CX(C_STR), ty, (rdy && !flat) ? StringFormat("%+.1f", g_rows[i].m.stretch) : "--",
+   Cell(p + "r", cx + CX(g_cStr), ty, (rdy && !flat) ? StringFormat("%+.1f", g_rows[i].m.stretch) : "--",
         (!rdy || flat) ? g_th.dim : (g_rows[i].m.stretch > InpStretchMax) ? g_th.warn
                                   : (g_rows[i].m.stretch < IMC_STRETCH_PULL) ? g_th.pull : g_th.text, mt);
 
    //--- furthest daily pivot hit today in the row's direction; none
    //    for a flat row, whose direction is noise
    if(flat)
-      Cell(p + "p", cx + CX(C_PIV), ty, "--", g_th.dim, mt, ANCHOR_LEFT_UPPER);
+      Cell(p + "p", cx + CX(g_cPiv), ty, "--", g_th.dim, mt, ANCHOR_LEFT_UPPER);
    else
-      Cell(p + "p", cx + CX(C_PIV), ty, PivotText(i), PivotColor(g_rows[i].pivLevel), PivotTip(i),
+      Cell(p + "p", cx + CX(g_cPiv), ty, PivotText(i), PivotColor(g_rows[i].pivLevel), PivotTip(i),
            ANCHOR_LEFT_UPPER, (g_rows[i].pivLevel > 0) ? FONT_BOLD : FONT_MONO);
   }
 //+------------------------------------------------------------------+

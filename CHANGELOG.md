@@ -2,6 +2,20 @@
 
 Versions match `#property version` in each `.mq5`.
 
+## Single-Chart 3x2 SES Command Center Dashboard
+
+### 2026-12-28
+- **New shared dock layout (`Include/DashGrid.mqh`) & template (`Templates/SES Dashboard (clean).tpl`):**
+  - Combines all 6 scanner/context indicators onto one clean dark-canvas MT5 chart in an asymmetric **3x2 grid** (`31% / 31% / 38%` width, `50% / 50%` height, `6 px` padding and gutters) with automatic DPI-aware font fitting (`DashFitFont`), per-tile mouse-wheel routing (`DashHitTile` / `DashWheelXY`), and shared-chart event discipline (`DashInitChart`, zero `CHART_MOUSE_SCROLL` hover fighting).
+  - Adds backwards-compatible `input ENUM_DASH_SLOT InpDashSlot = DASH_OFF` to all 6 indicators (plus `FxMomentumMatrix_HTF`): standalone charts remain unchanged when `DASH_OFF`.
+  - **`SmaEngulfScanner` 2.14 (Slot 1, Top-Left):** docked tile bounds, auto-fit font & compact columns, bounded recent/COIL/grid rows strictly inside tile height, click opens new chart with `SES Chart (clean)`.
+  - **`SesCompanion` 1.25 (Slot 2, Top-Middle):** docked tile bounds, auto-fit font, mouse-wheel news scrolling, compact session/news truncation, chart-clamped high-zorder detail popups.
+  - **`CurrencyStrengthMatrix` 3.51 (Slot 3, Top-Right):** docked tile bounds, compact 1-line header on short charts, drops redundant `OPEN` pill (click-anywhere row opens `SES Chart (clean)`), independent mouse-wheel scrolling for both the 12-currency strength list and `POTENTIAL TRADES`.
+  - **`FXVolIndex` 1.14 (Slot 4, Bottom-Left):** docked tile bounds, compact hero + `Last 12h` strip + scrollable market-group gauge cards (`FX 28`, `SGD · MXN`, `METALS`, `INDICES`, `OIL`) with mouse wheel and `▲/▼` buttons, chart-clamped high-zorder detail popups.
+  - **`FxMomentumMatrix_H1` 1.18 / `FxMomentumMatrix_HTF` 1.17 (`Include/FxMomentumMatrix.mqh`, Slot 5, Bottom-Middle):** docked tile bounds, compact header with `▲ UP` / `▼ DN` count pills, auto-fit columns, bounded scrollable pair list.
+  - **`IndexMomentumMatrix` 2.13 (Slot 6, Bottom-Right):** docked tile bounds, auto-fit columns (`INDEX | VALUE + BAR | MOVE | ADX | STR | PIVOT | TODAY | CASH`), responsive row height and resize redraw, optional wheel scroll if >8 symbols.
+  - **Shared-chart stability & anti-flicker fixes:** monotonic initial-load latches + last-valid-value retention on transient `BarsCalculated(-1)` and history-sync `CopyRates` misses (`CurrencyStrengthCore`, `CurrencyStrengthExtra`, `IndexMomentumCore`, `FxMomentumMatrix`, `IndexMomentumMatrix`, `SmaEngulfScanner` `Scan()` D1/EMA retention); shared `DashChartSize`/`DashNeedsResize` 1 s resize watchdogs with `< 400x200` minimize/close guards and immediate scale-hide redraw flush; docked `CloseSeconds()` CPU-storm removal (`CSM`/`FMM` staggered 5 s, `SES` 2 s throttle during close seconds); staggered timer phases, diff-checked `OBJPROP_*` updates (including `FMM` scrollbar buttons), stable row zebra rects in SES, and complete `g_lastDrawSig` short-circuits across all 6 indicators (zero idle object writes / `ChartRedraw()`).
+
 ## SesChart
 
 ### 2.02 (2026-12-23)

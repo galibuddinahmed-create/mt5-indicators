@@ -49,8 +49,8 @@
 //|   copy in research/fxvol_test/fxv_rules.js: change both.          |
 //+------------------------------------------------------------------+
 #property copyright   "Galib"
-#property version     "1.13"
-#define   FXV_VERSION "1.13"
+#property version     "1.14"
+#define   FXV_VERSION "1.14"
 #property description "FX volatility for the whole market, from the 28 major and minor pairs, in words."
 #property indicator_chart_window
 #property indicator_plots 0
@@ -74,7 +74,10 @@ input string           InpSymbolMap          = "";            // Broker names it
 input bool             InpExtraPairs         = true;          // Add the SGD pairs, gold, XAGUSD, USDMXN and EURMXN (those the broker has)
 input bool             InpIndices            = true;          // Add SmaEngulfScanner's 6 indices (those the broker has; 8 until 1.10)
 input bool             InpOil                = true;          // Add oil, XTIUSD and XBRUSD (those the broker has)
+#include <DashGrid.mqh>            // 1.14: 3x2 single-chart dashboard dock layout
+
 input group "Display"
+input ENUM_DASH_SLOT   InpDashSlot           = DASH_OFF;      // Dashboard slot (0 = standalone)
 input ENUM_BASE_CORNER InpCorner             = CORNER_RIGHT_UPPER; // Panel corner
 input int              InpX                  = 10;            // Gap from the chart's side (px)
 input int              InpY                  = 20;            // Gap from the chart's top / bottom (px)
@@ -362,6 +365,16 @@ string   g_detKey  = "";          // what the drawn box shows, to skip identical
 double   g_cw  = 9.0;
 int      g_lh  = 17, g_lhs = 14;
 int      g_fs  = 9, g_fsS = 7;
+double   g_contentChars = CONTENT_CHARS;
+double   g_labelChars   = LABEL_CHARS;
+double   g_gaugeAt      = GAUGE_AT;
+double   g_gaugeLen     = GAUGE_LEN;
+double   g_figRight     = FIG_RIGHT;
+double   g_markAt       = MARK_AT;
+int      g_grpTop = 0, g_grpVis = NGROUPS, g_grpTotal = 1;
+int      g_tx = 0, g_ty = 0, g_tw = 0, g_th = 0;
+int      g_lastMx = 0, g_lastMy = 0, g_lastCW = 0, g_lastCH = 0;
+string   g_lastDrawSig = "";
 
 //+------------------------------------------------------------------+
 int OnInit()
@@ -369,7 +382,10 @@ int OnInit()
    // templates save chart objects: drop any stale panel copy that came
    // with the template so the panel is rebuilt fresh and correctly layered
    ObjectsDeleteAll(0, g_prefix);
-   ChartSetInteger(0, CHART_EVENT_OBJECT_DELETE, true);
+   if(InpDashSlot != DASH_OFF)
+      DashInitChart(InpDashSlot);
+   else
+      ChartSetInteger(0, CHART_EVENT_OBJECT_DELETE, true);
    IndicatorSetString(INDICATOR_SHORTNAME, "FX Volatility");
 
    CheckSettings();
@@ -398,6 +414,8 @@ int OnInit()
    g_ddLogged = false;
    g_ddWarned = false;
    g_initTime = TimeLocal();
+   g_lastDrawSig = "";
+   g_tick = (InpDashSlot != DASH_OFF) ? (InpDashSlot % 5) : 0;
    EventSetTimer(1);
    Recalc();
    return(INIT_SUCCEEDED);
@@ -425,6 +443,9 @@ int OnCalculate(const int rates_total, const int prev_calculated,
 //+------------------------------------------------------------------+
 void OnTimer()
   {
+   // 1-second resize watchdog in dock mode so all 6 tiles stay aligned
+   if(DashNeedsResize(InpDashSlot, g_lastCW, g_lastCH))
+      DrawPanel();
    datetime now  = TimeTradeServer();
    long     slot = (long)now / g_sec;
    int      into = (int)((long)now % g_sec);
@@ -484,14 +505,51 @@ void Publish()
    SetGv(GV_TIME, (double)TimeLocal());
   }
 //+------------------------------------------------------------------+
+void ScrollGroups(const int delta)
+  {
+   int maxTop = MathMax(0, g_grpTotal - g_grpVis);
+   int top    = MathMax(0, MathMin(maxTop, g_grpTop + delta));
+   if(top == g_grpTop)
+      return;
+   g_grpTop = top;
+   g_lastDrawSig = "";
+   DrawPanel();
+  }
+//+------------------------------------------------------------------+
 void OnChartEvent(const int id, const long &lparam, const double &dparam,
                   const string &sparam)
   {
+   if(id == CHARTEVENT_MOUSE_MOVE)
+     {
+      g_lastMx = (int)lparam;
+      g_lastMy = (int)dparam;
+      return;
+     }
+   if(id == CHARTEVENT_MOUSE_WHEEL && InpDashSlot != DASH_OFF)
+     {
+      int mx = 0, my = 0;
+      DashWheelXY(lparam, g_lastMx, g_lastMy, mx, my);
+      if(DashHitTile(mx, my, g_tx, g_ty, g_tw, g_th))
+         ScrollGroups((dparam > 0) ? -1 : 1);
+      return;
+     }
    if(id == CHARTEVENT_CHART_CHANGE)
+     {
+      if(InpDashSlot != DASH_OFF)
+        {
+         if(!DashNeedsResize(InpDashSlot, g_lastCW, g_lastCH))
+            return;
+        }
       DrawPanel();                         // keep it in its corner
+      return;
+     }
    // a template swap can let the outgoing instance delete our panel
    if(id == CHARTEVENT_OBJECT_DELETE && sparam == g_prefix + "bg")
+     {
+      g_lastDrawSig = "";
       DrawPanel();
+      return;
+     }
    if(id == CHARTEVENT_OBJECT_CLICK && StringFind(sparam, g_prefix) == 0)
       OnPanelClick(sparam);
   }
@@ -503,10 +561,21 @@ void OnChartEvent(const int id, const long &lparam, const double &dparam,
 void OnPanelClick(const string name)
   {
    string P = g_prefix;
+   if(name == P + "g_up" || name == P + "g_up_t")
+     {
+      ScrollGroups(-1);
+      return;
+     }
+   if(name == P + "g_dn" || name == P + "g_dn_t")
+     {
+      ScrollGroups(1);
+      return;
+     }
    if(StringFind(name, P + "d_x") == 0)     // the box's x and the area around it
      {
       g_detail = DET_NONE;
       g_detailBar = -1;
+      g_lastDrawSig = "";
       DrawPanel();
       return;
      }
@@ -2638,21 +2707,25 @@ void MakeLabel(const string name, const int x, const int y,
                const ENUM_ANCHOR_POINT anchor = ANCHOR_LEFT_UPPER,
                const string tip = "", const long zorder = 2)
   {
-   if(ObjectFind(0, name) < 0)
+   bool isNew = (ObjectFind(0, name) < 0);
+   string tipVal = (tip == "") ? "\n" : tip;
+   if(isNew)
+     {
       ObjectCreate(0, name, OBJ_LABEL, 0, 0, 0);
-   ObjectSetInteger(0, name, OBJPROP_CORNER, CORNER_LEFT_UPPER);
-   ObjectSetInteger(0, name, OBJPROP_ANCHOR, anchor);
-   ObjectSetInteger(0, name, OBJPROP_XDISTANCE, x);
-   ObjectSetInteger(0, name, OBJPROP_YDISTANCE, y);
-   ObjectSetInteger(0, name, OBJPROP_COLOR, clr);
-   ObjectSetInteger(0, name, OBJPROP_FONTSIZE, fontSize);
-   ObjectSetString(0, name, OBJPROP_FONT, font);
-   ObjectSetString(0, name, OBJPROP_TEXT, text);
-   ObjectSetString(0, name, OBJPROP_TOOLTIP, (tip == "") ? "\n" : tip);
-   ObjectSetInteger(0, name, OBJPROP_SELECTABLE, false);
-   ObjectSetInteger(0, name, OBJPROP_HIDDEN, true);
-   ObjectSetInteger(0, name, OBJPROP_BACK, false);
-   ObjectSetInteger(0, name, OBJPROP_ZORDER, zorder);   // 1.03: clicks go to the highest
+      ObjectSetInteger(0, name, OBJPROP_CORNER, CORNER_LEFT_UPPER);
+      ObjectSetInteger(0, name, OBJPROP_SELECTABLE, false);
+      ObjectSetInteger(0, name, OBJPROP_HIDDEN, true);
+      ObjectSetInteger(0, name, OBJPROP_BACK, false);
+     }
+   if(isNew || ObjectGetInteger(0, name, OBJPROP_ANCHOR)    != anchor)   ObjectSetInteger(0, name, OBJPROP_ANCHOR, anchor);
+   if(isNew || ObjectGetInteger(0, name, OBJPROP_XDISTANCE) != x)        ObjectSetInteger(0, name, OBJPROP_XDISTANCE, x);
+   if(isNew || ObjectGetInteger(0, name, OBJPROP_YDISTANCE) != y)        ObjectSetInteger(0, name, OBJPROP_YDISTANCE, y);
+   if(isNew || ObjectGetInteger(0, name, OBJPROP_COLOR)     != clr)      ObjectSetInteger(0, name, OBJPROP_COLOR, clr);
+   if(isNew || ObjectGetInteger(0, name, OBJPROP_FONTSIZE)  != fontSize) ObjectSetInteger(0, name, OBJPROP_FONTSIZE, fontSize);
+   if(isNew || ObjectGetInteger(0, name, OBJPROP_ZORDER)    != zorder)   ObjectSetInteger(0, name, OBJPROP_ZORDER, zorder);
+   if(isNew || ObjectGetString(0, name, OBJPROP_FONT)       != font)     ObjectSetString(0, name, OBJPROP_FONT, font);
+   if(isNew || ObjectGetString(0, name, OBJPROP_TEXT)       != text)     ObjectSetString(0, name, OBJPROP_TEXT, text);
+   if(isNew || ObjectGetString(0, name, OBJPROP_TOOLTIP)    != tipVal)   ObjectSetString(0, name, OBJPROP_TOOLTIP, tipVal);
   }
 //+------------------------------------------------------------------+
 //| An empty OBJ_LABEL can show "Label": delete it instead.           |
@@ -2671,21 +2744,27 @@ void MakeRect(const string name, const int x, const int y,
               const int w, const int h, const color bg,
               const color border = clrNONE, const string tip = "", const long zorder = 0)
   {
-   if(ObjectFind(0, name) < 0)
+   bool isNew = (ObjectFind(0, name) < 0);
+   int rw = MathMax(1, w), rh = MathMax(1, h);
+   color bd = (border == clrNONE) ? bg : border;
+   string tipVal = (tip == "") ? "\n" : tip;
+   if(isNew)
+     {
       ObjectCreate(0, name, OBJ_RECTANGLE_LABEL, 0, 0, 0);
-   ObjectSetInteger(0, name, OBJPROP_CORNER, CORNER_LEFT_UPPER);
-   ObjectSetInteger(0, name, OBJPROP_XDISTANCE, x);
-   ObjectSetInteger(0, name, OBJPROP_YDISTANCE, y);
-   ObjectSetInteger(0, name, OBJPROP_XSIZE, MathMax(1, w));
-   ObjectSetInteger(0, name, OBJPROP_YSIZE, MathMax(1, h));
-   ObjectSetInteger(0, name, OBJPROP_BGCOLOR, bg);
-   ObjectSetInteger(0, name, OBJPROP_BORDER_TYPE, BORDER_FLAT);
-   ObjectSetInteger(0, name, OBJPROP_COLOR, (border == clrNONE) ? bg : border);
-   ObjectSetString(0, name, OBJPROP_TOOLTIP, (tip == "") ? "\n" : tip);
-   ObjectSetInteger(0, name, OBJPROP_SELECTABLE, false);
-   ObjectSetInteger(0, name, OBJPROP_HIDDEN, true);
-   ObjectSetInteger(0, name, OBJPROP_BACK, false);
-   ObjectSetInteger(0, name, OBJPROP_ZORDER, zorder);   // 1.03: bg 0, row hit areas 1, marks 2, the box 3-5
+      ObjectSetInteger(0, name, OBJPROP_CORNER, CORNER_LEFT_UPPER);
+      ObjectSetInteger(0, name, OBJPROP_BORDER_TYPE, BORDER_FLAT);
+      ObjectSetInteger(0, name, OBJPROP_SELECTABLE, false);
+      ObjectSetInteger(0, name, OBJPROP_HIDDEN, true);
+      ObjectSetInteger(0, name, OBJPROP_BACK, false);
+     }
+   if(isNew || ObjectGetInteger(0, name, OBJPROP_XDISTANCE) != x)      ObjectSetInteger(0, name, OBJPROP_XDISTANCE, x);
+   if(isNew || ObjectGetInteger(0, name, OBJPROP_YDISTANCE) != y)      ObjectSetInteger(0, name, OBJPROP_YDISTANCE, y);
+   if(isNew || ObjectGetInteger(0, name, OBJPROP_XSIZE)     != rw)     ObjectSetInteger(0, name, OBJPROP_XSIZE, rw);
+   if(isNew || ObjectGetInteger(0, name, OBJPROP_YSIZE)     != rh)     ObjectSetInteger(0, name, OBJPROP_YSIZE, rh);
+   if(isNew || ObjectGetInteger(0, name, OBJPROP_BGCOLOR)   != bg)     ObjectSetInteger(0, name, OBJPROP_BGCOLOR, bg);
+   if(isNew || ObjectGetInteger(0, name, OBJPROP_COLOR)     != bd)     ObjectSetInteger(0, name, OBJPROP_COLOR, bd);
+   if(isNew || ObjectGetInteger(0, name, OBJPROP_ZORDER)    != zorder) ObjectSetInteger(0, name, OBJPROP_ZORDER, zorder);
+   if(isNew || ObjectGetString(0, name, OBJPROP_TOOLTIP)    != tipVal) ObjectSetString(0, name, OBJPROP_TOOLTIP, tipVal);
   }
 //+------------------------------------------------------------------+
 //| 1.13: measure a pill's pixel width and create/update/delete it.   |
@@ -2936,24 +3015,92 @@ void DrawPanel()
    if(chartW <= 0 || chartH <= 0)
       return;                                   // chart not laid out yet (template load)
 
-   int nSec = 1;                                // 1.08: a Day / Week / Month card per group listed
+   int grps[NGROUPS];
+   int nSec = 0;                                // 1.08: a Day / Week / Month card per group listed
+   grps[nSec++] = G_FX;
    for(int g = 1; g < NGROUPS; g++)
       if(GroupListed(g))
-         nSec++;
+         grps[nSec++] = g;
+   g_grpTotal = nSec;
+
+   bool docked = (InpDashSlot != DASH_OFF);
+   int  dtx = 0, dty = 0, dtw = 0, dth = 0;
+   if(docked)
+     {
+      if(!DashTileRect(InpDashSlot, chartW, chartH, dtx, dty, dtw, dth))
+         return;
+     }
+
+   // Skip redundant redraws when nothing visible changed
+   string sig = StringFormat("%d|%d|%d|%d|%d|%d|%d|%d|%d|%d|%d|%d|%d|%.2f|%.2f|%.2f|%.0f|%.0f|%d",
+                             chartW, chartH, g_mode, g_lv, g_st, g_dir, g_busy, g_ready,
+                             g_grpTop, g_dOk ? 1 : 0, g_mdOk ? 1 : 0, g_stripN, g_ddGN[0],
+                             g_x, g_today, (g_stripN > 0 ? g_stripVal[0] : -1.0),
+                             g_dPct5, g_dPct, g_detail * 100 + g_detailBar);
+   for(int g = 1; g < NGROUPS; g++)
+      sig += StringFormat("|%d:%d:%.2f:%.2f:%.0f:%.0f",
+                          g_gOpenNow[g] ? 1 : 0, g_ddGN[g], g_gNow[g], g_gToday[g], g_gP5[g], g_gP20[g]);
+   if(sig == g_lastDrawSig && ObjectFind(0, g_prefix + "bg") >= 0)
+      return;
+   g_lastDrawSig = sig;
+
+   if(docked)
+     {
+      g_tx = dtx; g_ty = dty; g_tw = dtw; g_th = dth;
+      g_lastCW = chartW; g_lastCH = chartH;
+     }
 
    int pad, vpad, gap, cardGap, hdrH, chipH, insH, heroH, stripH, uRowH, cardHdrH, rowH, cardH, ph;
-   int fs     = MathMax(6, InpFontSize);
-   int availH = chartH - InpY - 4;
-   MeasureFont(fs);
-   PanelMetrics(false, nSec, pad, vpad, gap, cardGap, hdrH, chipH, insH, heroH, stripH, uRowH, cardHdrH, rowH, cardH, ph);
-   if(availH > 120 && ph > availH)
+   int fs = MathMax(6, InpFontSize);
+   bool tight = (docked && dth < 320);
+
+   if(docked)
      {
-      PanelMetrics(true, nSec, pad, vpad, gap, cardGap, hdrH, chipH, insH, heroH, stripH, uRowH, cardHdrH, rowH, cardH, ph);
-      while(ph > availH && fs > 6)
+      pad = 5;
+      int Wd = dtw - 2 * pad;
+      fs = DashFitFont(InpFontSize, Wd, 52.0, FONT_MONO, 6);
+      MeasureFont(fs);
+      g_contentChars = Wd / MathMax(1.0, g_cw);
+      g_markAt       = g_contentChars - 1.0;
+      g_figRight     = g_contentChars - 2.0;
+      g_labelChars   = 8.5;
+      g_gaugeAt      = g_contentChars * 0.45;
+      g_gaugeLen     = MathMax(10.0, g_figRight - g_gaugeAt - 7.5);
+
+      vpad     = 2;
+      gap      = 2;
+      cardGap  = 2;
+      hdrH     = g_lh + 4;
+      chipH    = g_lh + 2;
+      insH     = tight ? 0 : (g_lh + 1);
+      heroH    = tight ? chipH : (chipH + 1 + insH);
+      stripH   = g_lh + 2;
+      uRowH    = tight ? 0 : (g_lh + 1);
+      cardHdrH = g_lhs + 2;
+      rowH     = MathMax(g_lh - 2, g_lhs + 1);
+      cardH    = cardHdrH + 3 * rowH + 1;
+      ph       = dth;
+     }
+   else
+     {
+      g_contentChars = CONTENT_CHARS;
+      g_labelChars   = LABEL_CHARS;
+      g_gaugeAt      = GAUGE_AT;
+      g_gaugeLen     = GAUGE_LEN;
+      g_figRight     = FIG_RIGHT;
+      g_markAt       = MARK_AT;
+      int availH = chartH - InpY - 4;
+      MeasureFont(fs);
+      PanelMetrics(false, nSec, pad, vpad, gap, cardGap, hdrH, chipH, insH, heroH, stripH, uRowH, cardHdrH, rowH, cardH, ph);
+      if(availH > 120 && ph > availH)
         {
-         fs--;
-         MeasureFont(fs);
          PanelMetrics(true, nSec, pad, vpad, gap, cardGap, hdrH, chipH, insH, heroH, stripH, uRowH, cardHdrH, rowH, cardH, ph);
+         while(ph > availH && fs > 6)
+           {
+            fs--;
+            MeasureFont(fs);
+            PanelMetrics(true, nSec, pad, vpad, gap, cardGap, hdrH, chipH, insH, heroH, stripH, uRowH, cardHdrH, rowH, cardH, ph);
+           }
         }
      }
 
@@ -2966,15 +3113,15 @@ void DrawPanel()
    color cCardBd = Mix(cBg, clrWhite, 0.11);
    color cDiv    = Mix(cBg, clrWhite, 0.13);
 
-   int W     = CX(CONTENT_CHARS);
-   int pw    = W + 2 * pad;
-   bool right  = (InpCorner == CORNER_RIGHT_UPPER || InpCorner == CORNER_RIGHT_LOWER);
-   bool bottom = (InpCorner == CORNER_LEFT_LOWER || InpCorner == CORNER_RIGHT_LOWER);
-   int x0 = right ? MathMax(0, chartW - InpX - pw) : InpX;
-   int y0 = bottom ? MathMax(0, chartH - InpY - ph) : MathMin(InpY, MathMax(0, chartH - ph));
+   int W     = docked ? (dtw - 2 * pad) : CX(CONTENT_CHARS);
+   int pw    = docked ? dtw : (W + 2 * pad);
+   bool right  = (!docked) && (InpCorner == CORNER_RIGHT_UPPER || InpCorner == CORNER_RIGHT_LOWER);
+   bool bottom = (!docked) && (InpCorner == CORNER_LEFT_LOWER || InpCorner == CORNER_RIGHT_LOWER);
+   int x0 = docked ? dtx : (right ? MathMax(0, chartW - InpX - pw) : InpX);
+   int y0 = docked ? dty : (bottom ? MathMax(0, chartH - InpY - ph) : MathMin(InpY, MathMax(0, chartH - ph)));
    int cx = x0 + pad;
-   int cardX = cx - CX(0.4);
-   int cardW = W + CX(0.8);
+   int cardX = docked ? (x0 + 3) : (cx - CX(0.4));
+   int cardW = docked ? (pw - 6) : (W + CX(0.8));
    string P   = g_prefix;
    string tip = "Click for details";
 
@@ -2990,9 +3137,9 @@ void DrawPanel()
    MakeRect(P + "hd_div",   x0 + 1, y0 + hdrH - 1, pw - 2, 1, cDiv, clrNONE, tip, 1);
    int titleY = y0 + vpad;
    MakeLabel(P + "hd_t", cx, titleY, "FX VOLATILITY", clrWhite, g_fs, FONT_BOLD, ANCHOR_LEFT_UPPER, tip);
-   uint tw = 0, th = 0;
+   uint twM = 0, thM = 0;
    TextSetFont(FONT_BOLD, -g_fs * 10);
-   int vx = cx + ((TextGetSize("FX VOLATILITY", tw, th) && tw > 0) ? (int)tw : CX(13.5)) + CX(0.8);
+   int vx = cx + ((TextGetSize("FX VOLATILITY", twM, thM) && twM > 0) ? (int)twM : CX(13.5)) + CX(0.8);
    MakeLabel(P + "hd_v", vx, titleY + (g_lh - g_lhs) * 3 / 4, "v" + FXV_VERSION, CLR_MUTED, g_fsS, FONT_MONO,
              ANCHOR_LEFT_UPPER, tip);
 
@@ -3008,7 +3155,7 @@ void DrawPanel()
    int stPillH = MathMax(g_lhs, MathMin(hdrH - 4, g_lhs + 4));
    int stPillY = y0 + (hdrH - 1 - stPillH) / 2;
    int stPillW = PillWidth(stText, g_fsS, FONT_BOLD, 5);
-   int stPillX = cx + CX(FIG_RIGHT) - stPillW;
+   int stPillX = cx + CX(g_figRight) - stPillW;
    color stBg  = (g_mode == MODE_CLOSED) ? Mix(cHead, clrWhite, 0.04) : Mix(cHead, stClr, 0.16);
    color stBd  = (g_mode == MODE_CLOSED) ? cCardBd : Mix(cHead, stClr, 0.45);
    MakePill(P + "hd_st_bg", P + "hd_st_t", stPillX, stPillY, stPillW, stPillH, stBg, stBd, stText, stClr,
@@ -3048,24 +3195,32 @@ void DrawPanel()
    int ty = y + (chipH - g_lh) / 2;
    MakeLabel(P + "ch_w", cx + CX(0.7), ty, word, sCol, g_fs, live ? FONT_BOLD : FONT_MONO, ANCHOR_LEFT_UPPER, tip);
    TextSetFont(live ? FONT_BOLD : FONT_MONO, -g_fs * 10);
-   int px = cx + CX(0.7) + ((TextGetSize(word, tw, th) && tw > 0) ? (int)tw : CX(StringLen(word))) + CX(1.0);
+   int px = cx + CX(0.7) + ((TextGetSize(word, twM, thM) && twM > 0) ? (int)twM : CX(StringLen(word))) + CX(1.0);
    TextOrDelete(P + "ch_p", px, ty, phrase, Mix(sCol, CLR_TEXT, 0.30), g_fs, FONT_MONO, ANCHOR_LEFT_UPPER, tip);
    string chFig = ((live || g_mode == MODE_CLOSED) && g_hN > 0) ? Fx(g_x) : "";
    FigPill(P + "ch_fb", P + "ch_f", cx, y, chipH, chFig, live ? sCol : CLR_MUTED, cCard, FONT_BOLD);
    Mark(P + "ch_c", cx, ty, DET_HOUR);
 
-   int iy = y + chipH;
-   MakeRect(P + "in_sep", cardX + 1, iy, cardW - 2, 1, Mix(cBg, sCol, live ? 0.25 : 0.14), clrNONE, tip, 1);
-   iy += 1;
-   MakeRect(P + "in_hit", cardX + 1, iy, cardW - 2, insH - 1,
-            (g_detail == DET_MOVING) ? Mix(cCard, InpAccentColor, 0.10) : cCard, clrNONE, tip, 1);
-   int ity = iy + (insH - 1 - g_lh) / 2;
-   MakeLabel(P + "in", cx + CX(0.4), ity, InsightText(), live ? CLR_TEXT : CLR_MUTED, g_fs, FONT_MONO,
-             ANCHOR_LEFT_UPPER, tip);
-   string busyFig = live ? StringFormat("%d/%d busy", g_busy, g_ready) : "";
-   color  busyClr = (live && g_ready > 0 && g_busy >= InpBroadShare * g_ready) ? CLR_WARN : CLR_MUTED;
-   FigPill(P + "in_fb", P + "in_f", cx, iy, insH - 1, busyFig, busyClr, cCard, FONT_MONO);
-   Mark(P + "in_c", cx, ity, DET_MOVING);
+   if(insH > 0)
+     {
+      int iy = y + chipH;
+      MakeRect(P + "in_sep", cardX + 1, iy, cardW - 2, 1, Mix(cBg, sCol, live ? 0.25 : 0.14), clrNONE, tip, 1);
+      iy += 1;
+      MakeRect(P + "in_hit", cardX + 1, iy, cardW - 2, insH - 1,
+               (g_detail == DET_MOVING) ? Mix(cCard, InpAccentColor, 0.10) : cCard, clrNONE, tip, 1);
+      int ity = iy + (insH - 1 - g_lh) / 2;
+      MakeLabel(P + "in", cx + CX(0.4), ity, InsightText(), live ? CLR_TEXT : CLR_MUTED, g_fs, FONT_MONO,
+                ANCHOR_LEFT_UPPER, tip);
+      string busyFig = live ? StringFormat("%d/%d busy", g_busy, g_ready) : "";
+      color  busyClr = (live && g_ready > 0 && g_busy >= InpBroadShare * g_ready) ? CLR_WARN : CLR_MUTED;
+      FigPill(P + "in_fb", P + "in_f", cx, iy, insH - 1, busyFig, busyClr, cCard, FONT_MONO);
+      Mark(P + "in_c", cx, ity, DET_MOVING);
+     }
+   else
+     {
+      ObjectDelete(0, P + "in_sep"); ObjectDelete(0, P + "in_hit"); ObjectDelete(0, P + "in");
+      DelPill(P + "in_fb", P + "in_f"); ObjectDelete(0, P + "in_c");
+     }
    y += heroH + gap;
 
    //--- last 12 hours (recessed chart well) -------------------------
@@ -3074,9 +3229,9 @@ void DrawPanel()
             (g_detail == DET_STRIP) ? Mix(cBg, InpAccentColor, 0.08) : cBg, clrNONE, tip, 1);
    MakeLabel(P + "sl", cx + 2, y + (stripH - g_lh) / 2, "Last 12h", CLR_MUTED, g_fs, FONT_MONO,
              ANCHOR_LEFT_UPPER, tip);
-   int    sx    = cx + CX(LABEL_CHARS);
-   int    sr    = cx + CX(FIG_RIGHT) - CX(4.2);
-   int    swPx  = sr - sx;
+   int    sx    = cx + CX(g_labelChars);
+   int    sr    = cx + CX(g_figRight) - CX(4.2);
+   int    swPx  = MathMax(40, sr - sx);
    double sw    = (double)(swPx - 4) / STRIP_BARS;
    int    bw    = MathMax(4, (int)MathRound(sw * 0.64));
    int    area  = MathMax(6, stripH - 4);
@@ -3086,7 +3241,7 @@ void DrawPanel()
    int    refY  = MathMax(y, MathMin(y + stripH - g_lhs, yNorm - g_lhs / 2));
    MakeRect(P + "st_well", sx, y, swPx, stripH, cWell, cCardBd, "Click for the last 12 hours", 1);
    MakeRect(P + "sn", sx + 2, yNorm, swPx - 4, 1, Mix(cWell, clrWhite, 0.24), clrNONE, tip, 1);
-   MakeLabel(P + "st_ref", cx + CX(FIG_RIGHT), refY, "1.0x", CLR_DIM, g_fsS, FONT_MONO,
+   MakeLabel(P + "st_ref", cx + CX(g_figRight), refY, "1.0x", CLR_DIM, g_fsS, FONT_MONO,
              ANCHOR_RIGHT_UPPER, "Normal level (1.0x)");
    for(int b = 0; b < STRIP_BARS; b++)
      {
@@ -3109,92 +3264,174 @@ void DrawPanel()
    y += stripH + cardGap;
 
    //--- usually row (bordered card) ----------------------------------
-   color  uCol  = CLR_MUTED;
-   string uText = UsualText(uCol);
-   int    hn    = HourNow();
-   MakeRect(P + "r0_hit", cardX, y, cardW, uRowH,
-            (g_detail == DET_USUAL) ? Mix(cCard, InpAccentColor, 0.12) : cCard,
-            (g_detail == DET_USUAL) ? Mix(cBg, InpAccentColor, 0.55) : cCardBd, tip, 1);
-   int uty = y + (uRowH - g_lh) / 2;
-   MakeLabel(P + "r0_l", cx + 4, uty, "Usually", CLR_MUTED, g_fs, FONT_MONO, ANCHOR_LEFT_UPPER, tip);
-   MakeLabel(P + "r0_v", cx + CX(LABEL_CHARS), uty, uText, uCol, g_fs, FONT_MONO, ANCHOR_LEFT_UPPER, tip);
-   string uFig = (g_usual[hn] >= 0.0 && hn != RolloverHour()) ? Fx(g_usual[hn]) : "";
-   FigPill(P + "r0_fb", P + "r0_f", cx, y, uRowH, uFig, uCol, cCard, FONT_MONO);
-   Mark(P + "r0_c", cx, uty, DET_USUAL);
-   y += uRowH + gap;
-
-   //--- FX 28 card (with low / normal / high legend in header) -------
-   int gx = cx + CX(GAUGE_AT), gw = CX(GAUGE_LEN);
-   bool fxOpen = (g_detail == DET_GROUP + G_FX);
-   MakeRect(P + "wh_card", cardX, y, cardW, cardH, cCard, fxOpen ? Mix(cBg, InpAccentColor, 0.55) : cCardBd,
-            "Click for FX 28's currencies", 1);
-   MakeRect(P + "wh_hd",  cardX + 1, y + 1, cardW - 2, cardHdrH - 1, cCardHd, clrNONE, "Click for FX 28's currencies", 1);
-   MakeRect(P + "wh_pip", cardX + 1, y + 1, 3,         cardHdrH - 1, InpAccentColor, clrNONE, "Click for FX 28's currencies", 1);
-   int hty = y + 1 + (cardHdrH - 1 - g_lhs) / 2;
-   MakeLabel(P + "wh_t", cx + 4, hty, g_gTitle[G_FX] + " \x00B7 8 ccy", clrWhite, g_fsS, FONT_BOLD, ANCHOR_LEFT_UPPER,
-             "Click for FX 28's currencies");
-   MakeLabel(P + "wh_l", gx + (int)MathRound(gw * 0.175), hty, "low",    CLR_DIM, g_fsS, FONT_MONO, ANCHOR_UPPER, "below the 35th percentile");
-   MakeLabel(P + "wh_n", gx + (int)MathRound(gw * 0.50),  hty, "normal", CLR_DIM, g_fsS, FONT_MONO, ANCHOR_UPPER, "35th to 65th");
-   MakeLabel(P + "wh_h", gx + (int)MathRound(gw * 0.825), hty, "high",   CLR_DIM, g_fsS, FONT_MONO, ANCHOR_UPPER, "above the 65th");
-   Mark(P + "wh_c", cx, y + 1 + (cardHdrH - 1 - g_lh) / 2, DET_GROUP + G_FX);
-   y += cardHdrH;
-
-   double dp = DayPct();
-   string dText;
-   color  dCol = CLR_MUTED;
-   if(g_mode == MODE_CLOSED)
-      dText = "Closed";
+   if(uRowH > 0)
+     {
+      color  uCol  = CLR_MUTED;
+      string uText = UsualText(uCol);
+      int    hn    = HourNow();
+      MakeRect(P + "r0_hit", cardX, y, cardW, uRowH,
+               (g_detail == DET_USUAL) ? Mix(cCard, InpAccentColor, 0.12) : cCard,
+               (g_detail == DET_USUAL) ? Mix(cBg, InpAccentColor, 0.55) : cCardBd, tip, 1);
+      int uty = y + (uRowH - g_lh) / 2;
+      MakeLabel(P + "r0_l", cx + 4, uty, "Usually", CLR_MUTED, g_fs, FONT_MONO, ANCHOR_LEFT_UPPER, tip);
+      MakeLabel(P + "r0_v", cx + CX(g_labelChars), uty, uText, uCol, g_fs, FONT_MONO, ANCHOR_LEFT_UPPER, tip);
+      string uFig = (g_usual[hn] >= 0.0 && hn != RolloverHour()) ? Fx(g_usual[hn]) : "";
+      FigPill(P + "r0_fb", P + "r0_f", cx, y, uRowH, uFig, uCol, cCard, FONT_MONO);
+      Mark(P + "r0_c", cx, uty, DET_USUAL);
+      y += uRowH + gap;
+     }
    else
-      if(g_mode != MODE_LIVE || g_todayEarly || g_today < 0.0)
-         dText = (g_mode == MODE_LIVE || g_mode == MODE_OPENING) ? "Too early to tell" : "\x2014";
+     {
+      ObjectsDeleteAll(0, P + "r0_");
+      y += gap - cardGap;
+     }
+
+   //--- market group pagination in dock mode -------------------------
+   int visCards = nSec;
+   int firstCard = 0;
+   bool grpScroll = false;
+   if(docked)
+     {
+      int availM = (y0 + ph - pad) - y;
+      int allNeed = nSec * cardH + MathMax(0, nSec - 1) * cardGap;
+      grpScroll = (allNeed > availM);
+      if(grpScroll)
+        {
+         int navH = g_lhs + 4;
+         visCards = MathMax(1, MathMin(nSec, (availM - navH + cardGap) / (cardH + cardGap)));
+         firstCard = MathMax(0, MathMin(g_grpTop, nSec - visCards));
+         g_grpTop = firstCard;
+         g_grpVis = visCards;
+
+         // compact MARKETS scroll header bar
+         int navY = y;
+         MakeLabel(P + "g_lbl", cx + 2, navY + (navH - g_lhs) / 2,
+                   StringFormat("MARKETS %d-%d/%d \x00B7 wheel", firstCard + 1, firstCard + visCards, nSec),
+                   CLR_MUTED, g_fsS, FONT_BOLD, ANCHOR_LEFT_UPPER, "Scroll market groups with mouse wheel or arrows");
+         int scW = CX(2.6);
+         int scH = MathMax(g_lhs + 2, navH - 2);
+         int dnX = x0 + pw - pad - scW;
+         int upX = dnX - scW - 4;
+         bool atTop = (firstCard == 0);
+         bool atEnd = (firstCard + visCards >= nSec);
+         MakePill(P + "g_up", P + "g_up_t", upX, navY, scW, scH,
+                  atTop ? Mix(cBg, clrWhite, 0.03) : Mix(cBg, InpAccentColor, 0.14),
+                  atTop ? cCardBd : Mix(cBg, InpAccentColor, 0.45),
+                  "\x25B2", atTop ? CLR_DIM : CLR_TEXT, g_fsS, FONT_BOLD, "Previous market group", 2, 3, 3);
+         MakePill(P + "g_dn", P + "g_dn_t", dnX, navY, scW, scH,
+                  atEnd ? Mix(cBg, clrWhite, 0.03) : Mix(cBg, InpAccentColor, 0.14),
+                  atEnd ? cCardBd : Mix(cBg, InpAccentColor, 0.45),
+                  "\x25BC", atEnd ? CLR_DIM : CLR_TEXT, g_fsS, FONT_BOLD, "Next market group", 2, 3, 3);
+         y += navH + 2;
+        }
       else
-         if(dp >= 0.0)
+        {
+         g_grpTop = 0;
+         g_grpVis = nSec;
+         ObjectsDeleteAll(0, P + "g_");
+        }
+     }
+   else
+     {
+      g_grpTop = 0;
+      g_grpVis = nSec;
+      ObjectsDeleteAll(0, P + "g_");
+     }
+
+   bool shownGrp[NGROUPS];
+   ArrayInitialize(shownGrp, false);
+   for(int ci = firstCard; ci < firstCard + visCards; ci++)
+     {
+      int g = grps[ci];
+      shownGrp[g] = true;
+      if(ci > firstCard)
+         y += cardGap;
+
+      if(g == G_FX)
+        {
+         //--- FX 28 card (with low / normal / high legend in header) -------
+         int gx = cx + CX(g_gaugeAt), gw = CX(g_gaugeLen);
+         bool fxOpen = (g_detail == DET_GROUP + G_FX);
+         MakeRect(P + "wh_card", cardX, y, cardW, cardH, cCard, fxOpen ? Mix(cBg, InpAccentColor, 0.55) : cCardBd,
+                  "Click for FX 28's currencies", 1);
+         MakeRect(P + "wh_hd",  cardX + 1, y + 1, cardW - 2, cardHdrH - 1, cCardHd, clrNONE, "Click for FX 28's currencies", 1);
+         MakeRect(P + "wh_pip", cardX + 1, y + 1, 3,         cardHdrH - 1, InpAccentColor, clrNONE, "Click for FX 28's currencies", 1);
+         int hty = y + 1 + (cardHdrH - 1 - g_lhs) / 2;
+         MakeLabel(P + "wh_t", cx + 4, hty, g_gTitle[G_FX] + " \x00B7 8 ccy", clrWhite, g_fsS, FONT_BOLD, ANCHOR_LEFT_UPPER,
+                   "Click for FX 28's currencies");
+         MakeLabel(P + "wh_l", gx + (int)MathRound(gw * 0.175), hty, "low",    CLR_DIM, g_fsS, FONT_MONO, ANCHOR_UPPER, "below the 35th percentile");
+         MakeLabel(P + "wh_n", gx + (int)MathRound(gw * 0.50),  hty, "normal", CLR_DIM, g_fsS, FONT_MONO, ANCHOR_UPPER, "35th to 65th");
+         MakeLabel(P + "wh_h", gx + (int)MathRound(gw * 0.825), hty, "high",   CLR_DIM, g_fsS, FONT_MONO, ANCHOR_UPPER, "above the 65th");
+         Mark(P + "wh_c", cx, y + 1 + (cardHdrH - 1 - g_lh) / 2, DET_GROUP + G_FX);
+         y += cardHdrH;
+
+         double dp = DayPct();
+         string dText;
+         color  dCol = CLR_MUTED;
+         if(g_mode == MODE_CLOSED)
+            dText = "Closed";
+         else
+            if(g_mode != MODE_LIVE || g_todayEarly || g_today < 0.0)
+               dText = (g_mode == MODE_LIVE || g_mode == MODE_OPENING) ? "Too early" : "\x2014";
+            else
+               if(dp >= 0.0)
+                 {
+                  dText = GaugeWord(YearBucket(dp), "day");
+                  dCol  = YearColor(YearBucket(dp));
+                 }
+               else
+                 {
+                  int tl = LevelOf(g_today);
+                  dText = DayWord(tl);
+                  dCol  = LevelColor(tl);
+                 }
+         GaugeRow(1, cx, y, W, rowH, "Day", dText, dCol, dp,
+                  (dp >= 0.0) ? Ordinal((int)MathRound(dp)) : ((g_mode == MODE_LIVE && !g_todayEarly && g_today >= 0.0) ? Fx(g_today) : ""),
+                  false);
+         y += rowH;
+
+         string wText = "\x2014";
+         color  wCol  = CLR_MUTED;
+         if(g_dOk && g_dPct5 >= 0.0 && g_dSeries >= 20)
            {
-            dText = GaugeWord(YearBucket(dp), "day");
-            dCol  = YearColor(YearBucket(dp));
+            wText = GaugeWord(YearBucket(g_dPct5), "week");
+            wCol  = YearColor(YearBucket(g_dPct5));
+           }
+         GaugeRow(2, cx, y, W, rowH, "Week", wText, wCol, (g_dOk && g_dSeries >= 20) ? g_dPct5 : NA,
+                  (g_dOk && g_dPct5 >= 0.0 && g_dSeries >= 20) ? Ordinal((int)MathRound(g_dPct5)) : "", true);
+         y += rowH;
+
+         string mText = "\x2014";
+         color  mCol  = CLR_MUTED;
+         if(g_dOk && g_dPct >= 0.0 && g_dSeries >= 20)
+           {
+            mText = GaugeWord(YearBucket(g_dPct), "month");
+            mCol  = YearColor(YearBucket(g_dPct));
            }
          else
-           {
-            int tl = LevelOf(g_today);            // no yardstick yet (M15 history loading): the ratio's word
-            dText = DayWord(tl);
-            dCol  = LevelColor(tl);
-           }
-   GaugeRow(1, cx, y, W, rowH, "Day", dText, dCol, dp,
-            (dp >= 0.0) ? Ordinal((int)MathRound(dp)) : ((g_mode == MODE_LIVE && !g_todayEarly && g_today >= 0.0) ? Fx(g_today) : ""),
-            false);
-   y += rowH;
-
-   string wText = "\x2014";
-   color  wCol  = CLR_MUTED;
-   if(g_dOk && g_dPct5 >= 0.0 && g_dSeries >= 20)
-     {
-      wText = GaugeWord(YearBucket(g_dPct5), "week");
-      wCol  = YearColor(YearBucket(g_dPct5));
-     }
-   GaugeRow(2, cx, y, W, rowH, "Week", wText, wCol, (g_dOk && g_dSeries >= 20) ? g_dPct5 : NA,
-            (g_dOk && g_dPct5 >= 0.0 && g_dSeries >= 20) ? Ordinal((int)MathRound(g_dPct5)) : "", true);
-   y += rowH;
-
-   string mText = "\x2014";
-   color  mCol  = CLR_MUTED;
-   if(g_dOk && g_dPct >= 0.0 && g_dSeries >= 20)
-     {
-      mText = GaugeWord(YearBucket(g_dPct), "month");
-      mCol  = YearColor(YearBucket(g_dPct));
-     }
-   else
-      if(g_dOk)
-         mText = "Not enough history";
-   GaugeRow(3, cx, y, W, rowH, "Month", mText, mCol, (g_dOk && g_dSeries >= 20) ? g_dPct : NA,
-            (g_dOk && g_dPct >= 0.0 && g_dSeries >= 20) ? Ordinal((int)MathRound(g_dPct)) : "", false);
-   y += rowH + 1;
-
-   //--- 1.08: the same Day / Week / Month card for each other group ---
-   for(int g = 1; g < NGROUPS; g++)
-      if(GroupListed(g))
-        {
-         y += cardGap;
+            if(g_dOk)
+               mText = "Short history";
+         GaugeRow(3, cx, y, W, rowH, "Month", mText, mCol, (g_dOk && g_dSeries >= 20) ? g_dPct : NA,
+                  (g_dOk && g_dPct >= 0.0 && g_dSeries >= 20) ? Ordinal((int)MathRound(g_dPct)) : "", false);
+         y += rowH + 1;
+        }
+      else
          y = GroupSection(g, cx, y, W, cardHdrH, rowH, cardH);
+     }
+
+   // Clean up hidden groups' objects when scrolled
+   if(!shownGrp[G_FX])
+     {
+      ObjectsDeleteAll(0, P + "wh_");
+      ObjectsDeleteAll(0, P + "r1_");
+      ObjectsDeleteAll(0, P + "r2_");
+      ObjectsDeleteAll(0, P + "r3_");
+     }
+   for(int g = 1; g < NGROUPS; g++)
+      if(!shownGrp[g])
+        {
+         ObjectsDeleteAll(0, P + "gh" + (string)g);
+         ObjectsDeleteAll(0, P + "gr" + (string)g);
         }
 
    ObjectSetInteger(0, P + "bg", OBJPROP_YSIZE, ph);
@@ -3224,8 +3461,8 @@ void GaugeRowN(const string P, const int det, const int cx, const int y, const i
    color  cZebra  = Mix(cBg, clrWhite, 0.022);
    color  cWell   = Mix(cBg, clrBlack, 0.28);
    color  cCardBd = Mix(cBg, clrWhite, 0.11);
-   int    cardX   = cx - CX(0.4);
-   int    cardW   = W + CX(0.8);
+   int    cardX   = (InpDashSlot != DASH_OFF) ? (cx - 2) : (cx - CX(0.4));
+   int    cardW   = (InpDashSlot != DASH_OFF) ? (W + 4) : (W + CX(0.8));
    string tip     = "Click for details";
    bool   selRow  = (det >= DET_TODAY && det <= DET_YEAR && g_detail == det);
    color  rowBg   = selRow ? Mix(cCard, InpAccentColor, 0.12) : (zebra ? cZebra : cCard);
@@ -3234,10 +3471,10 @@ void GaugeRowN(const string P, const int det, const int cx, const int y, const i
    int ldy = y + (rowH - g_lh) / 2;
    MakeLabel(P + "_l", cx + 4, ldy, label, CLR_MUTED, g_fs, FONT_MONO, ANCHOR_LEFT_UPPER, tip);
    bool extreme = (pct >= 90.0 || (pct >= 0.0 && pct < 10.0));
-   MakeLabel(P + "_v", cx + CX(LABEL_CHARS), ldy, text, clr, g_fs, extreme ? FONT_BOLD : FONT_MONO,
+   MakeLabel(P + "_v", cx + CX(g_labelChars), ldy, text, clr, g_fs, extreme ? FONT_BOLD : FONT_MONO,
              ANCHOR_LEFT_UPPER, tip);
 
-   int gx = cx + CX(GAUGE_AT), gw = CX(GAUGE_LEN);
+   int gx = cx + CX(g_gaugeAt), gw = CX(g_gaugeLen);
    int th = MathMax(5, MathMin(rowH - 6, g_lh / 2 - 1));
    int ty = y + (rowH - th) / 2;
    int z1 = (int)MathRound(gw * 0.35), z2 = (int)MathRound(gw * 0.65);
@@ -3294,8 +3531,8 @@ int GroupSection(const int g, const int cx, int y, const int W, const int cardHd
    color  cCard   = Mix(cBg, clrWhite, 0.032);
    color  cCardHd = Mix(cBg, clrWhite, 0.058);
    color  cCardBd = Mix(cBg, clrWhite, 0.11);
-   int    cardX   = cx - CX(0.4);
-   int    cardW   = W + CX(0.8);
+   int    cardX   = (InpDashSlot != DASH_OFF) ? (cx - 2) : (cx - CX(0.4));
+   int    cardW   = (InpDashSlot != DASH_OFF) ? (W + 4) : (W + CX(0.8));
    string tip     = "Click for its symbols";
    int    det     = DET_GROUP + g;
    bool   isOpen  = (g_detail == det);
@@ -3330,7 +3567,7 @@ int GroupSection(const int g, const int cx, int y, const int W, const int cardHd
    int stPillW = PillWidth(stText, g_fsS, FONT_MONO, 4);
    color stBg  = (stClr == CLR_MUTED) ? Mix(cCardHd, clrWhite, 0.04) : Mix(cCardHd, stClr, 0.16);
    color stBd  = (stClr == CLR_MUTED) ? cCardBd : Mix(cCardHd, stClr, 0.40);
-   MakePill(h + "sb", h + "st", cx + CX(FIG_RIGHT) - stPillW, stPillY, stPillW, stPillH,
+   MakePill(h + "sb", h + "st", cx + CX(g_figRight) - stPillW, stPillY, stPillW, stPillH,
             stBg, stBd, stText, stClr, g_fsS, FONT_MONO, tip, 1, 2, 4);
    Mark(h + "c", cx, y + 1 + (cardHdrH - 1 - g_lh) / 2, det);
    y += cardHdrH;
@@ -3502,7 +3739,7 @@ void FigPill(const string bgName, const string lblName, const int cx, const int 
    bool  plain  = (clr == CLR_TEXT || clr == CLR_MUTED);
    color pillBg = plain ? Mix(cardBg, clrWhite, 0.05) : Mix(cardBg, clr, 0.16);
    color pillBd = plain ? Mix(cardBg, clrWhite, 0.14) : Mix(cardBg, clr, 0.42);
-   MakePill(bgName, lblName, cx + CX(FIG_RIGHT) - pw, py, pw, ph, pillBg, pillBd, text, clr, g_fsS,
+   MakePill(bgName, lblName, cx + CX(g_figRight) - pw, py, pw, ph, pillBg, pillBd, text, clr, g_fsS,
             font, "Click for details", 1, 2, 5);
   }
 //+------------------------------------------------------------------+
@@ -3512,7 +3749,7 @@ void FigPill(const string bgName, const string lblName, const int cx, const int 
 void Mark(const string name, const int cx, const int y, const int det)
   {
    bool open = (g_detail == det);
-   MakeLabel(name, cx + CX(MARK_AT), y, open ? "\x2039" : "\x203A", open ? InpAccentColor : CLR_DIM,
+   MakeLabel(name, cx + CX(g_markAt), y, open ? "\x2039" : "\x203A", open ? InpAccentColor : CLR_DIM,
              g_fs, open ? FONT_BOLD : FONT_MONO, ANCHOR_LEFT_UPPER, open ? "Click to close" : "Click for details");
   }
 
@@ -3549,7 +3786,7 @@ void KV(const string label, const string value, const color clr = CLR_TEXT)
 //+------------------------------------------------------------------+
 void DLWrap(const string text, const color clr = CLR_MUTED)
   {
-   int    maxC = (int)CONTENT_CHARS - 1;
+   int    maxC = MathMax(24, (int)g_contentChars - 1);
    string w[];
    int    n = StringSplit(text, ' ', w);
    string line = "";
@@ -3632,7 +3869,16 @@ void DrawDetail(const int x0, const int y0, const int pw, const int ph, const in
    int bh = hdrH + vpad + bodyH + pad;
    int bx = x0;
    int y  = y0 + ph + DET_GAP;
-   if(y + bh > chartH)
+   if(InpDashSlot != DASH_OFF)
+     {
+      int chartW = (int)ChartGetInteger(0, CHART_WIDTH_IN_PIXELS);
+      bx = MathMax(DASH_PAD, MathMin(x0, chartW - DASH_PAD - pw));
+      if(y0 - DET_GAP - bh >= DASH_PAD)
+         y = y0 - DET_GAP - bh;
+      else
+         y = MathMax(DASH_PAD, MathMin(y0, chartH - DASH_PAD - bh));
+     }
+   else if(y + bh > chartH)
      {
       if(y0 - DET_GAP - bh >= 0)
          y = y0 - DET_GAP - bh;
@@ -3647,17 +3893,18 @@ void DrawDetail(const int x0, const int y0, const int pw, const int ph, const in
    int cx = bx + pad;
    int W  = pw - 2 * pad;
    int rx = cx + W;
+   long z0 = (InpDashSlot != DASH_OFF) ? 20 : 3;
 
-   MakeRect(P + "bg",  bx, y, pw, bh, cBg, cBorder, "", 3);
-   MakeRect(P + "hd",  bx + 1, y + 1, pw - 2, hdrH - 2, cHead, clrNONE, "", 3);
-   MakeRect(P + "acc", bx + 1, y + 1, 3, hdrH - 2, InpAccentColor, clrNONE, "", 3);
-   MakeRect(P + "div", bx + 1, y + hdrH - 1, pw - 2, 1, cDiv, clrNONE, "", 3);
-   MakeLabel(P + "t", cx, y + vpad, g_dlTitle, clrWhite, g_fs, FONT_BOLD, ANCHOR_LEFT_UPPER, "", 4);
+   MakeRect(P + "bg",  bx, y, pw, bh, cBg, cBorder, "", z0);
+   MakeRect(P + "hd",  bx + 1, y + 1, pw - 2, hdrH - 2, cHead, clrNONE, "", z0);
+   MakeRect(P + "acc", bx + 1, y + 1, 3, hdrH - 2, InpAccentColor, clrNONE, "", z0);
+   MakeRect(P + "div", bx + 1, y + hdrH - 1, pw - 2, 1, cDiv, clrNONE, "", z0);
+   MakeLabel(P + "t", cx, y + vpad, g_dlTitle, clrWhite, g_fs, FONT_BOLD, ANCHOR_LEFT_UPPER, "", z0 + 1);
    int xBtnH = MathMax(g_lhs, MathMin(hdrH - 4, g_lhs + 4));
    int xBtnW = PillWidth("\x00D7", g_fs, FONT_BOLD, 6);
    int xBtnY = y + (hdrH - 1 - xBtnH) / 2;
    MakePill(P + "xr", P + "x", rx - xBtnW, xBtnY, xBtnW, xBtnH, Mix(cHead, clrWhite, 0.06), cCardBd,
-            "\x00D7", CLR_TEXT, g_fs, FONT_BOLD, "Close", 4, 5, 6);
+            "\x00D7", CLR_TEXT, g_fs, FONT_BOLD, "Close", z0 + 1, z0 + 2, 6);
 
    int ly = y + hdrH + vpad;
    double cap = MathMax(InpExtremeFrom, 1.5);
@@ -3673,12 +3920,12 @@ void DrawDetail(const int x0, const int y0, const int pw, const int ph, const in
       if(g_dlKind[i] == DL_BAR && g_dlBar[i] >= 0.0)
         {
          if(barRow % 2 == 1)
-            MakeRect(P + "z" + (string)i, bx + 1, ly, pw - 2, dlStep, cCard, clrNONE, "", 3);
+            MakeRect(P + "z" + (string)i, bx + 1, ly, pw - 2, dlStep, cCard, clrNONE, "", z0);
          barRow++;
         }
       int lyt = ly + (dlStep - g_lh) / 2;
       if(g_dlText[i] != "")
-         MakeLabel(P + "l" + (string)i, cx, lyt, g_dlText[i], g_dlClr[i], g_fs, FONT_MONO, ANCHOR_LEFT_UPPER, "", 4);
+         MakeLabel(P + "l" + (string)i, cx, lyt, g_dlText[i], g_dlClr[i], g_fs, FONT_MONO, ANCHOR_LEFT_UPPER, "", z0 + 1);
       if(g_dlKind[i] == DL_BAR && g_dlBar[i] >= 0.0)
         {
          int bwMax = CX(BAR_LEN) - CX(0.5);
@@ -3686,10 +3933,10 @@ void DrawDetail(const int x0, const int y0, const int pw, const int ph, const in
          int bhi   = MathMax(5, g_lh / 2);
          int btx   = cx + CX(BAR_AT);
          int bty   = ly + (dlStep - bhi) / 2;
-         MakeRect(P + "bt" + (string)i, btx - 1, bty - 1, bwMax + 2, bhi + 2, cWell, cCardBd, "", 4);
-         MakeRect(P + "b"  + (string)i, btx,     bty,     bwi,       bhi,     g_dlBarClr[i], clrNONE, "", 5);
+         MakeRect(P + "bt" + (string)i, btx - 1, bty - 1, bwMax + 2, bhi + 2, cWell, cCardBd, "", z0 + 1);
+         MakeRect(P + "b"  + (string)i, btx,     bty,     bwi,       bhi,     g_dlBarClr[i], clrNONE, "", z0 + 2);
          MakeRect(P + "bn" + (string)i, btx + (int)MathRound(bwMax * 1.0 / cap), bty, 1, bhi,
-                  Mix(cWell, clrWhite, 0.28), clrNONE, "", 5);
+                  Mix(cWell, clrWhite, 0.28), clrNONE, "", z0 + 2);
         }
       ly += dlStep;
      }

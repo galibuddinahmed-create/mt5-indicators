@@ -18,7 +18,7 @@
 //|   .md.                                                            |
 //+------------------------------------------------------------------+
 #property copyright   "Galib"
-#property version     "1.17"
+#property version     "1.18"
 #property description "FX Momentum Matrix, M15+H1 version: the 28 major pairs (plus the SGD pairs and gold since 1.12, XAGUSD since 1.15, USDMXN and EURMXN since 1.16) split into uptrends and downtrends, with momentum value and move state (EARLY / RUN / PULL / EXT / RANGE). IndexMomentumMatrix's math. Insight only."
 #property indicator_chart_window
 #property indicator_plots 0
@@ -63,7 +63,10 @@ input int    InpExtEMA       = 50;          // EMA period (extension anchor)
 input double InpStretchEarly = 3.0;         // <= ATR-stretch = early/room
 input double InpStretchMax   = 5.5;         // > ATR-stretch = extended
 
+#include <DashGrid.mqh>            // 1.18: 3x2 single-chart dashboard dock layout
+
 input group "Display"
+input ENUM_DASH_SLOT   InpDashSlot = DASH_OFF;        // Dashboard slot (0 = standalone)
 input ENUM_BASE_CORNER InpCorner = CORNER_LEFT_UPPER; // Panel corner
 input int    InpX            = 10;          // Distance from the left / right edge (px)
 input int    InpY            = 22;          // Distance from the top / bottom edge (px)
