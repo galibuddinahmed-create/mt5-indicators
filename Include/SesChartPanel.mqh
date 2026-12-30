@@ -11,7 +11,6 @@
 
 #include "SesChartCore.mqh"
 #include "SesChartCountdown.mqh"
-#include "SesChartStopLine.mqh"
 #include "SesChartPivots.mqh"
 #include <IndexSessions.mqh>
 #include <DailyPivotHit.mqh>
@@ -851,34 +850,11 @@ bool SchPnUpdate(const bool force = false, const int chartWIn = 0)
            }
         }
 
-      if(SchSlActive() && nRows < SCH_PN_ROWS)
-        {
-         double dist = SchSlDist();
-         string distTxt = "";
-         if(dist > 0.0 && _Point > 0.0)
-           {
-            bool isMetal = (g_pnBase == "XAU" || g_pnBase == "XAG");
-            bool isFx    = (!g_pnIsIndex && !isMetal && RN_IsForex(_Symbol));
-            if(isFx)
-              {
-               double pip = (_Digits == 5 || _Digits == 3) ? (_Point * 10.0) : _Point;
-               distTxt = StringFormat(" (%.1fp)", dist / pip);
-              }
-            else
-               distTxt = StringFormat(" (%dpt)", (int)MathRound(dist / _Point));
-           }
-         g_pnKTxt[nRows] = (SchSlDir() < 0) ? "SL S" : "SL B";
-         g_pnVTxt[nRows] = DoubleToString(SchSlPrice(), _Digits) + distTxt;
-         g_pnVClr[nRows] = (SchSlDir() < 0) ? SCH_CLR_BEAR : SCH_CLR_ACCENT;
-         nRows++;
-        }
-
       if(nRows < SCH_PN_ROWS)
         {
          string cVal = "", cTip = "\n";
          color  cClr = SCH_CLR_WARN;
-         int refDir = SchSlActive() ? SchSlDir() : panelDir;
-         if(SchPnCheckCoil(refDir, cVal, cTip, cClr))
+         if(SchPnCheckCoil(panelDir, cVal, cTip, cClr))
            {
             g_pnKTxt[nRows] = "Coil";
             g_pnVTxt[nRows] = cVal;

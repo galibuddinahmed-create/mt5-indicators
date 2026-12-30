@@ -23,6 +23,9 @@ Versions match `#property version` in each `.mq5`.
 
 ## SesChart
 
+### 2.08 (2026-12-30)
+- **Removed alert-candle wick stop line (`SesChart.mq5`, `Include/SesChartPanel.mqh`):** drops the `SCH_SL_LINE` alert-candle wick stop line, its `InpSl*` input group, and the `SL B` / `SL S` row from the top-right SesChart card.
+
 ### 2.07 (2026-12-29)
 - **Automatic MT5 crossed-candle-colour repair & reliable Scale Fix (`SesChart.mq5`):** detects MT5's `ChartApplyTemplate()` candle-colour swap bug (turquoise bodies with red outlines on every candle when `Bar up` and `Bear candle` get crossed) on init and the first 5 timer ticks and repairs the 4 chart candle colours in-place without reloading the template. Also defers `SchApplyScaleFix()` to `OnTimer()` (after `ChartApplyTemplate()` finishes applying `scale_fix=0`), sets `CHART_SCALEFIX` before `CHART_FIXED_MIN`/`MAX`, and confirms `CHART_SCALEFIX != 0` on a subsequent tick before marking done so newly opened charts never get stuck without vertical dragging.
 
