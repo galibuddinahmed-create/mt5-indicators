@@ -29,6 +29,18 @@ Versions match `#property version` in each `.mq5`.
 ### 2.07 (2026-12-29)
 - **Automatic MT5 crossed-candle-colour repair & reliable Scale Fix (`SesChart.mq5`):** detects MT5's `ChartApplyTemplate()` candle-colour swap bug (turquoise bodies with red outlines on every candle when `Bar up` and `Bear candle` get crossed) on init and the first 5 timer ticks and repairs the 4 chart candle colours in-place without reloading the template. Also defers `SchApplyScaleFix()` to `OnTimer()` (after `ChartApplyTemplate()` finishes applying `scale_fix=0`), sets `CHART_SCALEFIX` before `CHART_FIXED_MIN`/`MAX`, and confirms `CHART_SCALEFIX != 0` on a subsequent tick before marking done so newly opened charts never get stuck without vertical dragging.
 
+### 2.06 (2026-12-27)
+- **Red news chart warning (`SesChart.mq5`, `Include/SesChartPanel.mqh`):** reads `SCP_RN_*` terminal globals published by `SesCompanion 1.24+` and shows a high-impact news warning row on the top-right card for the chart's currencies from `InpNewsBeforeMin` (60 min) before through `InpNewsAfterMin` (10 min) after release.
+
+### 2.05 (2026-12-26)
+- **2-hour COIL alert row on chart (`SesChart.mq5`, `Include/SesChartPanel.mqh`):** reads `SES_CLG_*` / `SES_CLN_*` / `SES_CLM_*` globals published by `SmaEngulfScanner 2.13+` and displays an active COIL row on the top-right card for up to `InpCoilMins` (120 min, `0` = off) after a currency cluster fires.
+
+### 2.04 (2026-12-24)
+- **Removed PDH/PDL lines and labels (`SesChart.mq5`, `Include/SesChartPivots.mqh`):** removed yesterday's high (`PDH`) and low (`PDL`) rays, right-edge labels, and `InpShowPdhPdl` / `InpPdhPdlColor` inputs to match `SmaEngulfScanner 2.12`.
+
+### 2.03 (2026-12-24)
+- **1-bar trigger-candle wick stop line (`SesChart.mq5`, `Include/SesChartStopLine.mqh`):** switched the Alert Stop Line from the 2-candle extreme to the trigger candle's own wick (high on SELL, low on BUY) on the latest SES alert candle (later removed in `2.08`).
+
 ### 2.02 (2026-12-23)
 - **Button reliability & QuickLot sync fixes (`SesChartCore`, `SesChartPivots`, `SesChartPanel`, `SesChart.mq5`):**
   - **Instant QuickLot button sync & dead-click fix:** handles `7702` wake/sleep notifications from QuickLot immediately (0 ms lag) and stops overriding live `SCH_QL_STATE_` GV with stale `g_pvQlState` when no toggle is in flight.
@@ -151,6 +163,21 @@ Versions match `#property version` in each `.mq5`.
 ### 1.06 (2026-12-21)
 - **Yesterday's High (`PDH`) & Low (`PDL`) chart lines:** `SesChart` now draws yesterday's daily high and low as lavender dash-dot horizontal rays across today's session with right-side `PDH <price>` and `PDL <price>` labels (`InpShowPdhPdl = true`, `InpPdhPdlColor = C'215,150,255'`). Uses the D1 bar already loaded for Daily Pivots (zero extra overhead) and appears automatically on all charts opened from SES.
 
+### 1.05 (2026-12-16)
+- **Near-zero idle CPU & Alert SL card row (`SesChart.mq5`, `Include/SesChartPanel.mqh`, `Include/SesChartPivots.mqh`, `Include/SesChartStopLine.mqh`):** added an `SL` row to the top-right card showing distance to the active alert stop line, and eliminated redundant idle redraws.
+
+### 1.04 (2026-12-16)
+- **Per-symbol round-number CSV sync (`Include/SesChartPivots.mqh`):** reads and saves custom round-number distances using `DailyPivots_RoundLines.csv` so spacings stay identical to `DailyPivots`.
+
+### 1.03 (2026-12-16)
+- **2-candle Alert Stop Line on all timeframes (`SesChart.mq5`, `Include/SesChartStopLine.mqh`):** enabled the 2-candle alert stop line across all timeframes by default (`InpSlAllTf = true`).
+
+### 1.02 (2026-12-16)
+- **Audit fixes (`Include/SesChartPivots.mqh`, `Include/SesChartStopLine.mqh`):** resolved audit findings M-A, M-B, M-F, and M-G/M-H alongside `StochDivergence 2.12` and `SmaEngulfScanner 1.76`.
+
+### 1.01 (2026-12-16)
+- **DPI-safe dark slate cards (`Include/SesChartCore.mqh`, `Include/SesChartPanel.mqh`, `Include/SesChartPivots.mqh`):** upgraded the top-left Bias/Round/Close and top-right Info panels to DPI-scaled dark slate cards.
+
 ### 1.00 (2026-12-16)
 - **SmaEngulfScanner 1.75 (2026-12-16):** M20 scanning off by default (`InpUseM20 = false`, leaving `M5, M6, M10, M12`); tightened the dashboard legend and spread the active timeframe columns proportionally across the full panel width so there is no empty dead space on the right.
 - **Performance pass (2026-12-16):**
@@ -193,12 +220,21 @@ Versions match `#property version` in each `.mq5`.
 
 ## SesCompanion
 
+### 1.25 (2026-12-29)
+- **Single-chart 3×2 SES Command Center docking (`Include/DashGrid.mqh`, `InpDashSlot`):** adds Slot 2 (Top-Middle) docked layout with auto-fit font, mouse-wheel news scrolling, compact session/news truncation, chart-clamped high-zorder detail popups, and resize shrink debounce. Standalone behaviour is unchanged when `InpDashSlot = DASH_OFF`.
+
+### 1.24 (2026-12-27)
+- **Red news chart warning globals (`PublishRedNews`):** publishes each currency's nearest high-impact economic event to terminal globals (`SCP_RN_T_<CCY>` UTC time, `SCP_RN_E_<CCY>` event ID, `SCP_RN_N_<CCY>` simultaneous count, and `SCP_RN_HB` GMT heartbeat) so `SesChart 2.06+` can display imminent red-news warnings directly on open charts.
+
 ### 1.23 (2026-12-23)
 - **Bug & glitch fixes:**
   - Fixed `"OPEN"` / `"STALE"` pill text hiding behind its own rectangle when a closed row transitions to open (`MakePill()` recreates the label above a newly created background rect).
   - Kept the one-time `InpLedgerBackfillDays` calendar export on disk for 1 hour (`g_ledgerSeededAt`) instead of overwriting it back to `InpLedgerBack` 120 s later, and fast-retried failed startup calendar exports after 15 s instead of 120 s.
   - Stopped full `DrawPanel()` redraws on chart pan/zoom (`CHARTEVENT_CHART_CHANGE` checks `DrawSig()`), suppressed duplicate `OBJECT_DELETE` redraws during collapse, and updated `g_lastDrawSig` at the end of `DrawPanel()`.
   - Aligned index alert-hours with `SmaEngulfScanner` (`InpIndexCashOnly = false` follows pairs' window when `InpAlertWindow` is on; `InpMondays = false` applies to indices too), ignored collapsed header clicks (no latched `ABOUT` popup on expand), and locked the `HIGH` pill when `InpMinImportance == SCP_NEWS_HIGH`.
+
+### 1.22 (2026-12-23)
+- **Ledger calendar export (`InpLedgerExport`, `Common\Files\SesCompanion\calendar-ledger.json`):** exports MT5 economic calendar events for all 10 SES currencies (`InpLedgerCurrencies`, default `35` days back / `14` days ahead, plus optional one-time `InpLedgerBackfillDays` seed) so Ledger can tag trades with nearby news.
 
 ### 1.21 (2026-12-17)
 - **Visual & UX polish:**
@@ -212,6 +248,9 @@ Versions match `#property version` in each `.mq5`.
   - Added 1-click **`[−]` / `[+]` collapse toggle** in the header (collapses to a sleek 1-line bar showing `PAIRS OPEN/closed` + time).
   - Added 1-click **`[All | Open]`** session filter on `WHEN SES ALERTS` (frees vertical space for more news rows) and 1-click **`[H+M | HIGH]`** impact filter on `NEWS today`.
   - Added section dividers, alternating zebra shading, subtle live-open green row tint, imminent high-impact news tint, and selected-row highlight matching `SmaEngulfScanner` 1.77 and `SesChart` 1.05.
+
+### 1.19 (2026-12-16)
+- **Performance pass:** deferred initial calendar fetch and export off `OnInit` to the first timer tick and skipped `DrawPanel()` when nothing changed (~60 redraws/min down to ~1–2/min).
 
 ### 1.18 (2026-12-01)
 - **JP225 and AUS200 gone**, with SmaEngulfScanner 1.56: `SES_INDICES` is US500, NAS100, US30, US2000, GER40 and UK100.
@@ -444,6 +483,18 @@ Versions match `#property version` in each `.mq5`.
 
 ## SmaEngulfScanner
 
+### 2.14 (2026-12-29)
+- **Single-chart 3×2 SES Command Center docking (`Include/DashGrid.mqh`, `InpDashSlot`):** adds Slot 1 (Top-Left) docked layout with auto-fit font and compact columns, bounded recent/COIL/grid rows strictly inside tile height, shared-chart D1/EMA value retention on transient history misses, 2 s docked close-seconds throttling, stable zebra rects, and 1.2 s shrink debounce. Standalone layout is unchanged when `InpDashSlot = DASH_OFF`.
+
+### 2.13 (2026-12-26)
+- **Publish 2-hour COIL alert globals for `SesChart 2.05+`:** publishes `SES_CLG_<CCY>_<P|N>` (UTC timestamp), `SES_CLN_<CCY>_<P|N>` (pair count), and `SES_CLM_<SYM>` (per-member timestamp) whenever a COIL 3+ cluster fires so open charts display recent COIL warnings on their top-right card.
+
+### 2.12 (2026-12-24)
+- **Removed Yesterday High/Low room blocking filter:** removed `InpPdhMode` / `InpPdhMinRoomR` signal blocking (added in `2.02`–`2.05`) while retaining `pdh_room_r` as a passive telemetry column in `<server>_alerts.csv`.
+
+### 2.11 (2026-12-24)
+- **Removed trendline break detection:** removed `TlBreakAt` (`+` / `~` markers, popup/push labels, and `InpTlOnly`, originally added in `1.24`) to simplify the signal panel and code.
+
 ### 2.10 (2026-12-23)
 - **Global COIL push throttle & SES audit fixes (plus shared include hardening):**
   - **COIL 4+ escalation fix:** decoupled global 45-min push throttle & 4+ escalation override from the 30-min per-currency cooldown so escalating clusters (e.g. 3 → 4+) actually fire and log immediately.
@@ -451,12 +502,24 @@ Versions match `#property version` in each `.mq5`.
   - **Reliability & UI polish:** guarded `OnDeinit()` chart flag restoration with `g_origSaved` so failed `OnInit()` never wipes chart mouse/keyboard settings; included `:15` in `CloseSeconds()` (`<= CLOSE_SECONDS`) so deferred `:13`–`:14` signals don't expire; included Recent Alerts width in `textW` (no overlap with `OPEN ›`); suppressed raw object-name tooltips on `CreateRect()` / `CreateButton()`; ignored zebra row-background clicks (`part == "z"`); persisted `g_scroll = 0` on Eligible/All view toggle.
   - **Shared SES includes:** guarded `DailyPivotHit` against `extreme <= 0.0`, added `EMPTY_VALUE` & handle-leak guards in `IndexMomentumCore`, added mid-open M1 history backfill detection in `IndexCashTrend`, and hardened `ChartTemplateCheck` colour repair against monochrome or inverted candle glitches.
 
+### 2.09 (2026-12-23)
+- **`pdh_room_r` CSV column:** appends the computed room to yesterday's high/low (in R multiples) as column 21 of `<server>_alerts.csv` for Ledger analysis.
+
 ### 2.08 (2026-12-23)
 - **Bug-fix pass across COIL alerts, Ledger CSV recovery, eligibility, and UI:**
   - **COIL 3+ reliability (`UpdateCoils`, `LogCoil`, `FlushCoilLog`):** persists the 30-min COIL cooldown in terminal global variables (`SES_CL_<CCY>_<P|N>`) so timeframe switches/recompiles don't re-alert or duplicate CSV rows; retries locked `<server>_coils.csv` writes every timer tick instead of silently dropping events; excludes `USDMXN` / `EURMXN` before MXN alert hours.
   - **Alert CSV deadlock guard (`CommitRow`):** if an orphaned partial trailing line belongs to no queued receipt and persists for 60 s, appends `\r\n` with a log warning so subsequent alerts are never permanently blocked.
   - **Stricter `EligibleDir`:** when `InpEmaFilter` is on, requires `emaOk` and `emaNow > 0.0` before counting a symbol as eligible.
   - **UI & cleanup:** updated remaining `F` references for the `IMM` column to `I` (section separator, legend tooltip, `TodayTip`); saves and restores `CHART_EVENT_OBJECT_DELETE` in `OnInit` / `OnDeinit`.
+
+### 2.07 (2026-12-23)
+- **COIL 3+ CSV logging for Ledger (`LogCoil`, `FlushCoilLog`):** writes every COIL 3+ event to `Common\Files\SmaEngulfScanner\<server>_coils.csv` (`coil_utc,ccy,side,count,pairs`).
+
+### 2.06 (2026-12-23)
+- **COIL 3+ early-warning detector (`UpdateCoils`):** detects when 3 or more distinct non-index pairs sharing the same currency and direction bias are simultaneously in `touch` at the 20 SMA, displays a `COIL` strip in the dashboard, and sends a popup + phone push (with a 30-min per-currency cooldown and a 45-min global push throttle that escalates immediately on 4+ clusters).
+
+### 2.05 (2026-12-23)
+- **Renamed `InpPdhFilter` → `InpPdhMode`:** forces existing saved charts to switch from `Only beyond yesterday's high / low` (`2.02`) to `Skip if < 1.5R room` (`2.04`).
 
 ### 2.04 (2026-12-21)
 - **Editable minimum room to yesterday's high / low (`InpPdhMinRoomR`, default `1.5` R):**
@@ -471,6 +534,9 @@ Versions match `#property version` in each `.mq5`.
   - Default requires BUY signals to close above yesterday's daily high and SELL signals to close below yesterday's daily low (dropdown also offers `Skip if < 1R room to yesterday's high / low` and `Off`).
   - Uses the D1 bars already in memory inside `EvalCell()` — zero extra data downloads or lag. Also applied to live `touch` display.
 
+### 2.01 (2026-12-17)
+- **Trimmed MT5 Inputs dialog from ~140 down to 30 clean inputs (zero signal change):** converted rarely edited constants (setup math, CandleSetups pattern thresholds, colours, and fixed alert-window constants) from `input` to `const`, keeping the daily-use pair, timeframe, quality-filter, alert, and panel settings in the MT5 dialog.
+
 ### 2.00 (2026-12-17)
 - **Clean architecture & bloat removal (−703 lines, 100% signal-identical to 1.77):**
   - Removed `InpListCheck` external CSM/FMM cross-checker (~320 lines).
@@ -479,6 +545,24 @@ Versions match `#property version` in each `.mq5`.
   - Removed disabled quality filters A (SwingRoom), C (OuterBand), and D (EmaClear) (~135 lines).
   - Collapsed 4 template inputs into a single `InpTemplate = "SES Chart (clean)"` and trimmed the legacy header changelog.
 - **Explicitly kept intact:** byte-for-byte identical core signal engine (`M5, M6, M10, M12`, `R² >= 0.30`, `B <= 1.50 ATR`, Stoch 20/80 + 50-side, M30 EMA200 incremental, R3/S3 stop), **trendline break (`+` / `~`) detector**, `CSM_SC_*` & `SES_LT_*`/`SES_LD_*` globals for `SesChart`, and the exact 20-column Ledger CSV / heartbeat / push link.
+
+### 1.77 (2026-12-16)
+- **Incremental M30 EMA, label diffing & clean `F/I` column:** switched `UpdateEma()` to incremental updates, diffed chart label property writes to cut idle CPU to near zero, and cleaned up the `F/I` column header.
+
+### 1.76 (2026-12-16)
+- **Audit fixes:** resolved SES audit items alongside `SesChart 1.02` and `StochDivergence 2.12`.
+
+### 1.75 (2026-12-16)
+- **M20 scanning off by default (`InpUseM20 = false`) & dashboard layout cleanup:** active default timeframes trimmed to **`M5, M6, M10, M12`**; tightened the dashboard legend and spread active timeframe columns proportionally across the panel to remove right-side dead space.
+
+### 1.74 (2026-12-16)
+- **Performance pass:** short-circuited disabled quality filters (`SwingRoom`, `OuterBand`, `EmaClear`) before computing them.
+
+### 1.73 (2026-12-16)
+- **Published live CSM score globals & unified template:** publishes `CSM_SC_<CCY>` and `CSM_SC_TIME` so `SesChart 1.00+` reads currency strength in 0 ms without recalculating 28 pairs, and defaulted click-to-open templates to `SES Chart (clean)`.
+
+### 1.72 (2026-12-16)
+- **Published latest alert candle globals:** publishes `SES_LT_<sym>_<tf>` (alert candle open time) and `SES_LD_<sym>_<tf>` (direction) via MT5 Global Variables whenever an alert fires, consumed by `AlertStopLine 1.00` and `SesChart 1.00–2.07`.
 
 ### 1.71 (2026-12-16)
 - **Filters A, C, and D turned off by default (Galib's request):**

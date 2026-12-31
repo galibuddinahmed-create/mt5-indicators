@@ -2,14 +2,24 @@
 
 Everything needed to change this indicator safely: what it does, how each part works, why it works that way, and what to test. User-facing basics are in the [README](../README.md#smaengulfscanner). Version history is in [CHANGELOG.md](../CHANGELOG.md).
 
-Current version: **2.08** (`#property version` in `SmaEngulfScanner.mq5`). Object prefix `SES_`.
+Current version: **2.14** (`#property version` in `SmaEngulfScanner.mq5`). Object prefix `SES_`.
+
+## Development history (pre-v1.00 → v2.14)
+
+- **Pre-v1.00 precursors (Oct 8–22, 2026):** Evolved from `EngulfingSMA_MTF.mq5` (single-chart MTF SMA 20 engulfing/outside-bar prototype) and ported its exact trigger rules from `CandleSetups 3.10` (`galibuddinahmed-create/CandleSetups`), plugging into `DailyPivots`, `StochDivergence`, `CurrencyStrengthMatrix` (CSM), `FxMomentumMatrix` (FMM), and `IndexMomentumMatrix` (IMM).
+- **Phase 1 — Core engine & 37-trade calibration (`1.00`–`1.19`, Oct 23–27):** Started on the 28 FX pairs × M5–M30 with SMA slope + pullback + `CandleSetups 3.10` engulfing + external CSM/FMM globals (`Either`). Iterated against Galib's 37 Ledger "trend continuation" trades (Oct 16–23) via `research/ses_test/` to add Stoch 20/80 (`1.01`), Daily Pivot bias & `0.15 ATR` touch tolerance (`1.02`–`1.03`), phone pushes & click-to-open templates (`1.04`–`1.05`), 78.6% Fib close (`1.06`), 3-/4-candle engulfing & Bollinger band-span exclusion (`1.07`), alert window (`1.08`), R3/S3 exhaustion stop (`1.09`), M30 EMA 200 filter (`1.11`), `Both` lists default (`1.12`), CSV forward-test logging (`1.13`), 1 s candle-close scan + 15 s freshness cap (`1.14`–`1.16`), and 15:00 London cutoff (`1.17`). Opposite-colour engulfed candle (`1.18`) was reverted in `1.19` after losing a +2.65R EURCAD M6 winner.
+- **Phase 2 — Ledger link, window/stoch tuning & built-in lists (`1.20`–`1.39`, Oct 27 – Nov 11):** Alert-only CSV with IDs (`1.20`), live bidirectional Ledger heartbeat (`1.21`), 07:00–15:00 London window (`1.22`–`1.27`), trendline-break detector (`1.24`, removed in `2.11`), `Both` direction = Daily Bias + SMA slope (`1.26`), `FXVolIndex` busy-day / volatility experiments (`1.28`–`1.32`, turned off/reverted in `1.32`/`1.35`), trigger-candle Stoch past 50 (`1.33`), and **self-contained built-in CSM/FMM lists** (`1.36`–`1.39`).
+- **Phase 3 — Multi-asset expansion & `SesCompanion` (`1.40`–`1.57`, Nov 14 – Dec 1):** Added SGD crosses & Gold (`1.40`), ZAR/MXN (`1.41`, removed `1.46`, `USDMXN`/`EURMXN` restored `1.53`–`1.54` with London-open start), Silver `XAGUSD` (`1.47`), IMM equity indices with cash-session `TODAY` + VWAP (`1.42`–`1.45`, `1.48`–`1.49`, `1.51`–`1.52`, JP225/AUS200 dropped `1.56`), Oil `XTIUSD`/`XBRUSD` (`1.50`), `SesCompanion` (`1.00`, Nov 15), window-end boundary fix (`1.55`), and `ChartTemplateCheck.mqh` (`1.57`).
+- **Phase 4 — Quality filters, CSM-only pivot & `SesChart 1.0` (`1.58`–`1.77`, Dec 9–16):** Added 30-bar trend `R² ≥ 0.30` chop filter (`1.58`), quality filters A–D (`1.59`, trimmed to keep only `R²` + Filter B `≤ 1.50 ATR` in `1.71`), CSM `0.50` dead-day floor (`1.60`), switched FX default from `Both` to **`CSM only` (`SRC_CSM`)** (`1.61`), redesigned dashboard with smart sort / Eligible toggle / Recent Alerts / GAP (`1.62`–`1.63`), trimmed default timeframes to **`M5, M6, M10, M12`** (`1.64`–`1.66`, `1.75`), hardened delayed-alert expiry & crash-safe Ledger CSV recovery (`1.67`–`1.70`), published alert-candle & CSM score globals (`1.72`–`1.73`) for `SesChart 1.00`, and ran a CPU/performance pass (`1.74`–`1.77`).
+- **Phase 5 — `v2.00` clean rewrite, COIL alerts & 3×2 Command Center (`2.00`–`2.14`, Dec 17–29):** Removed 703 lines of dead legacy code (`2.00`: FX FMM engine, Busy Days, list cross-checker, disabled filters A/C/D, redundant template inputs) and trimmed MT5 Inputs from ~140 to 30 (`2.01`). Added Yesterday High/Low (`PDH`/`PDL`) room filter (`2.02`–`2.05`, removed as a blocker in `2.12` while keeping `pdh_room_r` CSV telemetry from `2.09`), added **COIL 3+/4+** early-warning alerts, `<server>_coils.csv` logging, and 2h chart globals (`2.06`–`2.08`, `2.10`, `2.13`), removed trendline detection (`2.11`), and added **3×2 SES Command Center** docking via `Include/DashGrid.mqh` (`2.14`).
+
 ## Purpose
 
-Galib trades pullbacks in the direction of the bigger picture. On the BUY side (price above today's pivot point and the 20 SMA higher than 5 candles ago, since 1.26), price pulls back to the 20 SMA (or within a hair of it) and StochDivergence's blue line reaches 20 or below. Then a bullish engulfing closes at or beyond the 78.6% fib level of its own range, with the blue line still below 50 on that candle (1.33). The SELL side is the mirror case, with the blue line at 80 or above, and above 50 on the engulfing candle. The trigger also closes on the trade side of the M30 EMA 200: above it for a BUY, below for a SELL. Once the day has reached DailyPivots' R3 or S3, nothing more on that pair until the next day. The scanner watches for that on the 28 FX pairs, and since 1.40 the SGD pairs and gold:
+Galib trades pullbacks in the direction of the bigger picture. On the BUY side (price above today's pivot point and the 20 SMA higher than 5 candles ago, since 1.26), price pulls back to the 20 SMA (or within `0.15 ATR`) and StochDivergence's blue line reaches 20 or below. Then a bullish engulfing closes at or beyond the 78.6% fib level of its own range, with the blue line still below 50 on that candle (1.33), 30-bar trend `R² >= 0.30` (1.58), and trigger range `<= 1.50 ATR` (1.59). The SELL side is the mirror case, with the blue line at 80 or above, and above 50 on the engulfing candle. The trigger also closes on the trade side of the M30 EMA 200: above it for a BUY, below for a SELL. Once the day has reached DailyPivots' R3 or S3, nothing more on that pair until the next day. The scanner watches for that across the 28 FX pairs, 13 extra FX/metals (SGD pairs, gold, silver, USDMXN/EURMXN), 6 equity indices, and 2 oil contracts on **`M5, M6, M10, M12`** by default:
 
-- **Panel:** a grid of every pair × every timeframe turned on. Each cell shows a pullback that's ready (`touch`) or a BUY / SELL. Each row also shows the daily bias and the CSM / FMM lists.
-- **Alert:** an MT5 popup when a BUY / SELL candle closes, and (since 1.04, on by default) a push to the MT5 app on Galib's phone.
-- **List mode:** alerts only for pairs that CurrencyStrengthMatrix (CSM) and FxMomentumMatrix_H1 (FMM) both list in the alert's direction (since 1.12; before, either one). Galib keeps both open next to the scanner.
+- **Panel:** a smart-sorted grid of every symbol × every active timeframe (`[Eligible]` or `[All]` view), plus a Recent Alerts strip and a `COIL 3+` early-warning strip. Each cell shows a pullback that's ready (`touch`) or a `BUY` / `SELL`, alongside daily bias (`D`), CSM/TODAY (`C`), IMM (`I`), and `GAP` / `VALUE`. Can run standalone or docked in Slot 1 of `Templates/SES Dashboard (clean).tpl` (2.14).
+- **Alert:** an MT5 popup when a BUY / SELL candle closes, and (since 1.04, on by default) a push to the MT5 app on Galib's phone, plus COIL 3+/4+ early-warning alerts (2.06).
+- **List mode:** since 1.61 (`SRC_CSM`), FX/metals alert only for pairs listed by built-in CurrencyStrengthMatrix (`SesCsm` with the `0.50` dead-day floor); indices and oil alert when built-in IMM momentum (`|VALUE| >= 0.50`) and `TODAY` agree. (Legacy FX `SesFmm` / `Both` list code was removed in `2.00`.)
 
 Decisions Galib made (2026-10-23):
 
@@ -32,13 +42,15 @@ Decisions Galib made (2026-10-23):
 | Pivot stop (1.09) | no signal on a pair once its day's high has reached DailyPivots' Fibonacci R3 or its low S3, in either direction, until the next day (Galib's rule) |
 | EMA filter (1.11) | a BUY only if the trigger closes above the 200 EMA of the M30 chart, a SELL only below it (Galib's filter). The templates' white Moving Average is that line: 200, Exponential, Close. |
 | Trend straightness filter (1.58) | linear regression `R²` of the last 30 candle closes (`InpTrendR2Bars`) must slope in the trade direction with `R² >= 0.30` (`InpTrendR2Min`) to filter choppy/sideways price action (`InpTrendR2Filter`, on). |
-| Pullback & trend quality filters (1.59) | four toggleable filters (only B on by default since 1.71; A, C, D off by default, Galib's request): A) room to prior 20-bar swing ≥ `0.80R` (`InpFilterSwingRoom`, off), B) trigger candle range ≤ `1.50 × ATR(14)` (`InpMaxTriggerFilter`, on), C) prior 15 bars reached ≥ `2.0 SD` trend-side Bollinger Band (`InpFilterOuterBand`, off), D) close ≥ `3.0` entry ATRs past M30 EMA 200 (`InpFilterEmaClear`, off). |
-| Built-in CSM & FMM synced (1.60) | synced `SesCsm` (`InpMinRawSd = 0.50`, dampening quiet days) to CSM 3.40 and `SesFmm` (`M15 + H1`, reducing CSM overlap) to FxMomentumMatrix_H1 1.17. |
-| Dashboard redesign (1.62) | smart active-first row sorting (`InpSmartSort`), clickable `[Eligible]` / `[All]` header toggle (`InpEligibleOnly`), Recent Alerts strip (last 3 session alerts, click-to-open), `GAP` column (CSM spread / IMM VALUE), shaded header + accent bar, zebra rows, status pills, and tinted `BUY`/`SELL`/`touch` cell pills. |
-| Stricter Eligible list (1.63) | `EligibleDir` excludes symbols that already hit R3/S3 today (`InpPivotStop`) or whose live price is on the wrong side of M30 EMA 200 (`InpEmaFilter`) from the Eligible count, tooltip, and Eligible-only view (Galib's request). |
-| Trendline break (1.24) | the panel and every alert say whether the pattern closed through a trendline, weak or strong. "Alert only when the pattern broke a trendline" is off by default, so the same signals alert as before and the forward test stays comparable. |
-| Panel | grid of all 28 pairs × the timeframes turned on |
-| Default timeframes | `M5, M6, M10, M12, M20` (`M30` off since 1.64 via `InpScanM30`; `M15` off since 1.65 via `InpScanM15`; `M20` restored in 1.66, Galib's request; 1.44–1.48 also `M3` on indices only) |
+| Pullback & trend quality filters (1.59, 1.71, 2.00) | 1.59 added four toggleable filters (A–D). 1.71 turned A, C, and D off by default, and **2.00 removed A, C, and D** from the codebase. **Filter B** remains on: trigger candle range ≤ `1.50 × ATR(14)` (`InpMaxTriggerFilter`, `InpMaxTriggerAtr`). |
+| Built-in CSM synced & FX FMM removed (1.60, 2.00) | 1.60 synced `SesCsm` (`InpMinRawSd = 0.50`, dampening quiet days) to CSM 3.40. **2.00 removed the FX `SesFmm` list engine, `InpListCheck`, and `FXVolIndex` Busy Days** (~703 lines deleted, 100% signal-identical to 1.77), keeping `SesCsm` for FX/metals and IMM + `TODAY` for indices & oil. |
+| Dashboard redesign (1.62, 1.75, 2.14) | smart active-first row sorting (`InpSmartSort`), clickable `[Eligible]` / `[All]` header toggle (`InpEligibleOnly`), Recent Alerts strip (last 3 session alerts, click-to-open), `COIL 3+` strip (2.06), `GAP` column (CSM spread / IMM VALUE), shaded header + accent bar, zebra rows, status pills, tinted `BUY`/`SELL`/`touch` cell pills, and 3×2 Command Center docking (`InpDashSlot`, `Include/DashGrid.mqh`, 2.14). |
+| Stricter Eligible list (1.63, 2.08) | `EligibleDir` excludes symbols that already hit R3/S3 today (`InpPivotStop`) or whose live price is on the wrong side of M30 EMA 200 (`InpEmaFilter`, requiring `emaOk && emaNow > 0` since 2.08) from the Eligible count, tooltip, and Eligible-only view (Galib's request). |
+| Trendline break (1.24, removed in 2.11) | 1.24–2.10 reported weak/strong trendline breaks (`+` / `~`) on cells and alerts (`InpTlOnly` off by default). **Removed in 2.11** (2026-12-24) to simplify the panel and code. |
+| Yesterday H/L filter (2.02–2.05, removed in 2.12) | 2.02–2.11 blocked setups lacking room to yesterday's high/low (default `< 1.5R` in 2.04–2.11). **Blocking removed in 2.12** (2026-12-24); `pdh_room_r` (2.09) remains logged as column 21 of `<server>_alerts.csv` for passive Ledger telemetry. |
+| COIL 3+/4+ early warning (2.06–2.10, 2.13) | detects when 3+ distinct non-index pairs sharing a currency and direction are in `touch` at the 20 SMA simultaneously; shows a `COIL` strip, fires popup + push (30-min per-currency cooldown in `SES_CL_*`, 45-min global push throttle in `SES_CP_*` with immediate 4+ escalation), logs to `<server>_coils.csv` (2.07), and publishes `SES_CLG_*` / `SES_CLN_*` / `SES_CLM_*` globals for `SesChart 2.05+` (2.13). |
+| Panel | grid of all 49 resolved symbols (28 FX + 13 extras + 6 indices + 2 oil) × active timeframes |
+| Default timeframes | **`M5, M6, M10, M12`** (`M30` off since 1.64 via `InpScanM30`; `M15` off since 1.65 via `InpScanM15`; `M20` restored in 1.66 and turned off again in 1.75 via `InpUseM20`; 1.44–1.48 also `M3` on indices only) |
 | Trigger | CandleSetups' engulfing rule (GitHub `galibuddinahmed-create/CandleSetups`, 3.10) with its defaults. Its outside-bar rule is an option (1.02), off by default since 1.03. |
 | Engulfing that is also an outside bar | alerts too: `EB_SkipIfOutside` is off (CandleSetups' default is on) |
 | Engulfed candle the opposite colour (1.18, undone in 1.19) | 1.18 required it (`EB_PrevOppColor` on). It dropped his EURCAD M6 winner of 23 Oct, which no other timeframe would have alerted. So 1.19 turned it off again by default (CandleSetups' default). It stays an input. |
@@ -603,17 +615,21 @@ Galib's system is discretionary, so he tests it forward, not on history. With `I
 
   | Column | What |
   |---|---|
-  | `alert_id` | `PAIR-TF-yyyymmddhhmm`, the signal candle's open in UTC, e.g. `EURCHF-M30-202610260330`; unique per alert, for Ledger to key on |
+  | `alert_id` | `PAIR-TF-yyyymmddhhmm-<server>` since `1.67` (`PAIR-TF-yyyymmddhhmm` in `1.20`–`1.66`), the signal candle's open in UTC; unique per alert, for Ledger to key on |
   | `alert_utc` | when the alert went out, UTC (as Ledger's trade times) |
   | `alert_pc` | the same on the PC's clock (UAE) |
-  | `candle_open_utc` | the signal candle's open, UTC; it closes one timeframe later. Converted from server time with the server's offset at that moment (Fusion: UTC+3 until 1 November, then UTC+2), so it stays right across the broker's clock change. |
+  | `candle_open_utc` | the signal candle's open, UTC; it closes one timeframe later. Converted from server time with the server's offset at that moment, so it stays right across the broker's clock change. |
   | `pair`, `symbol`, `tf`, `side` | e.g. `EURUSD`, `EURUSD`, `M5`, `SELL` |
   | `trigger` | `engulfing`, `engulfing after 1 indecision candle`, ... (`TriggerText`) |
   | `close`, `high`, `low` | the signal candle |
   | `close_pct` | where it closed in its range (BUY from the low, SELL from the high) |
   | `sma`, `ema`, `stoch`, `pp` | SMA 20 and M30 EMA 200 at its close, the stochastic's extreme in its window, its day's PP |
-  | `csm`, `fmm` | each list for the pair: `+1` buy / uptrend, `-1` sell / downtrend, `0` not listed, `?` not live |
-  | `list_mode` | the mode then, e.g. `CSM and FMM lists`; on an index `IMM + TODAY` (1.43; `IMM list` in 1.42; `IMM + opening range` in 1.51 with its VWAP off, none logged) |
+  | `csm`, `fmm` | list readings (`+1`, `-1`, `0`, `?`); since `2.00` FX rows use CSM (`fmm` is `0`) and indices/oil record `TODAY` and `IMM` |
+  | `list_mode` | the mode then, e.g. `CSM list`; on an index/oil `IMM + TODAY` |
+  | `pdh_room_r` | *(2.09)* room to yesterday's daily high (BUY) / low (SELL) in R multiples at alert time (logged passively; blocking was removed in `2.12`) |
+
+- **Crash-safe delivery (`1.67`, `1.68`, `1.70`, `2.08`):** pending alert rows are queued in memory and persisted locally for replay across restarts, short writes retry by byte offset without duplicating rows, and orphaned trailing partial lines are auto-repaired after 60 s (`CommitRow`).
+- **COIL log (`LogCoil`, `FlushCoilLog`, `2.07`, `2.08`, `2.10`):** COIL 3+/4+ events are appended to `Common\Files\SmaEngulfScanner\<trade server>_coils.csv` with header `coil_utc,ccy,side,count,pairs` (with automatic retry on file lock).
 
 - **Not logged:** signals that didn't alert (not on the lists, no trendline break with `InpTlOnly` on, quiet hours, Mondays with `InpMondays` off, late, start-up, alerts off), signals older than a candle, touches.
 - **27 October:** Fusion's MT5 had loaded the scanner at 07:44, before 1.20 was deployed (08:13). Deploying copies and compiles the files but doesn't reload a copy already on a chart, so the old copy wrote that day's 46 alerts to the old `FusionMarkets-Demo.csv`. Ledger 1.10 reads the old file's "alert" rows too (same ids), and 1.21's link shows a stale copy on both sides.
@@ -655,194 +671,96 @@ MT5's `SendNotification` sends a push to the MT5 app of the MetaQuotes ID entere
 ## Panel
 
 ```
-▎ SMA20 ENGULF v1.62   2 BUY                   [Eligible 9] [All 49]
+▎ SMA20 ENGULF v2.14   2 BUY                   [Eligible 9] [All 49]
 ▎ [CSM list] [alerts till 19:00] [Push ON] [Ledger OK]   Scan 09:41:05
 ────────────────────────────────────────────────────────────────────────
-LAST 14:35 GBPCHF M5  BUY+  C+F · R2 0.68 · gap +1.8             OPEN ›
+COIL EUR+ (3): EURUSD, EURJPY, EURAUD
+LAST 14:35 GBPCHF M5  BUY   C · R2 0.68 · gap +1.8              OPEN ›
 ────────────────────────────────────────────────────────────────────────
-PAIR    D C F   GAP  M5      M6      M10     M12     M15     M20     M30
-AUDCAD  ▲ ▲ ▲  +1.8  [BUY+]  ·       [▲touch]·       ·       ·       ·
-AUDCHF  ▼ ▼ ·  -1.4  ·       [SELL~2]·       ·       ·       ·       ·
-──── INDICES & OIL  (C = TODAY · F = IMM) ──────────────────────────────
-NAS100  ▲ ▲ ▲  +1.2  ·       ·       ·       ·       ·       ·       ·
-────────────────────────────────────────────────────────────────────────
-+ strong ~ weak TL | n bars ago | touch: SMA20 | GAP: CSM spread (IMM on idx)
+PAIR    D C I   GAP  M5      M6      M10     M12
+AUDCAD  ▲ ▲ ·  +1.8  [BUY]   ·       [▲touch]·
+AUDCHF  ▼ ▼ ·  -1.4  ·       [SELL 2]·       ·
+──── INDICES & OIL  (C = TODAY · I = IMM) ──────────────────────────────
+NAS100  ▲ ▲ ▲  +1.2  ·       ·       ·       ·
 ```
 
 | Part | Detail |
 |---|---|
-| Header (1.62) | Bold title + version (`SMA20 ENGULF v1.62`), allowed BUY/SELL counts, clickable `[Eligible n]` / `[All N]` view toggle pills, compact color-coded status pills (`CSM list`, session window, `Push`, `Ledger`), and right-aligned `Scan` time. |
-| Recent Alerts (1.62) | Last 3 alerts fired this session with time, symbol, TF, `BUY`/`SELL`, `C+F`/`C`/`F` list agreement, `R²`, and `GAP`/`VALUE`. Click any alert row to open that exact chart & timeframe. |
-| Smart Sort & Dividers (1.62) | Floats active `BUY`/`SELL` signals first, then `touch` pullbacks, then eligible symbols sorted by `|GAP|`, separated into FX/Extras, `INDICES & OIL`, and `NOT ON LIST` (`[All]` mode). |
-| Columns (1.62) | PAIR (8), D (2), C (2), F (2), GAP (6, CSM spread or IMM VALUE), one 8-character column per timeframe (75+ characters with 7 TFs). |
-| Colours | BUY lime on the last closed candle, sea green after; SELL tomato, then salmon; touch amber; D / C / F green ▲, red ▼; grey = not allowed by the lists, no trendline break with `InpTlOnly` on, no setup, loading, and the D mark once today reached R3 / S3 (1.09) or while the bid is on the other side of the M30 EMA 200 from the bias (1.11). C / F `?`: grey while that list waits, amber when it's off. With Both or the SMA slope rule, the arrows in the cells are dim green / red. |
-| Tooltips | pair: broker symbol (or the names tried); D: BULLISH / BEARISH, today's PP and R3 / S3, and whether they were hit, the M30 EMA 200 and which side the price is on; C / F: what the list says; cell: the state, the trigger, its day's PP, the SMA and its slope, the stochastic (and since 1.33 its value on the signal candle), the M30 EMA 200 at its close, the signal candle's time, the trendline break (`TlTip`), whether it's on the lists |
-| Click | a timeframe cell opens that pair / timeframe; the pair name (or D / C / F) opens the first timeframe. A chart that's already open is brought to the front, untouched. A new chart gets the template of the list the setup is on ([below](#which-template-a-new-chart-gets-templatefor-105)). TrendPatternScanner's `OpenChart` / `TemplatePath`. Since 1.57, 3 s after it opens, a new chart's candle colours are checked: in the click-to-open templates a candle's body and outline share one colour (Bar up = Bull candle, Bar down = Bear candle), and when they don't, the template is applied once more (`Include/ChartTemplateCheck.mqh`: `TCK_Add`, `TCK_Check` on the timer). If they are still crossed after that, an Experts-log line says so. |
-| Fit and scroll | the panel stops `InpY` above the chart's bottom edge (FxMomentumMatrix 1.05's rule). Rows that don't fit scroll: wheel 3 rows, arrows 1, track a page; chart scrolling pauses while the mouse is over the panel. Redrawn on `CHARTEVENT_CHART_CHANGE`. |
+| Header (`1.62`, `1.77`, `2.14`) | Bold title + version (`SMA20 ENGULF v2.14`), allowed BUY/SELL counts, clickable `[Eligible n]` / `[All N]` view toggle pills (saved per chart in `SES_V_<ChartID>`), compact color-coded status pills (`CSM list`, session window, `Push`, `Ledger`), and right-aligned `Scan` time. |
+| COIL Strip (`2.06`, `2.10`) | Appears whenever 3+ distinct non-index pairs sharing a currency and direction are in `touch` simultaneously (`COIL EUR+ (3): ...`). |
+| Recent Alerts (`1.62`) | Last 3 alerts fired this session with time, symbol, TF, `BUY`/`SELL`, list tag, `R²`, and `GAP`/`VALUE`. Click any alert row to open that exact chart & timeframe. |
+| Smart Sort & Dividers (`1.62`, `1.63`, `1.75`) | Floats active `BUY`/`SELL` signals first, then `touch` pullbacks, then eligible symbols sorted by `|GAP|`, separated into FX/Extras, `INDICES & OIL (C = TODAY · I = IMM)`, and `INELIGIBLE (list / R3-S3 / EMA)` (`[All]` mode). Active TF columns spread proportionally across the panel width. |
+| Docked Mode (`2.14`) | When `InpDashSlot != DASH_OFF`, `Include/DashGrid.mqh` bounds the panel to its 3×2 Command Center tile (Slot 1, Top-Left `31% × 50%`), auto-fits font size, routes wheel scrolling per tile, and applies a 1.2 s shrink debounce. |
+| Click & Template (`1.73`, `2.00`) | A timeframe cell opens that symbol/TF; the pair name (or `D`/`C`/`I`) opens the first active TF. Existing charts are brought to front untouched; new charts receive `InpTemplate` (default `SES Chart (clean)`, collapsed from 4 legacy templates in `2.00`). `Include/ChartTemplateCheck.mqh` checks for crossed candle colours after opening. |
 
-### Which template a new chart gets (`TemplateFor`, 1.05)
+## Inputs (trimmed in `2.01`)
 
-CSM and FMM open charts with different templates, and the scanner follows the list the setup is on (Galib's request):
-
-| The cell's direction is on | Template | Default |
-|---|---|---|
-| CSM's list (whether or not FMM's is too) | `InpTemplateCsm` | `regular currency pair ltf (clean)`: CSM's OPEN-button template, with PairStrengthSpread |
-| only FMM's list | `InpTemplateFmm` | `regular currency pair ltf fx (clean)`: FMM's template, with FxMomentumPanel |
-| an index (1.42) | `InpTemplateIndex` | `regular index template (clean)`: IndexMomentumMatrix's template |
-| neither list, or "All pairs" mode | `InpTemplate` | `regular currency pair ltf fx (clean)` ("" = MT5's default chart) |
-
-- **The cell's direction** is the signal's for a BUY / SELL; otherwise the cell's direction (the trigger candle's bias or the SMA slope, as `InpDirFrom` says); otherwise today's bias.
-- **Which lists count:** only those the alert mode uses ("FMM only" never picks CSM's template). A list that isn't live counts as not listing the pair.
-- **Galib's choices:** CSM's template when both lists have the pair; FMM's otherwise.
-- **With "Both lists" (the default since 1.12),** every setup that alerts is on CSM's list, so its chart opens with CSM's template. FMM's template is only for cells that just FMM lists.
-- **The tooltip** of every cell names the template a click will use (`ClickText`).
-- **Templates are read** from `MQL5\Profiles\Templates` of the terminal. In a terminal without the template, the chart opens with MT5's default and the Experts tab logs "could not apply template".
-- **No scanner in the templates:** they must not contain the scanner itself, or each chart opened from the panel would start another one. Neither does.
-- **No ZScoreReversion (2026-11-01, Galib's choice):** it was on these templates from 2026-10-31 and came off all of them, so a chart opened from the panel no longer shows it. The scanner needed no change, because it applies templates by name. A chart that's already open keeps the panel until it's closed or its template is applied again, as a click only brings it to the front.
-
-**Width:** Galib's display runs at 150% scaling. Rows past about 70 characters are cut off at the chart edge. Each timeframe adds 8 characters, so with more than 7 turned on, the panel needs a wide chart or a smaller font.
-
-**How it draws:** objects are created once and updated in place (`EnsureObject`); objects not used in the current layout are deleted at the end of `DrawPanel`. Each row slot is `SES_r<slot>_<part>`: `n` pair, `d` bias, `c` / `f` the list marks, `t<k>` timeframe k. Scrolling only changes their text, colour and tooltip. Character positions come from Consolas' measured width (`MeasureFont`, `CX`), as in FxMomentumMatrix.
-
-## Inputs
+Version `2.01` trimmed the MT5 Inputs dialog from ~140 inputs down to **30 user-facing inputs** across 5 groups (converting fixed setup math, CandleSetups pattern constants, colours, and London clock settings to `const` with zero signal change):
 
 | Group | Input | Default | Notes |
 |---|---|---|---|
-| Pairs | Pairs | the 28 majors | `NAME=BROKERSYMBOL` forces a name |
-| | Add the SGD pairs, gold, XAGUSD, USDMXN and EURMXN (1.40; XAGUSD 1.47; MXN 1.53; also ZAR / MXN in 1.41–1.45) | on | `InpExtraPairs`: the 13 the broker has, after `InpSymbols` |
-| | Add IMM's indices (1.42) | on | `InpIndices`: IMM's 6 (12 until 1.44, 8 until 1.55) the broker has, after the pairs, IMM's momentum and (1.43) TODAY as their list |
-| | Indices alert only in their cash session (1.42) | on | `InpIndexCashOnly`; off = the pairs' alert hours, but TODAY (1.43) still needs the cash session |
-| | Add oil (1.50) | on | `InpOil`: XTIUSD and XBRUSD the broker has, after the indices, as index rows (IMM's momentum and TODAY, their session 03:00–14:30 New York) |
-| | Indices: a pip for the candle rules' tolerances, % of the close (1.48) | 0.01 | `InpIndexPipPct`: the pip `EB_TolerancePips`, `HM_TolerancePips` and `PB_ClearPips` count in on the index rows; 0 = CandleSetups' pip (one quote point there) |
-| | Pairs in alphabetical order (1.30) | on | `InpSortPairs`; off = the order listed |
-| | Broker suffix | "" | tried first; common suffixes are found anyway |
-| | Alert only for pairs listed by | Both lists (1.12; Either before) | All pairs / CSM / FMM / Either / Both |
-| | Compare the lists with CSM / FMM when they run (1.36) | on | `InpListCheck`: differences and an hourly count in the Experts log, totals in the lists tooltip |
-| Timeframes | Scan M1 … W1 | M5, M6, M10, M12, M15, M20, M30 on | at least one needed |
-| | Scan M3 on the indices only (1.44) | off (on in 1.44–1.48) | `InpM3Indices` (1.49; `InpIndexM3` before, renamed so a saved "on" doesn't carry over): an M3 column for the index rows; the pairs' M3 cells stay empty and unscanned. Off with no index rows (none at the broker, or `InpIndices` off). "Scan M3" (`InpM3`) scans the pairs on M3 too |
-| Setup | BUY / SELL direction from (1.02; `InpDirFrom`, named `InpDirRule` until 1.25) | Both (since 1.26) | Daily bias / SMA slope / Both |
-| | SMA period | 20 | minimum 2 |
-| | SMA slope rule: SMA higher / lower than N candles ago | 5 | only with SMA slope or Both |
-| | Touch: the trigger candle or the N−1 before it | 3 | 1 = the trigger candle only |
-| | Touch counts within this many ATR(14) of the SMA (1.03) | 0.15 | 0 = must reach it |
-| | Trigger candle must close on the trade side of the SMA | on | |
-| | Trigger must close at or beyond this fib % of its own range (1.06) | 78.6 | 0 = off; 78 works too |
-| | Keep BUY / SELL in the grid for N candles | 5 | 1–10 |
-| Stochastic filter (1.01) | BUY only after the line reached the low level, SELL the high level | on | |
-| | %K period / Slowing | 5 / 3 | StochDivergence's `KPeriod` / `Slowing` |
-| | SELL: the line at or above / BUY: the line at or below | 80 / 20 | 0 ≤ low < high ≤ 100; strictly beyond until 1.32 |
-| | ... on the trigger candle or the N−1 before it | 3 | |
-| | ...and the signal candle's own line past the middle level (1.33) | on | |
-| | Middle level: a SELL's signal candle above it, a BUY's below it | 50 | 0–100 |
-| Engulfing (CandleSetups) | `EngulfRule` | Original | |
-| | `EB_SkipIfOutside` | off | CandleSetups: on |
-| | `EB_CloseWithinXpct`, `EB_MinBodyPct`, `EB_MaxBodyPct`, `EB_SizeRatioPct`, `EB_TolerancePips`, `EB_MustBreak`, `EB_PrevOppColor` | 40, 0, 100, 100, 2, off, off | CandleSetups' (`EB_PrevOppColor` was on in 1.18 only) |
-| Outside bars (CandleSetups) | Outside bars count as triggers too (1.02) | off | on in 1.02, off since 1.03 |
-| | `OutsideRule`, `OB_CloseWithinXpct`, `OB_MinBodyPct`, `OB_MaxBodyPct` | Original, 40, 0, 100 | CandleSetups' |
-| Engulfing after indecision candles (1.07) | Up to this many pin bars / hanging men between the engulfed candle and the engulfing | 2 | 0–2; 0 = ordinary 2-candle engulfing only |
-| | `PB_CloseWithinXpct`, `PB_MinOuterWickPct`, `PB_ClearBars`, `PB_ClearPips`, `PB_CheckColor` | 50, 50, 5, **0**, off | CandleSetups' names and defaults, except `PB_ClearPips` (CandleSetups: 10) |
-| | `HM_CloseWithinXpct`, `HM_MinInnerWickPct`, `HM_MinTrendBars`, `HM_TolerancePips` | 50, 50, 5, 2 | CandleSetups' |
-| Bollinger rule (1.07) | Invalid if the trigger touches the middle band and an outer band | on | |
-| | Bollinger deviation | 2.0 | the period is the SMA period (20), as the template's Bollinger Bands (20, 2) |
-| Daily pivots (1.09) | No signals once the day's high reached R3 or its low S3 (DailyPivots' Fibonacci) | on | either level stops both directions until the next day |
-| EMA filter (1.11) | BUY only if the trigger closes above the EMA, SELL only below it | on | |
-| | EMA period / EMA timeframe | 200 / M30 | MT5's Moving Average, Exponential, Close; period 2–1000 |
-| Trend straightness filter (1.58) | Filter out choppy / sideways price action (`InpTrendR2Filter`) | on | `R²` of closes in trade direction |
-| | Candles for the trend straightness line / Minimum `R²` | 30 / 0.30 | `InpTrendR2Bars` (5–200), `InpTrendR2Min` (0.00–1.00) |
-| Pullback & trend quality filters (1.59) | A: require open room to the recent swing (`InpFilterSwingRoom`) | off (1.71) | `InpSwingRoomBars` (20), `InpSwingRoomMinR` (0.80R) |
-| | B: skip oversized trigger candles (`InpMaxTriggerFilter`) | on | `InpMaxTriggerAtr` (1.50 ATR) |
-| | C: prior impulse reached outer BB (`InpFilterOuterBand`) | off (1.71) | `InpOuterBandBars` (15), `InpOuterBandDev` (2.0 SD) |
-| | D: clearance from M30 EMA (`InpFilterEmaClear`) | off (1.71) | `InpEmaClearAtr` (3.0 entry ATRs) |
-| Trendline break (1.24) | Alert only when the pattern broke a trendline | off | weak or strong; `InpTlOnly` |
-| | The line starts at least / at most this many candles before the break | 3 / 11 | `InpTlMinBars`, `InpTlMaxBars` |
-| | Wicks that may go through the line before the break | 2 | `InpTlMaxPierce` |
-| | The move along the line is at least this many ATR(14) | 2.0 | `InpTlMinMoveAtr` |
-| | A break has at least this % of the candle's body past the line | 10 | `InpTlMinPastPct` |
-| | Strong: at least this % of the body past the line, and a body this many times the average of the 5 candles before | 50 / 1.2 | `InpTlStrongPct`, `InpTlLargeBody` |
-| Scanning & alerts | Rescan every N seconds | 5 | minimum 2 |
-| | Popup alert / Push to your phone | on / on | push on by default since 1.04; needs MT5's notification settings |
-| | Print the signals to the Experts log | on | |
-| | Alert log: every alert to a CSV (1.13; alerts only since 1.20) | on | `Common\Files\SmaEngulfScanner\<server>_alerts.csv` |
-| | Ledger link: a heartbeat for Ledger, and Ledger's status on the info line (1.21) | on | [Ledger link](#ledger-link-linktick-writestatus-readledger-121) |
-| | Alerts only Monday to Friday, around the London session (1.08) | on | daylight saving followed; Monday to Friday since 1.10 |
-| | Alerts on Mondays too (1.34) | on | off: no popup, push or alert-log line on Mondays, so nothing reaches Ledger; `InpMondays`. In 1.25–1.33 "No alerts on Mondays" (`InpNoMonday`, on) |
-| | London open / London close, London time (1.22; "Tokyo open" 09:00 Tokyo before) | 08:00 / 16:00 | `HH:MM` |
-| | Start alerts this many minutes before the London open (1.22; `InpStartMinutes`, named `InpStartBefore` until 1.26) | 60 (120 in 1.23–1.26) | alerts start 07:00 London; 0 = at the open |
-| | ...and stop them this many minutes before the London close (1.17) | 60 | alerts end 15:00 London; 0 = at the close |
-| | USDMXN / EURMXN: start alerts this many minutes before the London open (1.54) | 0 | `InpMxnStartMinutes`: the MXN pairs start at 08:00 London; never earlier than the window |
-| | Busy days: after that, carry on while FXVolIndex says today is busier than normal (1.28) | off | `InpBusyDays` (1.35; `InpVolExtend`, on, in 1.28–1.34); needs FXVolIndex 1.01+ in the same terminal |
-| | ...busier: FXVolIndex's Today above this (1.0 = normal); an hour at or below it ends the day (1.28; the hour 1.29) | 1.0 | `InpVolAbove`; Today must be above it, and a finished hour from 15:00 London at or below it stops alerts for the day |
-| | ...until the New York close, New York time (1.28) | 17:00 | `InpNyClose`; US daylight saving followed |
-| | ...less this many minutes (1.28) | 120 | `InpNyStopBefore`; busy days end 15:00 New York |
-| | Alert only within N seconds of the candle close (1.15) | 15 (60 in 1.15) | later ones are logged as `late`, no popup / push; 0 = no limit |
-| Panel | X / Y offset, font size | 10 / 25 / 9 | |
-| | Eligible-only start / Smart sort (1.62) | on / on | `InpEligibleOnly`, `InpSmartSort` |
-| | Colours | | background, border, accent (`InpAccentColor`), header, info, pair, BUY / older BUY, SELL / older SELL, touch, up / down arrows, dim, scrollbar |
-| | Click: template when CSM lists the pair that way (also when FMM does) (1.05) | `regular currency pair ltf (clean)` | CSM's template |
-| | Click: template when only FMM lists it (1.05) | `regular currency pair ltf fx (clean)` | FMM's template |
-| | Click: template for an index (1.42) | `regular index template (clean)` | `InpTemplateIndex`, IMM's template |
-| | Click: template when no list has it (`InpTemplate`) | `regular currency pair ltf fx (clean)` | "" = none. Before 1.05 the only template input. A terminal without the template opens with MT5's default |
+| **Pairs** | `InpSymbols` | 28 major FX pairs | comma-separated; `NAME=BROKERSYMBOL` forces a broker name |
+| | `InpExtraPairs` | `true` | adds SGD pairs (7), gold (3), `XAGUSD`, `USDMXN`, `EURMXN` |
+| | `InpIndices` | `true` | adds IMM's 6 indices (`US500`, `NAS100`, `US30`, `US2000`, `GER40`, `UK100`) |
+| | `InpOil` | `true` | adds `XTIUSD`, `XBRUSD` (`08:00 London – 14:30 NY`) |
+| | `InpIndexCashOnly` | `true` | indices alert only in their cash session |
+| | `InpSymbolSuffix` | `""` | broker suffix tried first (also passed to `SesCsm` since `2.10`) |
+| | `InpListSource` | `SRC_CSM` | `All pairs` or `CSM` (`CurrencyStrengthMatrix`'s POTENTIAL TRADES) |
+| **Timeframes** | `InpM5`, `InpM6`, `InpM10`, `InpM12` | `true` | default active scan timeframes |
+| | `InpScanM15`, `InpUseM20`, `InpScanM30` | `false` | optional higher timeframes (off by default since `1.65`, `1.75`, `1.64`) |
+| **Trend & quality filters** | `InpTrendR2Filter` / `InpTrendR2Min` | `true` / `0.30` | 30-bar linear-regression `R²` chop filter (`1.58`) |
+| | `InpMaxTriggerFilter` / `InpMaxTriggerAtr` | `true` / `1.50` | Filter B: skip trigger candles wider than `1.50 × ATR(14)` (`1.59`) |
+| **Scanning & alerts** | `InpAlerts` / `InpPush` | `true` / `true` | MT5 popup and phone push |
+| | `InpLogSignals` / `InpLedgerLink` | `true` / `true` | CSV logging (`_alerts.csv` + `_coils.csv`) and Ledger heartbeat |
+| | `InpAlertWindow` / `InpMondays` | `true` / `true` | Mon–Fri `07:00–15:00 London` (`USDMXN`/`EURMXN` from `08:00 London`) |
+| **Panel** | `InpDashSlot` | `DASH_OFF` | `0` = standalone; `1..6` = 3×2 SES Command Center tile (`2.14`) |
+| | `InpX`, `InpY`, `InpFontSize` | `10`, `25`, `9` | standalone position & font size |
+| | `InpEligibleOnly` | `true` | start in `[Eligible]` view |
+| | `InpTemplate` | `"SES Chart (clean)"` | template applied to newly opened charts (`""` = none) |
 
-1.02 renamed the "SMA setup" group to "Setup" and reworded some labels; the input variables kept their names.
+Fixed `const` rules compiled in `SmaEngulfScanner.mq5` (`2.01`+): `InpDirFrom = DIR_BOTH`, `InpMAPeriod = 20`, `InpSlopeBars = 5`, `InpTouchBars = 3`, `InpTouchTolAtr = 0.15`, `InpCloseFibPct = 78.6`, `InpStochK = 5`, `InpStochSlowing = 3`, `InpStochHigh = 80`, `InpStochLow = 20`, `InpStochMid = 50`, `InpMaxMiddle = 2`, `InpBandRule = true` (`2.0 SD`), `InpPivotStop = true`, `InpEmaFilter = true` (`200` on `M30`), `InpRescanSeconds = 5`, `InpAlertWithin = 15`, `InpCoilMin = 3`, `InpCoilCooldown = 1800`, `InpCoilPushCooldown = 2700`.
 
 ## Names it uses in the terminal
 
 | Name | What | Lifetime |
 |---|---|---|
 | `SES_*` | chart objects (panel) | deleted when the indicator is removed |
-| `SES_A_<symbol>_<tf>` | global variable: last alerted candle per pair / timeframe | persistent (MT5 keeps unused global variables 4 weeks) |
-| `SES_S_<chart id>` | global variable: scroll position | temporary; deleted when the indicator is removed |
-| `Common\Files\SmaEngulfScanner\<server>_alerts.csv` | the alert log (1.20; `<server>.csv` held every signal in 1.13–1.19) | kept; appended to, never cleared |
-| `Common\Files\SmaEngulfScanner\<server>_scanner.json` | the heartbeat for Ledger (1.21; `.tmp` while being written) | rewritten every 10 s |
-| `Common\Files\SmaEngulfScanner\ledger.txt` | read only: Ledger's heartbeat (Ledger 1.10+) | Ledger's |
-| `CSM_L_*`, `FMMH1_L_*` | read only, while CSM / FMM run: the list check (1.36; the lists themselves until 1.35) | theirs |
-| `FXV_TODAY`, `FXV_TIME` | read only: FXVolIndex's Today and its heartbeat (1.28) | FXVolIndex's |
-| `FXV_UPTO`, `FXV_HN`, `FXV_H<i>`, `FXV_HT<i>` | read only: how far FXVolIndex has read, and its finished hours (1.29) | FXVolIndex's |
-| Market Watch | the resolved pairs and indices are selected; nothing else is added | |
-
-These don't collide with any other indicator in this repo, so all can run on one terminal.
+| `SES_A_<symbol>_<tf>` | persistent GV: last alerted candle per pair / timeframe | persistent |
+| `SES_LT_<sym>_<tf>`, `SES_LD_<sym>_<tf>` | published GV (`1.72`): latest alert candle open time & direction | persistent |
+| `CSM_SC_<CCY>`, `CSM_SC_TIME` | published GV (`1.73`): live currency strength scores for `SesChart` 0-ms reads | persistent |
+| `SES_CL_<CCY>_<P\|N>`, `SES_CLG_*`, `SES_CLN_*`, `SES_CLM_<SYM>` | published GV (`2.08`, `2.13`): COIL 3+ server/UTC timestamps, counts, and per-member timestamps for cooldown persistence & `SesChart 2.05+` 2h COIL row | persistent |
+| `SES_CP_AT`, `SES_CP_MAX` | persistent GV (`2.10`): global 45-min COIL push throttle & max escalated count | persistent |
+| `SES_S_<chart id>`, `SES_V_<chart id>` | temporary GV: scroll position and `[Eligible]`/`[All]` view state per chart | deleted on remove |
+| `Common\Files\SmaEngulfScanner\<server>_alerts.csv` | 21-column alert log (`1.20`, `pdh_room_r` added `2.09`) | appended, never cleared |
+| `Common\Files\SmaEngulfScanner\<server>_coils.csv` | 5-column COIL 3+ log (`2.07`) | appended, never cleared |
+| `Common\Files\SmaEngulfScanner\<server>_scanner.json` | heartbeat for Ledger (`1.21`; `.tmp` atomic swap) | rewritten every 10 s |
+| `Common\Files\SmaEngulfScanner\ledger.txt` | read-only heartbeat from Ledger (`1.21`) | Ledger's |
+| Market Watch | resolved pairs, indices, and oil symbols are selected | |
 
 ## Code map
 
-| Section in `SmaEngulfScanner.mq5` | Functions |
+| Section in `SmaEngulfScanner.mq5` | Key functions |
 |---|---|
-| Lifecycle | `OnInit`, `OnDeinit`, `OnCalculate` (does nothing), `OnTimer` |
-| Interaction | `OnChartEvent` (mouse move / wheel, chart change, scroll buttons, track, cell click), `TemplateFor`, `ClickText`, `OpenChart`, `TemplatePath`; `TCK_Add`, `TCK_Check`, `TCK_ColoursOk` (1.57, `Include/ChartTemplateCheck.mqh`) |
-| Pairs | `LoadBrokerSymbols`, `TrySymbol`, `ScanSymbol`, `ResolveRow`, `InitRow`, `UseSymbol`, `AddCand`, `ResolveIndexRow` (1.42), `IsOilRow` (1.50), `ParseSymbols` (from `Include/FxMomentumMatrix.mqh`, with its SGD / gold rows since 1.40, XAGUSD since 1.47 and USDMXN / EURMXN since 1.53 (ZAR / MXN in 1.41–1.45), `SES_EXTRA`); `Trim`, `Upper`, `SuffixOk` from `Include/IndexSessions.mqh` |
-| Lists | `ImmCalc`, `ImmState`, `ImmTip`, `IndexListText` (1.42), `TodayMark`, `TodayColor`, `TodayTip`, `ImmTodayNow` (1.43), `InitLists`, `UpdateLists` (1.36; `ReadLists` until 1.35; also FXVolIndex's Today, 1.28), `SesCsm::BuildList` (10 currencies since 1.40), `SesCsm::PairWhy` (1.40), `SesFmm::ListOf`, `CheckLists`, `CheckText` (1.36), `VolBusy` (1.28), `GvOr`, `QuietHourSince`, `VolCaughtUp`, `VolTip` (1.29), `ListBeat`, `ListsUpdatedSince` (1.14), `EligibleCount`, `EligibleText`, `RuleShort` (1.39), `ListValue`, `ListState`, `CsmState`, `FmmState`, `StateText` (1.10; ready / loading since 1.37), `UsesCsm`, `UsesFmm`, `Allowed`, `ListsPaused` (1.10, was `ListsUsable`), `ModeText`, `MissingText`, `CheckPause` |
-| Scanning | `Scan` (daily bars, today's bias and R3 / S3), `BarsNeeded`, `DayPP`, `DayR3S3` (1.09), `PivotExtremeHit` (1.09), `UpdateEma`, `EmaAt`, `EmaSideOk`, `EmaName` (1.11), `EvalCell` (PP, SMA, stochastic and ATR per bar), `SignalAt`, `DirAt`, `StochReached`, `TrendAt`, `TrendR2At`, `TrendR2Ok` (1.58), `SwingRoomAt`, `SwingRoomOk`, `TriggerSizeAtr`, `TriggerSizeOk`, `OuterBandAt`, `OuterBandOk`, `EmaClearAtr`, `EmaClearOk` (1.59), `Touched` (with the tolerance), `ClosePct` |
-| Triggers (CandleSetups port) | `BodyPct`, `InBody`, `CloseTop`, `CloseBot`, `PatternsAt`, `EngulfOf`, `IndecisionAt` (1.07), `PatternText`, `TriggerText` (1.07), `DirText`, `TolText` |
-| Trigger and Bollinger rules (1.07) | `TriggerAt`, `BandInvalid`, `PatternPip` (1.48: the index rows' pip) |
-| Trendline break (1.24) | `TlBreakAt`, `TlWick`, `TlMark`, `TlText`, `TlShort`, `TlTip`, `Notifies` |
-| Alerts | `CheckNew` (returns the fate since 1.13), `IsFresh`, `StochText`, `ListsAgree`, `ListsShort`, `SendAlerts`, `PrintSignals` |
-| Alert log (1.13; alerts only since 1.20) | `LogAlert` (was `LogSignal`), `IsoTime`, `LogServer`, `LogList` |
-| Ledger link (1.21) | `LinkTick`, `CountToday`, `WriteStatus`, `TerminalId`, `ReadLedger`, `LedgerState`, `VersionNewer`, `LedgerText`, `LedgerTip` |
-| Phone (1.04) | `QueuePush`, `PushState`, `PushProblem`, `PushHowTo`, `SendPushes` |
-| Alert window (1.08) | `RowAlertWindow`, `CashOpen`, `CashText` (1.42), `IsMxnRow`, `MxnStarted`, `MxnStartText`, `HasMxnRows` (1.54), `ClosedAtWindowEnd` (1.55), `WindowOn`, `WindowDay` (1.10), `MondayOff` (1.25), `NextWindow` (1.10), `InAlertWindow`, `PcTime`, `WindowText`, `QuietTill` (1.28), `WindowState`; `CandleTime` for the day; `ZoneOffsetSec`, `DayStart`, `ParseHHMM` from `Include/IndexSessions.mqh` |
-| Panel | `DrawPanel`, `MeasureFont`, `CX`, `EnsureObject`, `IsUsed`, `CreateRect`, `CreateButton`, `CreateLabel` |
-| Helpers | `AddTf`, `BuildTfs`, `CellOff` (1.44), `ScrollBy`, `InPanel`, `ScrollGv`, `SetTimer`, `CloseSeconds` (1.14), `DirRuleText`, `BiasMark`, `BiasColor`, `BiasTip`, `ListsLine`, `ListsTip`, `ListMark`, `ListColor`, `ListTip`, `PairTip`, `CellText`, `CellColor`, `CellTip`, `CandleTime`, `TfName` |
-
-Data:
-- `PairRow`: one pair: names, broker symbol, digits, pip, CSM / FMM list values, today's PP and bias, today's R3 / S3 and whether today reached one (`extHit`), and the EMA filter's line: the last 512 closed M30 bars' EMA (`emaVal`, `emaTime`, `emaN`, `emaLast`, `emaOk`) and the EMA and side now (`emaNow`, `emaSide`).
-- `Cell`: one pair × timeframe: state, direction, SMA slope, SMA, stochastic, and the signal's direction, age, time, trigger bits, stochastic extreme and its value on the signal candle (`sigStoBar`, 1.33), PP, close position in its range, indecision candles (`sigMid`), the M30 EMA at its close (`sigEma`), the candle's close / high / low (`sigPx`, `sigHi`, `sigLo`), the trendline break (`tlState`, `tlBars`, `tlPast`, `tlSize`, `tlAnchor`, `tlAnchorAt`, `tlLine`, 1.24), the last candle written to the log (`logged`), and when the age-0 signal candle was first seen closed (`seenTime`, `seenAt`, 1.14). Stored row-major in `g_cells`.
+| Lifecycle & Docking | `OnInit`, `OnDeinit`, `OnCalculate`, `OnTimer`, `OnChartEvent`, `DashEffectiveSize` / `DashHitTile` (`Include/DashGrid.mqh`, `2.14`) |
+| Pairs & Resolution | `LoadBrokerSymbols`, `TrySymbol`, `ScanSymbol`, `ResolveRow`, `ResolveIndexRow`, `IsOilRow`, `ParseSymbols` |
+| Built-in Lists | `InitLists`, `UpdateLists`, `SesCsm::BuildList` (publishes `CSM_SC_*`), `ImmCalc`, `ImmTodayNow`, `EligibleDir`, `EligibleCount`, `Allowed`, `CheckPause` |
+| Scanning & Filters | `Scan`, `EvalCell`, `DayPP`, `DayR3S3`, `PivotExtremeHit`, `UpdateEma` (incremental `1.77`), `EmaAt`, `EmaSideOk`, `SignalAt`, `DirAt`, `StochReached`, `TrendAt`, `TrendR2At`/`TrendR2Ok` (`1.58`), `TriggerSizeAtr`/`TriggerSizeOk` (`1.59`), `Touched`, `ClosePct`, `TriggerAt`, `PatternsAt`, `EngulfOf`, `IndecisionAt`, `BandInvalid` |
+| COIL 3+ Detector (`2.06`–`2.13`) | `UpdateCoils`, `PublishCoilGvs`, `LogCoil`, `FlushCoilLog` |
+| Alerts, Log & Ledger | `CheckNew`, `IsFresh`, `SendAlerts`, `SendPushes`, `LogAlert`, `CommitRow`, `LinkTick`, `WriteStatus`, `ReadLedger` |
+| Alert Window | `RowAlertWindow`, `CashOpen`, `IsMxnRow`, `MxnStarted`, `ClosedAtWindowEnd`, `InAlertWindow`, `NextWindow` |
+| Panel & Templates | `DrawPanel`, `BuildDisplayList`, `OpenChart`, `TemplatePath`, `TCK_Add` / `TCK_Check` (`Include/ChartTemplateCheck.mqh`) |
 
 ## Keeping it in sync
 
-- **CandleSetups** (separate repo `galibuddinahmed-create/CandleSetups`): `PatternsAt`, `EngulfOf`, `IndecisionAt` and their helpers are a port of the engulfing, outside-bar, pin-bar and hanging-man parts of its `Detect()`. If those rules or their defaults change, port the change here. Keep the input names, so settings read the same in both. One departure on the index rows only (1.48): their pip is `PatternPip`'s, not CandleSetups' one quote point.
-- **DailyPivots:** the daily bias is its rule, close against `(H + L + C) / 3` of the day before (`DayPP`). If DailyPivots' PP or bias rule changes, change `DayPP` / `DirAt` / the `D` column too. `DayR3S3` is its Fibonacci R3 / S3, the same rule as `Include/DailyPivotHit.mqh` (CSM's and FMM's PIVOT); if that changes, change both.
-- **The templates' 200 EMA:** the EMA filter's defaults (200, Exponential, Close, M30) are the white Moving Average in both LTF templates, read on the M30 chart. If Galib changes that line or the chart he reads it on, change `InpEmaPeriod` / `InpEmaTf`.
-- **StochDivergence:** the stochastic in `EvalCell` is its Sto Main formula (MT5's Stochastic, Low/High). If StochDivergence's formula changes, port it here. If its default %K / slowing change, change `InpStochK` / `InpStochSlowing` too.
-- **CurrencyStrengthMatrix and FxMomentumMatrix_H1 (1.36):** the scanner includes `CurrencyStrengthCore.mqh` and `IndexMomentumCore.mqh` and copies the list rules on top (CSM's `ComputeScanner`; FMM's `SectionOf` and loading rule). Since 1.40 also `CurrencyStrengthExtra.mqh`, unchanged, and CSM 3.00's loop over the 10 currencies. `SES_EXTRA` is a copy of FMM's `FMM_EXTRA` (and CSX's `g_pairsX`): if that pair set changes, change it too.
-  - **Math changes** in either include change the scanner's lists with the indicators'. `deploy.ps1` recompiles the scanner too, since its text names both.
-  - **By hand:** a change to the list rules or to the indicators' defaults must be copied into `SesCsm` / `SesFmm`. A new input in an include stops the scanner compiling until it's added there.
-  - **The check** reads the global variables their `PublishList` writes: keep the names (`CSM_L_`, `FMMH1_L_`, `<PAIR>`, `TIME`), the values (+1 / −1 / 0) and the heartbeat. If FMM's prefix changes, change `GV_FMM` here.
-- **FXVolIndex:** busy days read the `FXV_TODAY` / `FXV_TIME` its `Publish` writes (1.01+), and since 1.29 `FXV_UPTO`, `FXV_HN`, `FXV_H<i>`, `FXV_HT<i>` (1.02+). Keep the names, the values (its Today ratio and strip bars, 1.0 = normal, −1 = none; times in GMT) and the heartbeat. After a change to its Today rule, update `research/fxvol_test/fxv_rules.js` and rerun `ses_vol_window.js`.
-- **TrendPatternScanner:** the alert rules (`CheckNew`, `IsFresh`, start-up silence), `OpenChart` / `TemplatePath` and the scrollbar come from there. A fix to one usually belongs in both.
-- **FxMomentumMatrix:** the pair lookup is a copy of its `Include/FxMomentumMatrix.mqh` functions.
-- **IndexMomentumMatrix (1.42):** the index rows use IMM 2.09's defaults: `SES_INDICES` is its `InpSymbols` default, `IMM_TF_PRIM` / `IMM_TF_CONF` its timeframes, and the rest `SesFmm`'s constants (equal to IMM's). If IMM's defaults change, change these. `ResolveIndexRow` copies IMM's `ResolveRow`. The aliases, sessions and daylight saving come from `Include/IndexSessions.mqh`, shared, so a change there reaches the scanner. Since 1.43 TODAY is `Include/IndexCashTrend.mqh`, included unchanged, so a rule change there changes the index alerts too; keep `InpRangeMinutes` (a constant here) equal to IMM's input.
-- **Oil (1.50):** the oil rows' names, aliases and session are `Include/IndexSessions.mqh`'s oil entries, shared with IndexMomentumMatrix, IndexMomentumPanel and SesCompanion; SesCompanion's `SES_OIL` copies `SES_OIL`. Their JavaScript copy is `research/ses_test/ses_oil_daily.js` (`ses_variants.js` reads the export with `SES_EXPORT`); if the index rules or the oil session change, change it too and rerun it.
-- **The replay test** (`research/ses_test/`, not in git) repeats the rules in JavaScript. After a rule change, change it there too and rerun it ([below](#tested-on-galibs-trades-102111)).
-- **The trendline replay** (`research/tlb_test/`, not in git): `tl_rules.js` is a copy of `TlBreakAt`. After changing one, change the other and rerun `tl_replay.js` and `tl_alerts.js`.
+- **CandleSetups** (`galibuddinahmed-create/CandleSetups`, 3.10): `PatternsAt`, `EngulfOf`, `IndecisionAt` are ported from its `Detect()`.
+- **DailyPivots & `Include/DailyPivotHit.mqh`:** daily bias (`DayPP`) and Fibonacci R3/S3 (`DayR3S3`) follow `DailyPivots`.
+- **StochDivergence:** `EvalCell` recomputes StochDivergence's Sto Main (5, 3, 3) formula.
+- **CurrencyStrengthMatrix (`CurrencyStrengthCore.mqh` + `CurrencyStrengthExtra.mqh`):** included directly in namespace `SesCsm` (`InpMinRawSd = 0.50`, `1.60`). Publishes `CSM_SC_*` consumed by `SesChart`.
+- **IndexMomentumMatrix (`IndexMomentumCore.mqh`, `IndexCashTrend.mqh`, `IndexSessions.mqh`):** shared directly for index & oil rows (`SES_INDICES`, `SES_OIL`, `InpRangeMinutes = 30`).
+- **SesCompanion:** mirrors SES's alert-window inputs, `SES_INDICES`, `SES_OIL`, and 10 news currencies. Keep them equal when changing alert hours or symbols.
+- **SesChart:** reads `CSM_SC_*`, `SES_CLG_*`/`SES_CLN_*`/`SES_CLM_*`, and `SES_LT_*`/`SES_LD_*` globals published by SES.
+- **DashGrid (`Include/DashGrid.mqh`):** shared 3×2 Command Center dock geometry across all 6 dashboard indicators.
+- **Offline replays (`research/ses_test/`, not in git; and `galibuddinahmed-create/ses-replay`):** mirror SES signal rules in Node/Python for historical verification.
 
 ## Tested on Galib's trades (1.02–1.11)
 

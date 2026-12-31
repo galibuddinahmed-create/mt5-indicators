@@ -1,17 +1,15 @@
 # SesCompanion: design and maintenance notes
 
-Current version: **1.18**, object prefix `SCP_`. One file, `SesCompanion.mq5`. It includes `Include/IndexSessions.mqh` for index names, aliases, cash sessions, daylight saving and its string and date helpers.
+Current version: **1.25**, object prefix `SCP_`. One file, `SesCompanion.mq5`. It includes `Include/IndexSessions.mqh` (index names, aliases, cash sessions, DST) and `Include/DashGrid.mqh` (3×2 Command Center docking, `1.25`).
 
 ## Purpose
 
-Galib asked (15 November 2026) for a companion dashboard on the right side of the chart, beside SmaEngulfScanner's panel (top left). It shows two things:
+Galib asked (15 November 2026) for a companion dashboard on the right side of the chart, beside SmaEngulfScanner's panel (and since `1.25`, docked in Slot 2 Top-Middle of `Templates/SES Dashboard (clean).tpl`). It handles four responsibilities:
 
-- **When SES alerts.** The pairs' alert window, and each index's cash session (SES 1.42's index hours). Each row is open or closed, with the time left to close or until it opens. For the pairs he wanted "just the SES session when the setups will be alerted", not the four FX sessions.
-- **Today's economic news** for SES's currencies (USD, EUR, GBP, JPY, AUD, NZD, CAD, CHF, SGD and, since 1.15, MXN again; ZAR and MXN until 1.12) from MT5's built-in calendar. High and medium impact by default. Released events show the actual against the forecast; coming ones a countdown.
-
-His choices: high and medium impact, today both released and coming, and no alerts (display only). It's a separate indicator, so SmaEngulfScanner (the forward test) doesn't change.
-
-Since 1.10 it also **saves the calendar for the Market Hours phone app** (Galib's request, 15 November 2026), so the app can show forecast / previous / actual for the currencies ForexFactory's free feed lacks. See [Phone sync](#phone-sync-110).
+- **When SES alerts (`1.00`, `1.21`):** the pairs' alert window, each index's cash session, and oil (`1.14`). Defaults to **Compact** grouping (`US IDX` + `OIL` grouped into 5 rows instead of 9); click the pill to cycle **Compact → Open → Full**.
+- **Today's economic news (`1.00`, `1.20`, `1.21`):** MT5's built-in calendar (high + medium by default) for SES's 10 currencies (`USD, EUR, GBP, JPY, AUD, NZD, CAD, CHF, SGD, MXN`), with an **imminent HIGH-impact banner** (amber within 2h, red-tinted within 15m), a `NOW` divider separating released vs upcoming events, 1-click `H+M` / `HIGH` toggle, and collapse `[−]` / `[+]` toggle.
+- **Calendar exports (`1.10`, `1.22`):** saves `calendar.json` for the Market Hours phone app (`NOK, SEK, SGD, MXN, ZAR`) and `calendar-ledger.json` for Ledger (all 10 SES currencies, 35 days back / 14 days ahead, plus optional one-time historical seed).
+- **Red-news chart warning globals (`1.24`):** publishes each currency's nearest high-impact event to terminal globals (`SCP_RN_T_<CCY>`, `SCP_RN_E_<CCY>`, `SCP_RN_N_<CCY>`, `SCP_RN_HB`) so `SesChart 2.06+` displays imminent red-news warnings directly on open charts.
 
 ## The panel
 
@@ -104,31 +102,35 @@ They make a session spec `LON 07:00-15:00` (`ParseSessSpec`). `LastSession` / `N
 - **Upload:** MT5 indicators can't use `WebRequest`, so a Windows scheduled task in the market-hours repo (`pc-sync/upload-calendar.ps1`) copies the file to a secret GitHub gist every 15 minutes when it changed. The app reads the gist.
 - Several terminals with SesCompanion on a chart all write the same file; the last one wins, which is harmless.
 
+## Ledger sync (`1.22`) & Red news globals (`1.24`)
+
+- **Ledger calendar export (`InpLedgerExport`, `Common\Files\SesCompanion\calendar-ledger.json`):** shares `ExportCalendarFile` with phone sync. Exports all 10 SES currencies (`InpLedgerCurrencies`) from `InpLedgerBack` (35) days before today to `InpLedgerAhead` (14) days ahead. Setting `InpLedgerBackfillDays > 0` (e.g. `180`) runs a one-time historical seed on startup and holds it on disk for 1 hour (`g_ledgerSeededAt`, `1.23`) before resuming normal rolling exports.
+- **Red news globals (`PublishRedNews`, `1.24`):** runs after calendar fetches and publishes the nearest high-impact event per currency for `SesChart 2.06+`:
+  - `SCP_RN_T_<CCY>` — event time in Unix UTC seconds (`0` if none)
+  - `SCP_RN_E_<CCY>` — MT5 calendar `event_id`
+  - `SCP_RN_N_<CCY>` — count of simultaneous high-impact events at that timestamp
+  - `SCP_RN_HB` — `TimeGMT()` heartbeat so `SesChart` ignores stale values if `SesCompanion` is closed
+
 ## Inputs
 
 | Group | Input | Default | Notes |
 |---|---|---|---|
 | SmaEngulfScanner's alert hours | `InpAlertWindow`, `InpMondays`, `InpLondonOpen`, `InpLondonClose`, `InpStartMinutes`, `InpStopBefore`, `InpMxnStartMinutes` (1.16) | on, on, 08:00, 16:00, 60, 60, 0 | copies of SES's; keep them equal |
-| | `InpIndices` | on | SES's indices the broker has |
-| | `InpOil` (1.14) | on | SES's oil rows, XTIUSD and XBRUSD, the ones the broker has |
-| | `InpIndexCashOnly` | on | as SES's: off = indices in the pairs' hours |
-| | `InpSymbolSuffix` | "" | for the index lookup |
-| News | `InpNews` | on | |
-| | `InpMinImportance` | high and medium | or high only, or all |
-| | `InpNewsRows` | 14 | rows shown at most (fewer when the chart is too short, 1.17); the rest scroll |
-| | `InpNewsPast` | 3 | released events kept above the coming ones |
-| Phone sync | `InpPhoneExport` | on | save the calendar for the Market Hours app |
-| | `InpPhoneCurrencies` | NOK,SEK,SGD,MXN,ZAR | comma-separated |
-| Display | `InpCorner`, `InpX`, `InpY`, `InpFontSize`, `InpBgColor`, `InpAccentColor` | top right, 10, 20, 9, dark, blue | FXVolIndex's look |
+| | `InpIndices` / `InpOil` / `InpIndexCashOnly` / `InpSymbolSuffix` | on / on / on / `""` | SES indices, oil rows, cash-session rule, broker suffix |
+| News | `InpNews`, `InpMinImportance`, `InpNewsRows`, `InpNewsPast` | on, high + medium, 14, 3 | fewer rows shown if chart/tile is shorter; rest scroll via wheel or `▲`/`▼` |
+| Phone sync (`1.10`) | `InpPhoneExport`, `InpPhoneCurrencies` | on, `NOK,SEK,SGD,MXN,ZAR` | writes `Common\Files\SesCompanion\calendar.json` |
+| Ledger sync (`1.22`) | `InpLedgerExport`, `InpLedgerCurrencies`, `InpLedgerBack`, `InpLedgerAhead`, `InpLedgerBackfillDays` | on, 10 SES ccys, `35`, `14`, `0` | writes `Common\Files\SesCompanion\calendar-ledger.json` |
+| Display | `InpDashSlot` (`1.25`), `InpCorner`, `InpX`, `InpY`, `InpFontSize`, `InpBgColor`, `InpAccentColor` | `DASH_OFF`, top right, 10, 20, 9, dark, blue | `DASH_SLOT_2` docks in Top-Middle of 3×2 SES Command Center |
 
 ## Names it uses in the terminal
 
 | Name | What |
 |---|---|
-| `SCP_*` | chart objects (panel `SCP_bg`, title `SCP_hd_*`, hours rows `SCP_h<i>_*`, news rows `SCP_n<i>_*`, scroll `SCP_up` / `SCP_dn`, box `SCP_d_*`); deleted when it is removed |
-| Market Watch | the resolved indices are selected (SES selects them too) |
-
-`Common\Files\SesCompanion\calendar.json` (and `calendar.tmp` while writing) for the phone sync. No global variables, alerts or pushes.
+| `SCP_*` | chart objects (`SCP_bg`, `SCP_hd_*`, `SCP_h<i>_*`, `SCP_n<i>_*`, `SCP_up` / `SCP_dn`, `SCP_d_*`); deleted on remove |
+| `SCP_RN_T_<CCY>`, `SCP_RN_E_<CCY>`, `SCP_RN_N_<CCY>`, `SCP_RN_HB` | terminal globals (`1.24`): nearest high-impact news per currency + GMT heartbeat for `SesChart 2.06+` |
+| `Common\Files\SesCompanion\calendar.json` | Market Hours phone app calendar export (`1.10`) |
+| `Common\Files\SesCompanion\calendar-ledger.json` | Ledger trade journal calendar export (`1.22`) |
+| Market Watch | the resolved indices and oil symbols are selected |
 
 ## Code map
 
